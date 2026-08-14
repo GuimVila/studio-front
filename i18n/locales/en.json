@@ -165,7 +165,7 @@
       "copyright": "© {year} Guillem Vila. All rights reserved.",
       "privacy": "Privacy Policy",
       "cookies": "Cookie Policy",
-      "terms": "Terms and Conditions",
+      "terms": "Legal notice",
       "credit": "Web design and development by Guillem Vila."
     }
   },
@@ -923,7 +923,7 @@
     }
   },
   "cookieBanner": {
-    "text": "We use cookies to improve your experience and analyze website usage.",
+    "text": "We use technical cookies and, if you accept, non-advertising analytics to understand website usage.",
     "accept": "Accept",
     "reject": "Reject",
     "links": {
@@ -933,6 +933,7 @@
   },
   "privacy": {
     "title": "Privacy Policy",
+    "updated": "Last updated: August 14, 2026",
     "sections": {
       "controller": {
         "title": "Data controller",
@@ -947,11 +948,19 @@
           },
           {
             "label": "Contact form",
-            "text": "name (if provided), email address, and the content of the message."
+            "text": "name, email address, phone number if provided, service of interest, and message content."
+          },
+          {
+            "label": "User account",
+            "text": "name, email address, encrypted password, email verification status, and technical session token."
+          },
+          {
+            "label": "Reading progress",
+            "text": "articles or resources marked as read. If you do not log in, this progress is stored only on your device."
           },
           {
             "label": "Browsing data",
-            "text": "aggregated and statistical traffic information (analytics)."
+            "text": "statistical website usage information when you accept analytics. No behavioral advertising or commercial profiling is carried out."
           }
         ]
       },
@@ -969,9 +978,14 @@
             "basis": "consent and/or pre-contractual measures (where applicable)"
           },
           {
+            "bold": "Manage user accounts and reading progress",
+            "text": "including registration, login, email verification, and progress synchronization:",
+            "basis": "performance of a service requested by the user"
+          },
+          {
             "bold": "Analyze website usage",
             "text": "to improve content and performance:",
-            "basis": "legitimate interest when analytics are aggregated and do not identify individuals"
+            "basis": "consent when analytics are enabled"
           }
         ],
         "p1": "You may withdraw your consent at any time. Withdrawing consent does not affect the lawfulness of processing based on prior consent."
@@ -985,7 +999,11 @@
           },
           {
             "label": "Contact",
-            "text": "for as long as needed to handle the inquiry and, afterwards, for a reasonable period for follow-up or until deletion is requested."
+            "text": "for as long as needed to handle the inquiry and, where applicable, for the period required to manage follow-up or possible responsibilities arising from the relationship."
+          },
+          {
+            "label": "Account and progress",
+            "text": "while the account remains active or until the user requests deletion, unless a legal retention obligation applies."
           },
           {
             "label": "Technical logs",
@@ -998,14 +1016,23 @@
         "p1": "To provide the service, we may use providers acting as data processors, for example:",
         "providers": [
           { "name": "Vercel", "note": "(website hosting and infrastructure)." },
-          { "name": "Supabase", "note": "(database and related services)." },
-          { "name": "Resend", "note": "(email delivery)." },
-          { "name": "Plausible Analytics", "note": "(website analytics)." }
+          {
+            "name": "Hetzner / Laravel backend server",
+            "note": "(backend infrastructure, database, and service API)."
+          },
+          {
+            "name": "Email delivery provider",
+            "note": "(contact forms, confirmations, newsletter, and service-related notifications)."
+          },
+          {
+            "name": "Plausible Analytics",
+            "note": "(privacy-friendly website analytics, enabled only if you accept it)."
+          }
         ]
       },
       "intl": {
         "title": "International transfers",
-        "p1": "Some providers may process data outside the European Economic Area. In such cases, appropriate safeguards apply, such as Standard Contractual Clauses or equivalent mechanisms provided by applicable law."
+        "p1": "Where a provider may process data outside the European Economic Area, GDPR safeguards will apply, such as Standard Contractual Clauses, adequacy decisions, or other legally valid mechanisms."
       },
       "rights": {
         "title": "User rights",
@@ -1026,7 +1053,7 @@
       },
       "changes": {
         "title": "Changes to this privacy policy",
-        "p1": "This policy may be updated periodically. We recommend reviewing it regularly to stay informed about any changes."
+        "p1": "This policy may be updated to reflect legal, technical, or organizational changes. The current version is the one published on this page."
       }
     },
     "seo": {
@@ -1036,63 +1063,78 @@
   },
   "cookies": {
     "title": "Cookie Policy",
-    "intro": "This page explains what cookies are, which ones are used on this website, and how you can manage them.",
+    "updated": "Last updated: August 14, 2026",
+    "intro": "This page explains which cookies and similar technologies this website uses and how you can accept, reject, or change your choice.",
     "whatTitle": "What are cookies?",
-    "whatText": "Cookies are small text files that are stored on your device when you visit a website. They are used to ensure proper site functionality, remember preferences, or obtain statistical information.",
-    "usedTitle": "Cookies used on this website",
-    "essentialTitle": "Technical or essential cookies",
-    "essentialText": "This website may use cookies strictly necessary for technical operation and security (for example, browser or server cookies). These cookies are not used for advertising purposes nor to identify users and generally do not require consent.",
+    "whatText": "Cookies are small files stored in your browser. Similar technologies, such as localStorage, may also be used to remember preferences or store technical service information.",
+    "usedTitle": "Cookies and technologies used",
+    "essentialTitle": "Technical cookies and preferences",
+    "essentialText": "The website may use cookies or local storage required to remember the language, visual theme, cookie choice, user session, and reading progress. These technologies are first-party, are not used for advertising, and are necessary to provide the service or remember requested preferences.",
     "analyticsTitle": "Analytics",
-    "analyticsText": "We use Plausible Analytics to understand, in an aggregated and anonymous way, how the website is used (visited pages, referrers, device type, etc.). Plausible is designed to work without cookies and without personal user identification.",
+    "analyticsText": "If you accept analytics, Plausible Analytics is loaded to understand, in an aggregated way, how the website is used. No behavioral advertising is carried out, no commercial profiles are created, and Plausible is designed to work without personally identifying cookies.",
     "manageTitle": "How to manage or block cookies and analytics",
-    "manageText1": "You can configure your browser to block or delete cookies. Please note that blocking technical cookies may affect the proper functioning of the website.",
-    "manageText2": "If you want to avoid analytics, you can use content blockers (ad blockers) or disable JavaScript in your browser. This may affect certain website functionalities.",
+    "manageText1": "You can accept or reject analytics from the initial banner or change your choice on this page.",
+    "manageText2": "You can also block or delete cookies from your browser settings. If you block technical cookies or local storage, some features such as login, language, theme, or reading progress may stop working properly.",
+    "preferences": {
+      "currentLabel": "Current status:",
+      "accepted": "analytics accepted.",
+      "rejected": "analytics rejected.",
+      "unset": "you have not chosen an option yet.",
+      "accept": "Accept analytics",
+      "reject": "Reject analytics",
+      "reset": "Reopen choice"
+    },
     "changesTitle": "Changes to the cookie policy",
-    "changesText": "This policy may be updated periodically. It is recommended to review it regularly to stay informed about any changes.",
+    "changesText": "This policy may be updated if the cookies, analytics tools, or technologies used change.",
     "seo": {
       "title": "Cookie Policy | Guillem Vila · Artist, music producer and audio engineer",
       "description": "Cookie policy of Guillem Vila: information about technical cookies, privacy-friendly analytics with Plausible, and how to manage them in your browser."
     }
   },
   "terms": {
-    "title": "Terms and Conditions",
-    "intro": "These terms and conditions govern the use of this website. By accessing and browsing it, the user agrees to these conditions.",
+    "title": "Legal notice and terms of use",
+    "updated": "Last updated: August 14, 2026",
+    "intro": "This legal notice and these terms govern access to and use of the website guillemvila.com.",
     "sections": {
+      "identity": {
+        "title": "1. Website owner",
+        "text": "The owner of this website is Guillem Vila. You can contact the owner using the email address provided in the contact section. Full tax or identification details will be provided when required to formalize a contract or comply with a legal obligation."
+      },
       "use": {
-        "title": "1. Use of the website",
+        "title": "2. Use of the website",
         "items": [
-          "The website has an informative and professional purpose.",
-          "The user agrees to use the site lawfully and responsibly, without causing harm to third parties or to the proper functioning of the service."
+          "The website has an informational, professional, and educational purpose, and presents music production, recording, editing, mixing, resources, and content related to music and sound.",
+          "The user agrees to use the site lawfully and responsibly, without causing harm to third parties, the website owner, or the proper functioning of the service."
         ]
       },
       "ip": {
-        "title": "2. Intellectual property",
-        "text": "The contents, designs, images and audiovisual material on this website are the property of Guillem Vila or his collaborators and are protected by intellectual property laws. Reproduction, distribution or modification without authorization is not permitted."
+        "title": "3. Intellectual property",
+        "text": "The texts, articles, resources, photographs, designs, images, logos, and audiovisual material on this website are owned by Guillem Vila or used with authorization, and are protected by intellectual property law. Reproduction, distribution, public communication, or transformation without authorization is not permitted, except where allowed by law."
       },
       "liability": {
-        "title": "3. Limitation of liability",
-        "text": "Efforts are made to keep the information up to date and the service operational, but uninterrupted availability and absence of errors cannot be guaranteed. No liability is accepted for damages arising from the use of the website, to the extent permitted by law."
+        "title": "4. Liability",
+        "text": "Efforts are made to keep the information up to date and the service operational, but uninterrupted availability or complete absence of errors cannot be guaranteed. Educational content is provided for informational purposes and does not replace personalized advice. The owner is not liable for misuse of the content or for damages caused by circumstances beyond his control, to the extent permitted by law."
       },
       "links": {
-        "title": "4. Third-party links",
+        "title": "5. Third-party links",
         "text": "The website may contain links to external pages. Their content, accuracy and policies are not controlled or guaranteed, and no responsibility is assumed for such third-party websites."
       },
       "changes": {
-        "title": "5. Changes to the terms",
-        "text": "These terms may be updated at any time. Continued use of the website implies acceptance of the changes."
+        "title": "6. Changes",
+        "text": "This legal notice and these terms may be updated to adapt to legal, technical, or content changes. The current version is the one published on this page."
       },
       "law": {
-        "title": "6. Applicable law and jurisdiction",
+        "title": "7. Applicable law and jurisdiction",
         "text": "These terms are governed by Spanish law. In the event of a dispute, the parties shall submit to the courts and tribunals that are competent under the applicable regulations."
       },
       "contact": {
-        "title": "7. Contact",
+        "title": "8. Contact",
         "text": "For any questions about these terms, you can contact me at"
       }
     },
     "seo": {
-      "title": "Terms and Conditions | Guillem Vila · Artist, music producer and audio engineer",
-      "description": "Read the terms and conditions of Guillem Vila’s website: site usage, intellectual property, liability, third-party links and applicable law."
+      "title": "Legal notice and terms of use | Guillem Vila · Artist, music producer and audio engineer",
+      "description": "Read the legal notice and terms of use of Guillem Vila’s website: ownership, website use, intellectual property, liability, third-party links, and applicable law."
     }
   }
 }

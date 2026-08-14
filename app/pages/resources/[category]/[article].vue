@@ -68,7 +68,7 @@
           :to="resourceNodePath(node)"
         >
           <span>{{ node.id }} · {{ roadmapCategoryLabel(node.category) }}</span>
-          <strong>{{ node.title }}</strong>
+          <strong>{{ roadmapNodeTitle(node) }}</strong>
           <small>{{ node.module }}</small>
         </NuxtLink>
       </div>
@@ -82,19 +82,29 @@
 </template>
 
 <script setup>
-import { resourceCategoryLabel } from "~/utils/resourceCategories";
+import {
+  localizedResourceCategorySlug,
+  resourceCategoryLabel,
+  resourceCategorySlug,
+} from "~/utils/resourceCategories";
+import {
+  localizedResourceDocumentPath,
+  localizedResourceTitle,
+} from "~/utils/resourceLocales";
 import roadmap from "../../../../data/roadmap.json";
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 const localePath = useLocalePath();
-const { t } = useI18n();
+const { locale, t } = useI18n();
 
 const category = String(route.params.category || "").trim();
 const article = String(route.params.article || "").trim();
 
 const contentPath = `/resources/${category}/${article}`;
+const canonicalCategory = resourceCategorySlug(category);
+const canonicalContentPath = `/resources/${canonicalCategory}/${article}`;
 const {
   isRead,
   setRead,
@@ -102,7 +112,11 @@ const {
   syncError,
 } = useReadingProgress("article");
 
-const articleIsRead = computed(() => isRead(contentPath));
+const articleProgressKey = computed(() =>
+  String(doc.value?.canonicalPath || doc.value?.path || contentPath)
+);
+
+const articleIsRead = computed(() => isRead(articleProgressKey.value));
 
 const loginLink = computed(() => ({
   path: localePath("/login"),
@@ -115,17 +129,18 @@ function goBack() {
     return;
   }
 
-  navigateTo(localePath(`/resources/${category}`));
+  const categoryPath = localizedResourceCategorySlug(canonicalCategory, locale.value);
+  navigateTo(localePath(`/resources/${categoryPath || category}`));
 }
 
 function toggleRead() {
-  setRead(contentPath, !articleIsRead.value);
+  setRead(articleProgressKey.value, !articleIsRead.value);
 }
 
 const { data: doc } = await useAsyncData(
-  () => `resources-doc-${contentPath}`,
+  () => `resources-doc-${locale.value}-${contentPath}`,
   async () => {
-    const resource = await queryCollection("resources").path(contentPath).first();
+    const resource = await findLocalizedResource();
     return restoreNumericCitations(resource);
   }
 );
@@ -134,9 +149,50 @@ if (!doc.value) {
   throw createError({ statusCode: 404, statusMessage: "Not found" });
 }
 
+if (doc.value.path && doc.value.path !== contentPath) {
+  await navigateTo(localePath(doc.value.path), { redirectCode: 301 });
+}
+
 const articleSubtitle = computed(() =>
   String(doc.value?.subtitle || doc.value?.excerpt || "").trim()
 );
+
+async function findLocalizedResource() {
+  const currentLocale = String(locale.value || "ca");
+  const exact = await queryCollection("resources").path(contentPath).first();
+  const canonical =
+    exact ||
+    (canonicalContentPath !== contentPath
+      ? await queryCollection("resources").path(canonicalContentPath).first()
+      : null);
+  const idFromRoute = extractResourceId(article);
+  const resourceId = String(canonical?.id || idFromRoute || "").trim();
+
+  if (resourceId && currentLocale !== "ca") {
+    const localized = await queryCollection("resources")
+      .where("locale", "=", currentLocale)
+      .where("id", "=", resourceId)
+      .first();
+
+    if (localized) return localized;
+  }
+
+  if (exact) return exact;
+  if (canonical) return canonical;
+
+  if (resourceId) {
+    return await queryCollection("resources")
+      .where("id", "=", resourceId)
+      .first();
+  }
+
+  return null;
+}
+
+function extractResourceId(value) {
+  const match = String(value || "").match(/^[a-z]{2}-\d+/i);
+  return match ? match[0].toUpperCase() : "";
+}
 
 function restoreNumericCitations(resource) {
   if (!resource?.body?.value) return resource;
@@ -192,7 +248,10 @@ const roadmapNodes = computed(() =>
 );
 
 const currentRoadmapNode = computed(() =>
-  roadmapNodes.value.find((node) => String(node.path || "") === contentPath)
+  roadmapNodes.value.find((node) => {
+    if (doc.value?.id && String(node.id) === String(doc.value.id)) return true;
+    return String(node.path || "") === articleProgressKey.value;
+  })
 );
 
 const recommendedArticles = computed(() => {
@@ -220,7 +279,11 @@ const recommendedArticles = computed(() => {
 });
 
 function resourceNodePath(node) {
-  return localePath(node.path || "/resources/roadmap");
+  return localePath(localizedResourceDocumentPath(node, locale.value));
+}
+
+function roadmapNodeTitle(node) {
+  return localizedResourceTitle(node, locale.value);
 }
 
 function roadmapCategoryLabel(category) {

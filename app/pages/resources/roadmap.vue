@@ -142,7 +142,7 @@
         <section v-if="nextNode" class="next-panel">
           <div>
             <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.nextKicker") }}</p>
-            <h2>{{ nextNode.title }}</h2>
+            <h2>{{ nodeTitle(nextNode) }}</h2>
             <p>{{ nodeSummary(nextNode) }}</p>
             <div class="lesson-meta">
               <span>{{ nextNode.id }}</span>
@@ -197,7 +197,7 @@
               <span class="lesson-index">{{ String(index + 1).padStart(2, "0") }}</span>
               <div class="lesson-copy">
                 <p>{{ node.id }} · {{ categoryLabel(node.category) }}</p>
-                <h3>{{ node.title }}</h3>
+                <h3>{{ nodeTitle(node) }}</h3>
                 <span>{{ nodeSummary(node) }}</span>
                 <div class="lesson-tags">
                   <small>{{ node.module }}</small>
@@ -242,13 +242,18 @@ import {
   resourceCategoryLabel,
   resourceCategorySlug,
 } from "~/utils/resourceCategories";
+import {
+  localizedResourceDocumentPath,
+  localizedResourceSummary,
+  localizedResourceTitle,
+} from "~/utils/resourceLocales";
 import roadmap from "../../../data/roadmap.json";
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 const localePath = useLocalePath();
-const { t } = useI18n();
+const { locale, t } = useI18n();
 
 const {
   isSyncing,
@@ -411,11 +416,15 @@ function categoryLabel(category) {
 }
 
 function nodeSummary(node) {
-  return String(node.objective || node.module || node.resourceType || "").trim();
+  return localizedResourceSummary(node, locale.value);
+}
+
+function nodeTitle(node) {
+  return localizedResourceTitle(node, locale.value);
 }
 
 function resourcePath(node) {
-  return localePath(node.path || "/resources");
+  return localePath(localizedResourceDocumentPath(node, locale.value));
 }
 
 function nodeKey(node) {

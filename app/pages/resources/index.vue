@@ -72,7 +72,7 @@
           :key="c.slug"
           class="card"
           :style="{ '--category-color': c.color }"
-          :to="localePath(`/resources/${c.slug}`)"
+          :to="localePath(`/resources/${c.urlSlug}`)"
         >
           <span class="card-index">{{ String(index + 1).padStart(2, "0") }}</span>
           <h3>{{ c.label }}</h3>
@@ -125,10 +125,14 @@
 <script setup>
 import { computed, onMounted } from "vue";
 import { useI18n, useLocalePath } from "#i18n";
-import { resourceCategoryLabel } from "~/utils/resourceCategories";
+import {
+  localizedResourceCategorySlug,
+  resourceCategoryLabel,
+  resourceCategorySlug,
+} from "~/utils/resourceCategories";
 import roadmap from "../../../data/roadmap.json";
 
-const { t } = useI18n();
+const { locale, t } = useI18n();
 const localePath = useLocalePath();
 
 const collaborationContactLink = computed(() => ({
@@ -174,9 +178,9 @@ onMounted(() => {
   if (!(docs.value || []).length) refresh();
 });
 
-const totalResources = computed(() => (docs.value || []).length);
 const roadmapNodes = computed(() => roadmap.nodes || []);
 const roadmapNodeCount = computed(() => roadmapNodes.value.length);
+const totalResources = computed(() => roadmapNodeCount.value);
 const roadmapCategoryCount = computed(
   () => new Set(roadmapNodes.value.map((node) => node.category)).size
 );
@@ -191,14 +195,9 @@ const estimatedHours = computed(() => {
 const categories = computed(() => {
   const counts = new Map();
 
-  for (const d of docs.value || []) {
-    const p = String(d.path || "");
-    const parts = p.split("/").filter(Boolean);
-    const idx = parts.indexOf("resources");
-    if (idx !== -1 && parts.length > idx + 1) {
-      const slug = parts[idx + 1];
-      counts.set(slug, (counts.get(slug) || 0) + 1);
-    }
+  for (const node of roadmapNodes.value) {
+    const slug = resourceCategorySlug(node.categorySlug || node.category);
+    if (slug) counts.set(slug, (counts.get(slug) || 0) + 1);
   }
 
   return Array.from(counts.entries())
@@ -212,6 +211,7 @@ const categories = computed(() => {
     })
     .map(([slug, count]) => ({
       slug,
+      urlSlug: localizedResourceCategorySlug(slug, locale.value),
       label: resourceCategoryLabel(slug, t),
       count,
       color: categoryColors[

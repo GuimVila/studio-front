@@ -165,7 +165,7 @@
       "copyright": "© {year} Guillem Vila. Todos los derechos reservados.",
       "privacy": "Política de Privacidad",
       "cookies": "Política de Cookies",
-      "terms": "Términos y Condiciones",
+      "terms": "Aviso legal",
       "credit": "Diseño y desarrollo web por Guillem Vila."
     }
   },
@@ -922,7 +922,7 @@
     }
   },
   "cookieBanner": {
-    "text": "Utilizamos cookies para mejorar la experiencia y analizar el uso del sitio web.",
+    "text": "Utilizamos cookies técnicas y, si lo aceptas, analítica sin publicidad para entender el uso de la web.",
     "accept": "Aceptar",
     "reject": "Rechazar",
     "links": {
@@ -932,6 +932,7 @@
   },
   "privacy": {
     "title": "Política de Privacidad",
+    "updated": "Última actualización: 14 de agosto de 2026",
     "sections": {
       "controller": {
         "title": "Responsable del tratamiento",
@@ -946,11 +947,19 @@
           },
           {
             "label": "Formulario de contacto",
-            "text": "nombre y apellidos (si se indica), correo electrónico y el contenido del mensaje."
+            "text": "nombre y apellidos, correo electrónico, teléfono si lo indicas, servicio de interés y contenido del mensaje."
+          },
+          {
+            "label": "Cuenta de usuario",
+            "text": "nombre, correo electrónico, contraseña cifrada, estado de verificación del correo y token técnico de sesión."
+          },
+          {
+            "label": "Progreso de lectura",
+            "text": "artículos o recursos marcados como leídos. Si no inicias sesión, este progreso se guarda únicamente en tu dispositivo."
           },
           {
             "label": "Datos de navegación",
-            "text": "información agregada y estadística del tráfico (analítica)."
+            "text": "información estadística de uso de la web cuando aceptas la analítica. No se realiza publicidad comportamental ni perfiles comerciales."
           }
         ]
       },
@@ -968,9 +977,14 @@
             "basis": "consentimiento y/o medidas precontractuales (si procede)"
           },
           {
+            "bold": "Gestionar cuentas de usuario y progreso de lectura",
+            "text": "incluyendo registro, inicio de sesión, verificación de correo y sincronización del progreso:",
+            "basis": "ejecución de un servicio solicitado por el usuario"
+          },
+          {
             "bold": "Analizar el uso de la web",
             "text": "para mejorar contenido y rendimiento:",
-            "basis": "interés legítimo cuando la analítica es agregada y sin identificación personal"
+            "basis": "consentimiento cuando se activa la analítica"
           }
         ],
         "p1": "Puedes retirar el consentimiento en cualquier momento. La retirada del consentimiento no afecta a la licitud del tratamiento basado en el consentimiento previo."
@@ -984,7 +998,11 @@
           },
           {
             "label": "Contacto",
-            "text": "el tiempo necesario para gestionar la consulta y, posteriormente, durante un período razonable para seguimiento o hasta que se solicite la supresión."
+            "text": "el tiempo necesario para gestionar la consulta y, en su caso, durante el plazo necesario para atender seguimientos o posibles responsabilidades derivadas de la relación."
+          },
+          {
+            "label": "Cuenta y progreso",
+            "text": "mientras la cuenta permanezca activa o hasta que el usuario solicite la supresión, salvo que exista una obligación legal de conservación."
           },
           {
             "label": "Registros técnicos (logs)",
@@ -1001,16 +1019,22 @@
             "note": "(alojamiento e infraestructura de la web)."
           },
           {
-            "name": "Supabase",
-            "note": "(base de datos y servicios asociados)."
+            "name": "Hetzner / servidor backend Laravel",
+            "note": "(infraestructura del backend, base de datos y API del servicio)."
           },
-          { "name": "Resend", "note": "(envío de correos electrónicos)." },
-          { "name": "Plausible Analytics", "note": "(analítica web)." }
+          {
+            "name": "Proveedor de envío de correo electrónico",
+            "note": "(envío de formularios, confirmaciones, newsletter y notificaciones relacionadas con el servicio)."
+          },
+          {
+            "name": "Plausible Analytics",
+            "note": "(analítica web respetuosa con la privacidad, activada solo si la aceptas)."
+          }
         ]
       },
       "intl": {
         "title": "Transferencias internacionales",
-        "p1": "Algunos proveedores pueden tratar datos fuera del Espacio Económico Europeo. En estos casos, se aplican garantías adecuadas, como cláusulas contractuales tipo o mecanismos equivalentes previstos por la normativa."
+        "p1": "Cuando algún proveedor pueda tratar datos fuera del Espacio Económico Europeo, se aplicarán las garantías previstas por el RGPD, como cláusulas contractuales tipo, decisiones de adecuación u otros mecanismos legalmente válidos."
       },
       "rights": {
         "title": "Derechos de las personas usuarias",
@@ -1031,7 +1055,7 @@
       },
       "changes": {
         "title": "Cambios en la política de privacidad",
-        "p1": "Esta política puede actualizarse periódicamente. Se recomienda revisarla regularmente para estar informado de posibles cambios."
+        "p1": "Esta política puede actualizarse para reflejar cambios legales, técnicos u organizativos. La versión vigente es la publicada en esta página."
       }
     },
     "seo": {
@@ -1041,63 +1065,78 @@
   },
   "cookies": {
     "title": "Política de Cookies",
-    "intro": "Esta página explica qué son las cookies, cuáles se utilizan en este sitio web y cómo puedes gestionarlas.",
+    "updated": "Última actualización: 14 de agosto de 2026",
+    "intro": "Esta página explica qué cookies y tecnologías similares utiliza este sitio web y cómo puedes aceptar, rechazar o cambiar tu decisión.",
     "whatTitle": "¿Qué son las cookies?",
-    "whatText": "Las cookies son pequeños archivos de texto que se almacenan en el dispositivo cuando visitas un sitio web. Sirven para garantizar el correcto funcionamiento del sitio, recordar preferencias u obtener información estadística.",
-    "usedTitle": "Cookies utilizadas en este sitio web",
-    "essentialTitle": "Cookies técnicas o esenciales",
-    "essentialText": "Este sitio web puede utilizar cookies estrictamente necesarias para el funcionamiento técnico y la seguridad (por ejemplo, cookies del navegador o del servidor). Estas cookies no se utilizan con fines publicitarios ni para identificar al usuario y, en general, no requieren consentimiento.",
+    "whatText": "Las cookies son pequeños archivos que se guardan en el navegador. También pueden utilizarse tecnologías similares, como localStorage, para recordar preferencias o conservar información técnica del servicio.",
+    "usedTitle": "Cookies y tecnologías utilizadas",
+    "essentialTitle": "Cookies técnicas y preferencias",
+    "essentialText": "La web puede utilizar cookies o almacenamiento local necesarios para recordar el idioma, el tema visual, la decisión sobre cookies, la sesión de usuario y el progreso de lectura. Estas tecnologías son propias, no tienen finalidad publicitaria y son necesarias para prestar el servicio o recordar preferencias solicitadas.",
     "analyticsTitle": "Analítica",
-    "analyticsText": "Utilizamos Plausible Analytics para entender de forma agregada y anónima cómo se utiliza la web (páginas visitadas, procedencia, dispositivo, etc.). Plausible está diseñado para funcionar sin cookies y sin identificación personal de los usuarios.",
+    "analyticsText": "Si aceptas la analítica, se carga Plausible Analytics para entender de forma agregada cómo se utiliza la web. No se realiza publicidad comportamental, no se crean perfiles comerciales y Plausible está diseñado para funcionar sin cookies de identificación personal.",
     "manageTitle": "Cómo gestionar o bloquear cookies y analítica",
-    "manageText1": "Puedes configurar tu navegador para bloquear o eliminar cookies. Ten en cuenta que bloquear cookies técnicas puede afectar al correcto funcionamiento del sitio web.",
-    "manageText2": "Si deseas evitar la analítica, puedes usar bloqueadores de contenido (adblockers) o desactivar JavaScript en tu navegador. Esto puede afectar a ciertas funcionalidades del sitio.",
+    "manageText1": "Puedes aceptar o rechazar la analítica desde el banner inicial o cambiar tu decisión en esta misma página.",
+    "manageText2": "También puedes bloquear o eliminar cookies desde la configuración del navegador. Si bloqueas cookies técnicas o almacenamiento local, algunas funcionalidades como el inicio de sesión, el idioma, el tema o el progreso de lectura pueden dejar de funcionar correctamente.",
+    "preferences": {
+      "currentLabel": "Estado actual:",
+      "accepted": "analítica aceptada.",
+      "rejected": "analítica rechazada.",
+      "unset": "todavía no has elegido ninguna opción.",
+      "accept": "Aceptar analítica",
+      "reject": "Rechazar analítica",
+      "reset": "Reabrir decisión"
+    },
     "changesTitle": "Cambios en la política de cookies",
-    "changesText": "Esta política puede actualizarse periódicamente. Se recomienda revisarla regularmente para estar informado de posibles cambios.",
+    "changesText": "Esta política puede actualizarse si cambian las cookies, herramientas de analítica o tecnologías utilizadas.",
     "seo": {
       "title": "Política de Cookies | Guillem Vila · Artista, productor musical e ingeniero de sonido",
       "description": "Política de cookies de Guillem Vila: información sobre cookies técnicas y analítica con Plausible, y cómo gestionarlas en el navegador."
     }
   },
   "terms": {
-    "title": "Términos y Condiciones",
-    "intro": "Estos términos y condiciones regulan el uso de este sitio web. Al acceder y navegar por él, el usuario acepta estas condiciones.",
+    "title": "Aviso legal y condiciones de uso",
+    "updated": "Última actualización: 14 de agosto de 2026",
+    "intro": "Este aviso legal y estas condiciones regulan el acceso y uso del sitio web guillemvila.com.",
     "sections": {
+      "identity": {
+        "title": "1. Titular del sitio web",
+        "text": "El titular de este sitio web es Guillem Vila. Puedes contactar a través del correo indicado en el apartado de contacto. Los datos fiscales o identificativos completos se facilitarán cuando sean necesarios para formalizar una contratación o cumplir una obligación legal."
+      },
       "use": {
-        "title": "1. Uso del sitio web",
+        "title": "2. Uso del sitio web",
         "items": [
-          "El sitio web tiene una finalidad informativa y profesional.",
-          "El usuario se compromete a utilizar el sitio de forma lícita, responsable y sin causar daños a terceros ni al funcionamiento del servicio."
+          "El sitio web tiene una finalidad informativa, profesional y educativa, y presenta servicios de producción musical, grabación, edición, mezcla, recursos y contenidos relacionados con música y sonido.",
+          "El usuario se compromete a utilizar el sitio de forma lícita, responsable y sin causar daños a terceros, al titular de la web o al funcionamiento del servicio."
         ]
       },
       "ip": {
-        "title": "2. Propiedad intelectual",
-        "text": "Los contenidos, diseños, imágenes y material audiovisual de este sitio web son titularidad de Guillem Vila o de sus colaboradores, y están protegidos por la normativa de propiedad intelectual. No se permite su reproducción, distribución o transformación sin autorización."
+        "title": "3. Propiedad intelectual",
+        "text": "Los textos, artículos, recursos, fotografías, diseños, imágenes, logotipos y material audiovisual de este sitio web son titularidad de Guillem Vila o se utilizan con autorización, y están protegidos por la normativa de propiedad intelectual. No se permite su reproducción, distribución, comunicación pública o transformación sin autorización, salvo en los casos permitidos por la ley."
       },
       "liability": {
-        "title": "3. Limitación de responsabilidad",
-        "text": "Se procura mantener la información actualizada y el servicio operativo, pero no se garantiza la disponibilidad ininterrumpida ni la ausencia de errores. No se asume responsabilidad por los daños derivados del uso del sitio web, en la medida permitida por la ley."
+        "title": "4. Responsabilidad",
+        "text": "Se procura mantener la información actualizada y el servicio operativo, pero no se garantiza la disponibilidad ininterrumpida ni la ausencia absoluta de errores. Los contenidos educativos tienen finalidad divulgativa y no sustituyen asesoramiento personalizado. El titular no responde del uso indebido de los contenidos ni de daños derivados de causas fuera de su control, en la medida permitida por la ley."
       },
       "links": {
-        "title": "4. Enlaces a terceros",
+        "title": "5. Enlaces a terceros",
         "text": "El sitio puede contener enlaces a páginas externas. No se controla ni se garantiza su contenido, exactitud o políticas, y no se asume responsabilidad alguna por estos sitios de terceros."
       },
       "changes": {
-        "title": "5. Modificaciones de los términos",
-        "text": "Estos términos pueden actualizarse en cualquier momento. El uso continuado del sitio implica la aceptación de los cambios."
+        "title": "6. Modificaciones",
+        "text": "Este aviso legal y estas condiciones pueden actualizarse para adaptarse a cambios legales, técnicos o de contenido. La versión vigente es la publicada en esta página."
       },
       "law": {
-        "title": "6. Legislación aplicable y jurisdicción",
+        "title": "7. Legislación aplicable y jurisdicción",
         "text": "Estos términos se rigen por la legislación española. En caso de conflicto, las partes se someterán a los juzgados y tribunales que resulten competentes según la normativa aplicable."
       },
       "contact": {
-        "title": "7. Contacto",
+        "title": "8. Contacto",
         "text": "Para cualquier duda sobre estos términos, puedes contactarme en"
       }
     },
     "seo": {
-      "title": "Términos y Condiciones | Guillem Vila · Artista, productor musical e ingeniero de sonido",
-      "description": "Consulta los términos y condiciones del sitio web de Guillem Vila: uso del sitio, propiedad intelectual, responsabilidad, enlaces a terceros y legislación aplicable."
+      "title": "Aviso legal y condiciones de uso | Guillem Vila · Artista, productor musical e ingeniero de sonido",
+      "description": "Consulta el aviso legal y las condiciones de uso del sitio web de Guillem Vila: titularidad, uso del sitio, propiedad intelectual, responsabilidad, enlaces a terceros y legislación aplicable."
     }
   }
 }

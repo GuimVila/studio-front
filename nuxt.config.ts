@@ -4,6 +4,53 @@ const roadmap = JSON.parse(
   readFileSync(new URL("./data/roadmap.json", import.meta.url), "utf8")
 );
 
+const localizedCategorySlugs = {
+  ca: {
+    fonaments: "fonaments",
+    "llenguatge-musical": "llenguatge-musical",
+    harmonia: "harmonia",
+    produccio: "produccio",
+    gravacio: "gravacio",
+    edicio: "edicio",
+    mescla: "mescla",
+    "disseny-de-so": "disseny-de-so",
+  },
+  es: {
+    fonaments: "fundamentos",
+    "llenguatge-musical": "lenguaje-musical",
+    harmonia: "armonia",
+    produccio: "produccion",
+    gravacio: "grabacion",
+    edicio: "edicion",
+    mescla: "mezcla",
+    "disseny-de-so": "diseno-de-sonido",
+  },
+  en: {
+    fonaments: "fundamentals",
+    "llenguatge-musical": "musical-language",
+    harmonia: "harmony",
+    produccio: "production",
+    gravacio: "recording",
+    edicio: "editing",
+    mescla: "mixing",
+    "disseny-de-so": "sound-design",
+  },
+} as const;
+
+function localizedResourceRoute(route: string, locale: keyof typeof localizedCategorySlugs) {
+  if (!route.startsWith("/resources/")) return route;
+
+  const parts = route.split("/");
+  const localizedSlug =
+    localizedCategorySlugs[locale][
+      parts[2] as keyof (typeof localizedCategorySlugs)["ca"]
+    ];
+
+  if (localizedSlug) parts[2] = localizedSlug;
+
+  return parts.join("/");
+}
+
 const resourceRoutes = Array.from(
   new Set([
     "/resources",
@@ -13,8 +60,26 @@ const resourceRoutes = Array.from(
   ])
 );
 
-const prerenderRoutes = ["", "/es", "/en"].flatMap((localePrefix) =>
-  resourceRoutes.map((route) => `${localePrefix}${route}`)
+const localizedPrerenderRoutes = [
+  { code: "ca" as const, prefix: "" },
+  { code: "es" as const, prefix: "/es" },
+  { code: "en" as const, prefix: "/en" },
+].flatMap(({ code, prefix }) =>
+  resourceRoutes.flatMap((route) => {
+    const localizedRoute = localizedResourceRoute(route, code);
+    return localizedRoute === route
+      ? [`${prefix}${route}`]
+      : [`${prefix}${localizedRoute}`, `${prefix}${route}`];
+  })
+);
+
+const translatedResourceRoutes = [
+  "/es/resources/fundamentos/ft-01-el-sonido-propagacion-frecuencia-y-representacion",
+  "/en/resources/fundamentals/ft-01-sound-propagation-frequency-representation",
+];
+
+const prerenderRoutes = Array.from(
+  new Set([...localizedPrerenderRoutes, ...translatedResourceRoutes])
 );
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
@@ -25,6 +90,9 @@ export default defineNuxtConfig({
 
   compatibilityDate: "2025-07-15",
   devtools: { enabled: true },
+  experimental: {
+    payloadExtraction: false,
+  },
   ssr: true,
   nitro: {
     preset: "vercel",

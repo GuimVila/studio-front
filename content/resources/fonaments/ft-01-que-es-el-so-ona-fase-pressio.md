@@ -198,6 +198,14 @@ Un desplaçament de fase no implica necessàriament que les ones siguin diferent
   </figcaption>
 </figure>
 
+<div class="video-card">
+  <strong>Demostració: retard temporal i fase</strong>
+  <video controls preload="metadata" poster="/images/resources/ft-01/phase_shift.webp">
+    <source src="/videos/resources/ft-01/demo_phase_delay_audio_no_text.mp4" type="video/mp4" />
+    El navegador no pot reproduir aquest vídeo.
+  </video>
+</div>
+
 La polaritat, en canvi, descriu la direcció positiva o negativa de l’oscil·lació respecte al punt d’equilibri del senyal.
 
 Invertir la polaritat significa invertir verticalment l’ona: les compressions passen a correspondre a rarefaccions i viceversa.[2][3]
@@ -215,6 +223,14 @@ Invertir la polaritat significa invertir verticalment l’ona: les compressions 
     Una inversió de polaritat no modifica el moment temporal en què es produeix l’ona, sinó la direcció de les variacions de pressió respecte al punt d’equilibri.
   </figcaption>
 </figure>
+
+<div class="video-card">
+  <strong>Demostració: inversió de polaritat</strong>
+  <video controls preload="metadata" poster="/images/resources/ft-01/polarity_inversion.webp">
+    <source src="/videos/resources/ft-01/demo_polarity_audio_no_text.mp4" type="video/mp4" />
+    El navegador no pot reproduir aquest vídeo.
+  </video>
+</div>
 
 En àudio és habitual parlar informalment d’“invertir la fase”. En molts casos, però, el que realment s’està invertint és la polaritat del senyal.[2][3]
 
@@ -429,18 +445,6 @@ Una representació temporal pot revelar transitoris, periodicitat o problemes d�
 Una forma d’ona, una EQ, un analitzador d’espectre o un espectrograma no són el so en si: són finestres diferents sobre el mateix fenomen.
 
 Comprendre aquestes relacions és fonamental no només per treballar amb més precisió tècnica, sinó també per desenvolupar una intuïció auditiva més profunda sobre com interactua el so dins d’un espai, una gravació o una mescla.[2][3]
-
-## Vídeo de referència
-
-<div class="video-card">
-  <strong>MIT OpenCourseWare: Sound Waves</strong>
-  <p>Un vídeo útil per veure el concepte de so com a ona mecànica. No cal mirar-lo com una classe sencera d'acústica; pot servir simplement per reforçar la intuïció física.</p>
-  <video controls preload="metadata" poster="/images/resources/ft-01/ona-pressio.svg">
-    <source src="https://archive.org/download/MIT8.03SCF16/MIT8_03SCF16_lec11_300k.mp4" type="video/mp4" />
-    El navegador no pot reproduir aquest vídeo. Pots obrir-lo des de l'enllaç de sota.
-  </video>
-  <p><a href="https://ocw.mit.edu/courses/8-03sc-physics-iii-vibrations-and-waves-fall-2016/resources/lecture-11-video/" target="_blank" rel="noopener">Obrir el vídeo a MIT OpenCourseWare</a></p>
-</div>
 
 ## Referències
 

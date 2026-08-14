@@ -165,7 +165,7 @@
       "copyright": "© {year} Guillem Vila. Tots els drets reservats.",
       "privacy": "Política de Privacitat",
       "cookies": "Política de Cookies",
-      "terms": "Termes i Condicions",
+      "terms": "Avís legal",
       "credit": "Disseny i desenvolupament web per Guillem Vila."
     }
   },
@@ -922,7 +922,7 @@
     }
   },
   "cookieBanner": {
-    "text": "Utilitzem cookies per millorar l’experiència i analitzar l’ús del lloc web.",
+    "text": "Utilitzem cookies tècniques i, si ho acceptes, analítica sense publicitat per entendre l’ús del web.",
     "accept": "Acceptar",
     "reject": "Rebutjar",
     "links": {
@@ -932,10 +932,11 @@
   },
   "privacy": {
     "title": "Política de Privacitat",
+    "updated": "Última actualització: 14 d’agost de 2026",
     "sections": {
       "controller": {
         "title": "Responsable del tractament",
-        "p1": "El responsable del tractament de les dades personals és Guillem Vila. Pots contactar a través del correu electrònic:"
+        "p1": "El responsable del tractament de les dades personals és Guillem Vila. Pots contactar-hi a través del correu electrònic:"
       },
       "data": {
         "title": "Quines dades tractem",
@@ -946,11 +947,19 @@
           },
           {
             "label": "Formulari de contacte",
-            "text": "nom i cognoms (si s’indica), correu electrònic i el contingut del missatge."
+            "text": "nom i cognoms, correu electrònic, telèfon si l’indiques, servei d’interès i contingut del missatge."
+          },
+          {
+            "label": "Compte d’usuari",
+            "text": "nom, correu electrònic, contrasenya xifrada, estat de verificació del correu i token tècnic de sessió."
+          },
+          {
+            "label": "Progrés de lectura",
+            "text": "articles o recursos marcats com a llegits. Si no inicies sessió, aquest progrés es desa només al teu dispositiu."
           },
           {
             "label": "Dades de navegació",
-            "text": "informació agregada i estadística del trànsit (analítica)."
+            "text": "informació estadística d’ús del web quan acceptes l’analítica. No es fa publicitat comportamental ni perfils comercials."
           }
         ]
       },
@@ -968,9 +977,14 @@
             "basis": "consentiment i/o mesures precontractuals (si escau)"
           },
           {
+            "bold": "Gestionar comptes d’usuari i progrés de lectura",
+            "text": "incloent registre, inici de sessió, verificació de correu i sincronització del progrés:",
+            "basis": "execució d’un servei sol·licitat per l’usuari"
+          },
+          {
             "bold": "Analitzar l’ús del web",
             "text": "per millorar contingut i rendiment:",
-            "basis": "interès legítim quan l’analítica és agregada i sense identificació personal"
+            "basis": "consentiment quan s’activa l’analítica"
           }
         ],
         "p1": "Pots retirar el consentiment en qualsevol moment. La retirada del consentiment no afecta la licitud del tractament basat en el consentiment previ."
@@ -984,7 +998,11 @@
           },
           {
             "label": "Contacte",
-            "text": "el temps necessari per gestionar la consulta i, posteriorment, durant un període raonable per a seguiment o fins que se’n sol·liciti la supressió."
+            "text": "el temps necessari per gestionar la consulta i, si escau, durant el termini necessari per atendre seguiments o possibles responsabilitats derivades de la relació."
+          },
+          {
+            "label": "Compte i progrés",
+            "text": "mentre el compte romangui actiu o fins que l’usuari sol·liciti la supressió, llevat que hi hagi una obligació legal de conservació."
           },
           {
             "label": "Registres tècnics (logs)",
@@ -1001,16 +1019,22 @@
             "note": "(allotjament i infraestructura del web)."
           },
           {
-            "name": "Supabase",
-            "note": "(base de dades i serveis associats)."
+            "name": "Hetzner / servidor backend Laravel",
+            "note": "(infraestructura del backend, base de dades i API del servei)."
           },
-          { "name": "Resend", "note": "(enviament de correus electrònics)." },
-          { "name": "Plausible Analytics", "note": "(analítica web)." }
+          {
+            "name": "Proveïdor d’enviament de correu electrònic",
+            "note": "(enviament de formularis, confirmacions, newsletter i notificacions relacionades amb el servei)."
+          },
+          {
+            "name": "Plausible Analytics",
+            "note": "(analítica web respectuosa amb la privacitat, activada només si l’acceptes)."
+          }
         ]
       },
       "intl": {
         "title": "Transferències internacionals",
-        "p1": "Alguns proveïdors poden tractar dades fora de l’Espai Econòmic Europeu. En aquests casos, s’apliquen garanties adequades, com ara clàusules contractuals tipus o mecanismes equivalents previstos per la normativa."
+        "p1": "Quan algun proveïdor pugui tractar dades fora de l’Espai Econòmic Europeu, s’aplicaran les garanties previstes pel RGPD, com ara clàusules contractuals tipus, decisions d’adequació o altres mecanismes legalment vàlids."
       },
       "rights": {
         "title": "Drets de les persones usuàries",
@@ -1031,7 +1055,7 @@
       },
       "changes": {
         "title": "Canvis en la política de privacitat",
-        "p1": "Aquesta política pot actualitzar-se periòdicament. Es recomana revisar-la regularment per estar informat de possibles canvis."
+        "p1": "Aquesta política pot actualitzar-se per reflectir canvis legals, tècnics o organitzatius. La versió vigent és la publicada en aquesta pàgina."
       }
     },
     "seo": {
@@ -1041,63 +1065,78 @@
   },
   "cookies": {
     "title": "Política de Cookies",
-    "intro": "Aquesta pàgina explica què són les cookies, quines s’utilitzen en aquest lloc web i com pots gestionar-les.",
+    "updated": "Última actualització: 14 d’agost de 2026",
+    "intro": "Aquesta pàgina explica quines cookies i tecnologies similars utilitza aquest lloc web i com pots acceptar, rebutjar o canviar la teva decisió.",
     "whatTitle": "Què són les cookies?",
-    "whatText": "Les cookies són petits fitxers de text que s’emmagatzemen al dispositiu quan visites una pàgina web. Poden servir per garantir el bon funcionament del lloc, recordar preferències o obtenir informació estadística.",
-    "usedTitle": "Cookies utilitzades en aquest lloc web",
-    "essentialTitle": "Cookies tècniques o essencials",
-    "essentialText": "Aquest lloc web pot utilitzar cookies estrictament necessàries per al funcionament tècnic i la seguretat (per exemple, cookies pròpies del navegador o del servidor). Aquestes cookies no s’utilitzen per fer publicitat ni per identificar l’usuari i, en general, no requereixen consentiment.",
+    "whatText": "Les cookies són petits fitxers que es desen al navegador. També es poden utilitzar tecnologies similars, com localStorage, per recordar preferències o conservar informació tècnica del servei.",
+    "usedTitle": "Cookies i tecnologies utilitzades",
+    "essentialTitle": "Cookies tècniques i preferències",
+    "essentialText": "El web pot utilitzar cookies o emmagatzematge local necessaris per recordar l’idioma, el tema visual, la decisió sobre cookies, la sessió d’usuari i el progrés de lectura. Aquestes tecnologies són pròpies, no tenen finalitat publicitària i són necessàries per prestar el servei o recordar preferències sol·licitades.",
     "analyticsTitle": "Analítica",
-    "analyticsText": "Utilitzem Plausible Analytics per entendre de manera agregada i anònima com es fa servir el web (pàgines visitades, referents, dispositiu, etc.). Plausible està dissenyat per funcionar sense cookies i sense identificació personal dels usuaris.",
+    "analyticsText": "Si acceptes l’analítica, es carrega Plausible Analytics per entendre de manera agregada com s’utilitza el web. No es fa publicitat comportamental, no es creen perfils comercials i Plausible està dissenyat per funcionar sense cookies d’identificació personal.",
     "manageTitle": "Com gestionar o bloquejar cookies i analítica",
-    "manageText1": "Pots configurar el teu navegador per bloquejar o eliminar cookies. Tingues en compte que bloquejar cookies tècniques pot afectar el funcionament del lloc web.",
-    "manageText2": "Si vols evitar l’analítica, pots utilitzar bloquejadors de contingut (adblockers) o desactivar JavaScript al navegador. Això pot afectar certes funcionalitats del web.",
+    "manageText1": "Pots acceptar o rebutjar l’analítica des del bàner inicial o canviar la decisió en aquesta mateixa pàgina.",
+    "manageText2": "També pots bloquejar o eliminar cookies des de la configuració del navegador. Si bloqueges cookies tècniques o emmagatzematge local, algunes funcionalitats com l’inici de sessió, l’idioma, el tema o el progrés de lectura poden deixar de funcionar correctament.",
+    "preferences": {
+      "currentLabel": "Estat actual:",
+      "accepted": "analítica acceptada.",
+      "rejected": "analítica rebutjada.",
+      "unset": "encara no has triat cap opció.",
+      "accept": "Acceptar analítica",
+      "reject": "Rebutjar analítica",
+      "reset": "Reobrir decisió"
+    },
     "changesTitle": "Canvis en la política de cookies",
-    "changesText": "Aquesta política pot actualitzar-se periòdicament. Es recomana revisar-la regularment per estar informat de possibles canvis.",
+    "changesText": "Aquesta política pot actualitzar-se si canvien les cookies, eines d’analítica o tecnologies utilitzades.",
     "seo": {
       "title": "Política de Cookies | Guillem Vila · Artista, productor musical i enginyer de so",
       "description": "Política de cookies de Guillem Vila: informació sobre cookies tècniques i analítica amb Plausible, i com gestionar-les al navegador."
     }
   },
   "terms": {
-    "title": "Termes i Condicions",
-    "intro": "Aquests termes i condicions regulen l’ús d’aquest lloc web. En accedir-hi i navegar-hi, l’usuari accepta aquestes condicions.",
+    "title": "Avís legal i condicions d’ús",
+    "updated": "Última actualització: 14 d’agost de 2026",
+    "intro": "Aquest avís legal i aquestes condicions regulen l’accés i l’ús del lloc web guillemvila.com.",
     "sections": {
+      "identity": {
+        "title": "1. Titular del lloc web",
+        "text": "El titular d’aquest lloc web és Guillem Vila. Pots contactar-hi a través del correu indicat a l’apartat de contacte. Les dades fiscals o identificatives completes es facilitaran quan siguin necessàries per formalitzar una contractació o complir una obligació legal."
+      },
       "use": {
-        "title": "1. Ús del lloc web",
+        "title": "2. Ús del lloc web",
         "items": [
-          "El lloc web té finalitat informativa i professional.",
-          "L’usuari es compromet a utilitzar el lloc de manera lícita, responsable i sense causar danys a tercers ni al funcionament del servei."
+          "El lloc web té finalitat informativa, professional i educativa, i presenta serveis de producció musical, gravació, edició, mescla, recursos i continguts relacionats amb música i so.",
+          "L’usuari es compromet a utilitzar el lloc de manera lícita, responsable i sense causar danys a tercers, al titular del web o al funcionament del servei."
         ]
       },
       "ip": {
-        "title": "2. Propietat intel·lectual",
-        "text": "Els continguts, dissenys, imatges i material audiovisual d’aquest lloc web són titularitat de Guillem Vila o dels seus col·laboradors, i estan protegits per la normativa de propietat intel·lectual. No es permet la reproducció, distribució o transformació sense autorització."
+        "title": "3. Propietat intel·lectual",
+        "text": "Els textos, articles, recursos, fotografies, dissenys, imatges, logotips i material audiovisual d’aquest lloc web són titularitat de Guillem Vila o s’utilitzen amb autorització, i estan protegits per la normativa de propietat intel·lectual. No es permet la reproducció, distribució, comunicació pública o transformació sense autorització, excepte en els casos permesos per la llei."
       },
       "liability": {
-        "title": "3. Limitació de responsabilitat",
-        "text": "Es procura mantenir la informació actualitzada i el servei operatiu, però no es garanteix la disponibilitat ininterrompuda ni l’absència d’errors. No s’assumeix responsabilitat per danys derivats de l’ús del lloc web, en la mesura permesa per la llei."
+        "title": "4. Responsabilitat",
+        "text": "Es procura mantenir la informació actualitzada i el servei operatiu, però no es garanteix la disponibilitat ininterrompuda ni l’absència absoluta d’errors. Els continguts educatius tenen finalitat divulgativa i no substitueixen assessorament personalitzat. El titular no respon de l’ús indegut dels continguts ni dels danys derivats de causes fora del seu control, en la mesura permesa per la llei."
       },
       "links": {
-        "title": "4. Enllaços a tercers",
+        "title": "5. Enllaços a tercers",
         "text": "El lloc pot contenir enllaços a pàgines externes. No es controla ni es garanteix el seu contingut, exactitud o polítiques, i no s’assumeix cap responsabilitat per aquests webs de tercers."
       },
       "changes": {
-        "title": "5. Modificacions dels termes",
-        "text": "Es poden actualitzar aquests termes en qualsevol moment. L’ús continuat del lloc implica acceptació dels canvis."
+        "title": "6. Modificacions",
+        "text": "Aquest avís legal i aquestes condicions poden actualitzar-se per adaptar-se a canvis legals, tècnics o de contingut. La versió vigent és la publicada en aquesta pàgina."
       },
       "law": {
-        "title": "6. Legislació aplicable i jurisdicció",
+        "title": "7. Legislació aplicable i jurisdicció",
         "text": "Aquests termes es regeixen per la legislació espanyola. En cas de disputa, les parts se sotmetran als jutjats i tribunals que resultin competents segons la normativa aplicable."
       },
       "contact": {
-        "title": "7. Contacte",
+        "title": "8. Contacte",
         "text": "Per qualsevol dubte sobre aquests termes, pots contactar-me a"
       }
     },
     "seo": {
-      "title": "Termes i Condicions | Guillem Vila · Artista, productor musical i enginyer de so",
-      "description": "Consulta els termes i condicions del lloc web de Guillem Vila: ús del lloc, propietat intel·lectual, responsabilitat, enllaços a tercers i legislació aplicable."
+      "title": "Avís legal i condicions d’ús | Guillem Vila · Artista, productor musical i enginyer de so",
+      "description": "Consulta l’avís legal i les condicions d’ús del lloc web de Guillem Vila: titularitat, ús del lloc, propietat intel·lectual, responsabilitat, enllaços a tercers i legislació aplicable."
     }
   }
 }

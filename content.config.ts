@@ -7,8 +7,11 @@ export default defineContentConfig({
       source: "resources/**/*.md",
       schema: z.object({
         id: z.string().optional(),
+        locale: z.string().optional(),
+        canonicalPath: z.string().optional(),
         category: z.string().optional(),
         categorySlug: z.string().optional(),
+        canonicalCategorySlug: z.string().optional(),
         module: z.string().optional(),
         level: z.number().optional(),
         seq: z.number().optional(),

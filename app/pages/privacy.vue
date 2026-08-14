@@ -3,6 +3,7 @@
     <section class="section">
       <div class="container">
         <h1 class="section-title heading-accent">{{ t("privacy.title") }}</h1>
+        <p class="updated">{{ t("privacy.updated") }}</p>
 
         <!-- Controller -->
         <h2>{{ t("privacy.sections.controller.title") }}</h2>
@@ -122,7 +123,13 @@ useHead(() => ({
 
 <style scoped>
 h1 {
+  margin-bottom: 0.75rem;
+}
+
+.updated {
   margin-bottom: 3rem;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
 }
 
 h2 {

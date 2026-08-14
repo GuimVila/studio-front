@@ -3,7 +3,11 @@
     <section class="section">
       <div class="container">
         <h1 class="section-title heading-accent">{{ t("terms.title") }}</h1>
+        <p class="updated">{{ t("terms.updated") }}</p>
         <p>{{ t("terms.intro") }}</p>
+
+        <h2>{{ t("terms.sections.identity.title") }}</h2>
+        <p>{{ t("terms.sections.identity.text") }}</p>
 
         <h2>{{ t("terms.sections.use.title") }}</h2>
         <ul>
@@ -50,6 +54,12 @@ useHead(() => ({
 h2 {
   margin-top: 2rem;
   margin-bottom: 1rem;
+}
+
+.updated {
+  margin-bottom: 2rem;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
 }
 
 p,

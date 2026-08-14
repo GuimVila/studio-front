@@ -17,6 +17,8 @@
 </template>
 
 <script setup>
+import { localizedSwitchRoutePath } from "~/utils/localizedRoutes";
+
 const route = useRoute();
 const { locale, setLocale } = useI18n();
 const switchLocalePath = useSwitchLocalePath();
@@ -41,7 +43,7 @@ async function onChange(e) {
   });
   localeCookie.value = value;
 
-  const path = switchLocalePath(value);
+  const path = localizedSwitchRoutePath(route.fullPath, value) || switchLocalePath(value);
   if (path) {
     await navigateTo(path);
     return;

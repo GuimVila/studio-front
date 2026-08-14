@@ -129,6 +129,7 @@
 <script setup>
 import ToggleSwitch from "~/components/ToggleSwitch.vue";
 import LanguageSelector from "~/components/LanguageSelector.vue";
+import { localizedSwitchRoutePath } from "~/utils/localizedRoutes";
 
 const menuOpen = ref(false);
 const userStore = useUserStore();
@@ -182,7 +183,7 @@ async function changeLocale(code) {
   });
   localeCookie.value = code;
 
-  const path = switchLocalePath(code);
+  const path = localizedSwitchRoutePath(route.fullPath, code) || switchLocalePath(code);
   if (path) {
     await navigateTo(path);
   } else {

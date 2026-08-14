@@ -77,12 +77,16 @@
 
 <script setup>
 import { computed, onMounted } from "vue";
-import { resourceCategoryLabel } from "~/utils/resourceCategories";
+import {
+  localizedResourceCategorySlug,
+  resourceCategoryLabel,
+  resourceCategorySlug,
+} from "~/utils/resourceCategories";
 
 const route = useRoute();
 const category = computed(() => String(route.params.category || "").trim());
 const userStore = useUserStore();
-const { t } = useI18n();
+const { locale, t } = useI18n();
 const localePath = useLocalePath();
 const {
   isRead,
@@ -92,21 +96,41 @@ const {
   syncError,
 } = useReadingProgress("article");
 
-const categoryLabelText = computed(() => resourceCategoryLabel(category.value, t));
+const canonicalCategory = computed(() => resourceCategorySlug(category.value));
+const localizedCategory = computed(() =>
+  localizedResourceCategorySlug(canonicalCategory.value, locale.value)
+);
+const categoryLabelText = computed(() =>
+  resourceCategoryLabel(canonicalCategory.value, t)
+);
+
+if (localizedCategory.value && category.value !== localizedCategory.value) {
+  await navigateTo(localePath(`/resources/${localizedCategory.value}`), {
+    redirectCode: 301,
+  });
+}
 
 const {
   data: articles,
   pending,
   refresh,
 } = await useAsyncData(
-  () => `resources-cat-${category.value}`,
+  () => `resources-cat-${locale.value}-${category.value}`,
   async () => {
     const prefix = `/resources/${category.value}/`;
-
-    const rows = await queryCollection("resources")
-      .where("path", "LIKE", `${prefix}%`)
+    const currentLocale = String(locale.value || "ca");
+    const rowsForLocale = await queryCollection("resources")
+      .where("locale", "=", currentLocale)
+      .where("canonicalCategorySlug", "=", canonicalCategory.value)
       .select("title", "path", "seq")
       .all();
+
+    const rows = rowsForLocale.length
+      ? rowsForLocale
+      : await queryCollection("resources")
+          .where("path", "LIKE", `${prefix}%`)
+          .select("title", "path", "seq")
+          .all();
 
     return (rows || []).sort(
       (a, b) => (Number(a.seq) || 999999) - (Number(b.seq) || 999999)

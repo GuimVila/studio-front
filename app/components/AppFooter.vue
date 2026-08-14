@@ -170,6 +170,7 @@ import {
 const { t } = useI18n();
 const { email, honeypot, isSubmitting, message, success, subscribe } =
   useNewsletter();
+const year = new Date().getFullYear();
 
 // Socials i serveis
 const socialLinks = [

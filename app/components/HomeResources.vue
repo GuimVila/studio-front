@@ -55,8 +55,10 @@
 
 <script setup>
 import roadmap from "../../data/roadmap.json";
+import { localizedResourcePath } from "~/utils/resourceCategories";
+import { localizedResourceDocumentPath } from "~/utils/resourceLocales";
 
-const { t } = useI18n();
+const { locale, t } = useI18n();
 
 const roadmapNodes = computed(() => roadmap.nodes || []);
 const nodeCount = computed(() => roadmapNodes.value.length);
@@ -77,21 +79,33 @@ const items = computed(() => [
     label: t("homeResources.items.start.label"),
     title: t("homeResources.items.start.title"),
     description: t("homeResources.items.start.description"),
-    to: "/resources/fonaments/ft-01-que-es-el-so-ona-fase-pressio",
+    to: localizedResourceDocumentPath(
+      {
+        id: "FT-01",
+        path: "/resources/fonaments/ft-01-que-es-el-so-ona-fase-pressio",
+      },
+      locale.value
+    ),
   },
   {
     key: "mix",
     label: t("homeResources.items.mix.label"),
     title: t("homeResources.items.mix.title"),
     description: t("homeResources.items.mix.description"),
-    to: "/resources/mescla/me-01-objectius-de-mescla-traduccio-i-intencio",
+    to: localizedResourcePath(
+      "/resources/mescla/me-01-objectius-de-mescla-traduccio-i-intencio",
+      locale.value
+    ),
   },
   {
     key: "sound",
     label: t("homeResources.items.sound.label"),
     title: t("homeResources.items.sound.title"),
     description: t("homeResources.items.sound.description"),
-    to: "/resources/disseny-de-so/ds-01-ones-basiques-i-espectre-sine-saw-square-noise",
+    to: localizedResourcePath(
+      "/resources/disseny-de-so/ds-01-ones-basiques-i-espectre-sine-saw-square-noise",
+      locale.value
+    ),
   },
 ]);
 </script>
