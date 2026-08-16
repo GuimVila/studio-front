@@ -32,7 +32,12 @@
         </div>
 
         <div class="progress-actions">
-          <button class="progress-button" type="button" @click="toggleRead">
+          <button
+            class="progress-button"
+            type="button"
+            :disabled="!articleHasContent"
+            @click="toggleRead"
+          >
             {{
               articleIsRead
                 ? $t("readingProgress.article.markPending")
@@ -51,18 +56,27 @@
     </section>
 
     <!-- IMPORTANT: només encapsulem el markdown -->
-    <div class="prose">
+    <div v-if="articleHasContent" class="prose">
       <ContentRenderer :value="doc" />
     </div>
 
-    <section v-if="recommendedArticles.length" class="continue-panel">
+    <section v-else class="coming-soon-panel">
+      <p class="eyebrow">{{ $t("resourcesHub.upcoming") }}</p>
+      <h2>{{ $t("resourcesHub.comingSoon.title") }}</h2>
+      <p>{{ $t("resourcesHub.comingSoon.body") }}</p>
+      <NuxtLink class="guide-link" :to="localePath('/resources')">
+        {{ $t("resourcesHub.back") }}
+      </NuxtLink>
+    </section>
+
+    <section v-if="articleHasContent && recommendedArticles.length" class="continue-panel">
       <p class="eyebrow">{{ $t("readingProgress.article.continueKicker") }}</p>
       <h2>{{ $t("readingProgress.article.continueTitle") }}</h2>
       <p>{{ $t("readingProgress.article.continueIntro") }}</p>
 
       <div class="continue-list">
         <NuxtLink
-          v-for="node in recommendedArticles"
+          v-for="node in availableRecommendedArticles"
           :key="node.id"
           class="continue-card"
           :to="resourceNodePath(node)"
@@ -71,6 +85,15 @@
           <strong>{{ roadmapNodeTitle(node) }}</strong>
           <small>{{ node.module }}</small>
         </NuxtLink>
+        <div
+          v-for="node in unavailableRecommendedArticles"
+          :key="node.id"
+          class="continue-card disabled"
+        >
+          <span>{{ node.id }} · {{ roadmapCategoryLabel(node.category) }}</span>
+          <strong>{{ roadmapNodeTitle(node) }}</strong>
+          <small>{{ $t("resourcesHub.upcoming") }}</small>
+        </div>
       </div>
 
       <NuxtLink class="guide-link" :to="localePath('/resources/roadmap')">
@@ -145,6 +168,14 @@ const { data: doc } = await useAsyncData(
   }
 );
 
+const { data: resourceDocs } = await useAsyncData(
+  "article-resource-availability",
+  async () => {
+    return await queryCollection("resources").select("path", "body").all();
+  },
+  { default: () => [] }
+);
+
 if (!doc.value) {
   throw createError({ statusCode: 404, statusMessage: "Not found" });
 }
@@ -155,6 +186,16 @@ if (doc.value.path && doc.value.path !== contentPath) {
 
 const articleSubtitle = computed(() =>
   String(doc.value?.subtitle || doc.value?.excerpt || "").trim()
+);
+
+const articleHasContent = computed(() => documentHasBody(doc.value));
+
+useHead(() =>
+  articleHasContent.value
+    ? {}
+    : {
+        meta: [{ name: "robots", content: "noindex, nofollow" }],
+      }
 );
 
 async function findLocalizedResource() {
@@ -278,8 +319,43 @@ const recommendedArticles = computed(() => {
   return Array.from(unique.values()).slice(0, 3);
 });
 
+const availableResourcePaths = computed(() => {
+  const paths = new Set();
+
+  for (const resourceDoc of resourceDocs.value || []) {
+    if (!documentHasBody(resourceDoc)) continue;
+    paths.add(normalizePath(resourceDoc.path));
+  }
+
+  return paths;
+});
+
+const availableRecommendedArticles = computed(() =>
+  recommendedArticles.value.filter((node) => hasArticle(node))
+);
+
+const unavailableRecommendedArticles = computed(() =>
+  recommendedArticles.value.filter((node) => !hasArticle(node))
+);
+
 function resourceNodePath(node) {
   return localePath(localizedResourceDocumentPath(node, locale.value));
+}
+
+function hasArticle(node) {
+  const paths = availableResourcePaths.value;
+  return (
+    paths.has(normalizePath(localizedResourceDocumentPath(node, locale.value))) ||
+    paths.has(normalizePath(node.path))
+  );
+}
+
+function normalizePath(value) {
+  return String(value || "").replace(/\/+$/g, "");
+}
+
+function documentHasBody(resourceDoc) {
+  return Array.isArray(resourceDoc?.body?.value) && resourceDoc.body.value.length > 0;
 }
 
 function roadmapNodeTitle(node) {
@@ -440,10 +516,41 @@ function roadmapCategoryLabel(category) {
   border-color: var(--accent);
 }
 
+.progress-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+  transform: none;
+}
+
 /* Wrapper del markdown */
 .prose {
   max-width: 760px;
   margin: 2.75rem auto 0;
+}
+
+.coming-soon-panel {
+  max-width: 760px;
+  margin: 2.75rem auto 0;
+  padding: 1.5rem;
+  border: 1px solid rgba(208, 138, 63, 0.32);
+  border-radius: 14px;
+  background:
+    linear-gradient(135deg, rgba(208, 138, 63, 0.12), transparent 58%),
+    var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.coming-soon-panel h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.8rem;
+  line-height: 1.15;
+}
+
+.coming-soon-panel p:not(.eyebrow) {
+  margin: 0.65rem 0 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
 }
 
 .continue-panel {
@@ -491,6 +598,16 @@ function roadmapCategoryLabel(category) {
 .continue-card:hover {
   transform: translateY(-2px);
   border-color: rgba(208, 138, 63, 0.58);
+}
+
+.continue-card.disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.continue-card.disabled:hover {
+  transform: none;
+  border-color: var(--border);
 }
 
 .continue-card span {

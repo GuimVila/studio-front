@@ -44,18 +44,29 @@
     </section>
 
     <ul class="list">
-      <li v-for="a in articles" :key="a.path" :class="{ read: isRead(a.path) }">
-        <NuxtLink class="article-link" :to="localePath(a.path)">
+      <li
+        v-for="a in articles"
+        :key="a.path"
+        :class="{ read: isRead(a.path), upcoming: !a.available }"
+      >
+        <NuxtLink v-if="a.available" class="article-link" :to="localePath(a.path)">
           <span>{{ a.title }}</span>
           <span class="state-pill" :class="{ read: isRead(a.path) }">
             {{
               isRead(a.path)
                 ? $t("readingProgress.states.read")
-                : $t("readingProgress.states.pending")
+              : $t("readingProgress.states.pending")
             }}
           </span>
         </NuxtLink>
+        <div v-else class="article-link article-link-disabled">
+          <span>{{ a.title }}</span>
+          <span class="state-pill upcoming">
+            {{ $t("resourcesHub.upcoming") }}
+          </span>
+        </div>
         <button
+          v-if="a.available"
           class="mark-button"
           type="button"
           @click="toggleArticle(a.path)"
@@ -120,21 +131,24 @@ const {
     const prefix = `/resources/${category.value}/`;
     const currentLocale = String(locale.value || "ca");
     const rowsForLocale = await queryCollection("resources")
-      .where("locale", "=", currentLocale)
-      .where("canonicalCategorySlug", "=", canonicalCategory.value)
-      .select("title", "path", "seq")
+          .where("locale", "=", currentLocale)
+          .where("canonicalCategorySlug", "=", canonicalCategory.value)
+      .select("title", "path", "seq", "body")
       .all();
 
     const rows = rowsForLocale.length
       ? rowsForLocale
       : await queryCollection("resources")
           .where("path", "LIKE", `${prefix}%`)
-          .select("title", "path", "seq")
+          .select("title", "path", "seq", "body")
           .all();
 
-    return (rows || []).sort(
-      (a, b) => (Number(a.seq) || 999999) - (Number(b.seq) || 999999)
-    );
+    return (rows || [])
+      .map((row) => ({
+        ...row,
+        available: documentHasBody(row),
+      }))
+      .sort((a, b) => (Number(a.seq) || 999999) - (Number(b.seq) || 999999));
   },
   { default: () => [] }
 );
@@ -144,7 +158,9 @@ onMounted(() => {
   if (!(articles.value || []).length) refresh();
 });
 
-const articlePaths = computed(() => (articles.value || []).map((a) => a.path));
+const articlePaths = computed(() =>
+  (articles.value || []).filter((a) => a.available).map((a) => a.path)
+);
 
 const readCount = computed(
   () => articlePaths.value.filter((path) => isRead(path)).length
@@ -152,6 +168,10 @@ const readCount = computed(
 
 function toggleArticle(path) {
   setRead(path, !isRead(path));
+}
+
+function documentHasBody(doc) {
+  return Array.isArray(doc?.body?.value) && doc.body.value.length > 0;
 }
 
 function confirmResetCategory() {
@@ -316,13 +336,18 @@ function confirmResetCategory() {
   border-color: rgba(74, 222, 128, 0.22);
 }
 
-.list li:hover {
+.list li:not(.upcoming):hover {
   transform: translateX(6px);
   border-color: var(--accent);
   box-shadow: var(--shadow-1);
 }
 
-.list a {
+.list li.upcoming {
+  opacity: 0.72;
+}
+
+.list a,
+.article-link-disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -337,6 +362,10 @@ function confirmResetCategory() {
 
 .list a:hover {
   text-decoration: none;
+}
+
+.article-link-disabled {
+  cursor: default;
 }
 
 .list a::before {
@@ -357,6 +386,12 @@ function confirmResetCategory() {
   color: #86efac;
   border-color: rgba(74, 222, 128, 0.3);
   background: rgba(74, 222, 128, 0.08);
+}
+
+.state-pill.upcoming {
+  color: var(--accent);
+  border-color: rgba(208, 138, 63, 0.3);
+  background: rgba(208, 138, 63, 0.08);
 }
 
 .empty {

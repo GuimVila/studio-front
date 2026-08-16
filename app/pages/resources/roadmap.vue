@@ -115,7 +115,7 @@
       </label>
     </section>
 
-    <section class="study-layout">
+    <section ref="studyLayoutEl" class="study-layout">
       <aside class="study-summary">
         <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.currentPath") }}</p>
         <h2>{{ $t(selectedPath.titleKey) }}</h2>
@@ -158,11 +158,23 @@
           </div>
 
           <div class="next-actions">
-            <NuxtLink class="primary-link" :to="resourcePath(nextNode)">
+            <NuxtLink
+              v-if="hasArticle(nextNode)"
+              class="primary-link"
+              :to="resourcePath(nextNode)"
+            >
               {{ $t("readingProgress.roadmap.guide.openArticle") }}
               <UIcon name="i-lucide-arrow-right" aria-hidden="true" />
             </NuxtLink>
-            <button class="ghost-button" type="button" @click="toggleNode(nextNode)">
+            <span v-else class="disabled-link">
+              {{ $t("readingProgress.roadmap.guide.comingSoon") }}
+            </span>
+            <button
+              class="ghost-button"
+              type="button"
+              :disabled="!hasArticle(nextNode)"
+              @click="toggleNode(nextNode)"
+            >
               {{
                 isNodeRead(nextNode)
                   ? $t("readingProgress.article.markPending")
@@ -212,10 +224,17 @@
               </div>
 
               <div class="lesson-actions">
-                <NuxtLink :to="resourcePath(node)">
+                <NuxtLink v-if="hasArticle(node)" :to="resourcePath(node)">
                   {{ $t("readingProgress.roadmap.guide.openArticle") }}
                 </NuxtLink>
-                <button type="button" @click="toggleNode(node)">
+                <span v-else class="lesson-upcoming">
+                  {{ $t("readingProgress.roadmap.guide.comingSoon") }}
+                </span>
+                <button
+                  type="button"
+                  :disabled="!hasArticle(node)"
+                  @click="toggleNode(node)"
+                >
                   {{
                     isNodeRead(node)
                       ? $t("readingProgress.article.markPending")
@@ -237,7 +256,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   resourceCategoryLabel,
   resourceCategorySlug,
@@ -319,6 +338,15 @@ function validPathId(value) {
 const selectedPathId = ref(validPathId(queryValue("path")));
 const search = ref(queryValue("q"));
 const searchOpen = ref(Boolean(queryValue("q")));
+const studyLayoutEl = ref(null);
+
+const { data: resourceDocs } = await useAsyncData(
+  "roadmap-resource-availability",
+  async () => {
+    return await queryCollection("resources").select("path", "body").all();
+  },
+  { default: () => [] }
+);
 
 const allNodes = computed(() =>
   [...(roadmap.nodes || [])].sort((a, b) => {
@@ -379,6 +407,17 @@ const searchResults = computed(() => {
 
 const isSearchActive = computed(() => Boolean(search.value.trim()));
 
+const availableResourcePaths = computed(() => {
+  const paths = new Set();
+
+  for (const doc of resourceDocs.value || []) {
+    if (!documentHasBody(doc)) continue;
+    paths.add(normalizePath(doc.path));
+  }
+
+  return paths;
+});
+
 const candidateNodes = computed(() => {
   if (isSearchActive.value) return searchResults.value;
   return selectedPathNodes.value;
@@ -427,6 +466,22 @@ function resourcePath(node) {
   return localePath(localizedResourceDocumentPath(node, locale.value));
 }
 
+function hasArticle(node) {
+  const paths = availableResourcePaths.value;
+  return (
+    paths.has(normalizePath(localizedResourceDocumentPath(node, locale.value))) ||
+    paths.has(normalizePath(node.path))
+  );
+}
+
+function normalizePath(value) {
+  return String(value || "").replace(/\/+$/g, "");
+}
+
+function documentHasBody(doc) {
+  return Array.isArray(doc?.body?.value) && doc.body.value.length > 0;
+}
+
 function nodeKey(node) {
   return String(node.path || `/resources/${nodeSlug(node)}/${node.slug || ""}`);
 }
@@ -448,6 +503,21 @@ function selectPath(pathId) {
   selectedPathId.value = validPathId(pathId);
   search.value = "";
   searchOpen.value = false;
+  nextTick(scrollToStudyLayout);
+}
+
+function scrollToStudyLayout() {
+  if (!import.meta.client || !studyLayoutEl.value) return;
+
+  const rect = studyLayoutEl.value.getBoundingClientRect();
+  const shouldScroll = window.innerWidth < 980 || rect.top > window.innerHeight * 0.55;
+
+  if (!shouldScroll) return;
+
+  window.scrollTo({
+    top: rect.top + window.scrollY - 88,
+    behavior: "smooth",
+  });
 }
 
 function toggleSearch() {
@@ -799,6 +869,13 @@ watch([selectedPathId, search], () => {
   color: var(--text);
 }
 
+.ghost-button:disabled,
+.lesson-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+  transform: none;
+}
+
 .study-flow {
   display: grid;
   gap: 1rem;
@@ -911,6 +988,25 @@ watch([selectedPathId, search], () => {
   display: grid;
   gap: 0.65rem;
   justify-items: stretch;
+}
+
+.disabled-link,
+.lesson-upcoming {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-weight: 850;
+}
+
+.lesson-upcoming {
+  min-height: 38px;
+  color: var(--accent);
 }
 
 .lesson-section {

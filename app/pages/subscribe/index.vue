@@ -7,7 +7,7 @@
         {{ t("subscribe.subtitle") }}
       </p>
 
-      <form class="subscribe-form" @submit.prevent="subscribe">
+      <form class="subscribe-form" @submit.prevent="handleSubscribe">
         <input
           v-model="email"
           type="email"
@@ -23,6 +23,16 @@
           autocomplete="off"
           class="hp-field"
         >
+
+        <label class="privacy-check">
+          <input v-model="privacyAccepted" type="checkbox">
+          <span>
+            {{ t("subscribe.privacyPrefix") }}
+            <LocaleLink to="/privacy">
+              {{ t("subscribe.privacyLink") }}
+            </LocaleLink>
+          </span>
+        </label>
 
         <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
           {{ isSubmitting ? t("subscribe.sending") : t("subscribe.cta") }}
@@ -43,6 +53,7 @@
 </template>
 
 <script setup>
+import { ref } from "vue";
 import { useI18n } from "#i18n";
 import { useNewsletter } from "~/composables/useNewsletter";
 
@@ -56,6 +67,18 @@ const {
   success: submitSuccess,
   subscribe,
 } = useNewsletter();
+
+const privacyAccepted = ref(false);
+
+async function handleSubscribe() {
+  if (!privacyAccepted.value) {
+    submitSuccess.value = false;
+    submitMessage.value = t("subscribe.privacyError");
+    return;
+  }
+
+  await subscribe();
+}
 </script>
 
 <style scoped>
@@ -70,6 +93,36 @@ const {
   gap: 1rem;
   margin-top: 2rem;
   flex-wrap: wrap;
+}
+
+.privacy-check {
+  width: min(560px, 100%);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  margin: 0.25rem auto 0;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.privacy-check input {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.18rem;
+  accent-color: var(--accent);
+}
+
+.privacy-check :deep(a) {
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.privacy-check :deep(a:hover) {
+  text-decoration: underline;
 }
 
 .subscribe-input {

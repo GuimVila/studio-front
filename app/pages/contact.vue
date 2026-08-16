@@ -9,7 +9,21 @@
 
       <div class="contact-container">
         <!-- FORM -->
-        <form class="contact-form" @submit.prevent="submitForm">
+        <div v-if="submitSuccess" class="success-panel" role="status" aria-live="polite">
+          <p class="success-kicker">{{ $t("contact.success.kicker") }}</p>
+          <h2>{{ $t("contact.success.title") }}</h2>
+          <p>{{ $t("contact.success.body") }}</p>
+          <div class="success-actions">
+            <LocaleLink to="/services" class="btn btn-primary">
+              {{ $t("contact.success.services") }}
+            </LocaleLink>
+            <LocaleLink to="/resources" class="btn btn-secondary">
+              {{ $t("contact.success.resources") }}
+            </LocaleLink>
+          </div>
+        </div>
+
+        <form v-else class="contact-form" @submit.prevent="handleSubmit">
           <div class="form-group">
             <label for="name">{{ $t("contact.form.nameLabel") }}</label>
             <input
@@ -90,6 +104,16 @@
             />
           </div>
 
+          <label class="privacy-check">
+            <input v-model="privacyAccepted" type="checkbox">
+            <span>
+              {{ $t("contact.form.privacyPrefix") }}
+              <LocaleLink to="/privacy">
+                {{ $t("contact.form.privacyLink") }}
+              </LocaleLink>
+            </span>
+          </label>
+
           <button
             type="submit"
             class="btn btn-primary submit-btn"
@@ -115,7 +139,7 @@
         <div class="contact-cards">
           <a href="mailto:info@guillemvila.com" class="contact-card">
             <div class="card-icon">
-              📧
+              <EmailIcon aria-hidden="true" />
               <h3>{{ $t("contact.cards.email") }}</h3>
             </div>
             <p>info@guillemvila.com</p>
@@ -123,8 +147,21 @@
 
           <a href="tel:+34682463081" class="contact-card">
             <div class="card-icon">
-              📱
+              <PhoneIcon aria-hidden="true" />
               <h3>{{ $t("contact.cards.phone") }}</h3>
+            </div>
+            <p>+34 682 463 081</p>
+          </a>
+
+          <a
+            href="https://wa.me/34682463081"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="contact-card"
+          >
+            <div class="card-icon">
+              <WhatsAppIcon aria-hidden="true" />
+              <h3>{{ $t("contact.cards.whatsapp") }}</h3>
             </div>
             <p>+34 682 463 081</p>
           </a>
@@ -135,7 +172,7 @@
             class="contact-card"
           >
             <div class="card-icon">
-              📍
+              <LocationIcon aria-hidden="true" />
               <h3>{{ $t("contact.cards.location") }}</h3>
             </div>
             <p>Riells i Viabrea, el Baix Montseny</p>
@@ -147,9 +184,15 @@
 </template>
 
 <script setup>
-import { watch } from "vue";
+import { ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useContactForm } from "~/composables/useContactForm";
+import {
+  EmailIcon,
+  LocationIcon,
+  PhoneIcon,
+  WhatsAppIcon,
+} from "~/components/icons";
 
 const route = useRoute();
 const { t } = useI18n();
@@ -163,6 +206,8 @@ const {
   honeypot,
 } = useContactForm();
 
+const privacyAccepted = ref(false);
+
 const serviceValues = new Set([
   "mescla",
   "gravacio",
@@ -175,6 +220,16 @@ const serviceValues = new Set([
 function serviceQueryValue() {
   const value = route.query.service;
   return Array.isArray(value) ? String(value[0] || "") : String(value || "");
+}
+
+async function handleSubmit() {
+  if (!privacyAccepted.value) {
+    submitSuccess.value = false;
+    submitMessage.value = t("contact.form.privacyError");
+    return;
+  }
+
+  await submitForm();
 }
 
 watch(
@@ -213,6 +268,50 @@ useHead(() => ({
   flex-direction: column;
   gap: 1.5rem;
   text-align: left;
+}
+
+.success-panel {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(2rem, 5vw, 3rem);
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(74, 222, 128, 0.1), transparent 54%),
+    var(--surface);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+}
+
+.success-kicker {
+  margin: 0 0 0.7rem;
+  color: #86efac;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.success-panel h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.05;
+}
+
+.success-panel p:not(.success-kicker) {
+  max-width: 62ch;
+  margin: 1rem 0 0;
+  color: var(--text-secondary);
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 1.6rem;
 }
 
 .form-group label {
@@ -256,6 +355,33 @@ useHead(() => ({
     calc(100% - 0.78rem) 50%;
   background-repeat: no-repeat;
   background-size: 0.38rem 0.38rem, 0.38rem 0.38rem;
+}
+
+.privacy-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
+.privacy-check input {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.18rem;
+  accent-color: var(--accent);
+}
+
+.privacy-check :deep(a) {
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.privacy-check :deep(a:hover) {
+  text-decoration: underline;
 }
 
 .form-group input:focus,
@@ -316,9 +442,16 @@ textarea {
   display: flex;
   align-items: center;
   gap: .5rem;
-  width: min-content;
+  justify-content: center;
   margin: 0 auto;
-  font-size: 2.5rem;
+  color: var(--accent);
+  font-size: 1rem;
+}
+
+.card-icon :deep(svg) {
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: 0 0 auto;
 }
 
 .contact-card p {

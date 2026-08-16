@@ -159,7 +159,10 @@
       "text": "Subscriu-te per rebre les últimes novetats, tutorials i ofertes especials",
       "placeholderEmail": "Correu electrònic",
       "button": "Subscriu-te",
-      "sending": "Enviant..."
+      "sending": "Enviant...",
+      "privacyPrefix": "Accepto el tractament de les meves dades per gestionar la subscripció segons la",
+      "privacyLink": "política de privacitat",
+      "privacyError": "Cal acceptar la política de privacitat per subscriure't."
     },
     "legal": {
       "copyright": "© {year} Guillem Vila. Tots els drets reservats.",
@@ -211,7 +214,10 @@
     "subtitle": "Apunta’t per rebre novetats, tutorials i recursos.",
     "placeholderEmail": "Correu electrònic",
     "cta": "Subscriu-te",
-    "sending": "Enviant..."
+    "sending": "Enviant...",
+    "privacyPrefix": "Accepto el tractament de les meves dades per gestionar la subscripció segons la",
+    "privacyLink": "política de privacitat",
+    "privacyError": "Cal acceptar la política de privacitat per subscriure't."
   },
   "confirmSubscribe": {
     "title": "Confirmació de subscripció",
@@ -275,11 +281,22 @@
       "messagePlaceholder": "Explica el teu projecte, objectius, terminis, etc.",
       "collaborationHint": "Explica quina àrea domines, què voldries aportar i adjunta algun enllaç o mostra si en tens.",
       "submit": "Enviar missatge",
-      "sending": "Enviant..."
+      "sending": "Enviant...",
+      "privacyPrefix": "Accepto el tractament de les meves dades per respondre aquest missatge segons la",
+      "privacyLink": "política de privacitat",
+      "privacyError": "Cal acceptar la política de privacitat per enviar el missatge."
+    },
+    "success": {
+      "kicker": "Missatge enviat",
+      "title": "Gràcies. Et respondré aviat.",
+      "body": "He rebut el teu missatge correctament. Et contestaré tan aviat com pugui amb una resposta pensada pel teu projecte.",
+      "services": "Veure serveis",
+      "resources": "Consultar recursos"
     },
     "cards": {
       "email": "Email",
       "phone": "Telèfon",
+      "whatsapp": "WhatsApp",
       "location": "Ubicació",
       "locationText": "Riells i Viabrea, el Baix Montseny"
     },
@@ -293,6 +310,11 @@
     "eyebrow": "Biblioteca d'estudi",
     "intro": "Articles i recursos sobre música, so i producció, organitzats per temes. La guia d’estudi et pot ajudar a trobar el següent pas.",
     "back": "← Enrere",
+    "upcoming": "Properament",
+    "comingSoon": {
+      "title": "Aquest article encara no està publicat",
+      "body": "El recurs està planificat, però encara no té contingut. Pots tornar més endavant o consultar una altra categoria."
+    },
     "roadmap": {
       "kicker": "Guia d'estudi",
       "title": "Per on continuo?",
@@ -476,6 +498,7 @@
         "searchHint": "Si vens d'un vídeo, escriu el concepte i obre directament l'article més proper.",
         "nextKicker": "Següent recomanat",
         "openArticle": "Obrir article",
+        "comingSoon": "Properament",
         "minutes": "{count} min",
         "allDoneKicker": "Camí completat",
         "allDoneTitle": "Ja tens aquest camí al dia",

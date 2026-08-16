@@ -51,7 +51,9 @@
         <div class="footer-section">
           <h4 class="footer-title">{{ $t("footer.sections.services") }}</h4>
           <ul class="footer-links">
-            <li v-for="service in services" :key="service">{{ service }}</li>
+            <li v-for="service in services" :key="service.label">
+              <LocaleLink :to="service.to">{{ service.label }}</LocaleLink>
+            </li>
           </ul>
         </div>
 
@@ -88,7 +90,7 @@
             {{ $t("footer.newsletter.text") }}
           </p>
 
-          <form class="newsletter-form" @submit.prevent="subscribe">
+          <form class="newsletter-form" @submit.prevent="handleNewsletterSubmit">
             <input
               v-model="email"
               type="email"
@@ -103,6 +105,15 @@
               autocomplete="off"
               class="hp-field"
             >
+            <label class="newsletter-consent">
+              <input v-model="newsletterPrivacyAccepted" type="checkbox">
+              <span>
+                {{ $t("footer.newsletter.privacyPrefix") }}
+                <LocaleLink to="/privacy">
+                  {{ $t("footer.newsletter.privacyLink") }}
+                </LocaleLink>
+              </span>
+            </label>
             <button
               type="submit"
               class="newsletter-button"
@@ -171,6 +182,7 @@ const { t } = useI18n();
 const { email, honeypot, isSubmitting, message, success, subscribe } =
   useNewsletter();
 const year = new Date().getFullYear();
+const newsletterPrivacyAccepted = ref(false);
 
 // Socials i serveis
 const socialLinks = [
@@ -197,12 +209,22 @@ const socialLinks = [
 ];
 
 const services = computed(() => [
-  t("footer.servicesList.musicProduction"),
-  t("footer.servicesList.editing"),
-  t("footer.servicesList.recording"),
-  t("footer.servicesList.mixing"),
-  t("footer.servicesList.soundDesign"),
+  { label: t("footer.servicesList.musicProduction"), to: "/services" },
+  { label: t("footer.servicesList.editing"), to: "/services" },
+  { label: t("footer.servicesList.recording"), to: "/services" },
+  { label: t("footer.servicesList.mixing"), to: "/services" },
+  { label: t("footer.servicesList.soundDesign"), to: "/services" },
 ]);
+
+async function handleNewsletterSubmit() {
+  if (!newsletterPrivacyAccepted.value) {
+    success.value = false;
+    message.value = t("footer.newsletter.privacyError");
+    return;
+  }
+
+  await subscribe();
+}
 
 watch(message, (val) => {
   if (!val) return;
@@ -347,9 +369,23 @@ watch(message, (val) => {
   gap: 1rem;
 }
 
-.footer-links li:hover {
+.footer-links li,
+.footer-links :deep(a) {
+  color: inherit;
+}
+
+.footer-links :deep(a) {
+  display: inline-flex;
+  text-decoration: none;
+  transition:
+    color 0.3s ease,
+    transform 0.3s ease;
+}
+
+.footer-links li:hover,
+.footer-links :deep(a:hover) {
   color: white;
-  transition: color 0.3s ease;
+  transform: translateX(4px);
 }
 
 /* Contact */
@@ -402,6 +438,34 @@ watch(message, (val) => {
   flex-direction: column;
   gap: 0.75rem;
 }
+
+.newsletter-consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: start;
+  color: #b0b0b0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.newsletter-consent input {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-top: 0.18rem;
+  accent-color: var(--accent);
+}
+
+.newsletter-consent :deep(a) {
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.newsletter-consent :deep(a:hover) {
+  text-decoration: underline;
+}
+
 .newsletter-input {
   width: 100%;
   padding: 0.875rem 1rem;

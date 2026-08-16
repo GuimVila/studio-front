@@ -159,7 +159,10 @@
       "text": "Subscribe to receive the latest updates, tutorials, and special offers",
       "placeholderEmail": "Email address",
       "button": "Subscribe",
-      "sending": "Sending..."
+      "sending": "Sending...",
+      "privacyPrefix": "I accept the processing of my data to manage the subscription according to the",
+      "privacyLink": "privacy policy",
+      "privacyError": "You must accept the privacy policy to subscribe."
     },
     "legal": {
       "copyright": "© {year} Guillem Vila. All rights reserved.",
@@ -210,6 +213,11 @@
     "title": "Subscribe",
     "subtitle": "Get the latest updates, tutorials, and special offers delivered directly to your email.",
     "placeholderEmail": "Email address",
+    "cta": "Subscribe",
+    "sending": "Sending...",
+    "privacyPrefix": "I accept the processing of my data to manage the subscription according to the",
+    "privacyLink": "privacy policy",
+    "privacyError": "You must accept the privacy policy to subscribe.",
     "button": "Subscribe",
     "successMessage": "Thank you for subscribing! You will receive a confirmation email soon.",
     "errorMessage": "An error occurred. Please try again later."
@@ -276,11 +284,22 @@
       "messagePlaceholder": "Describe your project, goals, timeline, etc.",
       "collaborationHint": "Tell me which area you know well, what you would like to contribute, and add a link or sample if you have one.",
       "submit": "Send message",
-      "sending": "Sending..."
+      "sending": "Sending...",
+      "privacyPrefix": "I accept the processing of my data so you can reply to this message according to the",
+      "privacyLink": "privacy policy",
+      "privacyError": "You must accept the privacy policy to send the message."
+    },
+    "success": {
+      "kicker": "Message sent",
+      "title": "Thank you. I’ll reply soon.",
+      "body": "I have received your message correctly. I’ll get back to you as soon as I can with a reply tailored to your project.",
+      "services": "View services",
+      "resources": "Browse resources"
     },
     "cards": {
       "email": "Email",
       "phone": "Phone",
+      "whatsapp": "WhatsApp",
       "location": "Location",
       "locationText": "Riells i Viabrea, Baix Montseny"
     },
@@ -294,6 +313,11 @@
     "eyebrow": "Study library",
     "intro": "Articles and resources about music, sound, and production, organized by topic. The study guide can help you find the next step.",
     "back": "← Back",
+    "upcoming": "Coming soon",
+    "comingSoon": {
+      "title": "This article has not been published yet",
+      "body": "The resource is planned, but it does not have content yet. You can come back later or browse another category."
+    },
     "roadmap": {
       "kicker": "Study guide",
       "title": "What should I read next?",
@@ -477,6 +501,7 @@
         "searchHint": "If you came from a video, type the concept and open the closest article.",
         "nextKicker": "Next recommendation",
         "openArticle": "Open article",
+        "comingSoon": "Coming soon",
         "minutes": "{count} min",
         "allDoneKicker": "Path completed",
         "allDoneTitle": "This path is up to date",
