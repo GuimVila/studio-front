@@ -1,30 +1,26 @@
 <template>
   <div>
-    <AppHero />
-    <HomePathways />
+    <HomeHero />
+    <HomeTestimonial />
+    <HomeProcess />
+    <HomeServices />
     <HomeResources />
-    <WhyChooseMe />
-    <StartToday />
+    <HomeClosing />
   </div>
 </template>
 
 <script setup>
-import { useI18n } from "vue-i18n";
-import AppHero from "~/components/AppHero.vue";
-import HomePathways from "~/components/HomePathways.vue";
-import HomeResources from "~/components/HomeResources.vue";
-import WhyChooseMe from "~/components/WhyChooseMe.vue";
-import StartToday from "~/components/StartToday.vue";
+import HomeHero from "~/components/home/HomeHero.vue";
+import HomeTestimonial from "~/components/home/HomeTestimonial.vue";
+import HomeProcess from "~/components/home/HomeProcess.vue";
+import HomeServices from "~/components/home/HomeServices.vue";
+import HomeResources from "~/components/home/HomeResources.vue";
+import HomeClosing from "~/components/home/HomeClosing.vue";
 
 const { t } = useI18n();
 
-useHead(() => ({
-  title: t("home.seo.title"),
-  meta: [
-    {
-      name: "description",
-      content: t("home.seo.description"),
-    },
-  ],
-}));
+useSeoMeta({
+  title: () => t("home.seo.title"),
+  description: () => t("home.seo.description"),
+});
 </script>

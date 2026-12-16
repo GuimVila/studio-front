@@ -1,0 +1,3 @@
+/* Ordre de la cascada. Tot el CSS global viu dins d'una d'aquestes capes;
+   els estils scoped dels components queden fora i, per tant, guanyen. */
+@layer gv.foundation, gv.legacy, gv.components, gv.utilities;

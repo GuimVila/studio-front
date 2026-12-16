@@ -1,30 +1,30 @@
 <template>
-  <div ref="cardRef" class="pricing-card" :class="{ featured }">
-    <div v-if="badge" class="badge-popular">{{ badge }}</div>
+  <li class="rate">
+    <h3 class="rate__title">
+      {{ title }}
+      <span v-if="badge" class="tag tag--accent">{{ badge }}</span>
+    </h3>
 
-    <h3>{{ title }}</h3>
-
-    <div class="price">
-      {{ price }}<span v-if="unit" class="price-unit">{{ unit }}</span>
-    </div>
-
-    <ul class="pricing-features">
+    <ul class="rate__features">
       <li v-for="(feature, i) in features" :key="i">{{ feature }}</li>
     </ul>
 
-    <NuxtLink
-      :to="link"
-      class="btn btn-margin-top"
-      :class="featured ? 'btn-primary' : 'btn-secondary'"
-    >
-      {{ button }}
-    </NuxtLink>
-  </div>
+    <div class="rate__price">
+      <p class="rate__amount">
+        {{ price }}<span v-if="unit" class="rate__unit"> {{ unit }}</span>
+      </p>
+      <NuxtLink
+        :to="link"
+        class="button"
+        :class="featured ? 'button--primary' : 'button--secondary'"
+      >
+        {{ button }}<span class="visually-hidden">: {{ title }}</span>
+      </NuxtLink>
+    </div>
+  </li>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
-
 defineProps({
   title: { type: String, required: true },
   price: { type: [String, Number], required: true },
@@ -35,97 +35,79 @@ defineProps({
   badge: { type: String, default: "" },
   featured: { type: Boolean, default: false },
 });
-
-const cardRef = ref(null);
-
-onMounted(() => {
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.isIntersecting) {
-        cardRef.value.classList.add("visible");
-        observer.disconnect();
-      }
-    },
-    { threshold: 0.1 }
-  );
-  observer.observe(cardRef.value);
-});
 </script>
 
 <style scoped>
-.pricing-card {
-  background: var(--surface);
-  padding: 2rem;
-  border-radius: 20px;
-  text-align: center;
-  border: 1px solid var(--border);
+.rate {
+  display: grid;
+  grid-template-columns: minmax(14rem, 4fr) 6fr minmax(11rem, auto);
+  gap: var(--space-400);
+  padding-block: var(--space-400);
+  border-bottom: 1px solid var(--border-default);
+}
 
+.rate__title {
   display: flex;
-  flex-direction: column;
-
-  /* Animació d’entrada */
-  opacity: 0;
-  transform: translateY(20px);
-  transition:
-    transform 0.45s ease,
-    box-shadow 0.45s ease,
-    border-color 0.45s ease,
-    opacity 0.55s ease;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: start;
+  gap: var(--space-100);
 }
 
-.btn-margin-top {
-  margin-top: auto;
+.rate__features {
+  columns: 2;
+  column-gap: var(--space-400);
+  padding-left: var(--space-250);
+  font-size: var(--font-size-sm);
+  color: var(--content-secondary);
 }
 
-/* Visible */
-.pricing-card.visible {
-  opacity: 1;
-  transform: translateY(0);
+.rate__features li {
+  break-inside: avoid;
+  margin-bottom: var(--space-075);
 }
 
-/* Hover */
-.pricing-card:hover {
-  box-shadow: var(--shadow-2);
-  border-color: var(--border-strong);
+.rate__features li::marker {
+  color: var(--accent-text);
 }
 
-/* Featured */
-.pricing-card.featured {
-  border: 2px solid rgba(208, 138, 63, 0.55);
-  box-shadow: var(--accent-shadow-1);
+.rate__price {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: var(--space-150);
+  text-align: right;
 }
 
-.pricing-card.featured:hover {
-  box-shadow: var(--accent-shadow-2);
-  border-color: var(--accent);
+.rate__amount {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-title);
+  font-variant-numeric: tabular-nums;
 }
 
-.badge-popular {
-  border-bottom: 2px solid var(--accent);
-  color: var(--accent);
-  padding-bottom: 1rem;
-  margin-bottom: 1rem;
-  font-size: 0.95rem;
+.rate__unit {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--content-secondary);
 }
 
-.price {
-  font-size: 2rem;
-  font-weight: 800;
-  margin-bottom: 1rem;
-  color: var(--accent);
-}
+@media (max-width: 899px) {
+  .rate {
+    grid-template-columns: 1fr;
+    gap: var(--space-200);
+  }
 
-.price-unit {
-  font-size: 1rem;
-  color: var(--text-secondary);
-  margin-left: 0.25rem;
-}
+  .rate__features {
+    columns: 1;
+  }
 
-.pricing-features {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 1.5rem 0;
-  line-height: 1.7;
-  color: var(--text-secondary);
+  .rate__price {
+    grid-auto-flow: column;
+    justify-content: space-between;
+    align-items: center;
+    justify-items: start;
+    text-align: left;
+  }
 }
 </style>

@@ -181,7 +181,7 @@
   "gallery": {
     "eyebrow": "Visual studio",
     "title": "Gallery",
-    "subtitle": "A visual selection of the studio. Gear and work sessions.",
+    "subtitle": "Inside the studio: the control room, the analogue gear, the instruments and the acoustic treatment.",
     "note": "A gallery designed to convey space, texture, and process without relying on a rigid grid.",
     "images": {
       "controlRoom": "Main control room",
@@ -207,34 +207,44 @@
     "seo": {
       "title": "About | Guillem Vila · Artist, music producer and audio engineer",
       "description": "My name is Guillem Vila and I am an artist, music producer, and audio engineer. I have experience in recording, mixing, and production for artists and professional projects."
-    }
+    },
+    "photoPlaceholder": "[Photo]"
   },
   "subscribe": {
-    "title": "Subscribe",
-    "subtitle": "Get the latest updates, tutorials, and special offers delivered directly to your email.",
+    "title": "Newsletter",
+    "subtitle": "One email when I publish a new resource. No offers, no ad tracking.",
     "placeholderEmail": "Email address",
     "cta": "Subscribe",
-    "sending": "Sending...",
-    "privacyPrefix": "I accept the processing of my data to manage the subscription according to the",
+    "sending": "Sending…",
+    "privacyPrefix": "I agree that you may use my email to send me the newsletter, as described in the",
     "privacyLink": "privacy policy",
     "privacyError": "You must accept the privacy policy to subscribe.",
-    "button": "Subscribe",
-    "successMessage": "Thank you for subscribing! You will receive a confirmation email soon.",
-    "errorMessage": "An error occurred. Please try again later."
+    "emailLabel": "Email",
+    "honeypotLabel": "Leave this field empty",
+    "messages": {
+      "empty": "Enter your email address.",
+      "invalid": "Enter a full email address, like name{'@'}domain.com.",
+      "sent": "Done. I've sent you an email to confirm your subscription.",
+      "error": "The subscription couldn't be completed. Try again in a little while."
+    },
+    "seo": {
+      "title": "Newsletter",
+      "description": "Get an email when a new production, recording or mixing resource is published."
+    }
   },
   "confirmSubscribe": {
     "title": "Subscription confirmation",
     "status": {
       "loading": "We’re confirming your subscription...",
-      "success": "All set. You’re now subscribed to the newsletter.",
-      "missing": "The confirmation token is missing. If you didn’t receive the email, you can resend it below.",
+      "success": "Done. You're subscribed to the newsletter.",
+      "missing": "This link is missing its confirmation code. If the email didn't arrive, I can send it again.",
       "expired": "This confirmation link has expired. You can resend the confirmation email.",
       "invalid": "This confirmation link is not valid. If you didn’t receive the email, you can resend it below.",
       "error": "Something went wrong while confirming your subscription. If you didn’t receive the email, you can resend it below."
     },
     "resend": {
-      "title": "Didn’t receive the email?",
-      "subtitle": "Enter your email and we’ll send you a new confirmation link.",
+      "title": "Didn't get the email?",
+      "subtitle": "Enter your email and I'll send you a new confirmation link.",
       "placeholderEmail": "Email address",
       "button": "Resend confirmation",
       "sending": "Sending...",
@@ -249,7 +259,7 @@
   },
   "subscribeError": {
     "title": "Something went wrong",
-    "message": "There was a problem processing your subscription.\nPlease try again later.",
+    "message": "Something went wrong with the subscription. Try again in a little while.",
     "actions": {
       "backHome": "Back to home",
       "resubscribe": "Subscribe again"
@@ -260,18 +270,18 @@
     }
   },
   "contact": {
-    "title": "Contact me",
-    "subtitle": "Tell me about your project and I’ll get back to you with a tailored proposal",
+    "title": "Tell me about your project",
+    "subtitle": "Tell me what you want to make and where it stands. I'll reply within a day or two with a proposal.",
     "form": {
-      "nameLabel": "Full name *",
+      "nameLabel": "Name",
       "namePlaceholder": "Your name",
-      "emailLabel": "Email *",
+      "emailLabel": "Email",
       "emailPlaceholderUser": "email",
       "emailPlaceholderDomain": "example.com",
       "phoneLabel": "Phone",
       "phonePlaceholder": "+34 600 000 000",
-      "serviceLabel": "Service of interest *",
-      "servicePlaceholder": "Select a service",
+      "serviceLabel": "Service",
+      "servicePlaceholder": "Choose a service",
       "services": {
         "mixing": "Mixing",
         "recording": "Recording",
@@ -280,14 +290,26 @@
         "collaboration": "Resource collaboration",
         "other": "Other"
       },
-      "messageLabel": "Message *",
+      "messageLabel": "Message",
       "messagePlaceholder": "Describe your project, goals, timeline, etc.",
       "collaborationHint": "Tell me which area you know well, what you would like to contribute, and add a link or sample if you have one.",
       "submit": "Send message",
-      "sending": "Sending...",
-      "privacyPrefix": "I accept the processing of my data so you can reply to this message according to the",
+      "sending": "Sending…",
+      "privacyPrefix": "I agree that you may use this data to reply to me, as described in the",
       "privacyLink": "privacy policy",
-      "privacyError": "You must accept the privacy policy to send the message."
+      "privacyError": "You must accept the privacy policy to send the message.",
+      "messageHint": "Style, number of songs, deadlines and links to demos if you have them.",
+      "requiredNote": "All fields are required except phone.",
+      "honeypotLabel": "Leave this field empty",
+      "errors": {
+        "name": "Enter your name (at least 2 characters).",
+        "email": "Enter a full email address, like name{'@'}domain.com.",
+        "service": "Choose the service you're interested in.",
+        "message": "Tell me a bit more about the project (at least 20 characters).",
+        "privacy": "You need to accept the privacy policy to send the message.",
+        "summary": "Check the highlighted fields.",
+        "send": "The message couldn't be sent. Try again or write to info{'@'}guillemvila.com."
+      }
     },
     "success": {
       "kicker": "Message sent",
@@ -298,15 +320,16 @@
     },
     "cards": {
       "email": "Email",
-      "phone": "Phone",
+      "phone": "Phone and WhatsApp",
       "whatsapp": "WhatsApp",
-      "location": "Location",
+      "location": "Studio",
       "locationText": "Riells i Viabrea, Baix Montseny"
     },
     "seo": {
       "title": "Contact | Guillem Vila · Music producer and audio engineer",
       "description": "Contact me for music production, mixing, recording, or creative collaborations."
-    }
+    },
+    "channelsTitle": "You can also reach me at"
   },
   "resourcesHub": {
     "title": "Resources",
@@ -643,9 +666,9 @@
     "volumeDiscounts": {
       "title": "Volume discounts",
       "lines": [
-        "✓ 10% discount from 5 songs",
-        "✓ 15% discount from 10 songs (EP / Album)",
-        "✓ Custom quote for large projects"
+        "10% discount from 5 songs",
+        "15% discount from 10 songs (EP / Album)",
+        "Custom quote for large projects"
       ],
       "cta": "Request a quote"
     },
@@ -664,16 +687,16 @@
       "quote": "Request a quote"
     },
     "badges": {
-      "mainService": "MAIN SERVICE",
-      "recommended": "RECOMMENDED",
-      "mostRequested": "MOST REQUESTED",
-      "mostDemanded": "MOST POPULAR"
+      "mainService": "Main service",
+      "recommended": "Recommended",
+      "mostRequested": "Most requested",
+      "mostDemanded": "Most popular"
     },
     "packages": {
       "mixing": [
         {
           "title": "Basic mix",
-          "price": "75€",
+          "price": "150€",
           "unit": "/song",
           "features": [
             "Professional ITB mixing",
@@ -688,7 +711,7 @@
         },
         {
           "title": "Hybrid mix",
-          "price": "95€",
+          "price": "220€",
           "unit": "/song",
           "features": [
             "Analog hybrid mixing (Silver Bullet + SSL)",
@@ -699,12 +722,12 @@
             "Delivery in 5–7 days"
           ],
           "button": "Hire",
-          "badge": "MAIN SERVICE",
+          "badge": "Main service",
           "featured": true
         },
         {
           "title": "Advanced mix",
-          "price": "120€",
+          "price": "290€",
           "unit": "/song",
           "features": [
             "Analog hybrid mixing (Silver Bullet + SSL)",
@@ -721,7 +744,7 @@
       "tracking": [
         {
           "title": "Instrument recording",
-          "price": "40€",
+          "price": "50€",
           "unit": "/hour",
           "features": [
             "Electric, acoustic instruments and overdubs",
@@ -736,7 +759,7 @@
         },
         {
           "title": "Full studio day",
-          "price": "300€",
+          "price": "360€",
           "unit": "/8h",
           "features": [
             "8 hours of recording",
@@ -746,12 +769,12 @@
             "Better value than hourly"
           ],
           "button": "Book",
-          "badge": "RECOMMENDED",
+          "badge": "Recommended",
           "featured": true
         },
         {
           "title": "Vocal recording",
-          "price": "50€",
+          "price": "60€",
           "unit": "/hour",
           "features": [
             "UAD Sphere DLX (modeled microphones)",
@@ -792,12 +815,12 @@
             "Mixing included"
           ],
           "button": "Request a quote",
-          "badge": "MAIN SERVICE",
+          "badge": "Main service",
           "featured": true
         },
         {
           "title": "Beat making",
-          "price": "From 150€",
+          "price": "From 200€",
           "unit": "/song",
           "features": [
             "Original production tailored to the artist",
@@ -827,7 +850,7 @@
         },
         {
           "title": "Full pre-mix editing",
-          "price": "70€",
+          "price": "100€",
           "unit": "/song",
           "features": [
             "Vocal and instrumental comping",
@@ -837,12 +860,12 @@
             "Session ready for professional mixing"
           ],
           "button": "Hire",
-          "badge": "MOST POPULAR",
+          "badge": "Most popular",
           "featured": true
         },
         {
           "title": "Vocal editing & tuning",
-          "price": "40€",
+          "price": "50€",
           "unit": "/song",
           "features": [
             "Vocal comping",
@@ -881,7 +904,7 @@
             "Ideal for ITB mixers"
           ],
           "button": "Hire",
-          "badge": "MOST REQUESTED",
+          "badge": "Most requested",
           "featured": true
         },
         {
@@ -900,7 +923,7 @@
         },
         {
           "title": "Technical consulting",
-          "price": "50€",
+          "price": "60€",
           "unit": "/hour",
           "features": [
             "Professional workflow",
@@ -914,7 +937,7 @@
         },
         {
           "title": "Mix coaching",
-          "price": "40€",
+          "price": "60€",
           "unit": "/hour",
           "features": [
             "Technical and artistic feedback",
@@ -928,7 +951,7 @@
         },
         {
           "title": "Professional listening session",
-          "price": "30€",
+          "price": "40€",
           "unit": "/hour",
           "features": [
             "Critical listening in a treated room",
@@ -945,7 +968,17 @@
     "seo": {
       "title": "Services | Guillem Vila · Music producer, artist and audio engineer",
       "description": "Professional services in music production, recording, editing, mixing and more. I help turn musical projects into high-quality releases with creativity and care."
-    }
+    },
+    "jumpLabel": "Page sections",
+    "compareRows": {
+      "process": "Process",
+      "tracks": "Tracks",
+      "automation": "Automation",
+      "revisions": "Revisions",
+      "deliverables": "Deliverables",
+      "turnaround": "Turnaround"
+    },
+    "vatNote": "All prices include VAT."
   },
   "cookieBanner": {
     "text": "We use technical cookies and, if you accept, non-advertising analytics to understand website usage.",
@@ -954,7 +987,8 @@
     "links": {
       "cookies": "Cookie Policy",
       "privacy": "Privacy Policy"
-    }
+    },
+    "label": "Cookie notice"
   },
   "privacy": {
     "title": "Privacy Policy",
@@ -1040,7 +1074,10 @@
         "title": "Processors and providers",
         "p1": "To provide the service, we may use providers acting as data processors, for example:",
         "providers": [
-          { "name": "Vercel", "note": "(website hosting and infrastructure)." },
+          {
+            "name": "Vercel",
+            "note": "(website hosting and infrastructure)."
+          },
           {
             "name": "Hetzner / Laravel backend server",
             "note": "(backend infrastructure, database, and service API)."
@@ -1161,5 +1198,107 @@
       "title": "Legal notice and terms of use | Guillem Vila · Artist, music producer and audio engineer",
       "description": "Read the legal notice and terms of use of Guillem Vila’s website: ownership, website use, intellectual property, liability, third-party links, and applicable law."
     }
+  },
+  "a11y": {
+    "skipToContent": "Skip to main content",
+    "themeToggle": "Dark theme",
+    "menuOpen": "Open menu",
+    "menuClose": "Close menu",
+    "mainNav": "Main navigation",
+    "legalNav": "Legal links"
+  },
+  "errorPage": {
+    "code404": "Error 404",
+    "codeOther": "Error {code}",
+    "title404": "This page doesn't exist",
+    "titleOther": "Something went wrong",
+    "lead404": "The link may be old or the address may have a typo. From here you can go back home, browse the resources or write to me.",
+    "leadOther": "The page couldn't be loaded. Try again in a moment or go back home.",
+    "home": "Back to home",
+    "resources": "Browse the resources",
+    "contact": "Write to me"
+  },
+  "homePage": {
+    "hero": {
+      "priceLabel": "Mixing price and terms",
+      "price": "Mixing from €150 per song",
+      "revisions": "2 revisions included",
+      "delivery": "Delivery in 4–6 days"
+    },
+    "listen": {
+      "title": "Hear the difference",
+      "credit": "[Song] · [Artist]",
+      "group": "Version playing",
+      "before": "Before",
+      "after": "After",
+      "play": "Play",
+      "pause": "Pause",
+      "pending": "Audio coming soon",
+      "levelTitle": "Level-matched.",
+      "levelText": "Both versions play at the same loudness, so you hear the mix, not the volume."
+    },
+    "studio": {
+      "alt": "The studio’s recording room, with the work desk, the monitors and the vocal microphone",
+      "caption": "The studio, in Riells i Viabrea (Baix Montseny)."
+    },
+    "testimonial": {
+      "title": "What clients say",
+      "quote": "[Client’s comment about the mix or the production.]",
+      "author": "[Name], [band or project] · [song]"
+    },
+    "process": {
+      "title": "How we work",
+      "lead": "From the first message to the master, you always know what is happening and when.",
+      "steps": [
+        {
+          "title": "You tell me about the project",
+          "text": "What you want to do, references and deadlines."
+        },
+        {
+          "title": "I send you a proposal",
+          "text": "Service, fixed price and delivery date."
+        },
+        {
+          "title": "We work on the song",
+          "text": "We record together at the studio, or I mix and produce from your material."
+        },
+        {
+          "title": "We review together",
+          "text": "Adjustments until the song sounds the way you want."
+        }
+      ],
+      "conditionsLabel": "Terms",
+      "revisions": "Revisions included",
+      "delivery": "Delivery in 4–10 days depending on the service",
+      "response": "Reply within 24 hours"
+    },
+    "services": {
+      "mixingPrice": "from €150/song",
+      "recordingPrice": "from €50/hour",
+      "productionPrice": "custom quote"
+    },
+    "learn": {
+      "published": "Published",
+      "inProgress": "In progress",
+      "progress": "{n} of {total} resources published"
+    }
+  },
+  "musicPage": {
+    "title": "Music",
+    "lead": "My own songs, collaborations and projects I've been part of.",
+    "emptyTitle": "No tracks published yet",
+    "emptyText": "I'm preparing this section. In the meantime, you can listen to my work on YouTube or tell me about your project.",
+    "listen": "Listen on YouTube",
+    "contact": "Tell me about your project",
+    "seoDescription": "Original music, collaborations and projects by Guillem Vila as an artist and producer."
+  },
+  "portfolioPage": {
+    "title": "Portfolio",
+    "lead": "A selection of projects and work done in the studio.",
+    "emptyTitle": "The portfolio is still in preparation",
+    "emptyText": "Soon you'll find projects recorded, produced and mixed in the studio. If you'd like references now, write to me and I'll send some.",
+    "listen": "Listen on YouTube",
+    "contact": "Ask for references",
+    "seoDescription": "Recording, production and mixing projects by Guillem Vila."
   }
 }

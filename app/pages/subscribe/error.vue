@@ -1,24 +1,17 @@
 <template>
-  <div class="page">
-    <section class="section">
-      <h1 class="section-title">{{ t("subscribeError.title") }}</h1>
-
-      <div class="error-text">
-        <p style="white-space: pre-line">
-          {{ t("subscribeError.message") }}
-        </p>
-      </div>
-
-      <div class="actions">
-        <LocaleLink to="/" class="btn btn-secondary">
-          {{ t("subscribeError.actions.backHome") }}
-        </LocaleLink>
-
-        <LocaleLink to="/subscribe" class="btn btn-primary">
+  <div class="container">
+    <header class="page-header form-column">
+      <h1 class="page-header__title">{{ t("subscribeError.title") }}</h1>
+      <p class="page-header__lead">{{ t("subscribeError.message") }}</p>
+      <div class="button-row error-actions">
+        <LocaleLink to="/subscribe" class="button button--primary">
           {{ t("subscribeError.actions.resubscribe") }}
         </LocaleLink>
+        <LocaleLink to="/" class="button button--tertiary">
+          {{ t("subscribeError.actions.backHome") }}
+        </LocaleLink>
       </div>
-    </section>
+    </header>
   </div>
 </template>
 
@@ -27,55 +20,15 @@ import { useI18n } from "#i18n";
 
 const { t } = useI18n();
 
-useHead(() => ({
-  title: t("subscribeError.seo.title"),
-  meta: [
-    {
-      name: "description",
-      content: t("subscribeError.seo.description"),
-    },
-  ],
-}));
+useSeoMeta({
+  title: () => t("subscribeError.seo.title"),
+  description: () => t("subscribeError.seo.description"),
+  robots: "noindex, follow",
+});
 </script>
 
 <style scoped>
-.page {
-  padding-top: 120px;
-  padding-bottom: 4rem;
-}
-
-/* Text */
-.error-text {
-  max-width: 620px;
-  margin: 0 auto 2.5rem auto;
-}
-
-.error-text p {
-  text-align: center;
-  font-size: 1.15rem;
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-
-/* Accions */
-.actions {
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-/* Ajust mòbil */
-@media (max-width: 480px) {
-  .actions {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .actions .btn {
-    width: 100%;
-    max-width: 280px;
-    text-align: center;
-  }
+.error-actions {
+  margin-top: var(--space-400);
 }
 </style>

@@ -3,11 +3,8 @@ import { useNewsletterStore } from "../stores/newsletter";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-type NewsletterResponse = {
-  message?: string;
-};
-
 export function useNewsletter() {
+  const { t } = useI18n();
   const email = ref("");
   const honeypot = ref("");
 
@@ -19,11 +16,11 @@ export function useNewsletter() {
     const cleanEmail = email.value.trim().toLowerCase();
 
     if (!cleanEmail) {
-      return "Introdueix el teu correu electrònic.";
+      return t("subscribe.messages.empty");
     }
 
     if (!emailRegex.test(cleanEmail)) {
-      return "Introdueix una adreça de correu electrònic vàlida.";
+      return t("subscribe.messages.invalid");
     }
 
     return null;
@@ -34,8 +31,7 @@ export function useNewsletter() {
 
     if (honeypot.value) {
       submitSuccess.value = true;
-      submitMessage.value =
-        "T'he enviat un correu per confirmar la subscripció.";
+      submitMessage.value = t("subscribe.messages.sent");
       return;
     }
 
@@ -53,16 +49,10 @@ export function useNewsletter() {
     const newsletterStore = useNewsletterStore();
 
     try {
-      const response = (await newsletterStore.subscribe(
-        email.value.trim().toLowerCase(),
-        honeypot.value
-      )) as NewsletterResponse | null;
+      await newsletterStore.subscribe(email.value.trim().toLowerCase(), honeypot.value);
 
       submitSuccess.value = true;
-      submitMessage.value =
-        response?.message ||
-        newsletterStore.message ||
-        "T'he enviat un correu per confirmar la subscripció.";
+      submitMessage.value = t("subscribe.messages.sent");
 
       email.value = "";
       honeypot.value = "";
@@ -70,9 +60,7 @@ export function useNewsletter() {
       console.error(err);
 
       submitSuccess.value = false;
-      submitMessage.value =
-        newsletterStore.message ||
-        "No s'ha pogut completar la subscripció. Torna-ho a provar més tard.";
+      submitMessage.value = t("subscribe.messages.error");
     } finally {
       isSubmitting.value = false;
     }

@@ -1,12 +1,7 @@
 import { ref } from "vue";
 import { useContactStore } from "../stores/contact";
 
-/* =========================
-   Helpers (fora del composable)
-========================= */
-
-const emailRegex =
-  /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 interface FormData {
   name: string;
@@ -16,75 +11,52 @@ interface FormData {
   message: string;
 }
 
-/* =========================
-   Composable
-========================= */
+export type ContactField = "name" | "email" | "service" | "message" | "privacy";
+export type ContactErrors = Partial<Record<ContactField, string>>;
+
+function emptyForm(): FormData {
+  return { name: "", email: "", phone: "", service: "", message: "" };
+}
 
 export function useContactForm() {
-  const formData = ref<FormData>({
-    name: "",
-    email: "",
-    phone: "",
-    service: "",
-    message: "",
-  });
+  const { t } = useI18n();
 
-  // Honeypot anti-spam
+  const formData = ref<FormData>(emptyForm());
+  const privacyAccepted = ref(false);
   const honeypot = ref("");
 
   const isSubmitting = ref(false);
-  const submitMessage = ref("");
   const submitSuccess = ref(false);
+  const sendError = ref("");
+  const errors = ref<ContactErrors>({});
 
-  /* =========================
-     Validació
-  ========================= */
-
-  function validateForm(): string | null {
-    if (formData.value.name.trim().length < 2) {
-      return "El nom ha de tenir com a mínim 2 caràcters.";
-    }
-
-    if (!emailRegex.test(formData.value.email.trim().toLowerCase())) {
-      return "Introdueix una adreça de correu electrònic vàlida.";
-    }
-
-    if (!formData.value.service) {
-      return "Selecciona un servei d’interès.";
-    }
-
-    if (formData.value.message.trim().length < 20) {
-      return "El missatge ha de tenir com a mínim 20 caràcters.";
-    }
-
-    return null;
+  function validate(): ContactErrors {
+    const found: ContactErrors = {};
+    const f = formData.value;
+    if (f.name.trim().length < 2) found.name = t("contact.form.errors.name");
+    if (!emailRegex.test(f.email.trim().toLowerCase())) found.email = t("contact.form.errors.email");
+    if (!f.service) found.service = t("contact.form.errors.service");
+    if (f.message.trim().length < 20) found.message = t("contact.form.errors.message");
+    if (!privacyAccepted.value) found.privacy = t("contact.form.errors.privacy");
+    return found;
   }
 
-  /* =========================
-     Submit
-  ========================= */
+  /** Retorna el primer camp amb error perquè la pàgina hi pugui moure el focus. */
+  async function submitForm(): Promise<ContactField | null> {
+    if (isSubmitting.value) return null;
+    sendError.value = "";
 
-  async function submitForm() {
-    if (isSubmitting.value) return;
-
-    // Honeypot → resposta silenciosa
+    // Honeypot: resposta silenciosa
     if (honeypot.value) {
       submitSuccess.value = true;
-      submitMessage.value =
-        "Missatge enviat correctament! Em posaré en contacte amb tu aviat.";
-      return;
+      return null;
     }
 
-    const validationError = validateForm();
-    if (validationError) {
-      submitSuccess.value = false;
-      submitMessage.value = validationError;
-      return;
-    }
+    errors.value = validate();
+    const first = Object.keys(errors.value)[0] as ContactField | undefined;
+    if (first) return first;
 
     isSubmitting.value = true;
-    submitMessage.value = "";
-
     const contactStore = useContactStore();
 
     try {
@@ -95,39 +67,26 @@ export function useContactForm() {
         service: formData.value.service,
         message: formData.value.message.trim(),
       });
-
       submitSuccess.value = true;
-      submitMessage.value =
-        "Missatge enviat correctament! Em posaré en contacte amb tu el més aviat possible.";
-
-      // Reset formulari
-      formData.value = {
-        name: "",
-        email: "",
-        phone: "",
-        service: "",
-        message: "",
-      };
-
-      honeypot.value = "";
+      formData.value = emptyForm();
+      privacyAccepted.value = false;
     } catch (err) {
       console.error(err);
-
-      submitSuccess.value = false;
-      submitMessage.value =
-        contactStore.message ||
-        "Hi ha hagut un error. Si us plau, intenta-ho de nou o contacta'm per email.";
+      sendError.value = t("contact.form.errors.send");
     } finally {
       isSubmitting.value = false;
     }
+    return null;
   }
 
   return {
     formData,
+    privacyAccepted,
     honeypot,
     isSubmitting,
-    submitMessage,
     submitSuccess,
+    sendError,
+    errors,
     submitForm,
   };
 }

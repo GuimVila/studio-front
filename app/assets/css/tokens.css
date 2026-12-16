@@ -1,0 +1,236 @@
+/* =====================================================================
+   TOKENS — Guillem Vila Studio
+   Font única de veritat per a color, tipus, espai, radi, ombra,
+   moviment, capes i controls. Cap pàgina escriu valors literals:
+   si falta un valor, s'afegeix aquí (vegeu docs/LLIBRE-ESTILS.md).
+   Els parells de contrast es comproven amb scripts/check-contrast-tokens.mjs
+   ===================================================================== */
+
+@layer gv.foundation {
+  :root {
+    /* ---------- Primitius (no es fan servir directament a components) ---------- */
+    --copper-300: #e3a85f;
+    --copper-400: #d08a3f; /* color de marca */
+    --copper-600: #a96f2e;
+    --copper-700: #8a5418;
+    --copper-900: #2a1a08;
+
+    --ink-1000: #070707;
+    --ink-950: #0c0c0c;
+    --ink-900: #141414;
+    --ink-850: #1b1b1b;
+    --ink-800: #262626;
+    --ink-600: #6f6a64;
+    --ink-500: #8a8a8a;
+    --ink-300: #b5b2ad;
+    --ink-100: #ebe8e3;
+
+    --paper-50: #ffffff;
+    --paper-100: #faf9f7;
+    --paper-200: #f3f1ed;
+    --paper-300: #e8e4dd;
+    --paper-500: #8c867e;
+    --paper-700: #5c5853;
+    --paper-800: #3a3733;
+    --paper-950: #161513;
+
+    /* Paleta de l'estudi (Home v4, aprovada 16-12-2026): gris de la tela acústica
+       i grafit de la consola; el coure només per a accions */
+    --wall-50: #f2f2f3;
+    --wall-100: #e6e5e9;
+    --wall-300: #cfced4;
+    --wall-500: #8e8d95;
+    --wall-700: #4a4a52;
+    --graphite-850: #26262b;
+    --graphite-900: #1e1e21;
+    --graphite-930: #222226;
+    --graphite-950: #17171a;
+    --graphite-1000: #0f0f12;
+    --copper-action-light: #8a4e14;
+    --copper-action-light-hover: #6f3e0f;
+    --copper-action-dark: #e2a35c;
+    --copper-action-dark-hover: #f0bc80;
+
+    --green-500: #5fb37a;
+    --green-700: #2f6b43;
+    --red-400: #f08a7e;
+    --red-700: #a3322a;
+
+    /* ---------- Semàntics: tema fosc (per defecte) ---------- */
+    color-scheme: dark;
+
+    --surface-page: var(--graphite-950);
+    --surface-default: #1c1c20;
+    --surface-raised: var(--graphite-930);
+    --surface-muted: #2c2c31;
+    --surface-footer: var(--graphite-930);
+    --surface-highlight: var(--graphite-930); /* l'opció destacada de cada tarifa (tela) */
+    --surface-inverse: var(--wall-50);
+    --surface-header: rgb(23 23 26 / 90%);
+    --surface-console: var(--graphite-1000); /* panell del comparador: un aparell, fosc en els dos temes */
+
+    --content-primary: #ecebee;
+    --content-secondary: #b4b3bb;
+    --content-tertiary: var(--wall-500);
+    --content-inverse: var(--graphite-900);
+
+    --accent-fill: var(--copper-action-dark);
+    --accent-text: var(--copper-action-dark);
+    --accent-subtle: rgb(226 163 92 / 14%);
+
+    --action-primary-bg: var(--copper-action-dark);
+    --action-primary-bg-hover: var(--copper-action-dark-hover);
+    --action-primary-text: var(--graphite-900);
+
+    --border-default: rgb(255 255 255 / 10%); /* separadors: decoratiu */
+    --border-strong: rgb(255 255 255 / 18%);
+    --control-border: #6e6d75; /* >= 3:1 sobre superfícies */
+
+    --status-success-text: var(--green-500);
+    --status-danger-text: var(--red-400);
+
+    --focus-ring: var(--copper-action-dark);
+
+    --overlay-photo: rgb(7 7 7 / 62%);
+
+    /* Text i capes sobre fotografia: iguals en els dos temes */
+    --on-photo: #f5f3ef;
+    --on-photo-secondary: rgb(245 243 239 / 86%);
+    --on-photo-border: rgb(245 243 239 / 55%);
+    --scrim-strong: rgb(7 7 7 / 82%);
+    --scrim-medium: rgb(7 7 7 / 55%);
+    --scrim-none: rgb(7 7 7 / 0%);
+
+    --shadow-color: 0 0 0;
+
+    /* ---------- Tipus ---------- */
+    --font-sans: "Schibsted Grotesk Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-reading: "Source Serif 4 Variable", "Iowan Old Style", Charter, Georgia, serif;
+
+    /* Escala tancada (Bringhurst: 12 14 16 18 21 24 36 48 72) */
+    --font-size-xs: 0.75rem;
+    --font-size-sm: 0.875rem;
+    --font-size-base: 1rem;
+    --font-size-md: 1.125rem;
+    --font-size-lg: 1.3125rem;
+    --font-size-xl: 1.5rem;
+    --font-size-2xl: clamp(1.75rem, 1.2rem + 1.6vw, 2.25rem);
+    --font-size-3xl: clamp(2.25rem, 1.5rem + 2.6vw, 3rem);
+    --font-size-display: clamp(2.75rem, 1.4rem + 5.2vw, 4.5rem);
+
+    --font-weight-regular: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --font-weight-black: 800;
+
+    --leading-tight: 1.05;
+    --leading-title: 1.15;
+    --leading-compact: 1.35;
+    --leading-text: 1.55;
+    --leading-reading: 1.7;
+
+    --tracking-display: -0.035em;
+    --tracking-title: -0.02em;
+    --tracking-normal: 0;
+
+    --measure-text: 68ch;
+    --measure-reading: 66ch;
+
+    /* ---------- Espai ---------- */
+    --space-025: 0.125rem;
+    --space-050: 0.25rem;
+    --space-075: 0.375rem;
+    --space-100: 0.5rem;
+    --space-150: 0.75rem;
+    --space-200: 1rem;
+    --space-250: 1.25rem;
+    --space-300: 1.5rem;
+    --space-400: 2rem;
+    --space-500: 2.5rem;
+    --space-600: 3rem;
+    --space-800: 4rem;
+    --space-1000: 5rem;
+    --space-1200: 6rem;
+
+    --section-gap: clamp(var(--space-600), 8vw, var(--space-1200));
+    --gutter: clamp(var(--space-250), 4vw, var(--space-400));
+    --container-max: 76rem;
+    --container-narrow: 46rem;
+    --header-height: 4.5rem;
+
+    /* ---------- Radis ---------- */
+    --radius-sm: 0.375rem;
+    --radius-md: 0.625rem;
+    --radius-lg: 1rem;
+    --radius-pill: 999px;
+
+    /* ---------- Ombres ---------- */
+    --shadow-sm: 0 1px 2px rgb(var(--shadow-color) / 30%);
+    --shadow-md: 0 8px 24px rgb(var(--shadow-color) / 35%);
+    --shadow-lg: 0 24px 64px rgb(var(--shadow-color) / 45%);
+
+    /* ---------- Moviment ---------- */
+    --motion-fast: 150ms;
+    --motion-normal: 250ms;
+    --motion-slow: 600ms;
+    --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+    /* ---------- Capes ---------- */
+    --layer-raised: 10;
+    --layer-header: 100;
+    --layer-menu: 200;
+    --layer-banner: 300;
+    --layer-skip: 1000;
+
+    /* ---------- Controls ---------- */
+    --control-height: 2.75rem; /* 44 px: WCAG 2.5.5 */
+    --control-check-size: 1.25rem;
+    --focus-ring-width: 2px;
+    --focus-ring-offset: 3px;
+  }
+
+  /* ---------- Semàntics: tema clar ---------- */
+  :root[data-theme="light"] {
+    color-scheme: light;
+
+    --surface-page: var(--wall-50);
+    --surface-default: var(--paper-50);
+    --surface-raised: #f8f8f9;
+    --surface-muted: var(--wall-100);
+    --surface-footer: var(--wall-100);
+    --surface-highlight: var(--wall-100);
+    --surface-inverse: var(--graphite-950);
+    --surface-header: rgb(242 242 243 / 90%);
+    --surface-console: var(--graphite-850);
+
+    --content-primary: var(--graphite-900);
+    --content-secondary: var(--wall-700);
+    --content-tertiary: #5c5c64;
+    --content-inverse: #ecebee;
+
+    --accent-fill: var(--copper-action-light);
+    --accent-text: var(--copper-action-light);
+    --accent-subtle: rgb(138 78 20 / 10%);
+
+    --action-primary-bg: var(--copper-action-light);
+    --action-primary-bg-hover: var(--copper-action-light-hover);
+    --action-primary-text: var(--paper-50);
+
+    --border-default: rgb(30 30 33 / 12%);
+    --border-strong: rgb(30 30 33 / 22%);
+    --control-border: #85848c;
+
+    --status-success-text: var(--green-700);
+    --status-danger-text: var(--red-700);
+
+    --focus-ring: var(--copper-action-light);
+
+    --overlay-photo: rgb(7 7 7 / 55%);
+
+    --shadow-color: 30 30 33;
+    --shadow-sm: 0 1px 2px rgb(var(--shadow-color) / 8%);
+    --shadow-md: 0 8px 24px rgb(var(--shadow-color) / 10%);
+    --shadow-lg: 0 24px 64px rgb(var(--shadow-color) / 16%);
+  }
+}

@@ -86,6 +86,17 @@ const prerenderRoutes = Array.from(
 export default defineNuxtConfig({
   app: {
     pageTransition: { name: "page", mode: "out-in" },
+    head: {
+      script: [
+        {
+          // Aplica el tema abans del primer pintat (evita el parpelleig fosc→clar)
+          key: "theme-init",
+          innerHTML:
+            "(function(){try{var t=localStorage.getItem('theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){}})()",
+          tagPosition: "head",
+        },
+      ],
+    },
   },
 
   compatibilityDate: "2025-07-15",
@@ -107,7 +118,16 @@ export default defineNuxtConfig({
     },
   },
 
-  css: ["~/assets/css/main.css"],
+  css: [
+    "~/assets/css/layers.css",
+    "@fontsource-variable/schibsted-grotesk/wght.css",
+    "@fontsource-variable/source-serif-4/wght.css",
+    "@fontsource-variable/source-serif-4/wght-italic.css",
+    "~/assets/css/tokens.css",
+    "~/assets/css/base.css",
+    "~/assets/css/main.css",
+    "~/assets/css/components.css",
+  ],
 
   modules: [
     "@nuxt/hints",
@@ -148,7 +168,22 @@ export default defineNuxtConfig({
   },
 
   sitemap: {
-    exclude: ["/subscribe/error", "/subscribe/confirmed"],
+    exclude: [
+      "/subscribe/error",
+      "/subscribe/confirmed",
+      "/gallery",
+      "/**/gallery",
+      "/music",
+      "/portfolio",
+      "/login",
+      "/register",
+      "/verify-email",
+      "/**/music",
+      "/**/portfolio",
+      "/**/login",
+      "/**/register",
+      "/**/verify-email",
+    ],
   },
   i18n: {
     strategy: "prefix_except_default",
@@ -156,7 +191,7 @@ export default defineNuxtConfig({
     detectBrowserLanguage: false,
     locales: [
       { code: "ca", language: "ca-ES", name: "Català", file: "ca.json" },
-      { code: "es", language: "es-ES", name: "Español", file: "es.json" },
+      { code: "es", language: "es-ES", name: "Castellano", file: "es.json" },
       { code: "en", language: "en-US", name: "English", file: "en.json" },
     ],
   },

@@ -1,78 +1,48 @@
 <template>
   <button
-    :class="['toggle-container', isOn ? 'on' : 'off']"
-    :aria-label="isOn ? 'Dark mode enabled' : 'Light mode enabled'"
-    @click="toggleSwitch"
+    class="icon-button"
+    type="button"
+    :aria-pressed="isDark"
+    :aria-label="$t('a11y.themeToggle')"
+    @click="toggle"
   >
-    <div class="toggle-handle" />
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <!-- La icona mostra el que passarà en clicar: lluna en tema clar, sol en tema fosc -->
+      <path v-if="!isDark" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+      <g v-else>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </g>
+    </svg>
   </button>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
-const isOn = ref(true);
+// El tema inicial l'aplica l'script "theme-init" de nuxt.config abans del primer pintat.
+const isDark = ref(true);
 
-function applyTheme(isDark) {
-  const theme = isDark ? "dark" : "light";
+function apply(dark) {
+  const theme = dark ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem("theme", theme);
 }
 
-function toggleSwitch() {
-  isOn.value = !isOn.value;
-  applyTheme(isOn.value);
+function toggle() {
+  isDark.value = !isDark.value;
+  apply(isDark.value);
 }
 
 onMounted(() => {
-  const saved = localStorage.getItem("theme");
-  if (saved === "dark" || saved === "light") {
-    isOn.value = saved === "dark";
-    applyTheme(isOn.value);
-    return;
-  }
-
-  const prefersDark = window.matchMedia?.(
-    "(prefers-color-scheme: dark)"
-  )?.matches;
-  isOn.value = !!prefersDark;
-  applyTheme(isOn.value);
+  isDark.value = document.documentElement.getAttribute("data-theme") !== "light";
 });
 </script>
-
-<style scoped>
-.toggle-container {
-  width: 45px;
-  height: 23px;
-  background-color: #2d2d2d;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 50px;
-  cursor: pointer;
-  display: flex;
-  padding: 3px;
-  align-items: center;
-  transition: background-color 0.3s ease;
-  position: relative;
-}
-
-.toggle-container.on {
-  background-color: #d08a3f;
-  border-color: #d08a3f;
-}
-
-.toggle-container.off {
-  justify-content: flex-start;
-}
-
-.toggle-container.on {
-  justify-content: flex-end;
-}
-
-.toggle-handle {
-  width: 20px;
-  height: 20px;
-  background-color: #ffffff;
-  border-radius: 50%;
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-</style>

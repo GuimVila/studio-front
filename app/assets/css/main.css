@@ -1,7 +1,38 @@
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* =====================================================================
+   LEGACY — estils anteriors al llibre d'estils.
+   Es van buidant pàgina a pàgina. No s'hi afegeix res de nou.
+   Els àlies de sota mapen els noms antics als tokens nous.
+   ===================================================================== */
+
+@layer gv.foundation {
+  :root,
+  :root[data-theme="light"] {
+    --accent: var(--accent-text);
+    --accent-light: var(--accent-text);
+    --accent-dark: var(--action-primary-bg);
+    --background: var(--surface-page);
+    --surface: var(--surface-default);
+    --surface-2: var(--surface-raised);
+    --secondary: var(--surface-muted);
+    --text: var(--content-primary);
+    --text-secondary: var(--content-secondary);
+    --border: var(--border-default);
+    --header-bg: var(--surface-header);
+    --overlay-1: rgb(7 7 7 / 78%);
+    --overlay-2: rgb(7 7 7 / 55%);
+    --shadow-1: var(--shadow-md);
+    --shadow-2: var(--shadow-lg);
+    --accent-shadow-1: var(--shadow-md);
+    --accent-shadow-2: var(--shadow-lg);
+  }
+}
+
+@layer gv.legacy {
+/* Compensació temporal per la capçalera fixa a les pàgines que encara no fan servir .page-header */
+.page-wrapper { padding-top: var(--header-height); }
+
+@media (max-width: 768px) {
+  .pricing-card.featured { transform: none; }
 }
 
 .layout {
@@ -11,156 +42,6 @@
 
 .main {
   flex: 1;
-}
-
-/* =========================
-   THEME TOKENS
-   - Dark és el default
-   - Light s'activa amb: <html data-theme="light">
-   ========================= */
-
-:root {
-  /* Accent (shared) */
-  --accent: #d08a3f;
-  --accent-light: #e3a85f;
-  --accent-dark: #a96f2e;
-
-  /* Dark theme (default) */
-  --background: #0a0a0a;
-  --surface: #141414;
-  --surface-2: #1a1a1a;
-  --secondary: #2d2d2d;
-
-  --text: #ffffff;
-  --text-secondary: #b0b0b0;
-
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.16);
-
-  --header-bg: rgba(10, 10, 10, 0.92);
-
-  /* ✅ IMPORTANT: necessaris per AppHero.vue */
-  --overlay-1: rgba(10, 10, 10, 0.78);
-  --overlay-2: rgba(10, 10, 10, 0.55);
-
-  /* Shadows */
-  --shadow-1: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 20px 50px rgba(0, 0, 0, 0.45);
-
-  /* Accent shadows */
-  --accent-shadow-1: 0 10px 30px rgba(208, 138, 63, 0.28);
-  --accent-shadow-2: 0 15px 45px rgba(208, 138, 63, 0.38);
-}
-
-/* Light theme */
-:root[data-theme="light"] {
-  --background: #f6f4f1;
-  --surface: #ffffff;
-  --surface-2: #fbfaf8;
-  --secondary: #ece7df;
-
-  --text: #141414;
-  --text-secondary: rgba(20, 20, 20, 0.7);
-
-  --border: rgba(20, 20, 20, 0.1);
-  --border-strong: rgba(20, 20, 20, 0.16);
-
-  --header-bg: rgba(246, 244, 241, 0.85);
-
-  /* ✅ IMPORTANT: necessaris per AppHero.vue en light */
-  --overlay-1: rgba(0, 0, 0, 0.25);
-  --overlay-2: rgba(0, 0, 0, 0.05);
-
-  --shadow-1: 0 12px 28px rgba(20, 20, 20, 0.1);
-  --shadow-2: 0 22px 52px rgba(20, 20, 20, 0.14);
-
-  --accent-shadow-1: 0 10px 26px rgba(208, 138, 63, 0.2);
-  --accent-shadow-2: 0 14px 38px rgba(208, 138, 63, 0.28);
-}
-
-body {
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu",
-    "Cantarell", sans-serif;
-  background-color: var(--background);
-  color: var(--text);
-  line-height: 1.6;
-  overflow-x: hidden;
-}
-
-a {
-  text-decoration: none;
-  color: inherit;
-}
-
-/* =========================
-   Typography hierarchy
-   ========================= */
-
-h1,
-.h1 {
-  font-size: clamp(2.8rem, 6vw, 4rem);
-  font-weight: 900;
-  line-height: 1.1;
-}
-
-h2,
-.h2 {
-  font-size: clamp(1.9rem, 3.5vw, 2.6rem);
-  font-weight: 800;
-  line-height: 1.15;
-}
-
-h3,
-.h3 {
-  font-size: 1.4rem;
-  font-weight: 700;
-  line-height: 1.25;
-}
-
-.h4 {
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-
-p {
-  line-height: 1.6;
-}
-
-/* =========================
-   Header / Navigation
-   ========================= */
-
-/* ✅ IMPORTANT: unifico .logo (abans estava duplicada i es trepitjava)
-   - .logo: només layout (flex)
-   - .logo p: tipografia i color (accent)
-*/
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.logo-image {
-  height: 40px;
-  margin-right: 10px;
-}
-
-.logo p {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.header {
-  position: fixed;
-  top: 0;
-  width: 100%;
-  background: var(--header-bg);
-  backdrop-filter: blur(10px);
-  z-index: 1000;
-  border-bottom: 1px solid var(--border);
 }
 
 .heading-accent {
@@ -173,109 +54,6 @@ p {
   max-width: 1400px;
   margin: 0 auto;
   padding: 0 2rem;
-}
-
-.nav-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 1rem 2rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.nav-menu {
-  display: flex;
-  gap: 2rem;
-  list-style: none;
-}
-
-.nav-link {
-  font-weight: 500;
-  transition: color 0.3s;
-  cursor: pointer;
-}
-
-.nav-link:hover {
-  color: var(--accent);
-}
-
-/* =========================
-   Hero Section
-   ========================= */
-
-.hero {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 2rem;
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(
-    135deg,
-    var(--background) 0%,
-    var(--surface-2) 100%
-  );
-}
-
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(
-      circle at 20% 50%,
-      rgba(208, 138, 63, 0.14) 0%,
-      transparent 55%
-    ),
-    radial-gradient(
-      circle at 80% 50%,
-      rgba(208, 138, 63, 0.08) 0%,
-      transparent 55%
-    );
-  animation: pulse 8s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.hero-content {
-  position: relative;
-  z-index: 1;
-  max-width: 900px;
-}
-
-.hero h1 {
-  font-size: clamp(3rem, 8vw, 6rem);
-  font-weight: 900;
-  margin-bottom: 1.5rem;
-  line-height: 1.1;
-  background: linear-gradient(90deg, var(--accent-dark), var(--accent));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.hero p {
-  font-size: clamp(1.2rem, 2vw, 1.5rem);
-  color: var(--text-secondary);
-  margin-bottom: 3rem;
-}
-
-.cta-buttons {
-  display: flex;
-  gap: 1.5rem;
-  justify-content: center;
-  flex-wrap: wrap;
 }
 
 .btn {
@@ -341,13 +119,6 @@ p {
    Services Grid
    ========================= */
 
-.services-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 2rem;
-  margin-top: 3rem;
-}
-
 .service-card {
   background: var(--surface);
   /* padding: 2.5rem; */
@@ -378,11 +149,6 @@ p {
   transform: translateY(-10px);
   border-color: rgba(208, 138, 63, 0.55);
   box-shadow: var(--shadow-2);
-}
-
-.service-icon {
-  font-size: 3rem;
-  margin-bottom: 1.5rem;
 }
 
 .service-card h3 {
@@ -510,17 +276,6 @@ p {
   min-height: 150px;
 }
 
-/* =========================
-   School/Blog Section
-   ========================= */
-
-.tutorials-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-  gap: 2rem;
-  margin-top: 3rem;
-}
-
 .tutorial-card {
   background: var(--surface);
   border-radius: 20px;
@@ -576,80 +331,4 @@ p {
   color: var(--text-secondary);
 }
 
-/* =========================
-   Footer
-   ========================= */
-
-.footer {
-  background: var(--surface-2);
-  padding: 3rem 2rem;
-  text-align: center;
-  border-top: 1px solid var(--border);
-  margin-top: 4rem;
-}
-
-/* =========================
-   Mobile menu toggle
-   ========================= */
-
-.mobile-toggle {
-  display: none;
-  background: none;
-  border: none;
-  color: var(--text);
-  font-size: 1.5rem;
-  cursor: pointer;
-}
-
-/* =========================
-   Responsive
-   ========================= */
-
-@media (max-width: 768px) {
-  .main {
-    padding-top: 80px;
-  }
-
-  .nav-menu {
-    position: fixed;
-    top: 70px;
-    left: 0;
-    width: 100%;
-    flex-direction: column;
-    background: var(--header-bg);
-    padding: 2rem;
-    transition: left 0.3s ease;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .mobile-toggle {
-    display: block;
-  }
-
-  .cta-buttons {
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .btn {
-    width: 100%;
-    max-width: 300px;
-  }
-
-  .pricing-card.featured {
-    transform: scale(1);
-  }
-}
-
-html.nav-open .cookie-banner {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%) translateY(10px);
-}
-
-
-@media (min-width: 1023px) {
-  main {
-    margin-top: 4rem;
-  }
 }

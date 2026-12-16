@@ -181,7 +181,7 @@
   "gallery": {
     "eyebrow": "Estudi visual",
     "title": "Galeria",
-    "subtitle": "Una mostra visual de l'estudi. Equipaments i sessions de treball.",
+    "subtitle": "L'estudi per dins: la sala de control, l'equip analògic, els instruments i el tractament acústic.",
     "note": "Una galeria pensada per transmetre espai, textura i procés sense dependre d’una graella rígida.",
     "images": {
       "controlRoom": "Sala principal de control",
@@ -207,38 +207,51 @@
     "seo": {
       "title": "Sobre mi | Guillem Vila · Artista, productor musical i enginyer de so",
       "description": "Em dic Guillem Vila i sóc artista, productor musical i enginyer de so. Tinc experiència en gravació, mescla i producció per a artistes i projectes professionals."
-    }
+    },
+    "photoPlaceholder": "[Foto]"
   },
   "subscribe": {
-    "title": "Subscriu-te",
-    "subtitle": "Apunta’t per rebre novetats, tutorials i recursos.",
+    "title": "Butlletí",
+    "subtitle": "Un correu quan publico un recurs nou. Sense ofertes ni seguiment publicitari.",
     "placeholderEmail": "Correu electrònic",
-    "cta": "Subscriu-te",
-    "sending": "Enviant...",
-    "privacyPrefix": "Accepto el tractament de les meves dades per gestionar la subscripció segons la",
+    "cta": "Subscriu-me",
+    "sending": "Enviant…",
+    "privacyPrefix": "Accepto que facis servir el meu correu per enviar-me el butlletí, segons la",
     "privacyLink": "política de privacitat",
-    "privacyError": "Cal acceptar la política de privacitat per subscriure't."
+    "privacyError": "Cal acceptar la política de privacitat per subscriure't.",
+    "emailLabel": "Correu electrònic",
+    "honeypotLabel": "No omplis aquest camp",
+    "messages": {
+      "empty": "Escriu el teu correu electrònic.",
+      "invalid": "Escriu una adreça de correu completa, com nom{'@'}domini.cat.",
+      "sent": "Fet. T'he enviat un correu per confirmar la subscripció.",
+      "error": "No s'ha pogut completar la subscripció. Torna-ho a provar d'aquí a una estona."
+    },
+    "seo": {
+      "title": "Butlletí",
+      "description": "Rep un correu quan es publiqui un recurs nou de producció, gravació o mescla."
+    }
   },
   "confirmSubscribe": {
-    "title": "Confirmació de subscripció",
+    "title": "Confirmació de la subscripció",
     "status": {
       "loading": "Estem confirmant la teva subscripció...",
-      "success": "Perfecte. Ja estàs subscrit a la newsletter.",
-      "missing": "Falta el token de confirmació. Si no has rebut el correu, pots reenviar-lo a continuació.",
+      "success": "Fet. Ja estàs subscrit al butlletí.",
+      "missing": "Aquest enllaç no porta el codi de confirmació. Si no t'ha arribat el correu, te'l puc tornar a enviar.",
       "expired": "Aquest enllaç de confirmació ha caducat. Pots reenviar el correu de confirmació.",
       "invalid": "Aquest enllaç de confirmació no és vàlid. Si no has rebut el correu, pots reenviar-lo a continuació.",
       "error": "Hi ha hagut un error confirmant la subscripció. Si no has rebut el correu, pots reenviar-lo a continuació."
     },
     "resend": {
-      "title": "No has rebut el correu?",
-      "subtitle": "Introdueix el teu correu i t’enviarem un nou enllaç de confirmació.",
+      "title": "No t'ha arribat el correu?",
+      "subtitle": "Escriu el teu correu i t'enviaré un enllaç de confirmació nou.",
       "placeholderEmail": "Correu electrònic",
-      "button": "Reenviar confirmació",
+      "button": "Reenvia la confirmació",
       "sending": "Enviant...",
       "silentMessage": "Si hi ha una subscripció pendent per aquest correu, rebràs un nou enllaç de confirmació.",
       "error": "No s'ha pogut reenviar el correu de confirmació. Torna-ho a provar més tard."
     },
-    "backHome": "Tornar a l'inici",
+    "backHome": "Torna a l'inici",
     "seo": {
       "title": "Confirmació de subscripció | Guillem Vila",
       "description": "Pàgina de confirmació de subscripció a la newsletter."
@@ -246,10 +259,10 @@
   },
   "subscribeError": {
     "title": "Alguna cosa no ha anat bé",
-    "message": "Hi ha hagut un problema processant la subscripció.\nSi us plau, torna-ho a provar més tard.",
+    "message": "Hi ha hagut un problema amb la subscripció. Torna-ho a provar d'aquí a una estona.",
     "actions": {
-      "backHome": "Tornar a l'inici",
-      "resubscribe": "Tornar-me a subscriure"
+      "backHome": "Torna a l'inici",
+      "resubscribe": "Torna a subscriure't"
     },
     "seo": {
       "title": "Error | Guillem Vila",
@@ -257,18 +270,18 @@
     }
   },
   "contact": {
-    "title": "Contacta amb mi",
-    "subtitle": "Explica’m el teu projecte i et respondré amb una proposta personalitzada",
+    "title": "Explica'm el teu projecte",
+    "subtitle": "Digues-me què vols fer i en quin punt està. Et respondré en un o dos dies amb una proposta.",
     "form": {
-      "nameLabel": "Nom complet *",
+      "nameLabel": "Nom",
       "namePlaceholder": "El teu nom",
-      "emailLabel": "Email *",
+      "emailLabel": "Correu electrònic",
       "emailPlaceholderUser": "email",
       "emailPlaceholderDomain": "example.com",
       "phoneLabel": "Telèfon",
       "phonePlaceholder": "+34 600 000 000",
-      "serviceLabel": "Servei d’interès *",
-      "servicePlaceholder": "Selecciona un servei",
+      "serviceLabel": "Servei",
+      "servicePlaceholder": "Tria un servei",
       "services": {
         "mixing": "Mescla",
         "recording": "Gravació",
@@ -277,14 +290,26 @@
         "collaboration": "Col·laboració en recursos",
         "other": "Altres"
       },
-      "messageLabel": "Missatge *",
+      "messageLabel": "Missatge",
       "messagePlaceholder": "Explica el teu projecte, objectius, terminis, etc.",
       "collaborationHint": "Explica quina àrea domines, què voldries aportar i adjunta algun enllaç o mostra si en tens.",
-      "submit": "Enviar missatge",
-      "sending": "Enviant...",
-      "privacyPrefix": "Accepto el tractament de les meves dades per respondre aquest missatge segons la",
+      "submit": "Envia el missatge",
+      "sending": "Enviant…",
+      "privacyPrefix": "Accepto que facis servir aquestes dades per respondre'm, segons la",
       "privacyLink": "política de privacitat",
-      "privacyError": "Cal acceptar la política de privacitat per enviar el missatge."
+      "privacyError": "Cal acceptar la política de privacitat per enviar el missatge.",
+      "messageHint": "Estil, nombre de cançons, terminis i enllaços a maquetes si en tens.",
+      "requiredNote": "Tots els camps són obligatoris excepte el telèfon.",
+      "honeypotLabel": "No omplis aquest camp",
+      "errors": {
+        "name": "Escriu el teu nom (mínim 2 caràcters).",
+        "email": "Escriu una adreça de correu completa, com nom{'@'}domini.cat.",
+        "service": "Tria el servei que t'interessa.",
+        "message": "Explica una mica més el projecte (mínim 20 caràcters).",
+        "privacy": "Cal acceptar la política de privacitat per enviar el missatge.",
+        "summary": "Revisa els camps marcats.",
+        "send": "No s'ha pogut enviar el missatge. Torna-ho a provar o escriu-me a info{'@'}guillemvila.com."
+      }
     },
     "success": {
       "kicker": "Missatge enviat",
@@ -294,16 +319,17 @@
       "resources": "Consultar recursos"
     },
     "cards": {
-      "email": "Email",
-      "phone": "Telèfon",
+      "email": "Correu",
+      "phone": "Telèfon i WhatsApp",
       "whatsapp": "WhatsApp",
-      "location": "Ubicació",
+      "location": "Estudi",
       "locationText": "Riells i Viabrea, el Baix Montseny"
     },
     "seo": {
       "title": "Contacte | Guillem Vila · Productor musical i enginyer de so",
       "description": "Contacta amb mi per projectes de producció musical, mescla, gravació o col·laboracions creatives."
-    }
+    },
+    "channelsTitle": "També em pots trobar a"
   },
   "resourcesHub": {
     "title": "Recursos",
@@ -319,7 +345,7 @@
       "kicker": "Guia d'estudi",
       "title": "Per on continuo?",
       "subtitle": "Tria una intenció i rep una seqüència curta d'articles per avançar sense perdre't.",
-    "compact": "Obrir la guia d'estudi"
+      "compact": "Obrir la guia d'estudi"
     },
     "collaboration": {
       "kicker": "Convocatòria oberta",
@@ -383,7 +409,7 @@
     "fields": {
       "name": "Nom",
       "namePlaceholder": "El teu nom",
-      "email": "Email",
+      "email": "Correu electrònic",
       "emailPlaceholder": "tu{'@'}email.com",
       "password": "Contrasenya",
       "passwordPlaceholder": "••••••••",
@@ -640,9 +666,9 @@
     "volumeDiscounts": {
       "title": "Descomptes per volum",
       "lines": [
-        "✓ 10% de descompte a partir de 5 cançons",
-        "✓ 15% de descompte a partir de 10 cançons (EP / Àlbum)",
-        "✓ Pressupost personalitzat per a projectes grans"
+        "10% de descompte a partir de 5 cançons",
+        "15% de descompte a partir de 10 cançons (EP / Àlbum)",
+        "Pressupost personalitzat per a projectes grans"
       ],
       "cta": "Demanar pressupost"
     },
@@ -661,16 +687,16 @@
       "quote": "Demanar pressupost"
     },
     "badges": {
-      "mainService": "SERVEI PRINCIPAL",
-      "recommended": "RECOMANAT",
-      "mostRequested": "MÉS SOL·LICITAT",
-      "mostDemanded": "MÉS DEMANAT"
+      "mainService": "Servei principal",
+      "recommended": "Recomanat",
+      "mostRequested": "Més sol·licitat",
+      "mostDemanded": "Més demanat"
     },
     "packages": {
       "mixing": [
         {
           "title": "Mescla bàsica",
-          "price": "75€",
+          "price": "150€",
           "unit": "/cançó",
           "features": [
             "Mescla professional ITB",
@@ -685,7 +711,7 @@
         },
         {
           "title": "Mescla híbrida",
-          "price": "95€",
+          "price": "220€",
           "unit": "/cançó",
           "features": [
             "Mescla híbrida analògica (Silver Bullet + SSL)",
@@ -696,12 +722,12 @@
             "Lliurament en 5–7 dies"
           ],
           "button": "Contractar",
-          "badge": "SERVEI PRINCIPAL",
+          "badge": "Servei principal",
           "featured": true
         },
         {
           "title": "Mescla avançada",
-          "price": "120€",
+          "price": "290€",
           "unit": "/cançó",
           "features": [
             "Mescla híbrida analògica (Silver Bullet + SSL)",
@@ -718,7 +744,7 @@
       "tracking": [
         {
           "title": "Gravació d’instruments",
-          "price": "40€",
+          "price": "50€",
           "unit": "/hora",
           "features": [
             "Instruments elèctrics, acústics i overdubs",
@@ -733,7 +759,7 @@
         },
         {
           "title": "Dia complet d’estudi",
-          "price": "300€",
+          "price": "360€",
           "unit": "/8h",
           "features": [
             "8 hores de gravació",
@@ -743,12 +769,12 @@
             "Estalvi respecte hores soltes"
           ],
           "button": "Reservar",
-          "badge": "RECOMANAT",
+          "badge": "Recomanat",
           "featured": true
         },
         {
           "title": "Gravació vocal",
-          "price": "50€",
+          "price": "60€",
           "unit": "/hora",
           "features": [
             "UAD Sphere DLX (microfonia modelada)",
@@ -789,12 +815,12 @@
             "Mescla inclosa"
           ],
           "button": "Demanar pressupost",
-          "badge": "SERVEI PRINCIPAL",
+          "badge": "Servei principal",
           "featured": true
         },
         {
           "title": "Beat Making",
-          "price": "Des de 150€",
+          "price": "Des de 200€",
           "unit": "/cançó",
           "features": [
             "Producció original adaptada a l’artista",
@@ -824,7 +850,7 @@
         },
         {
           "title": "Edició completa pre-mescla",
-          "price": "70€",
+          "price": "100€",
           "unit": "/cançó",
           "features": [
             "Comping vocal i instrumental",
@@ -834,12 +860,12 @@
             "Session ready per a mescla professional"
           ],
           "button": "Contractar",
-          "badge": "MÉS DEMANAT",
+          "badge": "Més demanat",
           "featured": true
         },
         {
           "title": "Edició i afinació vocal",
-          "price": "40€",
+          "price": "50€",
           "unit": "/cançó",
           "features": [
             "Comping vocal",
@@ -878,7 +904,7 @@
             "Ideal per mixers ITB"
           ],
           "button": "Contractar",
-          "badge": "MÉS SOL·LICITAT",
+          "badge": "Més sol·licitat",
           "featured": true
         },
         {
@@ -897,7 +923,7 @@
         },
         {
           "title": "Assessorament tècnic",
-          "price": "50€",
+          "price": "60€",
           "unit": "/hora",
           "features": [
             "Flux de treball professional",
@@ -911,7 +937,7 @@
         },
         {
           "title": "Mix coaching",
-          "price": "40€",
+          "price": "60€",
           "unit": "/hora",
           "features": [
             "Feedback tècnic i artístic",
@@ -925,7 +951,7 @@
         },
         {
           "title": "Listening session professional",
-          "price": "30€",
+          "price": "40€",
           "unit": "/hora",
           "features": [
             "Escolta crítica en sala tractada",
@@ -942,7 +968,17 @@
     "seo": {
       "title": "Serveis | Guillem Vila · Productor musical, artista i enginyer de so",
       "description": "Ofereixo serveis professionals de producció musical, gravació, edició, mescla i d'altres. Treballo per fer realitat projectes musicals amb qualitat i creativitat."
-    }
+    },
+    "jumpLabel": "Seccions de la pàgina",
+    "compareRows": {
+      "process": "Procés",
+      "tracks": "Pistes",
+      "automation": "Automatitzacions",
+      "revisions": "Revisions",
+      "deliverables": "Entregues",
+      "turnaround": "Lliurament"
+    },
+    "vatNote": "Tots els preus inclouen l'IVA."
   },
   "cookieBanner": {
     "text": "Utilitzem cookies tècniques i, si ho acceptes, analítica sense publicitat per entendre l’ús del web.",
@@ -951,7 +987,8 @@
     "links": {
       "cookies": "Política de cookies",
       "privacy": "Política de privacitat"
-    }
+    },
+    "label": "Avís de galetes"
   },
   "privacy": {
     "title": "Política de Privacitat",
@@ -1161,5 +1198,107 @@
       "title": "Avís legal i condicions d’ús | Guillem Vila · Artista, productor musical i enginyer de so",
       "description": "Consulta l’avís legal i les condicions d’ús del lloc web de Guillem Vila: titularitat, ús del lloc, propietat intel·lectual, responsabilitat, enllaços a tercers i legislació aplicable."
     }
+  },
+  "a11y": {
+    "skipToContent": "Salta al contingut principal",
+    "themeToggle": "Tema fosc",
+    "menuOpen": "Obre el menú",
+    "menuClose": "Tanca el menú",
+    "mainNav": "Navegació principal",
+    "legalNav": "Enllaços legals"
+  },
+  "errorPage": {
+    "code404": "Error 404",
+    "codeOther": "Error {code}",
+    "title404": "Aquesta pàgina no existeix",
+    "titleOther": "Alguna cosa ha fallat",
+    "lead404": "Potser l'enllaç és antic o hi ha una errada a l'adreça. Des d'aquí pots tornar a l'inici, explorar els recursos o escriure'm.",
+    "leadOther": "No s'ha pogut carregar la pàgina. Torna-ho a provar d'aquí a una estona o torna a l'inici.",
+    "home": "Torna a l'inici",
+    "resources": "Explora els recursos",
+    "contact": "Escriu-me"
+  },
+  "homePage": {
+    "hero": {
+      "priceLabel": "Preu i condicions de mescla",
+      "price": "Mescla des de 150 € la cançó",
+      "revisions": "2 revisions incloses",
+      "delivery": "Lliurament en 4–6 dies"
+    },
+    "listen": {
+      "title": "Escolta la diferència",
+      "credit": "[Cançó] · [Artista]",
+      "group": "Versió que sona",
+      "before": "Abans",
+      "after": "Després",
+      "play": "Reprodueix",
+      "pause": "Pausa",
+      "pending": "Àudio pendent",
+      "levelTitle": "Volum igualat.",
+      "levelText": "Les dues versions sonen igual de fort, perquè escoltis la mescla i no el volum."
+    },
+    "studio": {
+      "alt": "La sala de gravació de l’estudi, amb la taula de treball, els monitors i el micròfon de veu",
+      "caption": "L’estudi, a Riells i Viabrea (el Baix Montseny)."
+    },
+    "testimonial": {
+      "title": "Què en diuen",
+      "quote": "[Comentari de la clienta sobre la mescla o la producció.]",
+      "author": "[Nom], [grup o projecte] · [cançó]"
+    },
+    "process": {
+      "title": "Com treballem",
+      "lead": "Del primer missatge al màster, saps en cada moment què passa i quan.",
+      "steps": [
+        {
+          "title": "M’expliques el projecte",
+          "text": "Què vols fer, referències i terminis."
+        },
+        {
+          "title": "Et faig una proposta",
+          "text": "Servei, preu tancat i data de lliurament."
+        },
+        {
+          "title": "Treballem la cançó",
+          "text": "Gravem junts a l’estudi, o mesclo i produeixo a partir del teu material."
+        },
+        {
+          "title": "Revisem junts",
+          "text": "Ajustos fins que la cançó sona com vols."
+        }
+      ],
+      "conditionsLabel": "Condicions",
+      "revisions": "Revisions incloses",
+      "delivery": "Lliurament en 4–10 dies segons el servei",
+      "response": "Resposta en menys de 24 h"
+    },
+    "services": {
+      "mixingPrice": "des de 150 €/cançó",
+      "recordingPrice": "des de 50 €/hora",
+      "productionPrice": "a mida"
+    },
+    "learn": {
+      "published": "Publicat",
+      "inProgress": "En preparació",
+      "progress": "{n} de {total} recursos publicats"
+    }
+  },
+  "musicPage": {
+    "title": "Música",
+    "lead": "Creacions pròpies, col·laboracions i projectes on he participat.",
+    "emptyTitle": "Encara no hi ha cap tema publicat",
+    "emptyText": "Estic preparant aquesta secció. Mentrestant, pots escoltar el que faig a YouTube o explicar-me el teu projecte.",
+    "listen": "Escolta a YouTube",
+    "contact": "Explica'm el teu projecte",
+    "seoDescription": "Música pròpia, col·laboracions i projectes de Guillem Vila com a artista i productor."
+  },
+  "portfolioPage": {
+    "title": "Portfoli",
+    "lead": "Una selecció de projectes i treballs realitzats a l'estudi.",
+    "emptyTitle": "El portfoli encara és en preparació",
+    "emptyText": "Aviat hi trobaràs projectes gravats, produïts i mesclats a l'estudi. Si vols referències ara, escriu-me i te'n passo.",
+    "listen": "Escolta a YouTube",
+    "contact": "Demana referències",
+    "seoDescription": "Projectes de gravació, producció i mescla realitzats per Guillem Vila."
   }
 }

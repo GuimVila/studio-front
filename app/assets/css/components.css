@@ -1,0 +1,426 @@
+/* =====================================================================
+   COMPONENTS COMPARTITS
+   Ordre de tria: 1) aquests patrons  2) un component Vue compartit
+   3) disposició local a la pàgina, sempre amb tokens.
+   Les pàgines només hi canvien disposició (margin, grid, flex), mai
+   colors, mides de lletra, radis ni vores.
+   ===================================================================== */
+
+@layer gv.components {
+  /* ---------- Disposició ---------- */
+  .container {
+    width: 100%;
+    max-width: var(--container-max);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .container--narrow {
+    max-width: calc(var(--container-narrow) + 2 * var(--gutter));
+  }
+
+  .page-section {
+    padding-block: var(--section-gap);
+  }
+
+  .page-section + .page-section {
+    padding-top: 0;
+  }
+
+  .stack > * + * {
+    margin-top: var(--stack-gap, var(--space-200));
+  }
+
+  /* ---------- Capçalera de pàgina ---------- */
+  .page-header {
+    padding-top: calc(var(--header-height) + var(--section-gap));
+    padding-bottom: var(--space-600);
+  }
+
+  .page-header__title {
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-black);
+    letter-spacing: var(--tracking-display);
+    line-height: var(--leading-tight);
+    max-width: 18ch;
+  }
+
+  .page-header__lead {
+    margin-top: var(--space-250);
+    max-width: var(--measure-text);
+    font-size: var(--font-size-md);
+    line-height: var(--leading-text);
+    color: var(--content-secondary);
+  }
+
+  .section-header {
+    display: grid;
+    gap: var(--space-150);
+    margin-bottom: var(--space-500);
+    max-width: var(--measure-text);
+  }
+
+  .section-header__title {
+    font-size: var(--font-size-2xl);
+  }
+
+  .section-header__lead {
+    color: var(--content-secondary);
+  }
+
+  /* ---------- Botons: 3 variants, sempre 44 px ---------- */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-100);
+    min-height: var(--control-height);
+    padding: var(--space-100) var(--space-300);
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.2;
+    text-align: center;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    transition:
+      background-color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+    white-space: nowrap;
+  }
+
+  .button:disabled,
+  .button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .button--primary {
+    background: var(--action-primary-bg);
+    color: var(--action-primary-text);
+  }
+
+  .button--primary:hover:not(:disabled) {
+    background: var(--action-primary-bg-hover);
+  }
+
+  .button--secondary {
+    background: transparent;
+    color: var(--content-primary);
+    border-color: var(--control-border);
+  }
+
+  .button--secondary:hover:not(:disabled) {
+    border-color: var(--content-primary);
+  }
+
+  /* Contorn de coure: acció secundària quan al costat hi ha la principal (tarifes) */
+  .button--outline {
+    background: transparent;
+    color: var(--accent-text);
+    border-color: var(--accent-text);
+  }
+
+  .button--outline:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+  }
+
+  .button--tertiary {
+    padding-inline: var(--space-100);
+    background: transparent;
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .button--tertiary:hover:not(:disabled) {
+    text-decoration-thickness: 2px;
+  }
+
+  /* Columna estreta per a formularis curts (accés, subscripció) */
+  .form-column {
+    max-width: 30rem;
+  }
+
+  .button--block {
+    width: 100%;
+  }
+
+  .button-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-150);
+  }
+
+  /* Botó només d'icona: sempre amb aria-label */
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    flex: 0 0 auto;
+    color: var(--content-secondary);
+    border-radius: var(--radius-md);
+    transition:
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+
+  .icon-button:hover {
+    color: var(--content-primary);
+    background: var(--surface-muted);
+  }
+
+  /* ---------- Enllaç dins de text ---------- */
+  .link {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  /* Seccions de pàgina separades per una línia (Home, Serveis) */
+  .band {
+    padding-block: clamp(var(--space-800), 7vw, var(--space-1200));
+  }
+
+  .band + .band {
+    border-top: 1px solid var(--border-default);
+  }
+
+  .band__head {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: var(--space-400);
+    align-items: end;
+    margin-bottom: var(--space-500);
+  }
+
+  .band__title {
+    font-size: var(--font-size-3xl);
+    line-height: var(--leading-title);
+    letter-spacing: var(--tracking-title);
+  }
+
+  .band__lead {
+    max-width: 62ch;
+    color: var(--content-secondary);
+  }
+
+  /* Llista en files amb línia forta a dalt (tarifes, roadmap) */
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 2px solid var(--content-primary);
+  }
+
+  .rows > li {
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  @media (max-width: 899px) {
+    .band__head {
+      grid-template-columns: 1fr;
+      gap: var(--space-200);
+    }
+  }
+
+  /* Contingut pendent que ha de donar el propietari (àudio, comentari, temps de resposta).
+     Es veu marcat perquè no es publiqui per error. */
+  .placeholder {
+    outline: 2px dotted var(--content-tertiary);
+    outline-offset: 4px;
+  }
+
+  /* Enllaç sol (fora d'un paràgraf): àrea de clic de 44 px */
+  .link--standalone {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* ---------- Superfícies ---------- */
+  .card {
+    background: var(--surface-default);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+    padding: var(--space-300);
+  }
+
+  .card--interactive {
+    transition: border-color var(--motion-fast) ease;
+  }
+
+  .card--interactive:hover {
+    border-color: var(--border-strong);
+  }
+
+  /* Etiqueta petita i neutra: categoria, durada, estat */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-050);
+    padding: var(--space-025) var(--space-100);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: 1.6;
+    color: var(--content-secondary);
+    background: var(--surface-muted);
+    border-radius: var(--radius-sm);
+  }
+
+  .tag--accent {
+    color: var(--accent-text);
+    background: var(--accent-subtle);
+  }
+
+  /* Metadada sobre un títol (substitueix les etiquetes en majúscules) */
+  .meta {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--content-secondary);
+  }
+
+  /* ---------- Formularis ---------- */
+  .field {
+    display: grid;
+    gap: var(--space-075);
+  }
+
+  .field__label {
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .field__hint {
+    font-size: var(--font-size-sm);
+    color: var(--content-secondary);
+  }
+
+  .field__error {
+    font-size: var(--font-size-sm);
+    color: var(--status-danger-text);
+  }
+
+  .checkbox-label {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-150);
+    min-height: var(--control-height);
+    padding-block: var(--space-100);
+    font-size: var(--font-size-sm);
+    color: var(--content-secondary);
+    cursor: pointer;
+  }
+
+  .checkbox-label input {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0.1em 0 0;
+    accent-color: var(--action-fill, var(--accent-fill));
+  }
+
+  .form-stack {
+    display: grid;
+    gap: var(--space-250);
+  }
+
+  .notice {
+    padding: var(--space-150) var(--space-200);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    font-size: var(--font-size-sm);
+  }
+
+  .notice--success {
+    color: var(--status-success-text);
+  }
+
+  .notice--error {
+    color: var(--status-danger-text);
+  }
+
+  /* ---------- Text llarg ---------- */
+  .prose {
+    max-width: var(--measure-text);
+    color: var(--content-secondary);
+  }
+
+  .prose > * + * {
+    margin-top: var(--space-200);
+  }
+
+  .prose :is(h2, h3, h4) {
+    color: var(--content-primary);
+    margin-top: var(--space-500);
+  }
+
+  .prose h2 {
+    font-size: var(--font-size-xl);
+  }
+
+  .prose h3 {
+    font-size: var(--font-size-lg);
+  }
+
+  .prose :is(ul, ol) {
+    padding-left: var(--space-300);
+  }
+
+  .prose li + li {
+    margin-top: var(--space-100);
+  }
+
+  .prose a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .prose strong {
+    color: var(--content-primary);
+  }
+
+  /* ---------- Accessibilitat ---------- */
+  .visually-hidden,
+  .sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0 0 0 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+
+  .skip-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height);
+    position: fixed;
+    top: var(--space-150);
+    left: var(--space-150);
+    z-index: var(--layer-skip);
+    padding: var(--space-100) var(--space-200);
+    background: var(--action-primary-bg);
+    color: var(--action-primary-text);
+    font-weight: var(--font-weight-semibold);
+    border-radius: var(--radius-md);
+    transform: translateY(-200%);
+  }
+
+  .skip-link:focus-visible {
+    transform: none;
+  }
+}
