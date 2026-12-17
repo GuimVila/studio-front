@@ -287,7 +287,7 @@
       </div>
       <div v-else class="game__row">
         <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull ({{ pickKey }})</button>
-        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ trainStopped ? "Puja al tren (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)` }}</button>
+        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)` }}</button>
         <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }} (E)</button>
         <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra (E)</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt (E)</button>
@@ -308,7 +308,7 @@
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't (E)</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
-        <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la post (V)</button>
+        <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula (V)</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja (V)</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa (X)</button>
         <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)" }}</button>
@@ -318,6 +318,24 @@
     </section>
 
     <!-- controls: hidden until you ask for them -->
+    <!-- where the train takes you -->
+    <div v-if="choosingStation" class="game__overlay" @click.self="choosingStation = false">
+      <section class="game__window game__stations" role="dialog" aria-modal="true" aria-labelledby="stations-title">
+        <header class="game__window-head">
+          <h2 id="stations-title">On vols anar?</h2>
+          <button type="button" class="game__close" @click="choosingStation = false">Em quedo <kbd>Esc</kbd></button>
+        </header>
+        <p class="game__stations-note">El tren t'espera mentre tries.</p>
+        <ol class="game__stations-list">
+          <li v-for="(st, i) in stationChoices" :key="st.zone">
+            <button type="button" class="game__menu-row" :class="{ 'is-picked': i === stationPick }" @mouseenter="stationPick = i" @click="pickStation(st)">
+              <span>{{ st.name }}</span><span class="game__value">{{ Math.round(Math.hypot(st.x - player.x, st.z - player.z) / 10) * 10 }} m</span><kbd v-if="i < 9">{{ i + 1 }}</kbd>
+            </button>
+          </li>
+        </ol>
+      </section>
+    </div>
+
     <div v-if="helpOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="help-title" @click.self="helpOpen = false">
       <div class="game__map-box game__help-box">
         <h2 id="help-title">Controls</h2>
@@ -336,7 +354,7 @@
           <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, mantenint E al costat de l'obra, posa-hi les peces. Dins de casa teva, també mobles</dd>
           <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
           <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
-          <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una post: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
+          <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una taula de surf: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
           <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant (o a l'Eraser més proper), S camina enrere i A i D de costat</dd>
           <dt>M</dt><dd>Mapa</dd>
           <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
@@ -2720,6 +2738,17 @@ function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key.toLowerCase();
+  if (e.type === "keydown" && choosingStation.value) {
+    const n = stationChoices.value.length;
+    if (k === "arrowdown" || k === "s") stationPick.value = (stationPick.value + 1) % n;
+    else if (k === "arrowup" || k === "w") stationPick.value = (stationPick.value + n - 1) % n;
+    else if ((k === "enter" || k === "e" || k === " ") && !e.repeat) pickStation(stationChoices.value[stationPick.value]!);
+    else if (k === "escape") choosingStation.value = false;
+    else if (/^[1-9]$/.test(k) && Number(k) <= n) pickStation(stationChoices.value[Number(k) - 1]!);
+    e.preventDefault();
+    return;
+  }
+  if (e.type === "keydown" && ride) return;
   if (e.type === "keydown") {
     if (player.goal && k !== "shift") player.goal = null; // any key stops walking on your own
     if (e.metaKey && k !== "meta") return; // with Cmd held, macOS never sends the key's release
@@ -2832,8 +2861,12 @@ function buildStations() {
     const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 2.2), wood);
     bench.position.set(-3, 0.95, 0); g.add(bench);
     const name = catLabel(zone.slug);
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.6), new THREE.MeshBasicMaterial({ map: sign(name), side: THREE.DoubleSide }));
-    plate.position.set(-2.2, 2.7, 0); plate.rotation.y = Math.PI / 2; g.add(plate);
+    // the name board reads right from both sides (two faces back to back, not one mirrored)
+    const signMat = new THREE.MeshBasicMaterial({ map: sign(name) });
+    for (const side of [1, -1]) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.6), signMat);
+      plate.position.set(-2.2 + side * 0.01, 2.7, 0); plate.rotation.y = side * Math.PI / 2; g.add(plate);
+    }
     // track: two rails on sleepers that follow the ground, 80 m. It's a low obstacle: you jump over it, you don't walk through
     g.updateMatrixWorld(true);
     const v3 = new THREE.Vector3();
@@ -2865,32 +2898,137 @@ function buildStations() {
   }
   indexSolids();
 }
-function buildTrain(): THREE.Group {
-  const g = new THREE.Group();
-  const body_ = new THREE.MeshStandardMaterial({ color: "#e9e6df", roughness: 0.4, metalness: 0.2 });
-  const band = new THREE.MeshStandardMaterial({ color: "#2f5d8a", roughness: 0.5 });
-  const glass = new THREE.MeshStandardMaterial({ color: "#1c2730", roughness: 0.1, metalness: 0.5 });
-  const wheel = new THREE.MeshStandardMaterial({ color: "#2b2b2b", roughness: 0.6, metalness: 0.5 });
-  for (let v = 0; v < 3; v++) {
-    const c = new THREE.Group();
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2.9, 3, 13), body_);
-    box.position.y = 2.2; box.castShadow = true; c.add(box);
-    const f = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.35, 13.02), band);
-    f.position.y = 1.25; c.add(f);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.9, 11.5), glass);
-    fin.position.y = 2.6; c.add(fin);
-    for (const rz of [-4.8, -3.6, 3.6, 4.8]) for (const rx of [-1.1, 1.1]) {
-      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.2, 14).rotateZ(Math.PI / 2), wheel);
-      r.position.set(rx, 0.6, rz); c.add(r);
-    }
-    if (v === 0) {
-      const snout = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.2, 1.2), glass);
-      snout.position.set(0, 2.5, 6.9); c.add(snout);
-    }
-    c.position.z = -v * 13.4;
-    g.add(c);
+// a small regional train: three smooth cars. Each car is its side profile (rounded corners; the end cars with a
+// sloping nose) extruded across its width with rounded edges, cream with a green band, big windows, sliding doors
+// STOP: where the first car stops along the platform, so the middle car's door is just past the canopy
+const TRAIN = { W: 2.8, H: 3.2, L: 13, GAP: 13.6, BASE: 0.95, DOOR_Z: 3, STOP: 4.6 };
+function trainStripes() {
+  const c = document.createElement("canvas"); c.width = 4; c.height = 256;
+  const x = c.getContext("2d")!;
+  const band = (from: number, to: number, col: string) => { x.fillStyle = col; x.fillRect(0, 256 - to * 80, 4, (to - from) * 80); };
+  band(0, 3.2, "#e3dfd5"); band(0, 0.55, "#2f5f4e"); band(0.55, 0.62, "#c9a24a"); band(1.02, 1.12, "#2f5f4e"); band(3.02, 3.2, "#d9d6cf");
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter;
+  return t;
+}
+function carProfile(nose: boolean) {
+  const { L, H } = TRAIN, r = 0.42, z0 = -L / 2, z1 = L / 2, s = new THREE.Shape();
+  s.moveTo(z0 + r, 0);
+  if (nose) {
+    s.lineTo(z1 - 0.3, 0);
+    s.quadraticCurveTo(z1 + 0.85, 0, z1 + 0.95, 0.85);
+    s.quadraticCurveTo(z1 + 0.9, H - 1.05, z1 - 0.7, H - 0.08);
+    s.quadraticCurveTo(z1 - 1.0, H, z1 - 1.4, H);
+  } else {
+    s.lineTo(z1 - r, 0); s.quadraticCurveTo(z1, 0, z1, r);
+    s.lineTo(z1, H - r); s.quadraticCurveTo(z1, H, z1 - r, H);
   }
+  s.lineTo(z0 + r, H); s.quadraticCurveTo(z0, H, z0, H - r);
+  s.lineTo(z0, r); s.quadraticCurveTo(z0, 0, z0 + r, 0);
+  return s;
+}
+function roundedRect(w: number, h: number, r: number) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+  s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2 + r, h / 2);
+  s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+  return new THREE.ShapeGeometry(s, 10);
+}
+function buildTrain(): THREE.Group {
+  const { W, H, L, GAP, BASE, DOOR_Z } = TRAIN, bev = 0.28;
+  const g = new THREE.Group();
+  const stripes = trainStripes();
+  stripes.wrapS = THREE.RepeatWrapping;
+  stripes.repeat.set(1 / L, 1 / H); stripes.offset.set(0.5, 0);
+  const sides = new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.32, metalness: 0.12 });
+  const shell = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: "#d4d1ca", roughness: 0.5, metalness: 0.2 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: "#16212a", roughness: 0.06, metalness: 0.55, clearcoat: 1 });
+  const frame = new THREE.MeshStandardMaterial({ color: "#2b2e31", roughness: 0.5 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: "#2f5f4e", roughness: 0.4, metalness: 0.15 });
+  const inside = new THREE.MeshBasicMaterial({ color: "#1a1714" });
+  const steel = new THREE.MeshStandardMaterial({ color: "#3a3b3d", roughness: 0.55, metalness: 0.6 });
+  const lamp = new THREE.MeshStandardMaterial({ color: "#d9d3c2", emissive: "#fff0c8", emissiveIntensity: 0.3, roughness: 0.2 });
+  const doors: { leaves: THREE.Mesh[]; side: number }[] = [];
+  for (let v = 0; v < 3; v++) {
+    const car = new THREE.Group();
+    const nose = v !== 1;
+    const geo = new THREE.ExtrudeGeometry(carProfile(nose), { depth: W - 2 * bev, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 5, curveSegments: 24 });
+    geo.rotateY(-Math.PI / 2).translate((W - 2 * bev) / 2, 0, 0);
+    geo.computeVertexNormals();
+    {
+      const pos = geo.getAttribute("position"), col: number[] = [];
+      const cream = new THREE.Color("#e3dfd5"), green = new THREE.Color("#2f5f4e"), screen = new THREE.Color("#0e1418");
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i), z = pos.getZ(i);
+        const c = nose && z > L / 2 - 0.2 ? (y > 0.98 && y < H - 0.3 ? screen : y < 0.98 ? green : cream) : cream;
+        col.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    }
+    const body = new THREE.Mesh(geo, [sides, shell]);
+    body.position.y = BASE; body.castShadow = true; body.receiveShadow = true;
+    car.add(body);
+    // windows and doors on both sides
+    for (const side of [-1, 1]) {
+      const xw = side * (W / 2 + 0.012);
+      const place = (m: THREE.Mesh, z: number, y: number, dx = 0) => { m.position.set(xw + side * dx, BASE + y, z); m.rotation.y = side * Math.PI / 2; car.add(m); return m; };
+      const winZ = nose ? [-4.6, -2.8, -1.0, 0.8, 4.6] : [-4.6, -2.8, -1.0, 0.8, 4.6];
+      for (const z of winZ) {
+        place(new THREE.Mesh(roundedRect(1.5, 1.12, 0.22), frame), z, 1.95);
+        place(new THREE.Mesh(roundedRect(1.36, 0.98, 0.18), glass), z, 1.95, 0.004);
+      }
+      // the door: a dark doorway behind two green leaves that slide apart
+      place(new THREE.Mesh(roundedRect(1.42, 2.36, 0.14), frame), DOOR_Z, 1.27);
+      place(new THREE.Mesh(roundedRect(1.28, 2.24, 0.1), inside), DOOR_Z, 1.27, 0.003);
+      const leaves = [-1, 1].map((k) => {
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.2, 0.64), leafMat);
+        leaf.position.set(xw + side * 0.02, BASE + 1.27, DOOR_Z + k * 0.32);
+        const pane = new THREE.Mesh(roundedRect(0.4, 0.8, 0.1), glass);
+        pane.position.set(side * 0.017, 0.4, 0); pane.rotation.y = side * Math.PI / 2;
+        leaf.add(pane);
+        leaf.userData.closedZ = leaf.position.z; leaf.userData.k = k;
+        car.add(leaf);
+        return leaf;
+      });
+      // a step under the door, to get on from the platform
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.4), steel);
+      step.position.set(side * (W / 2 + 0.22), BASE + 0.06, DOOR_Z); step.castShadow = true; car.add(step);
+      if (v === 1) doors.push({ leaves, side });
+    }
+    // bogies with real round wheels, a skirt, roof units
+    for (const bz of [-L / 2 + 2.3, L / 2 - 2.3]) {
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.38, 2.6), steel);
+      bogie.position.set(0, 0.62, bz); car.add(bogie);
+      for (const wz of [-0.85, 0.85]) for (const wx of [-0.72, 0.72]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 28).rotateZ(Math.PI / 2), steel);
+        wheel.position.set(wx, 0.42, bz + wz); car.add(wheel);
+      }
+    }
+    for (const rz of [-3.2, 3.2]) {
+      const unit = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.6, 6, 16).rotateX(Math.PI / 2).scale(2.2, 0.7, 1), roofMat);
+      unit.position.set(0, BASE + H + 0.34, rz); car.add(unit);
+    }
+    if (nose) {
+      // headlamps, low on the nose
+      for (const lx of [-0.85, 0.85]) {
+        const l = new THREE.Mesh(new THREE.CircleGeometry(0.14, 24), lamp);
+        l.position.set(lx, BASE + 0.62, L / 2 + 1.2); l.rotation.x = -0.12; car.add(l);
+      }
+    }
+    if (v < 2) {
+      const gang = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.6, GAP - L + 0.4), frame);
+      gang.position.set(0, BASE + 1.45, -L / 2 - (GAP - L) / 2); car.add(gang);
+    }
+    car.position.z = -v * GAP;
+    if (v === 2) car.rotation.y = Math.PI; // the last car's nose looks backwards
+    g.add(car);
+  }
+  g.userData.doors = doors;
   return g;
+}
+// 0 closed, 1 open: the leaves slide apart along the car
+function setTrainDoors(g: THREE.Group, open: number) {
+  for (const d of g.userData.doors as { leaves: THREE.Mesh[] }[]) for (const leaf of d.leaves) leaf.position.z = (leaf.userData.closedZ as number) + (leaf.userData.k as number) * 0.62 * open;
 }
 const NO_TRAIN_MESSAGES = [
   "Avui no passa cap tren.",
@@ -2901,7 +3039,7 @@ const NO_TRAIN_MESSAGES = [
 function waitForTrain() {
   const e = canStation.value;
   if (!e) return;
-  if (train && !train.boarded && train.e === e && train.t > train.arrive) { boardTrain(); return; }
+  if (train && !train.boarded && train.e === e && train.t > train.arrive && train.t < train.arrive + 20) { openStationChoice(); return; }
   if (e.zone === SURPRISE_TRAIN_ZONE) {
     say("Passa un tren al dia i l'hora és una sorpresa. Si t'agraden les aventures, espera't.");
     waitingForTrain.value = true;
@@ -2918,34 +3056,121 @@ function trainArrives(e: Station) {
   const g = buildTrain();
   scene.add(g);
   train = { g, e, t: 0, arrive: 7, boarded: false };
-  say("Arriba el tren! Puja-hi (E).");
+  say("Arriba el tren! Puja-hi (E) i tria on vols anar.");
 }
-function boardTrain() {
+// choosing where to go: the train waits while you choose
+const choosingStation = ref(false);
+const stationChoices = shallowRef<Station[]>([]);
+const stationPick = ref(0);
+let padStickBefore = false;
+function openStationChoice() {
   if (!train) return;
+  releaseKeys();
+  stationChoices.value = stations.filter((x) => x !== train!.e).sort((p, q) => Math.hypot(p.x - player.x, p.z - player.z) - Math.hypot(q.x - player.x, q.z - player.z));
+  stationPick.value = 0;
+  choosingStation.value = true;
+}
+function pickStation(dest: Station) {
+  choosingStation.value = false;
+  startRide(dest);
+}
+// getting on: the camera stays on the platform, as if you were seeing yourself off. The little one walks to the door,
+// hops in, turns round, and shyly waves goodbye with its little hand; the doors close and the train pulls away.
+type Ride = { hidden: boolean; inside: THREE.Vector3; dest: Station; ori: Station; phase: "walk" | "hop" | "wave" | "close" | "go" | "fade"; t: number; from: THREE.Vector3; edge: THREE.Vector3; door: THREE.Vector3; cam: THREE.Vector3; pos: THREE.Vector3; face: number; walking: boolean };
+let ride: Ride | null = null;
+const riding = ref(false);
+function startRide(dest: Station) {
+  if (!train) return;
+  if (roll) stopRoll();
+  if (surf) stopSurf();
+  if (mount) mountOrDismount();
   train.boarded = true;
   waitingForTrain.value = false;
-  const destination = stations.filter((x) => x !== train!.e)[Math.floor(Math.random() * (stations.length - 1))]!;
-  white.value = 0.01;
-  const ori = train.e;
-  let k = 0;
-  const step = () => {
-    k += 1;
-    white.value = Math.min(1, k / 20);
-    if (k < 24) return requestAnimationFrame(step);
-    // you get off at the other station
-    const sx = Math.cos(destination.dir), sz = -Math.sin(destination.dir);
-    player.x = destination.x - sx * 2.2; player.z = destination.z - sz * 2.2; player.y = heightAt(player.x, player.z);
-    player.goal = null;
-    if (mount) { mount.x = player.x; mount.z = player.z; }
-    for (const m of pets.value) { m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
-    if (train) { scene.remove(train.g); train = null; }
-    let f = 0;
-    const back = () => { f += 1; white.value = Math.max(0, 1 - f / 30); if (f < 30) requestAnimationFrame(back); };
-    back();
-    say(`Has baixat a l'estació: ${destination.name}. ${ori.zone === SURPRISE_TRAIN_ZONE ? "Quina aventura." : ""}`.trim());
-    saveGame();
-  };
-  step();
+  const g = train.g, { W, GAP, DOOR_Z } = TRAIN;
+  g.updateMatrixWorld(true);
+  const lz = -GAP + DOOR_Z; // the middle car's door, on the platform side
+  const door = g.localToWorld(new THREE.Vector3(-W / 2 - 0.36, TRAIN.BASE + 0.1, lz)); // on the step, just outside the doorway
+  const edge = g.localToWorld(new THREE.Vector3(-W / 2 - 0.55, 0, lz));
+  edge.y = heightAt(train.e.x, train.e.z) + 0.5; // the platform's top
+  // a few steps down the platform, past the canopy so no post gets in the way: you stay there and see yourself off
+  const cam = g.localToWorld(new THREE.Vector3(-5.6, 0, lz - 3.4));
+  cam.y = edge.y + 1.35;
+  const insideDoor = g.localToWorld(new THREE.Vector3(-W / 2 + 0.55, TRAIN.BASE + 0.1, lz));
+  ride = { hidden: false, inside: insideDoor, dest, ori: train.e, phase: "walk", t: 0, from: new THREE.Vector3(player.x, player.y, player.z), edge, door, cam, pos: new THREE.Vector3(player.x, player.y, player.z), face: player.dir, walking: true };
+  riding.value = true;
+}
+function updateRide(dt: number) {
+  if (!ride || !train) return;
+  const r = ride;
+  const h = Math.max(0, Math.min(0.1, dt)); // a steady step, whatever the frame did
+  r.t += h;
+  const ease = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+  const toCam = Math.atan2(r.cam.x - r.door.x, r.cam.z - r.door.z);
+  if (r.phase === "walk") {
+    const d = r.from.distanceTo(r.edge), dur = Math.min(3, Math.max(0.5, d / 3.2)), k = Math.min(1, r.t / dur);
+    r.pos.lerpVectors(r.from, r.edge, k);
+    r.pos.y = Math.max(heightAt(r.pos.x, r.pos.z), k > 0.5 ? r.edge.y : heightAt(r.pos.x, r.pos.z));
+    r.face = Math.atan2(r.edge.x - r.from.x, r.edge.z - r.from.z);
+    r.walking = true;
+    if (k >= 1) { r.phase = "hop"; r.t = 0; }
+  } else if (r.phase === "hop") {
+    const k = Math.min(1, r.t / 0.45);
+    r.pos.lerpVectors(r.edge, r.door, k);
+    r.pos.y += Math.sin(Math.PI * k) * 0.55;
+    r.face = Math.atan2(r.door.x - r.edge.x, r.door.z - r.edge.z);
+    r.walking = false;
+    if (k >= 1) { r.phase = "wave"; r.t = 0; }
+  } else if (r.phase === "wave") {
+    // it turns to you, hesitates, starts the wave, stops halfway, and then dares
+    r.pos.copy(r.door);
+    const turn = Math.min(1, r.t / 0.5);
+    const from = Math.atan2(r.door.x - r.edge.x, r.door.z - r.edge.z);
+    let dA = toCam - from; dA = Math.atan2(Math.sin(dA), Math.cos(dA));
+    r.face = from + dA * ease(turn);
+    if (character) {
+      const t = r.t;
+      character.wave.k = t < 0.7 ? 0 : t < 1.1 ? ease((t - 0.7) / 0.4) * 0.45 : t < 1.5 ? 0.45 - ease((t - 1.1) / 0.4) * 0.15 : Math.min(1, 0.3 + ease((t - 1.5) / 0.5) * 0.7);
+      character.wave.on = t > 0.6;
+    }
+    if (r.t > 4.2) { r.phase = "close"; r.t = 0; }
+  } else if (r.phase === "close") {
+    // a last look, and it shuffles back inside; then the doors close
+    if (character) { character.wave.k = Math.max(0, 1 - r.t / 0.3); character.wave.on = r.t < 0.3; }
+    r.pos.lerpVectors(r.door, r.inside, ease((r.t - 0.25) / 0.45));
+    r.walking = r.t > 0.25 && r.t < 0.7;
+    r.hidden = r.t > 0.7;
+    setTrainDoors(train.g, 1 - ease((r.t - 0.7) / 0.8));
+    if (r.t > 1.7) { r.phase = "go"; r.t = 0; train.t = train.arrive + 20.15; }
+  } else if (r.phase === "go") {
+    train.t += h;
+    const k = train.t - train.arrive - 20, e = train.e, sx = Math.sin(e.dir), sz = Math.cos(e.dir), px = Math.cos(e.dir), pz = -Math.sin(e.dir);
+    const z = 0.9 * k * k;
+    train.g.position.set(e.x + px * 0.6 + sx * (z + TRAIN.STOP), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + TRAIN.STOP));
+    if (r.t > 3.6) white.value = Math.min(1, (r.t - 3.6) / 0.7);
+    if (r.t > 4.4) { r.phase = "fade"; r.t = 0; arriveAt(r.dest, r.ori); }
+  }
+  // the player is where the little one is, so whatever follows the player (its shadow, its things) stays with it
+  if (r.phase !== "fade") { player.x = r.pos.x; player.z = r.pos.z; player.y = r.pos.y; player.vy = 0; player.grounded = true; }
+  if (r.phase === "fade") {
+    white.value = Math.max(0, 1 - r.t / 0.9);
+    if (r.t > 0.9) { white.value = 0; ride = null; riding.value = false; }
+  }
+}
+// you get off at the other station: you're on the platform and the train goes on its way behind you
+function arriveAt(dest: Station, ori: Station) {
+  if (train) { scene.remove(train.g); train = null; }
+  const sx = Math.cos(dest.dir), sz = -Math.sin(dest.dir);
+  player.x = dest.x - sx * 2.2; player.z = dest.z - sz * 2.2; player.y = heightAt(player.x, player.z) + 0.5;
+  player.vy = 0; player.grounded = false; player.goal = null;
+  player.dir = dest.dir + Math.PI / 2;
+  for (const m of pets.value) { m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
+  if (character) { character.group.visible = true; character.wave.on = false; }
+  const g = buildTrain();
+  scene.add(g);
+  train = { g, e: dest, t: 0, arrive: 7, boarded: false };
+  train.t = train.arrive + 20.15; // already leaving
+  say(`Has baixat a l'estació: ${dest.name}. ${ori.zone === SURPRISE_TRAIN_ZONE ? "Quina aventura." : ""}`.trim());
+  saveGame();
 }
 function updateTrain(dt: number) {
   if (waitingForTrain.value && !train) {
@@ -2955,8 +3180,11 @@ function updateTrain(dt: number) {
   }
   const stopped = !!train && !train.boarded && train.t > train.arrive && train.t < train.arrive + 20;
   if (trainStopped.value !== stopped) trainStopped.value = stopped;
+  updateRide(dt);
   if (!train || train.boarded) return;
-  train.t += dt;
+  if (!choosingStation.value) train.t += dt;
+  // the doors open once it has stopped, and close just before it leaves
+  setTrainDoors(train.g, train.t < train.arrive ? 0 : train.t < train.arrive + 0.8 ? (train.t - train.arrive) / 0.8 : train.t < train.arrive + 19 ? 1 : Math.max(0, 1 - (train.t - train.arrive - 19) / 0.8));
   const e = train.e;
   // it arrives braking, waits 20 s and leaves
   let z: number;
@@ -2964,7 +3192,7 @@ function updateTrain(dt: number) {
   else if (train.t < train.arrive + 20) z = 0;
   else { const k = train.t - train.arrive - 20; z = 0.9 * k * k; }
   const sx = Math.sin(e.dir), sz = Math.cos(e.dir), px = Math.cos(e.dir), pz = -Math.sin(e.dir);
-  train.g.position.set(e.x + px * 0.6 + sx * (z + 13), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + 13));
+  train.g.position.set(e.x + px * 0.6 + sx * (z + TRAIN.STOP), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + TRAIN.STOP));
   train.g.rotation.y = e.dir;
   if (train.t > train.arrive + 20 && train.t < train.arrive + 20.1) { say("El tren ha marxat sense tu."); waitingForTrain.value = false; }
   if (train.t > train.arrive + 34) { scene.remove(train.g); train = null; }
@@ -3474,6 +3702,15 @@ function loop(now: number, manual = false) {
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
     const b = (i: number) => !!pad.buttons[i]?.pressed;
+    if (choosingStation.value) {
+      // the station list: up and down on the d-pad or the stick, A to get on, B to stay
+      const n = stationChoices.value.length, ay = pad.axes[1] ?? 0;
+      if ((b(12) && !padBefore[12]) || (ay < -0.6 && !padStickBefore)) stationPick.value = (stationPick.value + n - 1) % n;
+      if ((b(13) && !padBefore[13]) || (ay > 0.6 && !padStickBefore)) stationPick.value = (stationPick.value + 1) % n;
+      padStickBefore = Math.abs(ay) > 0.6;
+      if (b(0) && !padBefore[0]) pickStation(stationChoices.value[stationPick.value]!);
+      if (b(1) && !padBefore[1]) choosingStation.value = false;
+    }
     if (b(0)) jumpRequested = true; // A: jump
     player.running = b(1); // B: run
     if (b(2) && !padBefore[2]) cull(); // X: pick up
@@ -3488,6 +3725,8 @@ function loop(now: number, manual = false) {
     padBefore = pad.buttons.map((x) => x.pressed);
   }
 
+  // choosing a station or getting on the train: the little one doesn't move on its own
+  if (ride || choosingStation.value) { keys.clear(); jumpRequested = false; jumpBuffer = 0; player.goal = null; gx = 0; gz = 0; airJump.spin = 0; airJump.used = false; }
   // character movement
   if (!pad) { player.running = keys.has("shift"); player.crouching = keys.has("c"); }
   if (bodyEnergy.value < 12) player.running = false; // exhausted: you can't run
@@ -3696,7 +3935,7 @@ function loop(now: number, manual = false) {
         if (p) m.position.copy(p);
       });
       // as agreed with the owner: while it spins, the character is the fast ball of fur, with its streaks and trail
-      character.group.visible = !spinning;
+      character.group.visible = !spinning && !ride?.hidden;
       // your backpack turns with the ball, and leaves a fading shadow of itself behind on every turn (motion blur)
       const pack = character.group.userData.pack as THREE.Object3D | undefined;
       if (spinBallPack?.userData.from !== pack) {
@@ -3754,8 +3993,10 @@ function loop(now: number, manual = false) {
         character.group.scale.set(PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08), PLAYER_SCALE * (1 - q * 0.45 - wob * 0.1), PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08));
       }
     }
-    character.run.on = player.running && !surf && !swimming && !roll;
-    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), walking && player.grounded && !mount, energy.value, asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
+    character.run.on = player.running && !surf && !swimming && !roll && !ride;
+    // getting on the train: the ride moves and turns the character itself
+    if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
+    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, energy.value, ride ? "normal" : asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
     updateDeadLight();
     if (lightOff.value) turnOffLight();
   }
@@ -3959,7 +4200,8 @@ function loop(now: number, manual = false) {
 
   // Erasers
   // in a village, the Erasers can't reach you either
-  const safeNow = !!safePlace(player.x, player.z) || !!villageAt(player.x, player.z);
+  // choosing a station or on the train you're out of their reach, like in a village
+  const safeNow = !!safePlace(player.x, player.z) || !!villageAt(player.x, player.z) || !!ride || choosingStation.value || trainStopped.value;
   const fires = fearSources();
   let closest = Infinity;
   let danger: (typeof erasers)[number] | null = null;
@@ -4143,6 +4385,12 @@ function loop(now: number, manual = false) {
   // on steep slopes the camera can never go below ground (not even while moving)
   if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
   camera.lookAt(player.x, player.y + gaze + lookUp * camDist * 1.5, player.z);
+  // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
+  if (ride && ride.phase !== "fade") {
+    camera.position.copy(ride.cam);
+    const look = ride.phase === "go" && train ? train.g.localToWorld(new THREE.Vector3(-TRAIN.W / 2, TRAIN.BASE + 1.4, -TRAIN.GAP + TRAIN.DOOR_Z)) : new THREE.Vector3(ride.pos.x, ride.pos.y + 0.9, ride.pos.z);
+    camera.lookAt(look);
+  }
   updateSky();
   world.sun.position.set(player.x + sky.dir.x * 110, sky.dir.y * 110, player.z + sky.dir.z * 110);
   if (stars) stars.points.position.copy(camera.position);
@@ -4160,7 +4408,7 @@ function loop(now: number, manual = false) {
   }
   world.sun.target.position.set(player.x, 0, player.z);
 
-  if (!forgetting && (energy.value <= 0 || bodyEnergy.value <= 0)) startForgetting();
+  if (!forgetting && !ride && (energy.value <= 0 || bodyEnergy.value <= 0)) startForgetting();
   updateForgetting(dt);
   updateTrain(dt);
   updateQuestionMarks();
@@ -4510,7 +4758,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, boardTrain, canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ forgetting: !!forgetting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
 });
 
@@ -4609,6 +4857,14 @@ onBeforeUnmount(() => {
 
 /* drop-down menu */
 .game__menu-box { position: absolute; top: calc(100% + 0.45rem); right: 0; width: 16rem; padding: 0.4rem; display: grid; gap: 0.15rem; }
+.game__stations { width: min(26rem, 92vw); }
+.game__stations-note { margin: 0.35rem 0 0.8rem; color: var(--muted); font-size: 0.9rem; }
+.game__stations-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; max-height: 60vh; overflow: auto; }
+.game__stations-list .game__menu-row { width: 100%; }
+.game__stations-list .game__menu-row.is-picked { background: var(--control, rgba(127, 127, 127, 0.16)); }
+.game__stations-list kbd { margin-left: 0.5rem; }
+.game__stations-list .game__menu-row > span:first-child { flex: 1; text-align: left; }
+.game__stations .game__close { white-space: nowrap; }
 .game__menu-row {
   display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.7rem;
   border: 0; background: transparent; color: var(--text); font: 600 0.92rem/1.2 var(--font-sans, system-ui, sans-serif);

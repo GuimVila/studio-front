@@ -946,6 +946,7 @@ export type Character3D = {
   balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
   swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
   run: { on: boolean }; // running: a slow, clumsy, bouncing run
+  wave: { on: boolean; k: number; glance: number }; // waving goodbye, shyly (k: 0..1, how far the hand has come up)
   chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
   animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") => void;
 };
@@ -1109,6 +1110,17 @@ export function buildCharacter(a: Look): Character3D {
     return e;
   };
   const eyesMade = a.eyes === "single" ? [eye(0, 0.36)] : [eye(-0.28, 0.24), eye(0.28, 0.24)];
+  // rosy cheeks, only when it is shy
+  const blush = [-0.46, 0.46].map((x) => {
+    const yb = -0.2, zb = Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : (yEye + yb) ** 2))) + 0.2;
+    const m = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24).scale(1, 0.6, 1), new THREE.MeshBasicMaterial({ color: "#ff4f7b", transparent: true, opacity: 0, depthWrite: false }));
+    m.position.set(x, yb, zb);
+    m.rotation.y = Math.atan2(x, zb);
+    m.visible = false;
+    m.userData.noAO = true;
+    eyes.add(m);
+    return m;
+  });
   if (a.eyes === "sleepy") {
     const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), skin);
     const p2 = eyelid.clone();
@@ -1263,6 +1275,7 @@ export function buildCharacter(a: Look): Character3D {
   const curled = { on: false };
   const balance = { on: false, lean: 0, shake: 0 };
   const run = { on: false };
+  const wave = { on: false, k: 0, glance: 0 };
   const swim = { on: false, moving: false };
   const chop = { on: false, phase: 0 };
   const axe = buildAxe();
@@ -1416,7 +1429,12 @@ export function buildCharacter(a: Look): Character3D {
       twistNow *= 0.8; rig.rotation.y = Math.abs(twistNow) < 0.01 ? 0 : twistNow;
       rig.scale.set(1, 1, 1);
     }
-    if (chop.on && state === "normal") chopPose(t);
+    if (!wave.on && blush[0]!.visible) {
+      for (const b of blush) b.visible = false;
+      eyes.children.forEach((e) => e.rotation.set(0, 0, 0));
+    }
+    if (wave.on) wavePose(t);
+    else if (chop.on && state === "normal") chopPose(t);
     else if (balance.on && state === "normal") balancePose(t);
     else if (swim.on) {
       // breaststroke: lying forward in the water, both arms sweeping out and back together, the body rising with each stroke
@@ -1456,7 +1474,28 @@ export function buildCharacter(a: Look): Character3D {
     if (holding.on) arms[0]!.rotation.x = -0.75 + s * 0.15;
     eyes.scale.y = 1.12 + trip * 0.25; // wide-eyed with the effort (and the scare)
   }
-  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, run, animate: animateAll };
+  // goodbye from a train window, shy: a small hand that comes up hesitating, a little wave close to the face,
+  // the other hand held in front of the body, the head tilted and a bit down, the eyes half-closed in a timid smile
+  function wavePose(t: number) {
+    const k = wave.k;
+    rig.position.y = 0;
+    rig.rotation.x = 0.08 * k + Math.sin(t * 1.4) * 0.02;
+    rig.rotation.z = -0.12 * k; // the head tilts, shy
+    rig.rotation.y = 0.12 * k;
+    const w = Math.sin(t * 7) * 0.38 * k * (0.55 + 0.45 * Math.sin(t * 0.9) ** 2);
+    arms[0]!.rotation.z = THREE.MathUtils.lerp(-0.35, -2.75, k) + w; // the right hand comes up beside the face
+    arms[0]!.rotation.x = -0.45 * k;
+    arms[1]!.rotation.z = THREE.MathUtils.lerp(0.35, -0.2, k); // the other one, held across the tummy
+    arms[1]!.rotation.x = -0.9 * k;
+    // it glances at you, then looks down and away again
+    const glance = Math.sin(t * 1.1) > 0.2 ? 1 : 0;
+    wave.glance += (glance - wave.glance) * 0.12;
+    const down = (1 - wave.glance) * k;
+    eyes.children.forEach((e) => { if (e !== blush[0] && e !== blush[1]) { e.rotation.x = 0.45 * down; e.rotation.y = -0.35 * down; } });
+    eyes.scale.y = 1;
+    for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
+  }
+  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, run, wave, animate: animateAll };
 }
 
 /* ---------- The Erasers: see eraser.ts ---------- */

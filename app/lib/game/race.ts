@@ -26,7 +26,7 @@ export function courses(): Course[] {
       const g = gateAlong(pts, i, c.halfWidth(i) + 0.6, waterLevel(pts[i]!.x, pts[i]!.z) + 0.4);
       gates.push(g);
     }
-    list.push({ id: "river", name: "Descens pel riu", hint: "Millor damunt la post (V).", gates });
+    list.push({ id: "river", name: "Descens pel riu", hint: "Millor amb la taula de surf (V).", gates });
   }
   // down the mountain: the way a ball let go from a high meadow really rolls (same physics as in the game)
   {
