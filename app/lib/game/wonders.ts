@@ -168,7 +168,7 @@ export function buildWonders(): Wonders {
       const geo = new THREE.CylinderGeometry(w.r - 2, w.r + 8, H, SEGS, ROWS, true, Math.PI / 2 - half, half * 2);
       const pa = geo.attributes.position as THREE.BufferAttribute, cols: number[] = [];
       const Rr = rng(41);
-      const bumps = Array.from({ length: 9 }, () => [Rr() * 6, Rr() * 6, 0.6 + Rr() * 1.6]);
+      const bumps: [number, number, number][] = Array.from({ length: 9 }, () => [Rr() * 6, Rr() * 6, 0.6 + Rr() * 1.6]);
       for (let i = 0; i < pa.count; i++) {
         const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
         const ang = Math.atan2(x, z) - Math.PI / 2, rad = Math.hypot(x, z);
