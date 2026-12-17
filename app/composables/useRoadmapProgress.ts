@@ -1,4 +1,34 @@
 import type { RoadmapNode } from "~/types/roadmap";
+import roadmap from "../../data/roadmap.json";
+
+// One progress for the whole site: what you read in the list counts in the game, and the other way round.
+// The list keeps read articles by path (useReadingProgress, "article"); here we keep roadmap node IDs.
+const READING_KEY = "guillem-reading-progress-v1";
+const nodes = (roadmap as { nodes: { id: string; path?: string }[] }).nodes || [];
+const idByPath = new Map(nodes.filter((n) => n.path).map((n) => [String(n.path), String(n.id).toUpperCase()]));
+const pathById = new Map(nodes.filter((n) => n.path).map((n) => [String(n.id).toUpperCase(), String(n.path)]));
+
+function readArticlePaths(): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(READING_KEY) || "{}");
+    return Array.isArray(value?.article) ? value.article.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeArticlePath(path: string, read: boolean) {
+  try {
+    const value = JSON.parse(localStorage.getItem(READING_KEY) || "{}") || {};
+    const set = new Set<string>(Array.isArray(value.article) ? value.article.map(String) : []);
+    if (read) set.add(path);
+    else set.delete(path);
+    value.article = Array.from(set).sort();
+    localStorage.setItem(READING_KEY, JSON.stringify(value));
+  } catch {
+    /* storage unavailable: the game's own progress still saves */
+  }
+}
 
 type ProgressState = {
   completedIds: string[];
@@ -88,9 +118,10 @@ export function useRoadmapProgress() {
   function load() {
     if (!import.meta.client) return;
     const state = safeParse(localStorage.getItem(STORAGE_KEY));
-    completed.value = new Set(
-      state.completedIds.map((x) => normalizeId(x))
-    );
+    completed.value = new Set([
+      ...state.completedIds.map((x) => normalizeId(x)),
+      ...readArticlePaths().map((p) => idByPath.get(p)).filter((x): x is string => !!x),
+    ]);
     lastCompletedId.value = state.lastCompletedId
       ? normalizeId(state.lastCompletedId)
       : null;
@@ -184,8 +215,15 @@ export function useRoadmapProgress() {
               row?.is_read &&
               typeof row.content_key === "string"
           )
-          .map((row) => normalizeId(row.content_key))
+          .map((row) => normalizeId(row.content_key || ""))
       );
+      // articles marked as read in the list, on the account
+      for (const row of rows) {
+        if (row?.content_type === "article" && row.is_read && typeof row.content_key === "string") {
+          const id = idByPath.get(row.content_key.trim());
+          if (id) remoteCompleted.add(id);
+        }
+      }
 
       const merged = new Set<string>([
         ...Array.from(remoteCompleted),
@@ -229,6 +267,14 @@ export function useRoadmapProgress() {
 
     save();
     void syncItem(key, value);
+    // the list sees it too
+    const path = pathById.get(key);
+    if (path && import.meta.client) {
+      writeArticlePath(path, value);
+      if (userStore.isLoggedIn) {
+        void api.request("/reading-progress", { method: "PATCH", body: { content_type: "article", content_key: path, is_read: value } }).catch(() => {});
+      }
+    }
   }
 
   function resetAll() {

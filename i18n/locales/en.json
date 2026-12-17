@@ -13,7 +13,9 @@
     "contact": "Contact",
     "language": "Language",
     "login": "Log in",
-    "logout": "Log out"
+    "logout": "Log out",
+    "music": "Music",
+    "studio": "Studio"
   },
   "hero": {
     "imageAlt": "Music production studio",
@@ -403,6 +405,30 @@
     "seo": {
       "title": "Resources | Guillem Vila",
       "description": "Educational resources on production, mixing, recording, harmony, and sound design, organized by categories and a learning roadmap."
+    },
+    "hub": {
+      "formatLabel": "How you want to see the resources",
+      "formatList": "List",
+      "formatGame": "Game",
+      "gameImageAlt": "The character in front of the waterfall, in the game world",
+      "countOf": "{read} of {total}",
+      "continueLabel": "Lorem ipsum dolor sit amet",
+      "startLabel": "Lorem ipsum dolor sit amet",
+      "minutes": "{minutes} lorem ip.",
+      "continueCta": "Lorem ipsum",
+      "totalLabel": "lorem ipsum",
+      "countLabel": "lorem",
+      "legendRead": "Lorem",
+      "legendOpen": "Lorem ipsum",
+      "legendSoon": "Lorem ipsum",
+      "expand": "Lorem ipsum dolor",
+      "stateRead": "Lorem",
+      "stateSoon": "Lorem ipsum",
+      "gameTitle": "Lorem ipsum dolor",
+      "gameText": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco.",
+      "gameCta": "Lorem ipsum",
+      "gameControls": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor.",
+      "gameShared": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed {count} lorem ipsum."
     }
   },
   "auth": {
@@ -1290,7 +1316,24 @@
     "emptyText": "I'm preparing this section. In the meantime, you can listen to my work on YouTube or tell me about your project.",
     "listen": "Listen on YouTube",
     "contact": "Tell me about your project",
-    "seoDescription": "Original music, collaborations and projects by Guillem Vila as an artist and producer."
+    "seoDescription": "Original music, collaborations and projects by Guillem Vila as an artist and producer.",
+    "intro": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim.",
+    "latestLabel": "Lorem ipsum dolor",
+    "releasesTitle": "Lorem ipsum",
+    "videosTitle": "Lorem",
+    "footerTitle": "Lorem ipsum dolor sit amet",
+    "footerText": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna.",
+    "play": "Play",
+    "pending": {
+      "cover": "[Cover]",
+      "title": "[Title of the latest song]",
+      "meta": "[Year, and who played or produced]",
+      "year": "[Year]",
+      "release": "[Title]",
+      "kind": "[Single, EP or album]",
+      "video": "[Video]",
+      "duration": "[3:30]"
+    }
   },
   "portfolioPage": {
     "title": "Portfolio",

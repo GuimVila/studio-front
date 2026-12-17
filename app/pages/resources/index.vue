@@ -1,709 +1,605 @@
 <template>
-  <section class="page">
-    <section class="resources-hero">
-      <p class="eyebrow">{{ $t("resourcesHub.eyebrow") }}</p>
-      <h1>{{ $t("resourcesHub.title") }}</h1>
-      <p>{{ $t("resourcesHub.intro") }}</p>
-    </section>
-
-    <section class="featured">
-      <NuxtLink class="roadmap-card" :to="localePath('/resources/roadmap')">
-        <div class="roadmap-copy">
-          <p class="card-kicker">{{ $t("resourcesHub.roadmap.kicker") }}</p>
-          <h2>{{ $t("resourcesHub.roadmap.title") }}</h2>
-          <p>{{ $t("resourcesHub.roadmap.subtitle") }}</p>
-        </div>
-
-        <div class="map-preview" aria-hidden="true">
-          <span class="map-node one" />
-          <span class="map-node two" />
-          <span class="map-node three" />
-          <span class="map-node four" />
-          <span class="map-line a" />
-          <span class="map-line b" />
-          <span class="map-line c" />
-        </div>
-
-        <div class="stats">
-          <span>
-            <strong>{{ roadmapCategoryCount }}</strong>
-            {{ $t("resourcesHub.stats.disciplines") }}
-          </span>
-          <span>
-            <strong>{{ roadmapNodeCount }}</strong>
-            {{ $t("resourcesHub.stats.steps") }}
-          </span>
-          <span>
-            <strong>{{ estimatedHours }}h</strong>
-            {{ $t("resourcesHub.stats.estimated") }}
-          </span>
-        </div>
-      </NuxtLink>
-
-      <div class="library-card">
-        <p class="card-kicker">{{ $t("resourcesHub.library.kicker") }}</p>
-        <h2>{{ $t("resourcesHub.library.title") }}</h2>
-        <p>{{ $t("resourcesHub.library.subtitle") }}</p>
-        <div class="library-metrics">
-          <span>
-            <strong>{{ categories.length }}</strong>
-            {{ $t("resourcesHub.stats.categories") }}
-          </span>
-          <span>
-            <strong>{{ totalResources }}</strong>
-            {{ $t("resourcesHub.stats.resources") }}
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <section class="category-section">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow">{{ $t("resourcesHub.categoriesEyebrow") }}</p>
-          <h2>{{ $t("resourcesHub.categoriesTitle") }}</h2>
-        </div>
-        <p>{{ $t("resourcesHub.categoriesIntro") }}</p>
-      </div>
-
-      <div class="cards">
-        <NuxtLink
-          v-for="(c, index) in categories"
-          :key="c.slug"
-          class="card"
-          :style="{ '--category-color': c.color }"
-          :to="localePath(`/resources/${c.urlSlug}`)"
-        >
-          <span class="card-index">{{ String(index + 1).padStart(2, "0") }}</span>
-          <h3>{{ c.label }}</h3>
-          <p>{{ c.description }}</p>
-          <div class="card-footer">
-            <span>
-              {{
-                t("resourcesHub.categoryCount", {
-                  count: c.count,
-                  plural: c.count,
-                })
-              }}
-            </span>
-            <UIcon name="i-lucide-arrow-right" aria-hidden="true" />
-          </div>
-        </NuxtLink>
-      </div>
-    </section>
-
-    <section class="compact-roadmap">
-      <NuxtLink class="compact-link" :to="localePath('/resources/roadmap')">
-        <span>{{ $t("resourcesHub.roadmap.compact") }}</span>
-        <UIcon name="i-lucide-route" aria-hidden="true" />
-      </NuxtLink>
-    </section>
-
-    <section class="collab-panel">
+  <div class="container hub">
+    <header class="hub__head">
       <div>
-        <p class="card-kicker">{{ $t("resourcesHub.collaboration.kicker") }}</p>
-        <h2>{{ $t("resourcesHub.collaboration.title") }}</h2>
-        <p>{{ $t("resourcesHub.collaboration.body") }}</p>
+        <h1 class="hub__title">{{ t("resourcesHub.title") }}</h1>
+        <p class="hub__intro">{{ t("resourcesHub.intro") }}</p>
       </div>
-
-      <div class="collab-actions">
-        <NuxtLink class="collab-link" :to="collaborationContactLink">
-          {{ $t("resourcesHub.collaboration.cta") }}
-          <UIcon name="i-lucide-arrow-right" aria-hidden="true" />
-        </NuxtLink>
+      <div class="format" role="group" :aria-label="t('resourcesHub.hub.formatLabel')">
+        <button type="button" :aria-pressed="format === 'list'" @click="setFormat('list')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
+          {{ t("resourcesHub.hub.formatList") }}
+        </button>
+        <button type="button" :aria-pressed="format === 'game'" @click="setFormat('game')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="5" /><path d="M7.5 11v3M6 12.5h3M15.5 12h.01M18 13.5h.01" /></svg>
+          {{ t("resourcesHub.hub.formatGame") }}
+        </button>
       </div>
-    </section>
+    </header>
 
-    <p v-if="!pending && !categories.length" class="debug">
-      {{
-        $t("resourcesHub.debug.noCategories", { count: (docs || []).length })
-      }}
-    </p>
-  </section>
+    <!-- ===== List ===== -->
+    <div v-show="format === 'list'">
+      <section v-if="next" class="resume" aria-labelledby="resume-label">
+        <div>
+          <p id="resume-label" class="resume__label">{{ readCount ? t("resourcesHub.hub.continueLabel") : t("resourcesHub.hub.startLabel") }}</p>
+          <h2 class="resume__title">{{ titleOf(next) }}</h2>
+          <p class="resume__meta">
+            {{ disciplineLabel(next) }}, {{ next.module }}.
+            {{ t("resourcesHub.hub.minutes", { minutes: next.estMinutes || 20 }) }}
+          </p>
+          <NuxtLink class="button button--primary resume__cta" :to="linkOf(next)">{{ t("resourcesHub.hub.continueCta") }}</NuxtLink>
+        </div>
+        <div class="total">
+          <strong>{{ t("resourcesHub.hub.countOf", { read: readCount, total: nodes.length }) }}</strong>
+          <span>{{ t("resourcesHub.hub.totalLabel") }}</span>
+          <div class="bar" aria-hidden="true"><i v-if="readCount" :style="{ width: `${(readCount / Math.max(1, nodes.length)) * 100}%` }" /></div>
+        </div>
+      </section>
+
+      <p class="legend">
+        <span><i class="sq sq--read" />{{ t("resourcesHub.hub.legendRead") }}</span>
+        <span><i class="sq sq--open" />{{ t("resourcesHub.hub.legendOpen") }}</span>
+        <span><i class="sq sq--soon" />{{ t("resourcesHub.hub.legendSoon") }}</span>
+      </p>
+
+      <section
+        v-for="d in disciplines"
+        :key="d.slug"
+        class="row"
+        :aria-labelledby="`d-${d.slug}`"
+      >
+        <div>
+          <h2 :id="`d-${d.slug}`" class="row__title">{{ d.label }}</h2>
+          <p class="row__count">{{ t("resourcesHub.hub.countOf", { read: d.read, total: d.total }) }} {{ t("resourcesHub.hub.countLabel") }}</p>
+        </div>
+        <div>
+          <p class="row__text">{{ d.description }}</p>
+          <!-- every article is a square: read (full), to read (copper edge, clickable), not published yet (grey) -->
+          <div class="strip" aria-hidden="true">
+            <span v-for="m in d.modules" :key="m.name" class="strip__module">
+              <template v-for="n in m.nodes" :key="n.id">
+                <NuxtLink v-if="state(n) === 'open'" class="sq sq--open" :to="linkOf(n)" :title="titleOf(n)" tabindex="-1" />
+                <span v-else class="sq" :class="`sq--${state(n)}`" :title="titleOf(n)" />
+              </template>
+            </span>
+          </div>
+          <details :open="openSlugs.has(d.slug)">
+            <summary>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+              {{ t("resourcesHub.hub.expand") }}
+            </summary>
+            <div class="modules">
+              <div v-for="m in d.modules" :key="m.name" class="module">
+                <div class="module__head">
+                  {{ m.name }}<span>{{ t("resourcesHub.hub.countOf", { read: m.read, total: m.nodes.length }) }}</span>
+                </div>
+                <ul class="articles" role="list">
+                  <li v-for="n in m.nodes" :key="n.id">
+                    <span class="sq" :class="`sq--${state(n)}`" />
+                    <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+                    <span v-else class="articles__soon">{{ titleOf(n) }}</span>
+                    <span v-if="state(n) !== 'open'" class="articles__state">
+                      {{ state(n) === "read" ? t("resourcesHub.hub.stateRead") : t("resourcesHub.hub.stateSoon") }}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="row" aria-labelledby="collab-title">
+        <h2 id="collab-title" class="row__title">{{ t("resourcesHub.collaboration.title") }}</h2>
+        <div>
+          <p class="row__text">{{ t("resourcesHub.collaboration.body") }}</p>
+          <NuxtLink class="button button--outline row__cta" :to="collaborationContactLink">{{ t("resourcesHub.collaboration.cta") }}</NuxtLink>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===== Game ===== -->
+    <div v-show="format === 'game'" class="game-view">
+      <section class="game" aria-labelledby="game-title">
+        <figure class="game__image">
+          <img src="/images/resources/game-waterfall.jpg" :alt="t('resourcesHub.hub.gameImageAlt')" width="800" height="450" loading="lazy" />
+        </figure>
+        <div>
+          <h2 id="game-title" class="game__title">{{ t("resourcesHub.hub.gameTitle") }}</h2>
+          <p class="game__text">{{ t("resourcesHub.hub.gameText") }}</p>
+          <NuxtLink class="button button--primary game__cta" :to="localePath('/resources/joc')">{{ t("resourcesHub.hub.gameCta") }}</NuxtLink>
+          <p class="game__controls">{{ t("resourcesHub.hub.gameControls") }}</p>
+        </div>
+      </section>
+      <i18n-t keypath="resourcesHub.hub.gameShared" tag="p" class="game__shared" scope="global">
+        <template #count><strong>{{ readCount }}</strong></template>
+      </i18n-t>
+    </div>
+  </div>
 </template>
 
-<script setup>
-import { computed, onMounted } from "vue";
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
 import { useI18n, useLocalePath } from "#i18n";
-import {
-  localizedResourceCategorySlug,
-  resourceCategoryLabel,
-  resourceCategorySlug,
-} from "~/utils/resourceCategories";
+import { resourceCategoryLabel, resourceCategorySlug } from "~/utils/resourceCategories";
+import { localizedResourceTitle } from "~/utils/resourceLocales";
 import roadmap from "../../../data/roadmap.json";
+
+type Node = { id: string; seq: number; title: string; module: string; path: string; category: string; categorySlug?: string; estMinutes?: number };
 
 const { locale, t } = useI18n();
 const localePath = useLocalePath();
+const route = useRoute();
+const router = useRouter();
 
-const collaborationContactLink = computed(() => ({
-  path: localePath("/contact"),
-  query: { service: "collaboracio" },
-}));
+useSeoMeta({
+  title: () => t("resourcesHub.title"),
+  description: () => t("resourcesHub.intro"),
+});
 
-const categoryOrder = [
-  "fonaments",
-  "llenguatge-musical",
-  "harmonia",
-  "produccio",
-  "gravacio",
-  "edicio",
-  "mescla",
-  "disseny-de-so",
-];
+const collaborationContactLink = computed(() => ({ path: localePath("/contact"), query: { service: "collaboracio" } }));
 
-const categoryColors = [
-  "#d08a3f",
-  "#6ea8fe",
-  "#8dd3c7",
-  "#f0c36d",
-  "#c084fc",
-  "#f472b6",
-  "#a3e635",
-  "#f87171",
-];
+const ORDER = ["fonaments", "llenguatge-musical", "harmonia", "produccio", "gravacio", "edicio", "mescla", "disseny-de-so"];
+const nodes = ((roadmap as { nodes: Node[] }).nodes || []).slice().sort((a, b) => a.seq - b.seq);
 
-const {
-  data: docs,
-  pending,
-  refresh,
-} = await useAsyncData(
-  "resources-hub",
-  async () => {
-    return await queryCollection("resources").select("path", "title").all();
-  },
-  { default: () => [] }
+// which articles are published: the ones whose page has a body, in this language or in Catalan
+const { data: docs, refresh } = await useAsyncData(
+  "resources-hub-docs",
+  () => queryCollection("resources").select("path", "canonicalPath", "locale", "body").all(),
+  { default: () => [] },
 );
-
 onMounted(() => {
   if (!(docs.value || []).length) refresh();
 });
 
-const roadmapNodes = computed(() => roadmap.nodes || []);
-const roadmapNodeCount = computed(() => roadmapNodes.value.length);
-const totalResources = computed(() => roadmapNodeCount.value);
-const roadmapCategoryCount = computed(
-  () => new Set(roadmapNodes.value.map((node) => node.category)).size
-);
-const estimatedHours = computed(() => {
-  const minutes = roadmapNodes.value.reduce(
-    (total, node) => total + Number(node.estMinutes || 0),
-    0
-  );
-  return Math.max(1, Math.round(minutes / 60));
-});
-
-const categories = computed(() => {
-  const counts = new Map();
-
-  for (const node of roadmapNodes.value) {
-    const slug = resourceCategorySlug(node.categorySlug || node.category);
-    if (slug) counts.set(slug, (counts.get(slug) || 0) + 1);
+const published = computed(() => {
+  const map = new Map<string, { path: string; locale: string }[]>();
+  for (const d of docs.value || []) {
+    const body = (d as { body?: { value?: unknown[] } }).body;
+    if (!Array.isArray(body?.value) || !body.value.length) continue;
+    const key = String((d as { canonicalPath?: string }).canonicalPath || d.path);
+    const list = map.get(key) || [];
+    list.push({ path: String(d.path), locale: String((d as { locale?: string }).locale || "ca") });
+    map.set(key, list);
   }
-
-  return Array.from(counts.entries())
-    .sort((a, b) => {
-      const ai = categoryOrder.indexOf(a[0]);
-      const bi = categoryOrder.indexOf(b[0]);
-      if (ai !== -1 || bi !== -1) {
-        return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-      }
-      return a[0].localeCompare(b[0]);
-    })
-    .map(([slug, count]) => ({
-      slug,
-      urlSlug: localizedResourceCategorySlug(slug, locale.value),
-      label: resourceCategoryLabel(slug, t),
-      count,
-      color: categoryColors[
-        Math.max(0, categoryOrder.indexOf(slug)) % categoryColors.length
-      ],
-      description: t(`resourcesHub.categoryDescriptions.${slug}`),
-    }));
+  return map;
 });
+
+const { isRead } = useReadingProgress("article");
+
+function state(n: Node): "read" | "open" | "soon" {
+  if (isRead(n.path)) return "read";
+  return published.value.has(n.path) ? "open" : "soon";
+}
+
+function linkOf(n: Node) {
+  const list = published.value.get(n.path) || [];
+  const mine = list.find((x) => x.locale === locale.value) || list[0];
+  return localePath(mine?.path || n.path);
+}
+
+const titleOf = (n: Node) => localizedResourceTitle(n, locale.value);
+const slugOf = (n: Node) => resourceCategorySlug(n.categorySlug || n.category) || "";
+const disciplineLabel = (n: Node) => resourceCategoryLabel(slugOf(n), t);
+
+const readCount = computed(() => nodes.filter((n) => isRead(n.path)).length);
+
+// where to go on: the first published article you haven't read yet; with everything published read, the last one you read
+const next = computed(
+  () => nodes.find((n) => state(n) === "open") || [...nodes].reverse().find((n) => state(n) === "read") || null,
+);
+
+const disciplines = computed(() =>
+  ORDER.map((slug) => {
+    const own = nodes.filter((n) => slugOf(n) === slug);
+    const modules: { name: string; nodes: Node[]; read: number }[] = [];
+    for (const n of own) {
+      let m = modules.find((x) => x.name === n.module);
+      if (!m) modules.push((m = { name: n.module, nodes: [], read: 0 }));
+      m.nodes.push(n);
+      if (state(n) === "read") m.read += 1;
+    }
+    return {
+      slug,
+      label: resourceCategoryLabel(slug, t),
+      description: t(`resourcesHub.categoryDescriptions.${slug}`),
+      modules,
+      total: own.length,
+      read: own.filter((n) => state(n) === "read").length,
+    };
+  }).filter((d) => d.total),
+);
+
+// on a wide screen, the discipline you're in comes open; on a phone they all start closed
+const openSlugs = ref(new Set<string>());
+onMounted(() => {
+  if (window.matchMedia("(min-width: 900px)").matches && next.value) openSlugs.value = new Set([slugOf(next.value)]);
+});
+
+// list or game: remembered, and reachable straight from a link (?format=game)
+const FORMAT_KEY = "guillem-resources-format";
+const format = ref<"list" | "game">(route.query.format === "game" ? "game" : "list");
+onMounted(() => {
+  if (route.query.format === "game" || route.query.format === "list") return;
+  if (localStorage.getItem(FORMAT_KEY) === "game") format.value = "game";
+});
+function setFormat(f: "list" | "game") {
+  format.value = f;
+  localStorage.setItem(FORMAT_KEY, f);
+  void router.replace({ query: { ...route.query, format: f === "game" ? "game" : undefined } });
+}
 </script>
 
 <style scoped>
-.page {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 4rem 2rem 5rem;
-  color: var(--text);
+.hub {
+  padding-bottom: clamp(3rem, 6vw, 5rem);
 }
 
-.resources-hero {
-  max-width: 820px;
-  margin-bottom: 1.5rem;
-}
-
-.eyebrow,
-.card-kicker,
-.card-index {
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.resources-hero h1,
-.section-head h2 {
-  margin: 0;
-  color: var(--text);
-  line-height: 1.04;
-}
-
-.resources-hero h1 {
-  font-size: 3.25rem;
-  font-weight: 950;
-}
-
-.resources-hero p:not(.eyebrow) {
-  max-width: 70ch;
-  margin: 1rem 0 0;
-  color: var(--text-secondary);
-  font-size: 1.06rem;
-}
-
-.featured {
+.hub__head {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.roadmap-card,
-.library-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-}
-
-.roadmap-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.7fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 1rem;
-  min-height: 320px;
-  align-items: center;
-  overflow: hidden;
-  padding: 1.5rem;
-  color: var(--text);
-  transition:
-    transform 0.24s ease,
-    border-color 0.24s ease,
-    box-shadow 0.24s ease;
-}
-
-.roadmap-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(208, 138, 63, 0.55);
-  box-shadow: var(--shadow-2);
-}
-
-.roadmap-copy {
-  align-self: center;
-  max-width: 560px;
-  position: relative;
-  z-index: 2;
-}
-
-.roadmap-copy h2,
-.library-card h2 {
-  margin: 0.35rem 0 0.65rem;
-  color: var(--text);
-  line-height: 1.1;
-}
-
-.roadmap-copy h2 {
-  font-size: 2.1rem;
-}
-
-.roadmap-copy p:not(.card-kicker),
-.library-card p:not(.card-kicker),
-.section-head p,
-.card p {
-  color: var(--text-secondary);
-}
-
-.map-preview {
-  position: relative;
-  min-height: 220px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    var(--surface-2);
-  background-size: 34px 34px;
-  overflow: hidden;
-}
-
-:root[data-theme="light"] .map-preview {
-  background:
-    linear-gradient(rgba(20, 20, 20, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(20, 20, 20, 0.045) 1px, transparent 1px),
-    var(--surface-2);
-  background-size: 34px 34px;
-}
-
-.map-node,
-.map-line {
-  position: absolute;
-  display: block;
-}
-
-.map-node {
-  width: 44px;
-  height: 44px;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 0 0 8px rgba(208, 138, 63, 0.08);
-}
-
-.map-node.one {
-  left: 12%;
-  top: 48%;
-}
-
-.map-node.two {
-  left: 42%;
-  top: 28%;
-  border-color: #6ea8fe;
-  box-shadow: 0 0 0 8px rgba(110, 168, 254, 0.08);
-}
-
-.map-node.three {
-  left: 58%;
-  top: 62%;
-  border-color: #a3e635;
-  box-shadow: 0 0 0 8px rgba(163, 230, 53, 0.08);
-}
-
-.map-node.four {
-  left: 78%;
-  top: 35%;
-  border-color: #f472b6;
-  box-shadow: 0 0 0 8px rgba(244, 114, 182, 0.08);
-}
-
-.map-line {
-  height: 2px;
-  background: rgba(208, 138, 63, 0.5);
-  transform-origin: left center;
-}
-
-.map-line.a {
-  left: 22%;
-  top: 54%;
-  width: 28%;
-  transform: rotate(-25deg);
-}
-
-.map-line.b {
-  left: 50%;
-  top: 41%;
-  width: 24%;
-  background: rgba(110, 168, 254, 0.45);
-  transform: rotate(35deg);
-}
-
-.map-line.c {
-  left: 66%;
-  top: 58%;
-  width: 21%;
-  background: rgba(163, 230, 53, 0.42);
-  transform: rotate(-44deg);
-}
-
-.stats,
-.library-metrics {
-  display: grid;
-  gap: 0.6rem;
-}
-
-.stats {
-  position: relative;
-  z-index: 2;
-  grid-column: 1 / -1;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: none;
-  margin-top: 0.25rem;
-}
-
-.stats span,
-.library-metrics span {
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-  line-height: 1.25;
-}
-
-.stats strong,
-.library-metrics strong {
-  display: block;
-  color: var(--accent);
-  font-size: 1.35rem;
-  line-height: 1.05;
-}
-
-.library-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 1.5rem;
-}
-
-.library-metrics {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 1.2rem;
-}
-
-.category-section {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-  padding: 1.5rem;
-}
-
-.section-head {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(280px, 0.7fr);
-  gap: 1rem;
+  grid-template-columns: 1fr auto;
+  gap: 2rem;
   align-items: end;
-  margin-bottom: 1.2rem;
+  padding-block: clamp(3rem, 6vw, 5rem) 2rem;
 }
 
-.section-head h2 {
-  font-size: 1.75rem;
+.hub__title {
+  font-size: clamp(2.6rem, 6vw, 4.4rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
 }
 
-.section-head p {
-  margin: 0;
+.hub__intro {
+  max-width: 52ch;
+  margin-top: 1.25rem;
+  color: var(--content-secondary);
+  font-size: 1.15rem;
 }
 
-.cards {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.9rem;
+/* the format switch: two joined buttons, the chosen one filled */
+.format {
+  display: inline-flex;
+  padding: 0.25rem;
+  border-radius: 0.65rem;
+  background: var(--surface-highlight);
 }
 
-.card {
-  display: flex;
-  min-height: 230px;
-  flex-direction: column;
-  text-decoration: none;
-  color: var(--text);
-  padding: 1rem;
-  border-radius: 8px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--category-color) 12%, transparent), transparent 42%),
-    var(--surface-2);
-  border: 1px solid var(--border);
-  position: relative;
-  overflow: hidden;
-  transition:
-    transform 0.22s ease,
-    border-color 0.22s ease,
-    box-shadow 0.22s ease;
-}
-
-.card::before {
-  content: "";
-  position: absolute;
-  top: 1rem;
-  left: 0;
-  width: 3px;
-  height: calc(100% - 2rem);
-  background: var(--category-color);
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 0.22s ease;
-}
-
-.card:hover::before {
-  transform: scaleY(1);
-}
-
-.card:hover {
-  transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--category-color) 58%, var(--border));
-  box-shadow: var(--shadow-1);
-}
-
-.card-index {
-  color: var(--category-color);
-}
-
-.card h3 {
-  margin: 0.9rem 0 0.55rem;
-  color: var(--text);
-  font-size: 1.18rem;
-  line-height: 1.15;
-}
-
-.card p {
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.5;
-}
-
-.card-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.8rem;
+.format button {
+  display: inline-flex;
   align-items: center;
-  margin-top: auto;
-  padding-top: 1rem;
-  color: var(--category-color);
-  font-size: 0.88rem;
-  font-weight: 850;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 6.5rem;
+  min-height: 2.75rem;
+  padding-inline: 1.1rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--content-secondary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.card-footer :deep(svg) {
-  flex: 0 0 auto;
+.format button[aria-pressed="true"] {
+  background: var(--surface-page);
+  color: var(--content-primary);
+  box-shadow: 0 0 0 1px var(--border-default);
+}
+
+.format svg {
   width: 18px;
   height: 18px;
 }
 
-.compact-roadmap {
+/* ---------- Where you left off ---------- */
+.resume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
+  gap: 1.5rem clamp(2rem, 5vw, 4rem);
+  align-items: center;
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+  border-radius: var(--radius-md);
+  background: var(--surface-highlight);
+}
+
+.resume__label,
+.resume__meta {
+  color: var(--content-secondary);
+}
+
+.resume__label {
+  font-size: 0.95rem;
+}
+
+.resume__title {
+  margin-top: 0.35rem;
+  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.resume__meta {
+  margin-top: 0.5rem;
+}
+
+.resume__cta {
+  margin-top: 1.25rem;
+}
+
+.total {
+  color: var(--content-secondary);
+}
+
+.total strong {
+  display: block;
+  color: var(--content-primary);
+  font-size: 2.2rem;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  height: 0.5rem;
+  margin-top: 0.9rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--content-primary) 12%, transparent);
+  overflow: hidden;
+}
+
+.bar i {
+  display: block;
+  min-width: 0.5rem;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--content-primary);
+}
+
+/* ---------- Squares ---------- */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  margin-top: 2.5rem;
+  color: var(--content-secondary);
+  font-size: 0.95rem;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sq {
+  display: inline-block;
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 0.2rem;
+}
+
+.sq--read {
+  background: var(--content-primary);
+}
+
+.sq--open {
+  box-shadow: inset 0 0 0 2px var(--accent-text);
+}
+
+.sq--soon {
+  background: color-mix(in srgb, var(--border-default) 35%, transparent);
+  box-shadow: inset 0 0 0 1px var(--control-border);
+}
+
+/* ---------- Rows: the same 2px line and 12rem column as Services ---------- */
+.row {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 1rem clamp(1.5rem, 4vw, 3.5rem);
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--content-primary);
+}
+
+.row__title {
+  font-size: 1.6rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.row__count {
+  margin-top: 0.4rem;
+  color: var(--content-secondary);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.row__text {
+  max-width: 60ch;
+  color: var(--content-secondary);
+  font-size: 1.05rem;
+}
+
+.row__cta {
   margin-top: 1rem;
 }
 
-.compact-link {
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin-top: 1rem;
+}
+
+.strip__module {
+  display: flex;
+  gap: 0.3rem;
+}
+
+details {
+  margin-top: 1rem;
+}
+
+summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary svg {
+  transition: transform 0.2s;
+}
+
+details[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.modules {
+  display: grid;
+  margin-top: 0.5rem;
+}
+
+.module {
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--border-default);
+}
+
+.module__head {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: center;
-  min-height: 54px;
-  padding: 0.9rem 1rem;
-  border: 1px solid rgba(208, 138, 63, 0.38);
-  border-radius: 8px;
-  background: rgba(208, 138, 63, 0.08);
-  color: var(--accent);
-  font-weight: 900;
+  font-weight: 650;
 }
 
-.collab-panel {
+.module__head span {
+  color: var(--content-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.articles {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 1.25rem;
+  gap: 0.1rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.articles li {
+  display: flex;
   align-items: center;
-  margin-top: 1rem;
-  padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background:
-    linear-gradient(135deg, rgba(208, 138, 63, 0.12), transparent 52%),
-    var(--surface);
-  box-shadow: var(--shadow-1);
+  gap: 0.75rem;
+  min-height: 2.5rem;
 }
 
-.collab-panel h2 {
-  margin: 0.35rem 0 0.6rem;
-  color: var(--text);
-  font-size: 1.65rem;
-  line-height: 1.1;
+.articles a {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.collab-panel p:not(.card-kicker) {
-  max-width: 70ch;
+.articles__soon {
+  color: var(--content-secondary);
+}
+
+.articles__state {
+  margin-left: auto;
+  color: var(--content-secondary);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/* ---------- Game ---------- */
+.game {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  align-items: center;
+}
+
+.game__image {
   margin: 0;
-  color: var(--text-secondary);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-highlight);
+}
+
+.game__image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.game__title {
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.game__text,
+.game__controls {
+  max-width: 40ch;
+  margin-top: 1rem;
+  color: var(--content-secondary);
   line-height: 1.6;
 }
 
-.collab-actions {
-  justify-self: end;
+.game__text {
+  font-size: 1.1rem;
 }
 
-.collab-link {
-  display: inline-flex;
-  min-height: 46px;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid rgba(208, 138, 63, 0.62);
-  border-radius: 999px;
-  background: rgba(208, 138, 63, 0.1);
-  color: var(--accent);
-  font-weight: 900;
-  text-decoration: none;
-  transition:
-    transform 0.22s ease,
-    border-color 0.22s ease,
-    background 0.22s ease;
+.game__cta {
+  margin-top: 1.75rem;
 }
 
-.collab-link:hover {
-  transform: translateY(-2px);
-  border-color: rgba(208, 138, 63, 0.82);
-  background: rgba(208, 138, 63, 0.16);
+.game__controls {
+  margin-top: 1.25rem;
+  font-size: 0.95rem;
 }
 
-.debug {
+.game__shared {
   margin-top: 2rem;
-  font-size: 0.9rem;
-  color: var(--text-secondary);
-  text-align: center;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border-default);
+  color: var(--content-secondary);
 }
 
-@media (max-width: 768px) {
-  .page {
-    padding: 3rem 1.5rem;
-  }
+.game__shared strong {
+  color: var(--content-primary);
+}
 
-  .resources-hero h1 {
-    font-size: 2.45rem;
-  }
-
-  .featured,
-  .roadmap-card,
-  .section-head,
-  .collab-panel {
+@media (max-width: 899px) {
+  .hub__head,
+  .resume,
+  .row,
+  .game {
     grid-template-columns: 1fr;
   }
 
-  .map-preview {
-    min-height: 180px;
-  }
-
-  .stats {
-    grid-template-columns: 1fr;
-  }
-
-  .cards {
-    grid-template-columns: 1fr;
-  }
-
-  .card {
-    min-height: 0;
-  }
-
-  .collab-actions {
-    justify-self: start;
+  .hub__head {
+    align-items: start;
   }
 }
 
-@media (min-width: 769px) and (max-width: 1120px) {
-  .featured,
-  .roadmap-card {
-    grid-template-columns: 1fr;
-  }
-
-  .map-preview {
-    min-height: 220px;
-  }
-
-  .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (prefers-reduced-motion: reduce) {
+  summary svg {
+    transition: none;
   }
 }
 </style>

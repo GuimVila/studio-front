@@ -87,7 +87,7 @@
         <button type="button" class="game__menu-row" @click="friendsOpen = true"><span>Juga amb amics</span><span v-if="network.state.value === 'inside'" class="game__value">{{ friendList.length + 1 }} a la partida</span></button>
         <button type="button" class="game__menu-row" @click="openEditor"><span>Personatge</span></button>
         <button type="button" class="game__menu-row" @click="helpOpen = true"><span>Controls</span><kbd>H</kbd></button>
-        <NuxtLink class="game__menu-row" :to="localePath('/resources/roadmap')"><span>Veure-ho en llista</span></NuxtLink>
+        <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'list' } }"><span>Veure-ho en llista</span></NuxtLink>
       </div>
     </nav>
 

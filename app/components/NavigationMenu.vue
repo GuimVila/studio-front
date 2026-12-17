@@ -145,10 +145,12 @@ const route = useRoute();
 const switchLocalePath = useSwitchLocalePath();
 
 // Proposta B aprovada: Inici el fa el logo i Subscriu-te és al peu; Contacte va a part, com a botó
+// approved menu (2026-12-17): Música, Estudi, Recursos, Sobre mi. Services now lives inside the studio page
 const links = computed(() => [
-  { to: "/services", label: t("nav.services") },
-  { to: "/about", label: t("nav.about") },
+  { to: "/music", label: t("nav.music") },
+  { to: "/studio", label: t("nav.studio") },
   { to: "/resources", label: t("nav.resources") },
+  { to: "/about", label: t("nav.about") },
 ]);
 
 const mobileLinks = computed(() => [
