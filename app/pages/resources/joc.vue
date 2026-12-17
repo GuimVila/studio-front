@@ -1,0 +1,4740 @@
+<template>
+  <div class="game" :class="{ 'game--calm': calm }">
+    <canvas
+      ref="canvasEl"
+      class="game__canvas"
+      :style="{ filter: filterNode }"
+      aria-hidden="true"
+      @pointerdown="onPointerDown"
+      @pointerup="onPointerUp"
+      @contextmenu.prevent
+    />
+
+    <!-- minimap (the full map opens with M) -->
+    <canvas ref="miniEl" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
+    <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
+      <div class="game__map-box">
+        <h2 id="map-title">Mapa del Montseny</h2>
+        <canvas ref="mapEl" width="880" height="680" aria-hidden="true" />
+        <label class="game__goto">
+          <span>Vés a</span>
+          <select v-model="destination" @change="goTo(); mapOpen = false">
+            <option value="">Tria un destí</option>
+            <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
+          </select>
+        </label>
+        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren. Les ombres fosques són Erasers que tens a prop.</p>
+        <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa (M)</button>
+      </div>
+    </div>
+
+    <!-- character status -->
+    <section class="game__status" aria-label="El teu personatge">
+      <p v-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
+      <div class="game__energy">
+        <span id="body-label">Energia</span>
+        <div
+          class="game__bar"
+          role="meter"
+          aria-labelledby="body-label"
+          :aria-valuenow="Math.round(bodyEnergy)"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuetext="`${Math.round(bodyEnergy)} de 100${sleeping ? ', dormint' : ''}`"
+        >
+          <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ baixa: bodyEnergy < 20 }" />
+        </div>
+      </div>
+      <div class="game__energy">
+        <span id="energy-label">Coneixement</span>
+        <div
+          class="game__bar"
+          role="meter"
+          aria-labelledby="energy-label"
+          :aria-valuenow="energy"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuetext="`${energy} de 100${asleep ? ', adormit' : ''}`"
+        >
+          <span :style="{ width: energy + '%' }" :class="{ baixa: energy < 35 }" />
+        </div>
+      </div>
+      <p class="game__line">
+        <template v-if="asleep">Se t'esborra la memòria…</template>
+        <template v-else-if="sleeping">Dormint…</template>
+        <template v-else-if="dazed">Estàs desorientat.</template>
+        <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
+        <template v-else-if="hunger === 'lots'">Tens molta gana d'aprendre.</template>
+        <template v-else-if="hunger === 'una mica'">Comences a tenir gana.</template>
+        <template v-else>Estàs ben alimentat.</template>
+      </p>
+      <p v-if="pets.length" class="game__line">{{ petsText }}</p>
+    </section>
+
+    <!-- tools: backpack, map and menu -->
+    <nav class="game__tools" aria-label="Opcions del joc">
+      <button type="button" class="game__tool" :aria-expanded="backpackOpen" aria-controls="game-backpack" @click="toggleBackpack">
+        Motxilla <kbd>I</kbd>
+      </button>
+      <button type="button" class="game__tool" :aria-expanded="buildOpen" aria-controls="game-build" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
+      <button type="button" class="game__tool" @click="mapOpen = true">Mapa <kbd>M</kbd></button>
+      <button type="button" class="game__tool" :aria-expanded="menuOpen" aria-controls="game-menu" @click="menuOpen = !menuOpen">Menú</button>
+      <div v-show="menuOpen" id="game-menu" class="game__window game__menu-box" @click="($event.target as HTMLElement).closest('button,a') && (menuOpen = false)">
+        <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
+        <button type="button" class="game__menu-row" :aria-pressed="weatherOn" @click="toggleWeather"><span>El temps de casa teva</span><span class="game__value">{{ weatherOn ? weatherText || "Activat" : "Apagat" }}</span></button>
+        <button type="button" class="game__menu-row" :aria-pressed="calm" @click="calm = !calm"><span>Mode calma</span><span class="game__value">{{ calm ? "Activat" : "Apagat" }}</span></button>
+        <button type="button" class="game__menu-row" @click="friendsOpen = true"><span>Juga amb amics</span><span v-if="network.state.value === 'inside'" class="game__value">{{ friendList.length + 1 }} a la partida</span></button>
+        <button type="button" class="game__menu-row" @click="openEditor"><span>Personatge</span></button>
+        <button type="button" class="game__menu-row" @click="helpOpen = true"><span>Controls</span><kbd>H</kbd></button>
+        <NuxtLink class="game__menu-row" :to="localePath('/resources/roadmap')"><span>Veure-ho en llista</span></NuxtLink>
+      </div>
+    </nav>
+
+    <!-- friends -->
+    <div v-if="friendsOpen" class="game__overlay" @click.self="friendsOpen = false">
+      <section class="game__window game__friends" role="dialog" aria-modal="true" aria-labelledby="friends-title">
+        <header class="game__window-head">
+          <h2 id="friends-title">Juga amb amics</h2>
+          <button type="button" class="game__close" @click="friendsOpen = false">Tanca <kbd>Esc</kbd></button>
+        </header>
+
+        <template v-if="!network.loggedIn()">
+          <p class="game__note">Per jugar amb amics has d'entrar amb el teu compte. Així els altres veuen qui ets i la partida queda guardada.</p>
+          <div class="game__row">
+            <NuxtLink class="game__btn game__btn--primary" :to="localePath('/login')">Entra</NuxtLink>
+            <NuxtLink class="game__btn" :to="localePath('/register')">Crea un compte</NuxtLink>
+          </div>
+        </template>
+
+        <template v-else-if="network.state.value === 'inside'">
+          <p class="game__note">Passa aquest codi als teus amics perquè entrin a la partida.</p>
+          <p class="game__code" aria-label="Codi de la partida">{{ network.code.value }}</p>
+          <h3>A la partida</h3>
+          <ul class="game__pets">
+            <li><span>{{ look.name || "Tu" }}</span><span class="game__value">Tu</span></li>
+            <li v-for="a in friendList" :key="a.id"><span>{{ a.name }}</span><span class="game__value">{{ a.state ? "Jugant" : "Entrant" }}</span></li>
+          </ul>
+          <div class="game__row"><button type="button" class="game__btn" @click="network.forget()">Surt de la partida</button></div>
+        </template>
+
+        <template v-else>
+          <p v-if="network.state.value === 'error'" class="game__error" role="alert">{{ NETWORK_ERROR_TEXT[network.error.value] || NETWORK_ERROR_TEXT.no_server }}</p>
+          <h3>Fes una partida nova</h3>
+          <p class="game__note">Rebràs un codi per passar als teus amics.</p>
+          <div class="game__row"><button type="button" class="game__btn game__btn--primary" :disabled="network.state.value === 'connecting'" @click="network.create()">Crea una partida</button></div>
+          <h3>Entra a la d'un amic</h3>
+          <form class="game__row" @submit.prevent="network.enter(typedCode)">
+            <label class="game__field game__field--code">
+              <span>Codi de la partida</span>
+              <input v-model="typedCode" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+            </label>
+            <button type="submit" class="game__btn game__btn--primary" :disabled="network.state.value === 'connecting' || typedCode.trim().length < 6">Entra</button>
+          </form>
+        </template>
+      </section>
+    </div>
+
+    <!-- building: what you can build here and what it costs -->
+    <div v-if="buildOpen" class="game__overlay game__overlay--side" @click.self="buildOpen = false">
+      <section id="game-build" class="game__window game__build" role="dialog" aria-modal="true" aria-labelledby="build-title">
+        <header class="game__window-head">
+          <h2 id="build-title">Construeix</h2>
+          <button type="button" class="game__close" @click="buildOpen = false">Tanca <kbd>B</kbd></button>
+        </header>
+        <svg width="0" height="0" class="game__defs" aria-hidden="true">
+          <symbol id="mat-branch" viewBox="0 0 24 24"><path d="M3 18 L20 6" stroke="#a7825b" stroke-width="3.2" stroke-linecap="round" /><path d="M11 12.5 L9 6.5" stroke="#a7825b" stroke-width="2" stroke-linecap="round" /><path d="M16 9 L19.5 12" stroke="#a7825b" stroke-width="1.8" stroke-linecap="round" /></symbol>
+          <symbol id="mat-stone" viewBox="0 0 24 24"><path d="M4 16 C3 11 7 7 12 7 C17 7 21 10 20.5 15 C20 18.5 16 19 12 19 C8 19 4.6 18.6 4 16 Z" fill="#a8a196" /><path d="M8 10.5 C10 9.2 13 9 15 9.8" stroke="#d2ccc1" stroke-width="1.3" fill="none" stroke-linecap="round" /></symbol>
+          <symbol id="mat-log" viewBox="0 0 24 24"><rect x="3" y="8" width="13" height="9" rx="1.5" fill="#7b5a3c" /><ellipse cx="16.5" cy="12.5" rx="4" ry="4.6" fill="#d9b98a" /><ellipse cx="16.5" cy="12.5" rx="2" ry="2.4" fill="none" stroke="#a9875c" stroke-width="1" /></symbol>
+        </svg>
+        <div class="game__build-bar">
+          <div class="game__tabs" role="tablist" aria-label="Què vols fer">
+            <button type="button" role="tab" :aria-selected="buildTab === 'works'" @click="pickTab('works')">Obres</button>
+            <button type="button" role="tab" :aria-selected="buildTab === 'furniture'" @click="pickTab('furniture')">Mobles</button>
+          </div>
+          <p class="game__carry">Portes:
+            <span v-for="m in (['branch', 'stone', 'log'] as const)" :key="m" class="game__mat" :title="MATERIAL_NAME[m][1]">
+              <svg aria-hidden="true"><use :href="`#mat-${m}`" /></svg><span class="visually-hidden">{{ MATERIAL_NAME[m][1] }}:</span><b>{{ haveOf(m).value }}</b>
+            </span>
+          </p>
+        </div>
+        <ul class="game__plans-grid" role="list">
+          <li v-for="b in buildShown" :key="b.id">
+            <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
+              <span class="game__plan-pic"><img v-if="planPics[b.id]" :src="planPics[b.id]" alt=""></span>
+              <span v-if="b.lockTag" class="game__plan-tag">{{ b.lockTag }}</span>
+              <span class="game__plan-name">{{ b.name }}</span>
+              <span class="game__plan-cost">
+                <span v-for="c in b.mats" :key="c.m" class="game__mat" :class="{ 'game__mat--short': c.short }">
+                  <svg aria-hidden="true"><use :href="`#mat-${c.m}`" /></svg><span class="visually-hidden">{{ MATERIAL_NAME[c.m][1] }}:</span>{{ c.n }}
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <div v-if="buildChosen" class="game__plan-detail">
+          <div>
+            <h3>{{ buildChosen.name }}</h3>
+            <p>{{ buildChosen.what }}</p>
+            <p v-if="buildChosen.locked" class="game__plan-lock">{{ buildChosen.locked }}</p>
+            <p v-else-if="buildChosen.mats.some((c) => c.short)" class="game__plan-need">Et falten
+              <template v-for="(c, i) in buildChosen.mats.filter((x) => x.short)" :key="c.m"><template v-if="i">, </template><b>{{ matText(c.m, c.short) }}</b></template>.
+              Pots començar-la igualment: s'anirà fent a mesura que en portis.</p>
+          </div>
+          <button type="button" class="game__btn game__btn--primary" :disabled="!!buildChosen.locked" @click="startPlacing(buildChosen.id)">Col·loca-la <kbd>E</kbd></button>
+        </div>
+      </section>
+    </div>
+
+    <!-- backpack: everything you can carry, even what you don't have right now -->
+    <div v-if="backpackOpen" class="game__overlay game__overlay--side" @click.self="backpackOpen = false">
+      <section id="game-backpack" class="game__window game__backpack" role="dialog" aria-modal="true" aria-labelledby="backpack-title">
+        <header class="game__window-head">
+          <h2 id="backpack-title">Motxilla</h2>
+          <button type="button" class="game__close" @click="backpackOpen = false">Tanca <kbd>I</kbd></button>
+        </header>
+
+        <h3>Materials</h3>
+        <ul class="game__slots">
+          <li v-for="o in materials" :key="o.k">
+            <button type="button" class="game__slot" :class="{ 'game__slot--empty': !o.n }" :aria-pressed="selected === o.k" @click="selected = o.k">
+              <img v-if="icons[o.k]" :src="icons[o.k]" alt="" width="64" height="64">
+              <span class="game__slot-name">{{ o.name }}</span>
+              <span class="game__quantity" :aria-label="`${o.n} ${o.name.toLowerCase()}`">{{ o.n }}</span>
+            </button>
+          </li>
+        </ul>
+
+        <h3>Menjar</h3>
+        <ul class="game__slots">
+          <li v-for="k in ALL_FOODS" :key="k">
+            <button type="button" class="game__slot" :class="{ 'game__slot--empty': !pantry[k] }" :aria-pressed="selected === k" @click="selected = k">
+              <img v-if="icons[k]" :src="icons[k]" alt="" width="64" height="64">
+              <span class="game__slot-name">{{ FOOD_NAME[k][1] }}</span>
+              <span class="game__quantity">{{ pantry[k] }}</span>
+            </button>
+          </li>
+        </ul>
+
+        <div v-if="detail" class="game__detail" aria-live="polite">
+          <img v-if="icons[detail.k]" :src="icons[detail.k]" alt="" width="88" height="88">
+          <div>
+            <p class="game__detail-name">{{ detail.name }} <span>{{ detail.n }}</span></p>
+            <p v-for="(l, i) in detail.lines" :key="i" class="game__detail-line">{{ l }}</p>
+            <div class="game__row">
+              <button v-if="detail.edible" type="button" class="game__btn game__btn--primary" :disabled="!detail.n" @click="eatOne(detail.k as Food | 'roastedChestnuts')">Menja</button>
+              <button v-if="detail.giveable" type="button" class="game__btn" @click="feedAnimal(detail.k as Food)">Dona-li a {{ nameWithArticle(canFeed!.f) }}</button>
+              <button v-if="detail.k === 'chestnut' && canCook" type="button" class="game__btn" :disabled="cooking || !detail.n" @click="cook">Torra-les al foc</button>
+            </div>
+          </div>
+        </div>
+        <p v-else class="game__note">Tria una casella per veure què és i què en pots fer.</p>
+
+        <h3>Mascotes</h3>
+        <p v-if="!pets.length" class="game__note">Encara no en tens. Dona menjar que li agradi a un animal tres vegades i et seguirà.</p>
+        <ul v-else class="game__pets">
+          <li v-for="(m, i) in pets" :key="i">
+            <span>{{ nameWithArticle(m).replace(/^./, (c) => c.toUpperCase()) }}</span>
+            <span class="game__value">{{ RIDEABLE.includes(m.a.species) ? (mount === m ? "La muntes" : "La pots muntar") : "Et segueix" }}</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- race clock -->
+    <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
+      <template v-if="fishView.phase === 'wait'">
+        <p class="game__race-name">Pescant</p>
+        <p class="game__race-gate">Espera que el suro s'enfonsi. P per recollir la canya.</p>
+      </template>
+      <p v-else-if="fishView.phase === 'bite'" class="game__fish-bite" aria-live="assertive">Pica! Prem P!</p>
+      <template v-else-if="fishView.phase === 'fight'">
+        <p class="game__race-name">Mantén P per recollir. Deixa anar quan el fil es tensi.</p>
+        <div class="game__fish-bar" :class="{ 'game__fish-bar--danger': fishView.tension > 0.75 }"><span>Tensió del fil</span><i :style="{ width: Math.min(100, fishView.tension * 100) + '%' }" /></div>
+        <div class="game__fish-bar game__fish-bar--near"><span>Truita</span><i :style="{ width: Math.max(0, 100 - fishView.distance * 100) + '%' }" /></div>
+      </template>
+      <p v-else class="game__fish-bite">Una truita!</p>
+    </section>
+    <section v-if="raceView" class="game__hud game__race" aria-label="Cursa" aria-live="off">
+      <p class="game__race-name">{{ raceView.name }}</p>
+      <p class="game__race-time">{{ raceView.time }}</p>
+      <p class="game__race-gate">{{ raceView.gate }}</p>
+      <p v-if="raceView.best" class="game__race-best">{{ raceView.best }}</p>
+    </section>
+
+    <!-- quick actions: they only show up when there is something to do -->
+    <section v-if="placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch" class="game__hud game__hud--actions" aria-label="Accions">
+      <p v-if="buildLine" class="game__line">{{ buildLine }}</p>
+      <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
+      <div v-if="placing" class="game__row">
+        <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí (E)</button>
+        <button type="button" class="game__btn" @click="cancelPlace">Cancel·la (B)</button>
+      </div>
+      <div v-else-if="siteNear" class="game__row">
+        <button
+          type="button"
+          class="game__btn game__btn--primary game__chop"
+          @pointerdown="working = true"
+          @pointerup="working = false"
+          @pointerleave="working = false"
+          @keydown.enter.prevent="working = true"
+          @keyup.enter="working = false"
+        >
+          <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
+          <span class="game__chop-text">Construeix (mantén E)</span>
+        </button>
+        <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
+      </div>
+      <div v-else class="game__row">
+        <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull ({{ pickKey }})</button>
+        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ trainStopped ? "Puja al tren (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)` }}</button>
+        <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }} (E)</button>
+        <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra (E)</button>
+        <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt (E)</button>
+        <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ cookLabel }}</button>
+        <button v-else-if="canSleep" type="button" class="game__btn game__btn--primary" :disabled="sleeping" @click="sleep">Dorm (E)</button>
+        <button
+          v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
+          type="button"
+          class="game__btn game__btn--primary game__chop"
+          @pointerdown="chopping = true"
+          @pointerup="chopping = false"
+          @pointerleave="chopping = false"
+          @keydown.enter.prevent="chopping = true"
+          @keyup.enter="chopping = false"
+        >
+          <span class="game__chop-progress" :style="{ width: chopProgress * 100 + '%' }" />
+          <span class="game__chop-text">Tala (mantén E)</span>
+        </button>
+        <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't (E)</button>
+        <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
+        <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la post (V)</button>
+        <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja (V)</button>
+        <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa (X)</button>
+        <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)" }}</button>
+        <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa (R)</button>
+        <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta (R)</button>
+      </div>
+    </section>
+
+    <!-- controls: hidden until you ask for them -->
+    <div v-if="helpOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="help-title" @click.self="helpOpen = false">
+      <div class="game__map-box game__help-box">
+        <h2 id="help-title">Controls</h2>
+        <dl class="game__controls">
+          <dt>WASD o fletxes</dt><dd>Caminar</dd>
+          <dt>Majúscules</dt><dd>Córrer</dd>
+          <dt>Espai</dt><dd>Saltar</dd>
+          <dt>C</dt><dd>Quiet: ajupir-se mentre la mantens (els Erasers no et veuen fins que són més a prop). Caminant o corrent: fer la bola i rodolar; W A S D la dirigeixen, S frena i C un altre cop t'aixeca. Amb comandament, mantén RB</dd>
+          <dt>E</dt><dd>Recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
+          <dt>G o clic dret</dt><dd>Llum de l'antena</dd>
+          <dt>T</dt><dd>Llençar una pedra</dd>
+          <dt>F</dt><dd>Menjar el que més alimenta</dd>
+          <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts, els Erasers no s'hi acosten i la pluja forta l'apaga</dd>
+          <dt>P</dt><dd>A la vora d'un riu, pescar (la primera vegada et fas una canya amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
+          <dt>I</dt><dd>Motxilla</dd>
+          <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, mantenint E al costat de l'obra, posa-hi les peces. Dins de casa teva, també mobles</dd>
+          <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
+          <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
+          <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una post: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
+          <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant (o a l'Eraser més proper), S camina enrere i A i D de costat</dd>
+          <dt>M</dt><dd>Mapa</dd>
+          <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
+          <dt>Roda</dt><dd>Apropar o allunyar la càmera</dd>
+          <dt>O</dt><dd>En un lloc o un refugi: obrir o tancar el que hi pots aprendre i repassar</dd>
+          <dt>H</dt><dd>Obrir o tancar aquesta ajuda</dd>
+        </dl>
+        <p class="game__help">El que costa cada obra i cada moble ho veus a la finestra de construir (B). També funciona amb comandament.</p>
+        <button type="button" class="game__btn" @click="helpOpen = false">Tanca (H)</button>
+      </div>
+    </div>
+
+    <!-- safe place: a small tab you open when you want, not a panel in your face -->
+    <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
+      <span class="game__placeTab-name">{{ safe.heading }}</span>
+      <span class="game__placeTab-hint">{{ safe.place ? "Què pots aprendre aquí" : "Ets a recer" }} · O</span>
+    </button>
+    <aside v-if="safe && safeOpen" class="game__panel" aria-labelledby="safe-title">
+      <button type="button" class="game__close" aria-label="Tanca" @click="safeOpen = false">×</button>
+      <h2 id="safe-title">{{ safe.heading }}</h2>
+      <p class="game__sub">{{ safe.sub }}</p>
+
+      <template v-if="safe.place">
+        <h3>Per aprendre aquí</h3>
+        <ul class="game__levels">
+          <li v-for="n in safe.place.levels" :key="n.id" :class="'st-' + states[n.id]">
+            <span class="game__level-title">{{ n.title }}</span>
+            <span class="game__level-state">{{ STATE[states[n.id]!] }}</span>
+            <span v-if="states[n.id] === 'ready'" class="game__row">
+              <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
+              <button type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
+            </span>
+          </li>
+        </ul>
+      </template>
+
+      <h3>Repassa el que ja saps</h3>
+      <p v-if="!learned.length" class="game__line">Encara no has après res. Busca un destí obert.</p>
+      <ul v-else class="game__levels">
+        <li v-for="n in learned" :key="n.id" :class="{ esborrat: erased.has(n.id) }">
+          <span class="game__level-title">{{ n.title }}</span>
+          <span class="game__level-state">{{ erased.has(n.id) ? "Ho has oblidat. Repassa-ho per recuperar-ho" : catLabel(n.categorySlug) }}</span>
+          <span class="game__row">
+            <NuxtLink v-if="published.has(n.id)" class="game__btn" :to="localePath(n.path)">Rellegeix</NuxtLink>
+            <button type="button" class="game__btn" @click="review(n.id)">{{ erased.has(n.id) ? "Ho he repassat" : "Repassat" }}</button>
+          </span>
+        </li>
+      </ul>
+      <button type="button" class="game__btn" @click="leave">Surt a fora</button>
+    </aside>
+
+    <!-- character editor -->
+    <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+      <h2 id="editor-title">{{ created ? "El teu personatge" : "Ets un viatger curiós" }}</h2>
+      <p v-if="!created" class="game__sub">
+        Has caigut en un món on la música s'ha apagat. T'alimentes d'entendre coses. Els Erasers també: per això et persegueixen.
+      </p>
+      <label class="game__field">
+        <span>Nom</span>
+        <input v-model="look.name" type="text" maxlength="20" autocomplete="off" @input="rebuildCharacter">
+      </label>
+      <fieldset v-for="o in OPTIONS" :key="o.key" class="game__option">
+        <legend>{{ o.heading }}</legend>
+        <label v-for="v in o.values" :key="v[0]" class="game__chip">
+          <input :checked="look[o.key] === v[0]" type="radio" :name="o.key" :value="v[0]" @change="pick(o.key, v[0])">
+          <span>{{ v[1] }}</span>
+        </label>
+      </fieldset>
+      <fieldset class="game__option">
+        <legend>Color</legend>
+        <label v-for="(c, i) in COLORS" :key="c" class="game__color">
+          <input v-model="look.color" type="radio" name="color" :value="c" :aria-label="COLOR_NAMES[i]" @change="rebuildCharacter">
+          <span :style="{ background: c }" />
+        </label>
+      </fieldset>
+      <button type="button" class="game__btn game__btn--primary" @click="closeEditor">{{ created ? "Fet" : "Comença" }}</button>
+    </div>
+
+    <p class="sr-only" aria-live="polite">{{ notice }}</p>
+    <p v-if="notice" class="game__notice" aria-hidden="true">{{ notice }}</p>
+    <div class="game__forgetting" :style="{ opacity: white }" aria-hidden="true" />
+    <div class="game__sleep" :style="{ opacity: sleeping ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping">Zzz…</span></div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import * as THREE from "three";
+import { useI18n, useLocalePath } from "#i18n";
+import { resourceCategoryLabel } from "~/utils/resourceCategories";
+import { PLACES, ZONES, placeById, useWorldData, type Place } from "~/composables/game/useWorldData";
+import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/game/useCharacter";
+import { useGameNetwork } from "~/composables/game/useGameNetwork";
+import { migrateLegacySave } from "~/lib/game/legacySave";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
+import { createFire, type Fire } from "~/lib/game/fire";
+import { courses, buildGate, through, clock, type Course } from "~/lib/game/race";
+import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
+import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
+import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
+import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
+import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
+import { PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal, buildEraser, buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type Eraser, type World, type Character3D } from "~/lib/game/world3d";
+
+definePageMeta({ layout: false });
+useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
+
+const { t } = useI18n();
+const localePath = useLocalePath();
+const catLabel = (c: string) => resourceCategoryLabel(c, t);
+const { completed, setCompleted } = useRoadmapProgress();
+const { nodes, states, placeState, zonePlaying } = useWorldData(completed);
+const { look, created, energy, asleep, hunger, feed, spend, setEnergy, saveLook } = useCharacter();
+
+const COLOR_NAMES = ["Taronja", "Blau", "Verd", "Rosa", "Lila", "Groc", "Vermell", "Turquesa"];
+const STATE: Record<string, string> = { done: "Après", ready: "Ho pots aprendre", near: "Encara no", fog: "Encara no" };
+const OPTIONS = [
+  { key: "eyes", heading: "Ulls", values: [["round", "Rodons"], ["sleepy", "Mandrosos"], ["single", "Un de sol"]] },
+  { key: "complement", heading: "Complement", values: [["scarf", "Bufanda"], ["backpack", "Motxilla"], ["hat", "Barret"], ["none", "Res"]] },
+] as const;
+
+/* ---------- published articles ---------- */
+const { data: docs } = await useAsyncData("game-published", () =>
+  queryCollection("resources").select("path", "body").all(), { default: () => [] });
+const published = computed(() => {
+  const s = new Set<string>();
+  for (const d of (docs.value || []) as { path: string; body?: { value?: unknown[] } }[]) {
+    if (!(Array.isArray(d?.body?.value) && d.body.value.length)) continue;
+    const m = String(d.path).match(/\/([a-z]{2})-(\d{2})-/);
+    if (m) s.add(`${m[1]!.toUpperCase()}-${m[2]}`);
+  }
+  return s;
+});
+
+/* ---------- game state (in the browser) ---------- */
+const KEY = "game-survival-v1";
+const sound = ref(false);
+const calm = ref(false);
+const branches = ref(0);
+const stones = ref(0);
+const logs = ref(0);
+const menuOpen = ref(false);
+const backpackOpen = ref(false);
+type Item = "branch" | "stone" | "trunk" | Dish;
+const selected = ref<Item | null>(null);
+const icons = ref<Record<string, string>>({});
+function toggleBackpack() {
+  backpackOpen.value = !backpackOpen.value;
+  if (backpackOpen.value) { menuOpen.value = false; makeIcons(); }
+}
+// pictures of things, rendered once with the game's own models on a transparent background
+function renderPictures(list: [string, THREE.Object3D][], w: number, h: number, view: { az: number; el: number; fill: number }) {
+  if (!renderer) return {};
+  const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4 });
+  rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const scl = new THREE.Scene();
+  scl.environment = scene.environment;
+  scl.environmentIntensity = 0.5;
+  scl.add(new THREE.HemisphereLight("#f4efe2", "#4a4236", 2.2));
+  const sun = new THREE.DirectionalLight("#fff1dc", 2.8);
+  sun.position.set(2, 4, 3);
+  scl.add(sun);
+  const cam = new THREE.PerspectiveCamera(30, w / h, 0.01, 200);
+  const px = new Uint8Array(w * h * 4);
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d")!;
+  const out: Record<string, string> = {};
+  const previous = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  for (const [k, m] of list) {
+    scl.add(m);
+    m.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m);
+    const c = box.getCenter(new THREE.Vector3());
+    const r = Math.max(0.05, box.getSize(new THREE.Vector3()).length() / 2);
+    const d = (r / Math.sin(THREE.MathUtils.degToRad(15))) * view.fill;
+    cam.position.set(c.x + d * Math.sin(view.az) * Math.cos(view.el), c.y + d * Math.sin(view.el), c.z + d * Math.cos(view.az) * Math.cos(view.el));
+    cam.lookAt(c);
+    renderer.setRenderTarget(rt);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scl, cam);
+    renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+    const img = cx.createImageData(w, h);
+    for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    cx.clearRect(0, 0, w, h);
+    cx.putImageData(img, 0, 0);
+    out[k] = cv.toDataURL("image/png");
+    scl.remove(m);
+  }
+  renderer.setRenderTarget(previous);
+  renderer.setClearColor(color, alpha);
+  rt.dispose();
+  return out;
+}
+function makeIcons() {
+  if (!renderer || Object.keys(icons.value).length) return;
+  icons.value = renderPictures((["branch", "stone", "trunk", ...ALL_FOODS] as Item[]).map((k) => { const m = pickupMesh(k); m.rotation.y += 0.6; return [k, m]; }), 160, 160, { az: 0.69, el: 0.52, fill: 1.05 });
+}
+// pictures of what you can build, for the build window
+const planPics = ref<Record<string, string>>({});
+function makePlanPictures() {
+  if (!renderer || Object.keys(planPics.value).length) return;
+  planPics.value = renderPictures(BLUEPRINTS.map((b) => [b.id, buildStructure(b.id, buildMaterials()).group]), 288, 216, { az: 0.75, el: 0.42, fill: 0.92 });
+}
+const bodyEnergy = ref(100); // body energy: spent by doing things, recovered by sleeping in a bed
+const sleeping = ref(false);
+const chopped = new Map<string, number>(); // chopped tree → when; they grow back after three days
+const shelters = ref<[number, number][]>([]);
+const erased = ref(new Set<string>());
+const dazedUntil = ref(0);
+const tNow = ref(Date.now());
+const dazed = computed(() => tNow.value < dazedUntil.value);
+const notice = ref("");
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+function say(txt: string) {
+  notice.value = txt;
+  clearTimeout(noticeTimer);
+  // long explanations stay longer: time to read them
+  noticeTimer = setTimeout(() => (notice.value = ""), Math.min(12000, 3000 + txt.length * 60));
+}
+function saveGame() {
+  localStorage.setItem(KEY, JSON.stringify({
+    branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
+    builds: ownSites(),
+    erased: [...erased.value], lastReview: lastReview.value, lastHouse: lastHouse?.id || null, lightOff: lightOff.value, pets: pets.value.map((m) => m.a.species), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    calm: calm.value, raceBest: raceBest.value, rod: hasRod.value,
+  }));
+}
+
+const learned = computed(() => nodes.filter((n) => completed.value.has(n.id)));
+const openDestinations = computed(() => PLACES.filter((l) => placeState.value[l.id] === "open" || placeState.value[l.id] === "complete"));
+const destination = ref("");
+
+/* ---------- 3D ---------- */
+const canvasEl = ref<HTMLCanvasElement>();
+let renderer: THREE.WebGLRenderer | null = null;
+let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
+let character: Character3D | null = null;
+const erasers: { e: Eraser; x: number; z: number; obj: [number, number]; wait: number; yawn: number; light?: number }[] = [];
+const shelterObjs: THREE.Group[] = [];
+type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean };
+const fauna: Beast[] = [];
+const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
+const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
+// second jump in the air: the character curls into a ball, spins forward and gets an extra push
+// The second jump turns you into a ball of fur spinning very fast. Push: a horizontal impulse that keeps
+// going in the air (barely any drag) and dies out with ground friction after landing; gravity stays the same.
+const airJump = { used: false, spin: 0, vx: 0, vz: 0 };
+let spinBallPack: THREE.Object3D | null = null;
+let spinBallGhosts: THREE.Object3D[] = [];
+let spinBall: { group: THREE.Group; ball: THREE.Group; streaks: THREE.Mesh; trail: THREE.Mesh[]; past: THREE.Vector3[] } | null = null;
+// riding a river on a board
+let surf: Surf | null = null;
+let board: ReturnType<typeof buildBoard> | null = null;
+let fish: THREE.Group | null = null;
+const fishLeap = { t: -1, side: 1, next: 0, bit: false };
+const surfing = ref(false);
+// rolling downhill as a ball of fur: gravity along the real slope, bounces like a pinball
+type Roll = { vx: number; vz: number; angle: number; slow: number; groundVy: number; pulse: number };
+let roll: Roll | null = null;
+const rolling = ref(false);
+const canSurf = ref(false);
+// races: a line of gates and a clock that starts at the first gate
+type Race = { c: Course; next: number; t0: number; gates: ReturnType<typeof buildGate>[] };
+let race: Race | null = null;
+const racing = ref(false);
+const raceView = ref<{ name: string; time: string; gate: string; best: string } | null>(null);
+const canRace = shallowRef<Course | null>(null);
+const raceBest = ref<Record<string, number>>({});
+const roomBest = ref<Record<string, { name: string; time: number }>>({});
+const startGates: THREE.Group[] = [];
+// day and night from the player's own clock
+let sky: Daylight = daylight(new Date());
+let skyHour: number | undefined; // only to look at other hours while developing
+let lastSky = -1e9;
+let stars: ReturnType<typeof buildStars> | null = null;
+let dome: ReturnType<typeof buildDome> | null = null;
+// the weather where the player lives (only if they turn it on and the browser lets us know where they are)
+const WEATHER_KEY = "game-weather-v1";
+const weatherOn = ref(false);
+const weatherText = ref("");
+let home: HomePlace | null = null;
+let weather: Weather | null = null;
+let lastWeather = -1e9;
+let precip: ReturnType<typeof buildPrecipitation> | null = null;
+let flash = 0, nextFlash = 0;
+const SUN_DAY = new THREE.Color("#fff3d6"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#a9bde0");
+const FOG_DAY = new THREE.Color("#b8cadd"), FOG_DUSK = new THREE.Color("#d7a98d"), FOG_NIGHT = new THREE.Color("#0c121c");
+const HEMI_DAY = new THREE.Color("#a9cdf0"), HEMI_NIGHT = new THREE.Color("#1b2a44"), FOG_GREY = new THREE.Color("#9aa1a8");
+function buildSpinBall(color: string) {
+  const group = new THREE.Group();
+  const r = 0.62;
+  const ball = furryMesh(new THREE.SphereGeometry(r, 48, 32), color, 0.12, [110, 55]);
+  // speed streaks: bright smeared arcs painted around the spin axis, so the spin reads as a blur
+  const cv = document.createElement("canvas");
+  cv.width = 256; cv.height = 128;
+  const c = cv.getContext("2d")!;
+  for (let k = 0; k < 7; k++) {
+    const y = 10 + k * 17 + (k % 2) * 5, x0 = (k * 83) % 256, len = 120 + (k % 3) * 40;
+    const gr = c.createLinearGradient(x0, 0, x0 + len, 0);
+    gr.addColorStop(0, "rgba(255,255,255,0)");
+    gr.addColorStop(1, "rgba(255,255,255,0.85)");
+    c.fillStyle = gr;
+    c.fillRect(x0, y, len, 4 + (k % 2) * 3);
+    c.fillRect(x0 - 256, y, len, 4 + (k % 2) * 3);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping;
+  // the sphere's U runs around its Y axis; the ball spins around X, so the streak sphere is turned onto X
+  const streaks = new THREE.Mesh(
+    new THREE.SphereGeometry(r + 0.14, 32, 16).rotateZ(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }),
+  );
+  streaks.userData.noAO = true;
+  ball.add(streaks);
+  group.add(ball);
+  // a short ghost trail behind the ball
+  const trail = [0.32, 0.2, 0.11].map((o) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r + 0.05, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, depthWrite: false }));
+    m.userData.noAO = true;
+    return m;
+  });
+  group.visible = false;
+  return { group, ball, streaks, trail, past: [] as THREE.Vector3[] };
+}
+let locked: { x: number; z: number } | null = null;
+// obstacle grid to quickly find the ones near you
+const CELL = 4;
+const grid = new Map<string, [number, number, number][]>();
+function indexSolids() {
+  grid.clear();
+  for (const o of world.solids) {
+    const k = `${Math.floor(o[0] / CELL)},${Math.floor(o[1] / CELL)}`;
+    (grid.get(k) || grid.set(k, []).get(k)!).push(o);
+  }
+}
+const PLAYER_RADIUS = 0.55;
+function resolveCollision(x: number, z: number): [number, number] {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    for (const [ox, oz, r] of grid.get(`${cx + i},${cz + j}`) || []) {
+      const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz), min = r + PLAYER_RADIUS;
+      if (d < min && d > 1e-4) { x = ox + (dx / d) * min; z = oz + (dz / d) * min; }
+    }
+  }
+  return [x, z];
+} // target locked with Q
+let jumpRequested = false;
+let lightOn = false; // G, right click or right trigger
+let beamLight: THREE.Mesh | null = null;
+let focusLight: THREE.SpotLight | null = null;
+const flyingStones: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
+const bursts: { m: THREE.Mesh; life: number }[] = [];
+function prepareLight() {
+  const geo = new THREE.ConeGeometry(4.5, 20, 24, 1, true).translate(0, -10, 0).rotateX(-Math.PI / 2);
+  beamLight = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: "#ffe2a0", transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beamLight.visible = false;
+  scene.add(beamLight);
+  focusLight = new THREE.SpotLight("#ffd590", 0, 26, 0.42, 0.5, 1.2);
+  scene.add(focusLight, focusLight.target);
+}
+function throwStone() {
+  if (stones.value <= 0) { say("No tens pedres. En trobaràs prop dels rius i els camins."); return; }
+  stones.value--;
+  const dir = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
+  const m = new THREE.Mesh(lumpyGeometry(0.2, 0.2, 2), realistic?.materials.rock || stoneMat);
+  m.position.set(player.x, player.y + 1.8, player.z);
+  m.castShadow = true;
+  scene.add(m);
+  flyingStones.push({ m, v: dir.multiplyScalar(26).setY(7), life: 3 });
+  player.dir = Math.atan2(-Math.sin(azimuth), -Math.cos(azimuth));
+  saveGame();
+}
+function burst(x: number, y: number, z: number) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: "#fff3d0", transparent: true, opacity: 0.9 }));
+  m.position.set(x, y, z);
+  scene.add(m);
+  bursts.push({ m, life: 1 });
+}
+const keys = new Set<string>();
+let moveX = 0, moveZ = 0; // the step actually being taken, eased towards what you ask for
+const goalCheck = { best: Infinity, t: 0 }; // walking to a goal on your own: closest so far and when
+let raf = 0;
+let camDistance = 13, azimuth = 0.6, tilt = 0.32; // 0.12 = straight view, 1.2 = from above
+
+const safe = shallowRef<null | { heading: string; sub: string; place: Place | null }>(null);
+const safeOpen = ref(false); // the place panel is folded into a small tab until you open it
+const editor = ref(false);
+const currentZone = ref("");
+const helpOpen = ref(false);
+
+// ---------- friends (multiplayer) ----------
+const network = useGameNetwork();
+const friendsOpen = ref(false);
+const typedCode = ref("");
+const friendList = computed(() => { void network.version.value; return [...network.friends.value.values()]; });
+const NETWORK_ERROR_TEXT: Record<string, string> = {
+  login_required: "Per jugar amb amics has d'entrar amb el teu compte.",
+  not_found: "No hi ha cap partida amb aquest codi. Revisa'l amb qui te l'ha passat.",
+  no_server: "Ara no es pot connectar amb el servidor del joc. Torna-ho a provar d'aquí a una estona.",
+};
+type VisibleFriend = { p: Character3D; label: THREE.Sprite; x: number; y: number; z: number; dir: number; key: string };
+const visibleFriends = new Map<number, VisibleFriend>();
+function nameLabel(name: string) {
+  const cv = document.createElement("canvas");
+  cv.width = 512; cv.height = 128;
+  const c = cv.getContext("2d")!;
+  c.font = "700 56px system-ui, sans-serif";
+  const w = Math.min(500, c.measureText(name).width + 56);
+  c.fillStyle = "rgba(16, 25, 20, 0.82)";
+  c.beginPath(); c.roundRect((512 - w) / 2, 22, w, 84, 42); c.fill();
+  c.fillStyle = "#f1ede4"; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillText(name, 256, 66, 460);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  sp.scale.set(2.4, 0.6, 1);
+  sp.renderOrder = 10;
+  sp.userData.noAO = true; // ambient occlusion would smear the label into a dark wedge
+  return sp;
+}
+function removeFriend(id: number) {
+  const v = visibleFriends.get(id);
+  if (!v) return;
+  scene.remove(v.p.group, v.label);
+  v.label.material.map?.dispose(); v.label.material.dispose();
+  visibleFriends.delete(id);
+}
+let playerBefore = [0, 0];
+function updateFriends(dt: number, time: number) {
+  const isWalking = Math.hypot(player.x - playerBefore[0]!, player.z - playerBefore[1]!) > dt * 0.5;
+  playerBefore = [player.x, player.z];
+  network.send({ x: player.x, y: player.y, z: player.z, dir: player.dir, walking: isWalking, running: player.running, inside: inside.value, look: { ...look } as Look }, performance.now());
+  const tNow = performance.now();
+  for (const id of visibleFriends.keys()) if (!network.friends.value.has(id)) removeFriend(id);
+  for (const a of network.friends.value.values()) {
+    const s = a.state;
+    if (!s) continue;
+    const key = JSON.stringify(s.look);
+    let v = visibleFriends.get(a.id);
+    if (v && v.key !== key) { removeFriend(a.id); v = undefined; }
+    if (!v) {
+      const p = buildCharacter(s.look);
+      p.group.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+      const label = nameLabel(a.name || s.look.name || "Amic");
+      scene.add(p.group, label);
+      v = { p, label, x: s.x, y: s.y, z: s.z, dir: s.dir, key };
+      visibleFriends.set(a.id, v);
+      applyStyle();
+    }
+    // visible if both of us are outside (or both inside the house); if they haven't said anything for a while, hide them
+    const visible = s.inside === inside.value && tNow - a.seen < 8000;
+    v.p.group.visible = v.label.visible = visible;
+    const k = Math.min(1, dt * 10);
+    v.x += (s.x - v.x) * k; v.y += (s.y - v.y) * k; v.z += (s.z - v.z) * k;
+    let dg = s.dir - v.dir; dg = Math.atan2(Math.sin(dg), Math.cos(dg)); v.dir += dg * k;
+    v.p.group.position.set(v.x, v.y, v.z);
+    v.p.group.rotation.y = v.dir;
+    v.p.group.scale.setScalar(PLAYER_SCALE);
+    v.p.animate(time * (s.running ? 1.6 : 1), s.walking, 100, "normal");
+    v.label.position.set(v.x, v.y + 2.6, v.z);
+  }
+}
+const mapOpen = ref(false);
+const miniEl = ref<HTMLCanvasElement>();
+const mapEl = ref<HTMLCanvasElement>();
+let mapBackdrop: HTMLCanvasElement | null = null;
+const MW = WORLD.W, MD = WORLD.D; // world size
+function prepareMapBackdrop() {
+  // a relief image painted with the terrain colours, one pixel per unit
+  const c = document.createElement("canvas");
+  c.width = MW; c.height = MD;
+  const x2 = c.getContext("2d")!;
+  const ground = world.group.children[0] as THREE.Mesh;
+  const pos = ground.geometry.attributes.position as THREE.BufferAttribute;
+  const col = ground.geometry.attributes.color as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
+    const shadow = 1.12 + Math.min(0.3, h * 0.006);
+    x2.fillStyle = `rgb(${col.getX(i) * 255 * shadow | 0},${col.getY(i) * 255 * shadow | 0},${col.getZ(i) * 255 * shadow | 0})`;
+    x2.fillRect(x + MW / 2 - 1, z + MD / 2 - 1, 3, 3);
+  }
+  // river and pools
+  x2.strokeStyle = "#4d97c0"; x2.lineCap = "round";
+  rivers().forEach((r, k) => {
+    x2.lineWidth = k === 0 ? 7 : 4; x2.beginPath();
+    r.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, p.x + MW / 2, p.y + MD / 2));
+    x2.stroke();
+  });
+  x2.fillStyle = "#3f8fb8";
+  for (const [gx, gz, gr] of POOLS) { x2.beginPath(); x2.arc(gx + MW / 2, gz + MD / 2, gr * 1.1, 0, 7); x2.fill(); }
+  // paths: wider tracks, thinner footpaths
+  for (const cm of worldPaths()) {
+    x2.strokeStyle = cm.track ? "#7a5c3a" : "#8f7350"; x2.lineWidth = cm.track ? 4 : 2.2; x2.setLineDash(cm.track ? [] : [5, 3]);
+    x2.beginPath();
+    cm.points.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, p.x + MW / 2, p.y + MD / 2));
+    x2.stroke();
+  }
+  x2.setLineDash([]);
+  mapBackdrop = c;
+}
+const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
+function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: number) {
+  if (!mapBackdrop) return;
+  const x2 = cv.getContext("2d")!;
+  const W = cv.width, H = cv.height;
+  // world → screen conversion
+  const ox = centre ? W / 2 - (centre[0] + MW / 2) * scale : (W - MW * scale) / 2;
+  const oz = centre ? H / 2 - (centre[1] + MD / 2) * scale : (H - MD * scale) / 2;
+  const px = (x: number) => ox + (x + MW / 2) * scale, pz = (z: number) => oz + (z + MD / 2) * scale;
+  x2.fillStyle = "#cfd8c4"; x2.fillRect(0, 0, W, H);
+  x2.drawImage(mapBackdrop, ox, oz, MW * scale, MD * scale);
+  // caves: dark mouth in a half-circle of rock
+  for (const c of caves()) {
+    x2.fillStyle = "#6f6a62"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 7, 0, Math.PI, true); x2.closePath(); x2.fill();
+    x2.fillStyle = "#24211d"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 3.6, 0, Math.PI, true); x2.closePath(); x2.fill();
+  }
+  // train stations: a little station building with its platform, and its name
+  for (const st of stations) {
+    const sx = px(st.x), sz = pz(st.z);
+    x2.fillStyle = "#3b3f4a"; x2.fillRect(sx - 9, sz + 3, 18, 3); // platform
+    x2.fillStyle = "#c8553d"; x2.beginPath(); x2.moveTo(sx - 7, sz - 2); x2.lineTo(sx, sz - 8); x2.lineTo(sx + 7, sz - 2); x2.fill(); // roof
+    x2.fillStyle = "#f3eee4"; x2.fillRect(sx - 5.5, sz - 2, 11, 5); x2.strokeStyle = "#3b3f4a"; x2.lineWidth = 1; x2.strokeRect(sx - 5.5, sz - 2, 11, 5);
+    x2.font = "600 11px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#2b2e36";
+    x2.fillText(`Estació ${st.name}`, sx, sz + 17);
+  }
+  for (const [rx, rz] of shelters.value) {
+    x2.fillStyle = "#5d7a45"; x2.beginPath(); x2.moveTo(px(rx), pz(rz) - 7); x2.lineTo(px(rx) + 6, pz(rz) + 5); x2.lineTo(px(rx) - 6, pz(rz) + 5); x2.fill();
+  }
+  for (const l of PLACES) {
+    x2.fillStyle = PLACE_COLOR[placeState.value[l.id]!]!;
+    x2.strokeStyle = "#fff"; x2.lineWidth = 2;
+    x2.beginPath(); x2.arc(px(l.pos[0]), pz(l.pos[1]), 5, 0, 7); x2.fill(); x2.stroke();
+  }
+  if (!centre) {
+    x2.textAlign = "center";
+    x2.font = "700 20px system-ui, sans-serif";
+    for (const z of ZONES) {
+      x2.lineWidth = 5; x2.strokeStyle = "rgba(255,253,248,0.9)";
+      x2.strokeText(catLabel(z.slug), px(z.centre[0]), pz(z.centre[1]) - 44);
+      x2.fillStyle = z.color; x2.fillText(catLabel(z.slug), px(z.centre[0]), pz(z.centre[1]) - 44);
+    }
+    x2.font = "600 13px system-ui, sans-serif"; x2.fillStyle = "#1d1d20"; x2.textAlign = "center";
+    for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") x2.fillText(l.name, px(l.pos[0]), pz(l.pos[1]) - 10);
+  }
+  // race starts: a small red flag; during a race, the next gate
+  for (const c of courses()) {
+    const g0 = c.gates[0]!, fx = px(g0.x), fz = pz(g0.z);
+    x2.strokeStyle = "#3b2a1c"; x2.lineWidth = 2; x2.beginPath(); x2.moveTo(fx, fz); x2.lineTo(fx, fz - 14); x2.stroke();
+    x2.fillStyle = "#c0392b"; x2.beginPath(); x2.moveTo(fx, fz - 14); x2.lineTo(fx + 10, fz - 10.5); x2.lineTo(fx, fz - 7); x2.closePath(); x2.fill();
+  }
+  if (race) {
+    const g = race.c.gates[race.next];
+    if (g) { x2.strokeStyle = "#ff8a3d"; x2.lineWidth = 3; x2.beginPath(); x2.arc(px(g.x), pz(g.z), 7 + Math.sin(time * 6) * 2, 0, 7); x2.stroke(); }
+  }
+  // Erasers: only the ones near you
+  for (const er of erasers) {
+    if (Math.hypot(er.x - player.x, er.z - player.z) > 70) continue;
+    x2.fillStyle = "rgba(40, 20, 30, 0.75)"; x2.beginPath(); x2.arc(px(er.x), pz(er.z), 6, 0, 7); x2.fill();
+  }
+  // friends
+  for (const v of visibleFriends.values()) {
+    if (!v.p.group.visible) continue;
+    x2.fillStyle = "#dcb84c"; x2.strokeStyle = "#16201a"; x2.lineWidth = 2;
+    x2.beginPath(); x2.arc(px(v.x), pz(v.z), 6, 0, 7); x2.fill(); x2.stroke();
+  }
+  // you
+  x2.save(); x2.translate(px(player.x), pz(player.z)); x2.rotate(-player.dir + Math.PI);
+  x2.fillStyle = "#c94f3d"; x2.strokeStyle = "#fff"; x2.lineWidth = 2;
+  x2.beginPath(); x2.moveTo(0, -9); x2.lineTo(6, 7); x2.lineTo(0, 3); x2.lineTo(-6, 7); x2.closePath(); x2.fill(); x2.stroke();
+  x2.restore();
+}
+let lastMap = 0;
+// the game has a single style, the realistic one (the low-poly and painterly styles were removed)
+let realistic: Realistic | null = null;
+let realForest: import("~/lib/game/realTrees").RealForest | null = null;
+let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
+let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
+let grass: import("~/lib/game/grass").Grass | null = null;
+let animateRealistic: ((t: number) => void) | null = null;
+// applied through a queue: if it is requested twice in a row, textures and forest are not loaded twice
+let styleQueued: Promise<void> = Promise.resolve();
+function applyStyle() {
+  styleQueued = styleQueued.then(applyStyleNow, applyStyleNow);
+  return styleQueued;
+}
+async function applyStyleNow() {
+  if (!scene) return;
+  if (!realistic) {
+    say("Carregant les textures…");
+    realistic = await loadRealistic(renderer!);
+    animateRealistic = animateRealisticFn;
+    notice.value = "";
+  }
+  if (!realForest && world) {
+    say("Fent créixer el bosc…");
+    const { createRealForest } = await import("~/lib/game/realTrees");
+    realForest = await createRealForest(world.forests, currentSeason(), renderer!, chopped);
+    scene.add(realForest.group);
+    notice.value = "";
+  }
+  if (!realRocks && world) {
+    const { createRealRocks } = await import("~/lib/game/realRocks");
+    realRocks = await createRealRocks(world.rocks);
+    scene.add(realRocks.group);
+    realRocks.update(player.x, player.z);
+  }
+  if (realRocks) realRocks.group.visible = true;
+  if (!postProcess && renderer && canvasEl.value) {
+    const { createPostProcess } = await import("~/lib/game/postProcess");
+    postProcess = createPostProcess(renderer, scene, camera, canvasEl.value.clientWidth, canvasEl.value.clientHeight);
+    const { createGrass } = await import("~/lib/game/grass");
+    grass = createGrass(currentSeason());
+    scene.add(grass.mesh);
+  }
+  if (grass) grass.mesh.visible = true;
+  world?.group.traverse((o) => { if (o.userData.release) o.visible = false; });
+  if (realForest) realForest.group.visible = true;
+  world?.group.traverse((o) => { if (o.userData.forest) o.visible = false; });
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.material || Array.isArray(m.material)) return;
+    const orig = (m.userData.originalMat ||= m.material) as THREE.MeshStandardMaterial;
+    if (!(orig as THREE.Material).visible) return;
+    const kind = m.userData.kind as string | undefined;
+    m.material = kind === "crown" ? realisticCrown(orig) : (kind && realistic!.materials[kind]) || orig;
+  });
+  scene.background = realistic!.sky;
+  scene.environment = realistic!.surroundings;
+  // distance fog: far mountains turn bluish and read as big and far away
+  scene.fog = new THREE.Fog("#b8cadd", 140, 950);
+  scene.backgroundIntensity = 1;
+  if (renderer) renderer.toneMappingExposure = 1;
+  updateSky(true); // the time of day on top
+}
+const nearby = ref("");
+// Montseny food, each in its season: strawberry-tree fruit (autumn and winter), chestnuts and hazelnuts
+// (autumn), blackberries (summer), wild strawberries (spring and summer) and mushrooms (mostly autumn).
+// No hunting: animals are fed, not eaten.
+type Food = "mushroom" | "strawberryTree" | "chestnut" | "blackberry" | "strawberry" | "hazelnut";
+type PickupType = "branch" | "stone" | "trunk" | Food;
+type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout"; // everything you can eat
+const FOODS: Food[] = ["mushroom", "strawberryTree", "chestnut", "blackberry", "strawberry", "hazelnut"];
+const canPick = ref<null | PickupType>(null);
+const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0 });
+const FOOD_NAME: Record<Dish, [string, string]> = {
+  mushroom: ["Bolet", "Bolets"], strawberryTree: ["Cirera d'arboç", "Cireres d'arboç"], chestnut: ["Castanya", "Castanyes"],
+  blackberry: ["Mora", "Mores"], strawberry: ["Maduixa de bosc", "Maduixes de bosc"], hazelnut: ["Avellana", "Avellanes"],
+  roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
+  trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
+};
+const FOOD_ENERGY: Record<Dish, number> = { strawberry: 4, blackberry: 5, strawberryTree: 6, chestnut: 6, hazelnut: 7, mushroom: 8, roastedChestnuts: 16, trout: 6, grilledTrout: 22 };
+const PICKUP_NAME: Record<PickupType, string> = {
+  branch: "Una branca.", stone: "Una pedra.", trunk: "Un tronc.", mushroom: "Un bolet.", strawberryTree: "Cireres d'arboç.", chestnut: "Castanyes.",
+  blackberry: "Mores.", strawberry: "Maduixes de bosc.", hazelnut: "Avellanes.",
+};
+// which foods show up in each season (and how often)
+const SEASON: Record<string, [Food, number][]> = {
+  spring: [["strawberry", 0.14], ["mushroom", 0.05]],
+  summer: [["blackberry", 0.16], ["strawberry", 0.08], ["hazelnut", 0.05]],
+  autumn: [["chestnut", 0.14], ["mushroom", 0.14], ["strawberryTree", 0.08], ["hazelnut", 0.07], ["blackberry", 0.04]],
+  winter: [["strawberryTree", 0.14], ["mushroom", 0.05], ["chestnut", 0.03]],
+};
+const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout"];
+const SEASON_NOTE: Record<Dish, string> = {
+  mushroom: "Surten sobretot a la tardor, sota els arbres.", strawberryTree: "Les cireres d'arboç maduren a la tardor i a l'hivern.",
+  chestnut: "Cauen a la tardor, sota els arbres.", blackberry: "Les mores surten a l'estiu, a les bardisses.",
+  strawberry: "A la primavera i a l'estiu, als prats.", hazelnut: "Al final de l'estiu i a la tardor, sota els arbres.",
+  roastedChestnuts: "Torra les castanyes al foc de casa, d'un refugi o d'una foguera.",
+  trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
+};
+const foodList = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0).map((k) => `${FOOD_NAME[k][pantry[k] === 1 ? 0 : 1]} ${pantry[k]}`).join(" · "));
+const pickKey = "E";
+// pickups: fallen branches and loose stones, lying on the ground
+type Pickup = { m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
+const pickups: Pickup[] = [];
+let nearestPickup: Pickup | null = null;
+let crouchKey = 0; // crouch-to-pick-up animation
+// chopping trees: hold E (or the button) next to a tree
+const canChop = ref(false);
+const chopping = ref(false);
+const chopProgress = ref(0);
+let chopPhase = 0; // where the axe is in its stroke (whole numbers count the strokes)
+type WorldTree = { key: string; speciesKey: string; i: number; x: number; z: number };
+let worldTrees: WorldTree[] = [];
+let nearestTree: WorldTree | null = null;
+const fallen: { m: THREE.Object3D; t: number; dir: number }[] = [];
+const barkMat = new THREE.MeshStandardMaterial({ color: "#6e5a48", roughness: 0.95 });
+const stumpMat = new THREE.MeshStandardMaterial({ color: "#7d6650", roughness: 0.9 });
+function prepareTrees() {
+  worldTrees = [];
+  for (const speciesKey of ["beech", "holmOak", "fir"] as const) {
+    world.forests[speciesKey].forEach((m, i) => {
+      const v = new THREE.Vector3().setFromMatrixPosition(m);
+      worldTrees.push({ key: `${speciesKey}:${i}`, speciesKey, i, x: v.x, z: v.z });
+    });
+  }
+  for (const k of chopped.keys()) hideTree(k, false);
+}
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function hideTree(key: string, animated: boolean) {
+  const [speciesKey, iS] = key.split(":");
+  const i = Number(iS);
+  world.group.traverse((o) => {
+    const im = o as THREE.InstancedMesh;
+    if (im.isInstancedMesh && o.userData.speciesKey === speciesKey) { im.setMatrixAt(i, ZERO); im.instanceMatrix.needsUpdate = true; }
+  });
+  realForest?.refresh();
+  const a = worldTrees.find((x) => x.key === key);
+  if (!a) return;
+  const h = heightAt(a.x, a.z);
+  // stump
+  const treeStump: THREE.Object3D = realRocks ? realRocks.treeStump() : new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.45, 9), stumpMat);
+  treeStump.position.set(a.x, h + (treeStump instanceof THREE.Mesh ? 0.2 : 0) + treeStump.position.y, a.z);
+  treeStump.castShadow = true;
+  scene.add(treeStump);
+  if (animated && startFall(a)) return;
+  if (animated) {
+    // the trunk falls away from you
+    const g = new THREE.Group();
+    const trunkHeight = speciesKey === "fir" ? 9 : speciesKey === "holmOak" ? 5 : 7.5;
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.3, trunkHeight, 9).translate(0, trunkHeight / 2, 0), barkMat);
+    tr.castShadow = true;
+    g.add(tr);
+    g.position.set(a.x, h + 0.4, a.z);
+    g.rotation.y = Math.atan2(a.x - player.x, a.z - player.z);
+    scene.add(g);
+    fallen.push({ m: g, t: 0, dir: 1 });
+    const n = speciesKey === "holmOak" ? 2 : 3;
+    logs.value += n; branches.value += 2;
+  }
+}
+/* ---------- felling: chips, the shiver of the tree, the real tree falling, and the logs left on the ground ---------- */
+// flying bits: wood chips and bark at each blow, leaves and dust when the tree hits the ground
+const DEBRIS = 260;
+let debris: { mesh: THREE.InstancedMesh; p: Float32Array; v: Float32Array; r: Float32Array; life: Float32Array; size: Float32Array; next: number } | null = null;
+const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
+function spawnDebris(x: number, y: number, z: number, n: number, o: { colors: string[]; speed: number; up: number; size: number; dir?: [number, number]; flat?: boolean }) {
+  if (!debris) {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.85 }), DEBRIS);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; mesh.castShadow = true; mesh.userData.noAO = true;
+    for (let i = 0; i < DEBRIS; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, new THREE.Color()); }
+    scene.add(mesh);
+    debris = { mesh, p: new Float32Array(DEBRIS * 3), v: new Float32Array(DEBRIS * 3), r: new Float32Array(DEBRIS * 3), life: new Float32Array(DEBRIS), size: new Float32Array(DEBRIS * 3), next: 0 };
+  }
+  const d = debris, col = new THREE.Color();
+  for (let k = 0; k < n; k++) {
+    const i = d.next; d.next = (d.next + 1) % DEBRIS;
+    d.p[i * 3] = x + (Math.random() - 0.5) * 0.15; d.p[i * 3 + 1] = y + (Math.random() - 0.5) * 0.15; d.p[i * 3 + 2] = z + (Math.random() - 0.5) * 0.15;
+    let vx = (Math.random() - 0.5) * 2, vz = (Math.random() - 0.5) * 2;
+    if (o.dir) { vx = o.dir[0] + vx * 0.7; vz = o.dir[1] + vz * 0.7; }
+    const sp = o.speed * (0.5 + Math.random() * 0.7);
+    d.v[i * 3] = vx * sp; d.v[i * 3 + 1] = o.up * (0.5 + Math.random()); d.v[i * 3 + 2] = vz * sp;
+    d.r[i * 3] = Math.random() * 6; d.r[i * 3 + 1] = Math.random() * 6; d.r[i * 3 + 2] = Math.random() * 6;
+    const sz = o.size * (0.6 + Math.random() * 0.8);
+    d.size[i * 3] = sz; d.size[i * 3 + 1] = o.flat ? sz * 0.15 : sz * 0.35; d.size[i * 3 + 2] = sz * (o.flat ? 0.8 : 0.55);
+    d.life[i] = 1.4 + Math.random() * 1.2;
+    d.mesh.setColorAt(i, col.set(o.colors[Math.floor(Math.random() * o.colors.length)]!).multiplyScalar(0.85 + Math.random() * 0.3));
+  }
+  d.mesh.instanceColor!.needsUpdate = true;
+}
+function updateDebris(dt: number) {
+  if (!debris) return;
+  const d = debris;
+  for (let i = 0; i < DEBRIS; i++) {
+    if (d.life[i]! <= 0) continue;
+    d.life[i]! -= dt;
+    const leafy = d.size[i * 3 + 1]! < d.size[i * 3]! * 0.2; // leaves flutter down slowly
+    d.v[i * 3 + 1]! -= (leafy ? 3 : 14) * dt;
+    if (leafy) { d.v[i * 3 + 1] = Math.max(d.v[i * 3 + 1]!, -1.2); d.v[i * 3]! += Math.sin(time * 5 + i) * dt * 2; }
+    let px = d.p[i * 3]! + d.v[i * 3]! * dt, py = d.p[i * 3 + 1]! + d.v[i * 3 + 1]! * dt, pz = d.p[i * 3 + 2]! + d.v[i * 3 + 2]! * dt;
+    const g = heightAt(px, pz) + 0.02;
+    if (py < g) { py = g; d.v[i * 3 + 1] = Math.abs(d.v[i * 3 + 1]!) * 0.2; d.v[i * 3]! *= 0.5; d.v[i * 3 + 2]! *= 0.5; d.r[i * 3]! *= 0.6; }
+    else { d.r[i * 3]! += dt * 9; d.r[i * 3 + 2]! += dt * 7; }
+    d.p[i * 3] = px; d.p[i * 3 + 1] = py; d.p[i * 3 + 2] = pz;
+    const fade = Math.min(1, d.life[i]! / 0.4);
+    tmpQ.setFromEuler(tmpE.set(d.r[i * 3]!, d.r[i * 3 + 1]!, d.r[i * 3 + 2]!));
+    tmpS.set(d.size[i * 3]! * fade, d.size[i * 3 + 1]! * fade, d.size[i * 3 + 2]! * fade);
+    d.mesh.setMatrixAt(i, d.life[i]! > 0 ? tmpM.compose(tmpP.set(px, py, pz), tmpQ, tmpS) : ZERO);
+  }
+  d.mesh.instanceMatrix.needsUpdate = true;
+}
+let camShake = 0;
+// the system (species model and placement) of a tree in the real forest
+const systemOf = (a: WorldTree) => realForest?.systems.find((x) => x.speciesKey === a.speciesKey) || null;
+const trunkRadiusCache: Record<string, number> = {};
+function trunkRadius(a: WorldTree): number {
+  const s = systemOf(a);
+  if (!s) return 0.3;
+  const scl = s.base.elements[0]!;
+  if (trunkRadiusCache[a.speciesKey] === undefined) {
+    // the trunk's radius at chest height, measured on the model itself
+    const pos = s.t.branchesMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const ds: number[] = [];
+    for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) * scl; if (y > 0.5 && y < 1.1) ds.push(Math.hypot(pos.getX(i), pos.getZ(i)) * scl); }
+    ds.sort((p, q) => p - q);
+    trunkRadiusCache[a.speciesKey] = ds.length ? ds[Math.floor(ds.length * 0.6)]! : 0.3;
+  }
+  const m = s.items[a.i]!.elements;
+  return trunkRadiusCache[a.speciesKey]! * Math.hypot(m[0]!, m[1]!, m[2]!);
+}
+// the tree shivers with each blow (the instance is tilted for a moment around its foot)
+let shiver: { a: WorldTree; t: number; orig: THREE.Matrix4; axis: THREE.Vector3 } | null = null;
+function updateShiver(dt: number) {
+  if (!shiver) return;
+  const s = systemOf(shiver.a);
+  if (!s) { shiver = null; return; }
+  shiver.t += dt;
+  const k = 1 - shiver.t / 0.5;
+  if (k <= 0 || chopped.has(shiver.a.key)) { if (!chopped.has(shiver.a.key)) s.items[shiver.a.i]!.copy(shiver.orig); shiver = null; realForest?.refresh(); return; }
+  const foot = new THREE.Vector3().setFromMatrixPosition(shiver.orig);
+  const rot = new THREE.Matrix4().makeRotationAxis(shiver.axis, Math.sin(shiver.t * 34) * 0.022 * k);
+  s.items[shiver.a.i]!.copy(new THREE.Matrix4().makeTranslation(foot.x, foot.y, foot.z).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(-foot.x, -foot.y, -foot.z)).multiply(shiver.orig));
+  realForest?.refresh();
+}
+// the notch the axe opens in the trunk, bigger with each blow
+let notch: THREE.Mesh | null = null;
+function removeNotch() { if (notch) { scene.remove(notch); notch.geometry.dispose(); notch = null; } }
+function axeStrike(a: WorldTree) {
+  const r = trunkRadius(a);
+  const dx = player.x - a.x, dz = player.z - a.z, dd = Math.hypot(dx, dz) || 1;
+  const nx = dx / dd, nz = dz / dd, y = heightAt(a.x, a.z) + 0.95; // where the blade meets the trunk
+  const hx = a.x + nx * r * 0.95, hz = a.z + nz * r * 0.95;
+  const strikes = a.speciesKey === "holmOak" ? 3 : 4;
+  chopProgress.value = Math.min(1, chopProgress.value + 1 / strikes + 0.001);
+  // chips of pale wood and bark burst out towards you and to the side
+  spawnDebris(hx, y, hz, 14, { colors: ["#e6cb9c", "#d9b886", "#c9a46c", "#6b5444"], speed: 2.6, up: 3.2, size: 0.07, dir: [nx - nz * 0.6, nz + nx * 0.6] });
+  // the notch
+  if (!notch) {
+    notch = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 3, 1).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#dcc08e", roughness: 0.9 }));
+    notch.castShadow = false;
+    scene.add(notch);
+  }
+  const k = chopProgress.value;
+  notch.position.set(a.x + nx * r * 0.82, y, a.z + nz * r * 0.82);
+  notch.rotation.set(0, Math.atan2(nx, nz) + Math.PI / 2, 0);
+  notch.scale.set(r * 0.5 * k, 0.16 + 0.1 * k, 0.12 + 0.1 * k);
+  // the tree shivers, the camera jolts a little and you hear a dull "chock"
+  const s = systemOf(a);
+  if (s && !shiver) shiver = { a, t: 0, orig: s.items[a.i]!.clone(), axis: new THREE.Vector3(nz, 0, -nx) };
+  else if (shiver) shiver.t = 0;
+  camShake = Math.max(camShake, 0.05);
+  if (sound.value && soundModule) { void soundModule.noise(-12, 0.05); void soundModule.to(210 - k * 50, "triangle", -14, 0.08); }
+}
+// the real tree, cloned from its model, falls away from you around its foot: slow at first, then faster,
+// it hits the ground and bounces; once it settles it breaks into logs and branches you pick up
+type Falling = { a: WorldTree; pivot: THREE.Group; tilt: THREE.Group; yaw: number; len: number; th: number; om: number; hit: number; rest: number; gone: number };
+const fallings: Falling[] = [];
+function startFall(a: WorldTree): boolean {
+  const s = systemOf(a);
+  if (!s) return false;
+  const h = heightAt(a.x, a.z);
+  const pivot = new THREE.Group(), tilt = new THREE.Group();
+  const yaw = Math.atan2(a.x - player.x, a.z - player.z);
+  pivot.position.set(a.x, h + 0.55, a.z);
+  pivot.rotation.y = yaw;
+  const tree = s.t.clone();
+  // the tree's own turn and size from its place in the forest, without the position
+  const m = s.items[a.i]!.clone(); m.setPosition(0, -0.55, 0);
+  // the instance's own turn is about the world, while the pivot is already turned by `yaw`: undo that
+  tree.matrixAutoUpdate = false;
+  tree.matrix.copy(new THREE.Matrix4().makeRotationY(-yaw).multiply(m).multiply(s.base));
+  tree.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+  tilt.add(tree); pivot.add(tilt); scene.add(pivot);
+  pivot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(tree);
+  const len = Math.max(3, box.max.y - box.min.y || 8);
+  fallings.push({ a, pivot, tilt, yaw, len, th: 0.05, om: 0.3, hit: 0, rest: 0, gone: 0 });
+  if (sound.value && soundModule) void soundModule.noise(-20, 1.1); // the creak and rush of the falling crown
+  return true;
+}
+function updateFallings(dt: number) {
+  for (let i = fallings.length - 1; i >= 0; i--) {
+    const f = fallings[i]!;
+    const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    // the ground slope along the fall: the trunk lies on it, not through it
+    const tip = Math.min(f.len, 7);
+    const ground = Math.PI / 2 - Math.atan2(heightAt(f.a.x + fx * tip, f.a.z + fz * tip) - (heightAt(f.a.x, f.a.z) + 0.55), tip) - 0.03;
+    if (f.gone > 0) {
+      // it breaks up: the crown sinks in a puff of leaves
+      f.gone += dt;
+      const k = Math.min(1, f.gone / 0.45);
+      f.tilt.scale.setScalar(Math.max(0.01, 1 - k));
+      if (k >= 1) { scene.remove(f.pivot); fallings.splice(i, 1); }
+      continue;
+    }
+    // a rigid pole falling around its foot, θ'' = (3g / 2L)·sin θ, a bit livelier than real life: the whole fall takes 1.4–2 s
+    if (f.hit < 3) {
+      f.om += 1.6 * (1.5 * 9.8 / f.len) * Math.sin(f.th) * dt;
+      f.th += f.om * dt;
+      if (f.th >= ground) {
+        f.th = ground;
+        if (f.hit === 0) {
+          // the crash: leaves and dust burst along the trunk, the ground shakes
+          for (let k = 0.35; k <= 1; k += 0.13) {
+            const px = f.a.x + fx * f.len * k, pz = f.a.z + fz * f.len * k;
+            spawnDebris(px, heightAt(px, pz) + 0.8, pz, 9, { colors: k > 0.55 ? ["#6f8f4a", "#8aa35a", "#a7b46a", "#5d7a3c"] : ["#8a7356", "#a38c6c"], speed: 2.2, up: 4, size: 0.12, flat: k > 0.55 });
+          }
+          camShake = Math.max(camShake, 0.32);
+          if (sound.value && soundModule) { void soundModule.noise(-6, 0.35); void soundModule.to(55, "sine", -8, 0.5); }
+        }
+        f.hit++;
+        f.om = -Math.abs(f.om) * (f.hit === 1 ? 0.22 : 0.12); // it bounces, less each time
+        if (f.hit >= 3) { f.om = 0; f.th = ground; }
+      }
+    } else {
+      f.rest += dt;
+      if (f.rest > 0.9) breakUp(f);
+    }
+    f.tilt.rotation.x = f.th;
+  }
+}
+function breakUp(f: Falling) {
+  f.gone = 0.0001;
+  const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+  const n = f.a.speciesKey === "holmOak" ? 2 : 3;
+  // the logs, one after another along where the trunk lay
+  for (let k = 0; k < n; k++) {
+    const d = 1.4 + k * 1.45;
+    const px = f.a.x + fx * d, pz = f.a.z + fz * d;
+    newPickup("trunk", px, pz);
+    const p = pickups[pickups.length - 1]!;
+    p.m.rotation.y = f.yaw - Math.PI / 2;
+    p.m.position.y = heightAt(px, pz) + 0.21;
+    spawnDebris(px, p.m.position.y + 0.2, pz, 5, { colors: ["#a38c6c", "#8a7356"], speed: 1, up: 2, size: 0.08 });
+  }
+  // and two branches from the crown
+  for (const side of [-1, 1]) {
+    const d = Math.min(f.len * 0.62, 1.4 + n * 1.45 + 0.8);
+    const px = f.a.x + fx * d - fz * side * 0.9, pz = f.a.z + fz * d + fx * side * 0.9;
+    newPickup("branch", px, pz);
+  }
+  for (let k = 0.5; k <= 1; k += 0.25) {
+    const px = f.a.x + fx * f.len * k, pz = f.a.z + fz * f.len * k;
+    spawnDebris(px, heightAt(px, pz) + 1, pz, 8, { colors: ["#6f8f4a", "#8aa35a", "#a7b46a"], speed: 1.4, up: 2.5, size: 0.12, flat: true });
+  }
+  say(`L'arbre és a terra: recull-ne els ${n} troncs i les branques (E).`);
+}
+function chop() {
+  const a = nearestTree;
+  if (!a) return;
+  chopped.set(a.key, Date.now());
+  hideTree(a.key, true);
+  removeNotch();
+  say("Cap avall! L'arbre cau.");
+  nearestTree = null;
+  canChop.value = false;
+  chopProgress.value = 0;
+  saveGame();
+}
+const branchMat = new THREE.MeshStandardMaterial({ color: "#6b4a2e", roughness: 0.95 });
+const stoneMat = new THREE.MeshStandardMaterial({ color: "#a29b91", roughness: 0.9 });
+function newPickup(kind: PickupType, x: number, z: number) {
+  const m = pickupMesh(kind);
+  m.position.set(x, heightAt(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
+  m.traverse((o) => { o.castShadow = true; });
+  scene.add(m);
+  pickups.push({ m, kind, x, z });
+}
+// where picked-up things fall: into the open backpack (or behind the back, without one)
+const bagSpot = new THREE.Vector3();
+function bagTarget() {
+  if (!character) return bagSpot.set(player.x, player.y + 1.3, player.z);
+  const mouth = character.group.userData.bagMouth as THREE.Object3D | undefined;
+  if (mouth && mouth.parent) return mouth.getWorldPosition(bagSpot);
+  return bagSpot.set(0, 1.5, -1.1).applyMatrix4(character.group.matrixWorld);
+}
+// the model of each thing you can pick up (also used for the backpack pictures)
+let ringsTex: THREE.Texture | null = null;
+function ringsTexture() {
+  if (ringsTex) return ringsTex;
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#5a4030"; x.fillRect(0, 0, 128, 128); // bark edge
+  for (let r = 60; r > 0; r -= 2.2 + Math.random() * 2.5) {
+    x.beginPath(); x.arc(64 + (Math.random() - 0.5) * 2, 64 + (Math.random() - 0.5) * 2, r, 0, Math.PI * 2);
+    const k = r / 60;
+    x.fillStyle = `rgb(${Math.round(222 - k * 30 + Math.random() * 10)},${Math.round(190 - k * 34 + Math.random() * 8)},${Math.round(140 - k * 36)})`;
+    x.fill();
+    x.strokeStyle = "rgba(120,80,45,0.45)"; x.lineWidth = 0.8; x.stroke();
+  }
+  // a couple of drying cracks from the heart
+  x.strokeStyle = "rgba(70,45,25,0.6)"; x.lineWidth = 1.2;
+  for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2; x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.cos(a) * 30, 64 + Math.sin(a) * 30); x.stroke(); }
+  ringsTex = new THREE.CanvasTexture(c); ringsTex.colorSpace = THREE.SRGBColorSpace;
+  return ringsTex;
+}
+function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout"): THREE.Object3D {
+  let m: THREE.Object3D;
+  if (kind === "trunk") {
+    // a cut log: real bark, and on both ends the pale sawn wood with its growth rings
+    const bark = realistic?.materials.trunk || new THREE.MeshStandardMaterial({ color: "#6b5444", roughness: 0.9 });
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, 1.3, 18, 1, true).rotateZ(Math.PI / 2), bark);
+    const face = new THREE.MeshStandardMaterial({ map: ringsTexture(), roughness: 0.85 });
+    const g = new THREE.Group(); g.add(t);
+    for (const side of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.CircleGeometry(side < 0 ? 0.24 : 0.21, 20).rotateY((side * Math.PI) / 2), face);
+      c.position.x = side * 0.65;
+      g.add(c);
+    }
+    return g;
+  }
+  if (kind === "trout" || kind === "grilledTrout") {
+    const f = buildTrout();
+    if (kind === "grilledTrout") f.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.color) { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.multiplyScalar(0.55).lerp(new THREE.Color("#6b3a1a"), 0.35); } });
+    f.rotation.z = Math.PI / 2; // lying on its side
+    return f;
+  }
+  if (kind === "roastedChestnuts") {
+    const g = new THREE.Group();
+    for (let k = 0; k < 5; k++) {
+      const c = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10).scale(1, 0.8, 0.75), new THREE.MeshStandardMaterial({ color: "#3a1d0e", roughness: 0.5 }));
+      const open = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshStandardMaterial({ color: "#e2c48c", roughness: 0.7 }));
+      c.position.set(Math.cos(k * 1.3) * 0.07, 0.035 + (k === 4 ? 0.05 : 0), Math.sin(k * 1.3) * 0.07);
+      open.position.copy(c.position).add(new THREE.Vector3(0, 0.025, 0.02));
+      g.add(c, open);
+    }
+    return g;
+  }
+  if (kind === "branch") {
+    const g = new THREE.Group();
+    const len = 1.4 + Math.random() * 0.8;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, len, 5).rotateZ(Math.PI / 2), branchMat);
+    g.add(stem);
+    const sprout = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.6, 4).rotateZ(Math.PI / 2 - 0.6), branchMat);
+    sprout.position.set(len * 0.2, 0.12, 0);
+    g.add(sprout);
+    g.rotation.y = Math.random() * Math.PI * 2;
+    m = g;
+  } else if (kind === "mushroom") {
+    // saffron milk cap or porcini
+    const g = new THREE.Group();
+    const stump = Math.random() < 0.5;
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(stump ? 0.05 : 0.03, stump ? 0.07 : 0.04, 0.16, 10), new THREE.MeshStandardMaterial({ color: stump ? "#e9dfcb" : "#d98a3a", roughness: 0.8 }));
+    foot.position.y = 0.08;
+    const hat = new THREE.Mesh(new THREE.SphereGeometry(stump ? 0.12 : 0.11, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: stump ? "#6e4423" : "#c8692a", roughness: 0.5 }));
+    hat.scale.y = stump ? 0.65 : 0.35; hat.position.y = 0.15;
+    g.add(foot, hat);
+    m = g;
+  } else if ((kind === "strawberryTree" || kind === "blackberry" || kind === "strawberry") && fruitBushesReady()) {
+    m = fruitBush(kind)!;
+  } else if (kind === "strawberryTree" || kind === "blackberry" || kind === "strawberry") {
+    // fruit bush, simple version while the real ones are being made: strawberry tree (round, rough fruit, orange and red), bramble (black blackberries)
+    // or a small wild strawberry plant (small and red)
+    const g = new THREE.Group();
+    const alt = kind === "strawberryTree" ? 0.9 : kind === "blackberry" ? 0.55 : 0.12;
+    const leaf = new THREE.MeshStandardMaterial({ color: kind === "strawberryTree" ? "#2f4a2a" : kind === "blackberry" ? "#3d5530" : "#4f7a36", roughness: 0.75 });
+    for (let k = 0; k < (kind === "strawberry" ? 5 : 7); k++) {
+      const r = kind === "strawberry" ? 0.06 : alt * (0.26 + Math.random() * 0.1);
+      const b = new THREE.Mesh(lumpyGeometry(r, 0.35, 2, 0.85), leaf);
+      const a = k * 2.1;
+      b.scale.y = kind === "strawberry" ? 0.35 : 0.8;
+      b.position.set(Math.cos(a) * r * 0.9, alt * 0.4 + (k % 3) * alt * 0.17 - (kind === "strawberry" ? alt * 0.25 : 0), Math.sin(a) * r * 0.9);
+      g.add(b);
+    }
+    const colors = kind === "strawberryTree" ? ["#d8361c", "#e8731f", "#c9241c"] : kind === "blackberry" ? ["#1b1220", "#2a1426", "#5a1a2a"] : ["#d21f2a"];
+    const n = kind === "strawberry" ? 6 : 12;
+    for (let k = 0; k < n; k++) {
+      const geo = kind === "strawberryTree" ? new THREE.IcosahedronGeometry(0.06, 1) : kind === "blackberry" ? new THREE.DodecahedronGeometry(0.045, 1) : new THREE.ConeGeometry(0.022, 0.045, 8).rotateX(Math.PI);
+      const f = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colors[k % colors.length], roughness: 0.35 }));
+      const a = k * 2.399, r = (kind === "strawberry" ? 0.1 : alt * 0.5) * (0.6 + (k % 3) * 0.2);
+      f.position.set(Math.cos(a) * r * 1.15, kind === "strawberry" ? 0.04 : alt * (0.3 + (k % 4) * 0.16), Math.sin(a) * r * 1.15);
+      g.add(f);
+    }
+    m = g;
+  } else if (kind === "chestnut") {
+    // open burrs with the chestnuts inside
+    const g = new THREE.Group();
+    const green = new THREE.MeshStandardMaterial({ color: "#8a8a3a", roughness: 0.9 });
+    const brown = new THREE.MeshStandardMaterial({ color: "#5a2f17", roughness: 0.35 });
+    for (let e = 0; e < 3; e++) {
+      const burr = new THREE.Group();
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65), green);
+      burr.add(shell);
+      for (let k = 0; k < 22; k++) {
+        const p = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.06, 3), green);
+        const u = Math.random() * Math.PI * 2, v = Math.PI * (0.4 + Math.random() * 0.55);
+        const dir = new THREE.Vector3(Math.sin(v) * Math.cos(u), Math.cos(v), Math.sin(v) * Math.sin(u));
+        p.position.copy(dir).multiplyScalar(0.09);
+        p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        burr.add(p);
+      }
+      const c = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8).scale(1, 0.8, 0.7), brown);
+      c.position.y = 0.02;
+      burr.add(c);
+      burr.position.set((e - 1) * 0.16, 0.06, (e % 2) * 0.1);
+      g.add(burr);
+    }
+    m = g;
+  } else if (kind === "hazelnut") {
+    const g = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const av = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8).scale(1, 1.15, 1), new THREE.MeshStandardMaterial({ color: "#8a5a2b", roughness: 0.4 }));
+      av.position.set(Math.cos(k * 1.7) * 0.06, 0.03, Math.sin(k * 1.7) * 0.06);
+      const layer = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), new THREE.MeshStandardMaterial({ color: "#9fa055", roughness: 0.9 }));
+      layer.position.copy(av.position).add(new THREE.Vector3(0, 0.015, 0));
+      g.add(av, layer);
+    }
+    m = g;
+  } else {
+    m = new THREE.Mesh(lumpyGeometry(0.22 + Math.random() * 0.12, 0.2, 2), realistic?.materials.rock || stoneMat);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+  }
+  return m;
+}
+function isFruitBush(k: PickupType) { return k === "strawberryTree" || k === "blackberry" || k === "strawberry"; }
+// once the bushes with real leaves are made, the simple ones already out there are swapped for them
+function upgradeFruitBushes() {
+  for (const c of pickups) {
+    if (!isFruitBush(c.kind) || c.flies) continue;
+    scene.remove(c.m);
+    c.m = pickupMesh(c.kind);
+    c.m.position.set(c.x, heightAt(c.x, c.z) - 0.02, c.z);
+    scene.add(c.m);
+  }
+}
+// keeps a few branches and stones around you; new ones spawn out of sight
+function refillPickups(initial = false) {
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const c = pickups[i]!;
+    if (!c.flies && Math.hypot(c.x - player.x, c.z - player.z) > 90) { scene.remove(c.m); pickups.splice(i, 1); }
+  }
+  let tries = 0;
+  while (pickups.length < 36 && tries++ < 200) {
+    const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 35 + Math.random() * 45;
+    const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
+    if (Math.abs(x) > 440 || Math.abs(z) > 340 || riverDistance(x, z) < 3 || heightAt(x, z) > 86) continue;
+    // branches under trees, stones near rocks, rivers and paths
+    const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
+    const estimate = currentSeason();
+    const underTree = prop(world!.trees, 5);
+    let food: Food | null = null;
+    for (const [f, p] of SEASON[estimate]!) {
+      // mushrooms, chestnuts and hazelnuts under trees; blackberries, strawberry tree and strawberries on edges and meadows
+      const goodSpot = f === "mushroom" || f === "chestnut" || f === "hazelnut" ? underTree : !underTree;
+      if (goodSpot && Math.random() < p * 1.6) { food = f; break; }
+    }
+    if (food) { newPickup(food, x, z); continue; }
+    const kind: PickupType = underTree ? "branch" : riverDistance(x, z) < 14 || pathDistance(x, z) < 6 || prop(world!.rocks, 6) ? "stone" : Math.random() < 0.5 ? "branch" : "stone";
+    newPickup(kind, x, z);
+  }
+}
+
+const P = palette(currentSeason());
+const unrest = ref(0);
+const filterNode = computed(() => (unrest.value > 0.02 ? `saturate(${1 - unrest.value * 0.75}) sepia(${unrest.value * 0.35})` : "none"));
+
+function pick(key: string, value: string) {
+  (look as Record<string, string>)[key] = value;
+  rebuildCharacter();
+}
+function startSurf() {
+  if (surf || mount || inside.value || sleeping.value || asleep.value) return;
+  const r = nearestRiver(player.x, player.z, 6);
+  if (!r) return;
+  if (!board) { board = buildBoard(buildMaterials().planks); fish = buildFish(); scene.add(board.group, fish); }
+  surf = r;
+  surf.v = 3;
+  surfing.value = true;
+  board.group.visible = true;
+  player.goal = null; airJump.vx = 0; airJump.vz = 0;
+  player.vy = 5; player.grounded = false; // hop onto the board
+  fishLeap.next = time + 25 + Math.random() * 50;
+  nextObstacle = time + 5 + Math.random() * 5;
+  say("A l'aigua! El corrent t'emporta riu avall. A i D per apartar-te, espai per saltar, V per baixar.");
+}
+function stopSurf() {
+  if (!surf) return;
+  const [bx, bz] = bankBeside(surf);
+  player.x = bx; player.z = bz;
+  player.vy = 6; player.grounded = false;
+  surf = null;
+  surfing.value = false;
+  if (character) character.balance.on = false;
+  if (spray) spray.points.visible = false;
+  if (board) board.group.visible = false;
+  if (fish) fish.visible = false;
+  fishLeap.t = -1;
+  clearObstacles();
+  crash = null;
+  if (character) { character.group.rotation.x = 0; character.group.rotation.z = 0; }
+}
+// spray thrown off both sides of the board, more the faster you go
+let surfLean = 0;
+let spray: { points: THREE.Points; pos: Float32Array; vel: Float32Array; life: Float32Array; next: number } | null = null;
+function updateSpray(dt: number, s: Surf) {
+  const N = 220;
+  if (!spray) {
+    const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), life = new Float32Array(N);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    // a soft round drop, not a square
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 32;
+    const cx = cv.getContext("2d")!;
+    const gr = cx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.45, "rgba(255,255,255,0.7)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    cx.fillStyle = gr; cx.fillRect(0, 0, 32, 32);
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#f2fbff", size: 0.16, map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0.9, depthWrite: false }));
+    points.frustumCulled = false;
+    points.userData.noAO = true;
+    scene.add(points);
+    spray = { points, pos, vel, life, next: 0 };
+  }
+  const sp = spray;
+  sp.points.visible = true;
+  const rx = -s.fz, rz = s.fx; // right of the flow
+  const rate = Math.max(0, s.v - 6) * 9 + Math.abs(surfLean) * 40; // drops a second
+  sp.next += rate * dt;
+  for (let i = 0; i < N && sp.next >= 1; i++) {
+    if (sp.life[i]! > 0) continue;
+    sp.next -= 1;
+    const side = Math.random() < 0.5 + surfLean * 0.4 ? 1 : -1; // more on the outside of the turn
+    const back = 0.2 + Math.random() * 0.6;
+    sp.pos[i * 3] = s.x + rx * side * 0.32 - s.fx * back;
+    sp.pos[i * 3 + 1] = s.y + 0.05;
+    sp.pos[i * 3 + 2] = s.z + rz * side * 0.32 - s.fz * back;
+    const out = 1.2 + Math.random() * 2.2, up = 1.5 + Math.random() * 2.5;
+    sp.vel[i * 3] = rx * side * out - s.fx * s.v * 0.25;
+    sp.vel[i * 3 + 1] = up;
+    sp.vel[i * 3 + 2] = rz * side * out - s.fz * s.v * 0.25;
+    sp.life[i] = 0.45 + Math.random() * 0.35;
+  }
+  for (let i = 0; i < N; i++) {
+    if (sp.life[i]! <= 0) { sp.pos[i * 3 + 1] = -1e4; continue; }
+    sp.life[i]! -= dt;
+    sp.vel[i * 3 + 1]! -= 9.8 * dt;
+    sp.pos[i * 3]! += sp.vel[i * 3]! * dt;
+    sp.pos[i * 3 + 1]! += sp.vel[i * 3 + 1]! * dt;
+    sp.pos[i * 3 + 2]! += sp.vel[i * 3 + 2]! * dt;
+  }
+  (sp.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+}
+// on foot in the water: splashes when you go in, rings around you, the current carries you, and
+// a torch goes out. Drops and rings share one small pool each.
+let waterWas: "dry" | "wade" | "swim" = "dry";
+let nextRing = 0, nextStep = 0, toldSwim = false;
+let drops: { points: THREE.Points; pos: Float32Array; vel: Float32Array; life: Float32Array } | null = null;
+const rings: { m: THREE.Mesh; t: number }[] = [];
+function dropTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 32;
+  const cx = cv.getContext("2d")!;
+  const gr = cx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.45, "rgba(255,255,255,0.7)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  cx.fillStyle = gr; cx.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(cv);
+}
+function splash(x: number, y: number, z: number, n: number, power: number) {
+  const N = 260;
+  if (!drops) {
+    const pos = new Float32Array(N * 3).fill(-1e4), vel = new Float32Array(N * 3), life = new Float32Array(N);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({ color: "#f2fbff", size: 0.15, map: dropTexture(), transparent: true, opacity: 0.9, depthWrite: false }));
+    points.frustumCulled = false;
+    points.userData.noAO = true;
+    scene.add(points);
+    drops = { points, pos, vel, life };
+  }
+  for (let i = 0; i < N && n > 0; i++) {
+    if (drops.life[i]! > 0) continue;
+    n--;
+    const a = Math.random() * Math.PI * 2, r = Math.random() * 0.4;
+    drops.pos[i * 3] = x + Math.cos(a) * r; drops.pos[i * 3 + 1] = y; drops.pos[i * 3 + 2] = z + Math.sin(a) * r;
+    const out = (0.6 + Math.random() * 1.6) * power;
+    drops.vel[i * 3] = Math.cos(a) * out; drops.vel[i * 3 + 1] = (2 + Math.random() * 3) * power; drops.vel[i * 3 + 2] = Math.sin(a) * out;
+    drops.life[i] = 0.5 + Math.random() * 0.4;
+  }
+}
+function ring(x: number, y: number, z: number) {
+  let r = rings.find((o) => o.t >= 1);
+  if (!r) {
+    if (rings.length >= 10) return;
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#eaf7ff", transparent: true, opacity: 0, depthWrite: false }));
+    m.userData.noAO = true;
+    scene.add(m);
+    r = { m, t: 1 };
+    rings.push(r);
+  }
+  r.t = 0;
+  r.m.position.set(x, y + 0.02, z);
+}
+function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading: boolean, walking: boolean) {
+  const now = swimming ? "swim" : wading ? "wade" : "dry";
+  if (character) { character.swim.on = swimming; character.swim.moving = swimming && walking; }
+  if (wSurf !== null) {
+    // going in: a splash, bigger if you jump in
+    if (now !== "dry" && waterWas === "dry") { splash(player.x, wSurf, player.z, Math.min(60, 18 + Math.abs(player.vy) * 5), 1 + Math.min(1.2, Math.abs(player.vy) * 0.08)); ring(player.x, wSurf, player.z); }
+    if (swimming) {
+      if (time > nextRing) { nextRing = time + (walking ? 0.45 : 1.1); ring(player.x, wSurf, player.z); }
+      if (walking && time > nextStep) { nextStep = time + 0.36; splash(player.x + Math.sin(player.dir) * 0.5, wSurf, player.z + Math.cos(player.dir) * 0.5, 5, 0.45); }
+      // the river carries you downstream
+      const r = nearestRiver(player.x, player.z, 6);
+      if (r) {
+        const drift = 1.8 * Math.max(0, 1 - Math.abs(r.u) / (r.halfW + 1)); // strongest in the middle
+        player.x += r.fx * drift * dt; player.z += r.fz * drift * dt;
+      }
+      if (torch) dropTorch("La torxa s'ha apagat a l'aigua.");
+    } else if (wading && walking && time > nextStep) {
+      // each step in shallow water kicks up a little splash
+      nextStep = time + 0.3;
+      splash(player.x, wSurf, player.z, 6, 0.5);
+      if (time > nextRing) { nextRing = time + 0.5; ring(player.x, wSurf, player.z); }
+    }
+  }
+  if (now === "swim" && waterWas !== "swim" && !toldSwim) { toldSwim = true; say("Neda! W per avançar. El corrent t'arrossega riu avall; per sortir, salta on la riba sigui a tocar."); }
+  waterWas = now;
+  if (drops) {
+    const d = drops;
+    for (let i = 0; i < d.life.length; i++) {
+      if (d.life[i]! <= 0) { d.pos[i * 3 + 1] = -1e4; continue; }
+      d.life[i]! -= dt;
+      d.vel[i * 3 + 1]! -= 9.8 * dt;
+      d.pos[i * 3]! += d.vel[i * 3]! * dt; d.pos[i * 3 + 1]! += d.vel[i * 3 + 1]! * dt; d.pos[i * 3 + 2]! += d.vel[i * 3 + 2]! * dt;
+    }
+    (d.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+  for (const r of rings) {
+    if (r.t >= 1) continue;
+    r.t = Math.min(1, r.t + dt / 1.4);
+    r.m.scale.setScalar(1 + r.t * 4);
+    (r.m.material as THREE.MeshBasicMaterial).opacity = 0.32 * (1 - r.t);
+  }
+}
+// obstacles that turn up in the river ahead of you: jump them (or dodge the boulder)
+type RiverObstacle = { kind: ObstacleKind; group: THREE.Group; x: number; z: number; fx: number; fz: number; u0: number; u1: number; h: number; along: number; hit: boolean; foam: THREE.Material };
+const riverObstacles: RiverObstacle[] = [];
+let crash: { t: number; landed: boolean; squash: number; side: number } | null = null;
+let nextObstacle = 0;
+const obstacleHinted = new Set<ObstacleKind>();
+const OBSTACLE_HINT: Record<ObstacleKind, string> = {
+  log: "Un tronc travessa el riu! Salta'l amb espai.",
+  rock: "Una roca al mig del riu! Aparta't (A o D) o salta-la.",
+  dam: "Una barrera de troncs de riba a riba! Salta i, a l'aire, torna a saltar.",
+};
+const OBSTACLE_HIT: Record<ObstacleKind, string> = {
+  log: "Patacada contra el tronc! Salta'l amb espai.",
+  rock: "T'has estampat contra la roca! Aparta't o salta-la.",
+  dam: "La barrera és massa alta per a un sol salt: salta i, a l'aire, torna a saltar.",
+};
+function clearObstacles() {
+  for (const o of riverObstacles) {
+    scene.remove(o.group);
+    o.group.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
+    o.foam.dispose();
+  }
+  riverObstacles.length = 0;
+}
+function updateObstacles() {
+  if (!surf) return;
+  // a new one now and then, far enough ahead to see it coming
+  if (time > nextObstacle && surf.v > 6 && riverObstacles.length < 3) {
+    nextObstacle = time + 7 + Math.random() * 9;
+    const r = Math.random();
+    const kind: ObstacleKind = r < 0.45 ? "log" : r < 0.8 ? "rock" : "dam";
+    const at = aheadOnRiver(surf, 40 + surf.v * (kind === "dam" ? 2.4 : 1.8));
+    if (at && !riverObstacles.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 30) && !villageAt(at.x, at.z)) {
+      const mats = { trunk: realistic?.materials.trunk || buildMaterials().planks, rock: realistic?.materials.rock || stoneMat };
+      const b = buildObstacle(kind, at.halfW, mats);
+      b.group.position.set(at.x, at.y, at.z);
+      b.group.rotation.y = Math.atan2(at.fx, at.fz);
+      scene.add(b.group);
+      riverObstacles.push({ kind, group: b.group, x: at.x, z: at.z, fx: at.fx, fz: at.fz, u0: b.u0, u1: b.u1, h: b.h, along: -1e9, hit: false, foam: b.foam });
+      if (!obstacleHinted.has(kind)) { obstacleHinted.add(kind); say(OBSTACLE_HINT[kind]); }
+    }
+  }
+  for (let k = riverObstacles.length - 1; k >= 0; k--) {
+    const o = riverObstacles[k]!;
+    const dx = player.x - o.x, dz = player.z - o.z;
+    const along = dx * o.fx + dz * o.fz;
+    // you cross its line: under its top and within its stretch, you crash into it
+    if (!o.hit && o.along < 0.3 && along >= -0.6) {
+      const u = dx * -o.fz + dz * o.fx;
+      const lift = player.y - (surf.y + 0.14);
+      if (u > o.u0 - 0.35 && u < o.u1 + 0.35 && lift < o.h) {
+        o.hit = true;
+        surf.v = Math.min(surf.v, 3);
+        surf.bump = 0.8;
+        // a cartoon wipe-out: you're thrown up in a somersault, the board cartwheels off your feet,
+        // you land with a squash and go about with stars round your head for a moment
+        player.vy = 10; player.grounded = false;
+        crash = { t: 0, landed: false, squash: 0, side: Math.random() < 0.5 ? -1 : 1 };
+        tNow.value = Date.now(); dazedUntil.value = Date.now() + 2600;
+        bodyEnergy.value = Math.max(0, bodyEnergy.value - 1.5);
+        splash(player.x, surf.y + 0.3, player.z, 40, 1.4);
+        say(OBSTACLE_HIT[o.kind]);
+      }
+    }
+    o.along = along;
+    // left behind (or the river took you elsewhere): gone
+    if (along > 40 || Math.hypot(dx, dz) > 260) {
+      scene.remove(o.group);
+      o.group.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
+      o.foam.dispose();
+      riverObstacles.splice(k, 1);
+    }
+  }
+}
+function updateSurf(dt: number, forward: number, right: number) {
+  if (!surf || !board) return;
+  if (sleeping.value || asleep.value || forgetting) { stopSurf(); return; }
+  if (!rideRiver(surf, dt, forward, right)) { say("S'ha acabat el riu."); stopSurf(); return; }
+  player.x = surf.x; player.z = surf.z;
+  player.dir = Math.atan2(surf.fx, surf.fz);
+  // the board rides the water, leaning into the turn
+  surfLean += (right - surfLean) * Math.min(1, dt * 5);
+  const bob = Math.sin(time * 4.1) * 0.05 + Math.sin(time * 6.7 + 1) * 0.03;
+  // when you jump, the board comes up with you, stuck to your feet
+  board.group.position.set(surf.x, Math.max(surf.y + bob, player.y - 0.14), surf.z);
+  board.group.rotation.set(0, player.dir, 0);
+  if (crash && !crash.landed) {
+    // the board pops out from under you and cartwheels a little ahead before slapping back on the water
+    const k = Math.min(1, crash.t / 0.85);
+    board.group.position.y = surf.y + bob + Math.sin(Math.PI * k) * 1.7;
+    board.group.position.x += surf.fx * k * 0.9; board.group.position.z += surf.fz * k * 0.9;
+    board.group.rotation.z = crash.side * k * Math.PI * 4;
+  }
+  // banks into the turn, rides over the ripples, and lifts its nose the faster it goes
+  board.board.rotation.z = -surfLean * 0.32 + Math.sin(time * 3.3) * 0.04;
+  board.board.rotation.x = -Math.min(0.14, surf.v * 0.005) + Math.sin(time * 4.1 + 0.8) * 0.05;
+  if (character) {
+    character.balance.on = true;
+    character.balance.lean = surfLean;
+    character.balance.shake = surf.bump > 0 ? surf.bump * 2.5 : 0;
+  }
+  updateSpray(dt, surf);
+  updateObstacles();
+  if (crash) {
+    crash.t += dt;
+    if (!crash.landed && crash.t > 0.3 && player.grounded) {
+      crash.landed = true; crash.squash = 1;
+      splash(player.x, surf.y + 0.2, player.z, 60, 1.8);
+    }
+    crash.squash = Math.max(0, crash.squash - dt * 2.2);
+    if (crash.landed && crash.squash <= 0) crash = null;
+  }
+  board.wakeMat.opacity = Math.min(0.85, 0.25 + surf.v / 25);
+  for (const w of board.wake) w.scale.y = 0.6 + surf.v / 12;
+  // a fish, very rarely
+  if (fish) {
+    if (fishLeap.t < 0 && time > fishLeap.next) { fishLeap.t = 0; fishLeap.side = Math.random() < 0.5 ? -1 : 1; fishLeap.bit = false; }
+    if (fishLeap.t >= 0) {
+      fishLeap.t += dt / 0.8;
+      const k = fishLeap.t, rx = -surf.fz, rz = surf.fx; // right of the flow
+      const across = fishLeap.side * (1.6 - 3.2 * k);
+      fish.visible = k < 1;
+      fish.position.set(player.x + rx * across + surf.fx * 0.4, surf.y - 0.2 + Math.sin(Math.PI * k) * 1.5, player.z + rz * across + surf.fz * 0.4);
+      fish.rotation.set(-Math.cos(Math.PI * k) * 0.9, Math.atan2(-rx * fishLeap.side, -rz * fishLeap.side), 0);
+      if (!fishLeap.bit && k > 0.5) { fishLeap.bit = true; say("Un peix t'ha picat de passada!"); }
+      if (k >= 1) { fishLeap.t = -1; fishLeap.next = time + 60 + Math.random() * 120; }
+    }
+  }
+}
+function startRoll() {
+  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || forgetting || !player.grounded) return;
+  // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
+  const speed = Math.hypot(moveX, moveZ) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
+  roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0 };
+  rolling.value = true;
+  airJump.vx = 0; airJump.vz = 0;
+  if (!rollExplained) {
+    rollExplained = true;
+    const pad = !!navigator.getGamepads?.().find((g) => g);
+    say(pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sol).");
+  }
+}
+let rollExplained = false;
+function stopRoll() {
+  if (!roll) return;
+  // uncurls with a little hop, carrying on in the direction it was rolling
+  if (player.grounded) { player.vy = 3.5; player.grounded = false; }
+  if (Math.hypot(roll.vx, roll.vz) > 0.1) player.dir = Math.atan2(roll.vx, roll.vz);
+  roll = null;
+  rolling.value = false;
+}
+const ROLL_R = 0.62;
+function updateRoll(dt: number, forward: number, right: number) {
+  if (!roll) return;
+  if (sleeping.value || asleep.value || forgetting || mount || inside.value) { stopRoll(); return; }
+  // into deep water: it uncurls and swims (a ball doesn't roll along a river bed)
+  const wTop = waterSurfaceAt(player.x, player.z);
+  if (wTop !== null && wTop - heightAt(player.x, player.z) > 0.9) {
+    // rolling into a river: the ball opens up on the board and the fun goes on, surfing at the speed you brought
+    const speed = Math.hypot(roll.vx, roll.vz);
+    roll = null; rolling.value = false;
+    startSurf();
+    if (surf) { surf.v = Math.max(surf.v, Math.min(18, speed)); say("De bola a la taula! Ara surfeges."); }
+    return;
+  }
+  const r = roll;
+  // the slope of the real ground pulls the ball downhill (a rolling ball takes about 5/7 of gravity)
+  const e = 0.6;
+  const gx = (heightAt(player.x + e, player.z) - heightAt(player.x - e, player.z)) / (2 * e);
+  const gz = (heightAt(player.x, player.z + e) - heightAt(player.x, player.z - e)) / (2 * e);
+  let speed = Math.hypot(r.vx, r.vz);
+  const dx = speed > 0.1 ? r.vx / speed : Math.sin(player.dir), dz = speed > 0.1 ? r.vz / speed : Math.cos(player.dir);
+  if (player.grounded) {
+    r.vx -= 32 * (5 / 7) * gx * dt;
+    r.vz -= 32 * (5 / 7) * gz * dt;
+    // steering, as in the professional games: the ball heads where you point (relative to the camera),
+    // turning at a limited rate (slower when fast), pointing against the roll brakes it, and on the flat you can push it along
+    const wx = -Math.sin(azimuth) * forward + Math.cos(azimuth) * right, wz = -Math.cos(azimuth) * forward - Math.sin(azimuth) * right;
+    const want = Math.min(1, Math.hypot(wx, wz));
+    if (want > 0.1) {
+      const tx = wx / Math.hypot(wx, wz), tz = wz / Math.hypot(wx, wz);
+      const sp = Math.hypot(r.vx, r.vz);
+      if (sp < 0.6) { r.vx += tx * 8 * dt; r.vz += tz * 8 * dt; }
+      else {
+        const ux = r.vx / sp, uz = r.vz / sp, cos = ux * tx + uz * tz;
+        if (cos < -0.45) {
+          // brake; braked to a stop, it gets up (it never rolls off backwards)
+          if (sp < 1.2) { stopRoll(); return; }
+          const k = Math.max(0, sp - 16 * want * dt) / sp; r.vx *= k; r.vz *= k;
+        } else {
+          // turn the velocity towards where you point, keeping its speed
+          const cross = ux * tz - uz * tx, ang = Math.atan2(cross, cos);
+          const rate = (3.4 - Math.min(1.8, sp * 0.07)) * want * dt;
+          const a = Math.max(-rate, Math.min(rate, ang)), c = Math.cos(a), sn = Math.sin(a);
+          // positive cross turns from u towards t
+          const nx = ux * c - uz * sn, nz = uz * c + ux * sn;
+          let ns = sp;
+          if (cos > 0.3 && sp < 9) ns = Math.min(9, sp + 7 * want * dt); // a push, up to a jog
+          r.vx = nx * ns; r.vz = nz * ns;
+        }
+      }
+    }
+    // rolling resistance on grass
+    speed = Math.hypot(r.vx, r.vz);
+    if (speed > 0) { const k = Math.max(0, speed - (0.6 + speed * 0.05) * dt) / speed; r.vx *= k; r.vz *= k; }
+  }
+  speed = Math.hypot(r.vx, r.vz);
+  if (speed > 26) { r.vx *= 26 / speed; r.vz *= 26 / speed; speed = 26; }
+  // move, and bounce off whatever stands in the way
+  const nx = Math.max(-445, Math.min(445, player.x + r.vx * dt));
+  const nz = Math.max(-345, Math.min(345, player.z + r.vz * dt));
+  const low = player.y - heightAt(nx, nz) < 1;
+  const [cx, cz] = low ? resolveCollision(nx, nz) : [nx, nz];
+  const pushX = cx - nx, pushZ = cz - nz, push = Math.hypot(pushX, pushZ);
+  if (push > 1e-4) {
+    const ux = pushX / push, uz = pushZ / push;
+    const vn = r.vx * ux + r.vz * uz;
+    if (vn < 0) {
+      r.vx -= 1.5 * vn * ux; r.vz -= 1.5 * vn * uz; // bounces back with half the speed: lively but controllable
+      if (-vn > 3) { r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; } }
+    }
+  }
+  const before = heightAt(player.x, player.z);
+  player.x = cx; player.z = cz;
+  const after = heightAt(player.x, player.z);
+  // over a crest the ground falls away faster than the ball: it flies
+  if (player.grounded) {
+    if (player.y + r.groundVy * dt - 16 * dt * dt > after + 0.06 && r.groundVy > -40) { player.grounded = false; player.vy = r.groundVy; }
+    r.groundVy = (after - before) / Math.max(dt, 1e-3);
+  }
+  r.angle += (speed * dt) / ROLL_R;
+  r.pulse = Math.max(0, r.pulse - dt * 4);
+  if (speed > 0.3) player.dir = Math.atan2(r.vx, r.vz);
+  // once it has come to a stop on its own (or you braked it), it gets up by itself
+  r.slow = player.grounded && speed < 0.8 ? r.slow + dt : 0;
+  if (r.slow > 0.5) stopRoll();
+}
+function setupRaces() {
+  if (startGates.length) return;
+  const wood = buildMaterials().wood;
+  for (const c of courses()) {
+    const g = buildGate(c.gates[0]!, wood, false);
+    g.cloth.opacity = 0.95;
+    startGates.push(g.group);
+    scene.add(g.group);
+  }
+}
+function armRace(c: Course) {
+  if (race) endRace();
+  const wood = buildMaterials().wood;
+  const gates = c.gates.map((g, i) => buildGate(g, wood, i === c.gates.length - 1));
+  for (const g of gates.slice(1)) scene.add(g.group);
+  race = { c, next: 0, t0: 0, gates };
+  racing.value = true;
+  canRace.value = null;
+  const best = raceBest.value[c.id];
+  say(`${c.name}: el rellotge es posa en marxa quan passes la primera porta. ${c.hint}${best ? ` El teu rècord: ${clock(best)}.` : ""}`);
+  network.emit("raceStart", { name: look.name || "Un amic", id: c.id });
+}
+function endRace() {
+  if (!race) return;
+  for (const g of race.gates.slice(1)) scene.remove(g.group);
+  race = null;
+  racing.value = false;
+  raceView.value = null;
+}
+function updateRace() {
+  if (!race) return;
+  const r = race, c = r.c;
+  const g = c.gates[r.next]!;
+  r.gates.forEach((v, i) => {
+    const isNext = i === r.next;
+    v.cloth.opacity = isNext ? 0.95 : i > r.next ? 0.3 : 0.12;
+    v.cloth.emissiveIntensity = isNext ? 0.35 + 0.25 * Math.sin(time * 6) : 0;
+  });
+  if (through(g, player.x, player.z, player.y)) {
+    if (r.next === 0) { r.t0 = time; say("Ja!"); }
+    r.next++;
+    if (r.next >= c.gates.length) {
+      const t = time - r.t0;
+      const before = raceBest.value[c.id];
+      const record = !before || t < before;
+      if (record) raceBest.value = { ...raceBest.value, [c.id]: t };
+      const room = roomBest.value[c.id];
+      if (!room || t < room.time) roomBest.value = { ...roomBest.value, [c.id]: { name: look.name || "Tu", time: t } };
+      say(`Arribada! ${c.name}: ${clock(t)}.${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
+      network.emit("race", { name: look.name || "Un amic", id: c.id, time: t });
+      saveGame();
+      endRace();
+      return;
+    }
+  } else if (Math.hypot(player.x - g.x, player.z - g.z) > 160) {
+    say("Massa lluny de la porta: cursa abandonada.");
+    endRace();
+    return;
+  }
+  const best = raceBest.value[c.id];
+  const room = roomBest.value[c.id];
+  raceView.value = {
+    name: c.name,
+    time: r.next === 0 ? "0:00,0" : clock(time - r.t0),
+    gate: r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`,
+    best: [best ? `Rècord ${clock(best)}` : "", room && room.name !== (look.name || "Tu") ? `${room.name} ${clock(room.time)}` : ""].filter(Boolean).join(" · "),
+  };
+}
+network.on("raceStart", (d) => {
+  const { name, id } = d as { name: string; id: string };
+  const c = courses().find((o) => o.id === id);
+  if (c) say(`${name} ha sortit a la cursa «${c.name}». Si vols competir, ves a la sortida.`);
+});
+network.on("race", (d) => {
+  const { name, id, time: t } = d as { name: string; id: string; time: number };
+  const c = courses().find((o) => o.id === id);
+  if (!c || !(t > 0)) return;
+  const room = roomBest.value[id];
+  if (!room || t < room.time) roomBest.value = { ...roomBest.value, [id]: { name, time: t } };
+  say(`${name} ha acabat «${c.name}» en ${clock(t)}.`);
+});
+async function refreshWeather(tell = false) {
+  if (!home) return;
+  lastWeather = time;
+  try {
+    weather = await fetchWeather(home);
+    weatherText.value = describe(weather);
+    if (tell) say(`A casa teva ara ${weatherText.value}. El joc fa el mateix temps.`);
+  } catch {
+    if (tell) say("Ara no s'ha pogut saber el temps de casa teva. Ho tornarem a provar d'aquí a una estona.");
+  }
+  updateSky(true);
+}
+async function toggleWeather() {
+  if (weatherOn.value) {
+    weatherOn.value = false; home = null; weather = null; weatherText.value = "";
+    localStorage.removeItem(WEATHER_KEY);
+    updateSky(true);
+    say("El temps del joc torna a ser el de sempre.");
+    return;
+  }
+  say("Demanant al navegador on ets…");
+  try {
+    home = await locate();
+  } catch {
+    say("Sense permís per saber on ets, el temps del joc continua sent el de sempre.");
+    return;
+  }
+  weatherOn.value = true;
+  localStorage.setItem(WEATHER_KEY, JSON.stringify(home));
+  await refreshWeather(true);
+}
+function updateSky(force = false) {
+  if (!scene || !world) return;
+  if (!force && time - lastSky < 15) return;
+  lastSky = time;
+  sky = daylight(new Date(), skyHour, home);
+  const w = weather;
+  const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
+  const sun = world.sun;
+  if (sky.sun > 0.02) {
+    sun.intensity = 2.6 * sky.sun * (1 - 0.82 * overcast);
+    sun.color.copy(SUN_DAY).lerp(SUN_DUSK, sky.dusk);
+  } else {
+    sun.intensity = 0.45 * sky.night; // moonlight
+    sun.color.copy(MOON);
+  }
+  const hemi = world.group.children.find((o) => (o as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight | undefined;
+  if (hemi) { hemi.intensity = 1.1 * (0.12 + 0.88 * sky.sun) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
+  scene.backgroundIntensity = 0.03 + 0.97 * sky.sun;
+  scene.environmentIntensity = (0.1 + 0.9 * sky.sun) * (1 - 0.45 * overcast);
+  if (scene.fog) {
+    const f = scene.fog as THREE.Fog;
+    f.color.copy(FOG_NIGHT).lerp(FOG_DAY, sky.sun).lerp(FOG_DUSK, sky.dusk * 0.6 * (1 - overcast)).lerp(FOG_GREY, overcast * sky.sun * 0.8);
+    // rain and low cloud close the view in; fog much more
+    f.near = w?.fog ? 4 : 140 - 100 * overcast;
+    f.far = w?.fog ? 110 : 950 - 600 * Math.max(overcast * 0.6, w ? Math.max(w.rain, w.snow) : 0);
+  }
+  if (!stars) { stars = buildStars(); dome = buildDome(); scene.add(dome.mesh, stars.points); }
+  paintDome(dome!, sky, overcast);
+  dome!.mesh.visible = sky.sun < 0.98 || overcast > 0.01;
+  stars.mat.opacity = 0.95 * sky.night * (1 - overcast);
+  stars.wordMats[0]!.opacity = sky.night * (1 - overcast); // the "Study!" constellation
+  stars.wordMats[1]!.opacity = 0.45 * sky.night * (1 - overcast);
+  stars.points.visible = sky.night > 0.01;
+}
+function rebuildCharacter() {
+  if (!scene) return;
+  if (character) scene.remove(character.group);
+  character = buildCharacter(look);
+  character.group.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+  scene.add(character.group);
+  if (spinBall) scene.remove(spinBall.group, ...spinBall.trail);
+  spinBall = buildSpinBall(look.color);
+  spinBall.ball.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+  scene.add(spinBall.group, ...spinBall.trail);
+  applyStyle();
+}
+
+function addShelter(x: number, z: number) {
+  const r = buildShelter();
+  r.position.set(x, heightAt(x, z), z);
+  scene.add(r);
+  shelterObjs.push(r);
+  const f = createFire(0.55);
+  f.group.position.set(0, 0.1, 1.9);
+  r.add(f.group);
+  shelterFires.push(f);
+  applyStyle();
+}
+
+/* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
+// owner: the friend whose building this is (none for your own, which is the only kind you save)
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: [number, number, number][]; fire: Fire | null; owner?: number };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
+const sites: Site[] = [];
+const buildOpen = ref(false);
+const buildTab = ref<"works" | "furniture">("works");
+const buildPick = ref<BlueprintId>("campfire");
+watch(buildOpen, (open) => { if (open) makePlanPictures(); });
+const buildShown = computed(() => buildList.value.filter((b) => (buildTab.value === "furniture") === !!b.furniture));
+const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPick.value) || buildShown.value[0]);
+function pickTab(t: "works" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
+const placing = ref<BlueprintId | null>(null);
+const placeWhy = ref("");
+let placeStruct: Structure | null = null;
+const placeAt = { x: 0, z: 0, rot: 0, turn: 0 }; // turn: extra rotation with the mouse wheel
+let placeTurnGoal = 0; // where the wheel wants the rotation; placeAt.turn follows it smoothly
+const siteNear = shallowRef<Site | null>(null);
+const working = ref(false);
+const workProgress = ref(0);
+const siteTick = ref(0); // bumps whenever a site changes, so the HUD text follows
+const pops: { o: THREE.Object3D; t: number }[] = [];
+let leafMat: THREE.Material | null = null;
+function buildMaterials() {
+  const m = realistic?.materials;
+  // leafy cover: the real leaf-litter texture, a bit greener (cut branches still have fresh leaves)
+  const litter = m?.path as THREE.MeshStandardMaterial | undefined;
+  if (!leafMat || (litter && !(leafMat as THREE.MeshStandardMaterial).map)) {
+    leafMat = new THREE.MeshStandardMaterial({ map: litter?.map || null, normalMap: litter?.normalMap || null, color: litter ? "#9aa872" : "#5b7442", roughness: 1, side: THREE.DoubleSide });
+  }
+  return {
+    wood: m?.trunk || new THREE.MeshStandardMaterial({ color: "#7d5b3e", roughness: 0.95 }),
+    rock: m?.rock || new THREE.MeshStandardMaterial({ color: "#8a847a", roughness: 0.95 }),
+    leaf: leafMat,
+    masonry: m?.wall || new THREE.MeshStandardMaterial({ color: "#9c9286", roughness: 0.95 }),
+    planks: m?.wood || new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.9 }),
+  };
+}
+const haveOf = (m: BuildMaterial) => (m === "branch" ? branches : m === "stone" ? stones : logs);
+const matText = (m: BuildMaterial, n: number) => `${n} ${MATERIAL_NAME[m][n === 1 ? 0 : 1]}`;
+// what you still remember of a knowledge block
+const learnedHere = (zone: string) => learned.value.filter((n) => n.categorySlug === zone && !erased.value.has(n.id)).length;
+// what stands of a building: the Erasers leave buildings alone
+const visibleBuilt = (st: Site) => st.built;
+const siteDone = (st: Site) => !!st.s && visibleBuilt(st) >= st.s.pieces.length;
+// shelters, old and new: places with a roof where you can sleep and the Erasers can't reach you
+function shelterSpots(): [number, number][] {
+  return [...shelters.value, ...sites.filter((st) => st.bp === "shelter" && siteDone(st)).map((st) => [st.x, st.z] as [number, number])];
+}
+function siteGround(x: number, z: number, r: number) {
+  const hs = [heightAt(x, z), ...[0, 1, 2, 3].map((k) => heightAt(x + Math.cos((k * Math.PI) / 2) * r, z + Math.sin((k * Math.PI) / 2) * r))];
+  return { y: Math.min(...hs) - 0.05, top: Math.max(...hs) + 0.02, slope: Math.max(...hs) - Math.min(...hs) };
+}
+// the finished home (cabin or house) that has this point inside its walls
+function homeAt(x: number, z: number, margin = 0.3, mineOnly = false): Site | null {
+  for (const st of sites) {
+    const home = blueprintById[st.bp].home;
+    if (!home || !siteDone(st) || (mineOnly && st.owner)) continue;
+    const dx = x - st.x, dz = z - st.z, c = Math.cos(st.rot), sn = Math.sin(st.rot);
+    const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    if (Math.abs(lx) < home.w / 2 - margin && Math.abs(lz) < home.d / 2 - margin) return st;
+  }
+  return null;
+}
+const FLOOR_Y: Partial<Record<BlueprintId, number>> = { house: 0.17 };
+function baseY(bp: BlueprintId, x: number, z: number) {
+  if (blueprintById[bp].furniture) {
+    const home = homeAt(x, z, 0);
+    if (home && home.s) return home.s.group.position.y + (FLOOR_Y[home.bp] || 0);
+  }
+  if (bp === "campfire") return heightAt(x, z) - 0.02; // small and low: it sits on the ground where the fire is
+  const gr = siteGround(x, z, blueprintById[bp].radius);
+  return blueprintById[bp].plinth ? gr.top : gr.y;
+}
+// where you stand inside a home with a wooden floor
+function floorAt(x: number, z: number): number {
+  const home = homeAt(x, z, -0.2);
+  return home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : -Infinity;
+}
+// inside your home the roof hides, so you can see what you are doing
+let roofOf: Site | null = null;
+function updateRoofs() {
+  const home = homeAt(player.x, player.z, -0.4);
+  if (home === roofOf) return;
+  for (const st of [roofOf, home]) {
+    if (!st || !st.s) continue;
+    const hide = st === home;
+    for (const p of st.s.pieces) if (p.obj.userData.roof) p.obj.visible = !hide;
+  }
+  roofOf = home;
+}
+function refreshSite(st: Site) {
+  if (!st.s) return;
+  const shown = visibleBuilt(st);
+  showPieces(st.s, st.built, "site", shown);
+  // the walls that stand block your way
+  const old = new Set(st.solids);
+  if (old.size) world.solids = world.solids.filter((o) => !old.has(o));
+  st.solids = [];
+  const c = Math.cos(st.rot), sn = Math.sin(st.rot);
+  st.s.pieces.forEach((p, i) => {
+    if (!p.solid || i >= shown) return;
+    const segs = (Array.isArray(p.solid[0]) ? p.solid : [p.solid]) as [number, number, number, number][];
+    for (const [x1, z1, x2, z2] of segs) {
+      const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.45));
+      for (let k = 0; k <= n; k++) {
+        const lx = x1 + ((x2 - x1) * k) / n, lz = z1 + ((z2 - z1) * k) / n;
+        st.solids.push([st.x + lx * c + lz * sn, st.z - lx * sn + lz * c, 0.26]);
+      }
+    }
+  });
+  world.solids.push(...st.solids);
+  indexSolids();
+  // a finished branch shelter lights its fire
+  if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire") && siteDone(st) && !st.fire) {
+    st.fire = createFire(st.bp === "campfire" ? 0.8 : 0.55);
+    st.fire.group.userData.open = st.bp === "campfire"; // out in the open: heavy rain puts it out
+    st.fire.group.position.set(0, 0.1, st.bp === "shelter" ? 4.1 : 0);
+    st.s.group.add(st.fire.group);
+    shelterFires.push(st.fire);
+  } else if (st.fire && !siteDone(st)) {
+    st.s.group.remove(st.fire.group);
+    shelterFires.splice(shelterFires.indexOf(st.fire), 1);
+    st.fire = null;
+  }
+  siteTick.value++;
+}
+function addSite(st: Site, s?: Structure) {
+  st.s = s || buildStructure(st.bp, buildMaterials());
+  st.s.group.position.set(st.x, baseY(st.bp, st.x, st.z), st.z);
+  st.s.group.rotation.y = st.rot;
+  if (!st.s.group.parent) scene.add(st.s.group);
+  refreshSite(st);
+}
+function restoreSites() {
+  // homes first: furniture stands on their floor
+  for (const st of sites) if (!st.s && !blueprintById[st.bp].furniture) addSite(st);
+  for (const st of sites) if (!st.s) addSite(st);
+}
+function startPlacing(id: BlueprintId) {
+  buildOpen.value = false;
+  cancelPlace();
+  placing.value = id;
+  placeAt.turn = 0; placeTurnGoal = 0;
+  placeStruct = buildStructure(id, buildMaterials());
+  scene.add(placeStruct.group);
+  placeWhy.value = "?";
+}
+function cancelPlace() {
+  if (placeStruct) scene.remove(placeStruct.group);
+  placeStruct = null;
+  placing.value = null;
+}
+function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): string {
+  if (inside.value) return "Aquí dins no s'hi pot construir.";
+  if (mount) return "Baixa de la mascota per construir.";
+  if (bp.furniture) {
+    if (!homeAt(x, z, bp.radius * 0.7, true)) return "Els mobles van dins d'una cabana o d'una casa teva acabada.";
+    if (sites.some((o) => blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius - 0.2)) return "Hi ha un altre moble al mig.";
+    return "";
+  }
+  if (Math.abs(x) > 440 || Math.abs(z) > 340) return "Massa a la vora del mapa.";
+  if (siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
+  if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
+  if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
+  if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  // three cells around: the village landmarks are big (6 m), a closer look would miss them
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    for (const [ox, oz, r] of grid.get(`${cx + i},${cz + j}`) || []) {
+      if (Math.hypot(x - ox, z - oz) < r + bp.radius + (r > 2 ? 2 : 0)) return r > 2 ? "Massa a prop d'un edifici." : "Hi ha arbres o roques al mig.";
+    }
+  }
+  return "";
+}
+function updatePlacing(dt = 0.016) {
+  if (!placing.value || !placeStruct) return;
+  placeAt.turn += reduced ? placeTurnGoal - placeAt.turn : (placeTurnGoal - placeAt.turn) * Math.min(1, dt * 12);
+  const bp = blueprintById[placing.value];
+  const d = bp.radius + (bp.furniture ? 0.7 : 1.4);
+  const x = player.x + Math.sin(player.dir) * d, z = player.z + Math.cos(player.dir) * d;
+  Object.assign(placeAt, { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
+  placeStruct.group.position.set(x, baseY(placing.value, x, z), z);
+  placeStruct.group.rotation.y = placeAt.rot;
+  const why = placeProblem(bp, x, z);
+  if (why !== placeWhy.value) {
+    placeWhy.value = why;
+    showPieces(placeStruct, 0, why ? "invalid" : "valid");
+  }
+}
+function confirmPlace() {
+  if (!placing.value || !placeStruct) return;
+  if (placeWhy.value) { say(placeWhy.value); return; }
+  const st: Site = { id: Date.now().toString(36), bp: placing.value, x: placeAt.x, z: placeAt.z, rot: placeAt.rot, built: 0, s: null, solids: [], fire: null };
+  sites.push(st);
+  addSite(st, placeStruct);
+  placeStruct = null;
+  placing.value = null;
+  say("Obra començada. Porta-hi el material i mantén E al costat per construir.");
+  saveGame();
+  shareSites();
+}
+function dropSite(st: Site) {
+  if (st.s) scene.remove(st.s.group);
+  if (st.solids.length) { const old = new Set(st.solids); world.solids = world.solids.filter((o) => !old.has(o)); indexSolids(); }
+  if (st.fire) shelterFires.splice(shelterFires.indexOf(st.fire), 1);
+  sites.splice(sites.indexOf(st), 1);
+  if (siteNear.value === st) siteNear.value = null;
+  if (roofOf === st) roofOf = null;
+}
+function removeSite(st: Site) {
+  if (st.built > 0 || st.owner) return;
+  dropSite(st);
+  saveGame();
+  shareSites();
+}
+
+/* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
+const ownSites = (): SiteLite[] => sites.filter((st) => !st.owner).map(({ id, bp, x, z, rot, built }) => ({ id, bp, x, z, rot, built }));
+let shareTimer = 0;
+function shareSites() {
+  clearTimeout(shareTimer);
+  shareTimer = window.setTimeout(() => network.emit("sites", { from: network.me(), list: ownSites() }), 150);
+}
+network.on("joined", () => shareSites());
+network.on("sites", (d) => {
+  const { from, list } = d as { from: number; list: SiteLite[] };
+  if (!scene || from === network.me()) return;
+  const theirs = sites.filter((st) => st.owner === from);
+  for (const l of list) {
+    if (!blueprintById[l.bp]) continue;
+    const st = theirs.find((o) => o.id === l.id);
+    if (!st) { const ns: Site = { ...l, s: null, solids: [], fire: null, owner: from }; sites.push(ns); addSite(ns); }
+    else if (st.built !== l.built) {
+      if (st.s && l.built > st.built) for (let i = st.built; i < l.built; i++) if (st.s.pieces[i]) pops.push({ o: st.s.pieces[i]!.obj, t: 0 });
+      st.built = l.built;
+      refreshSite(st);
+    }
+  }
+  for (const st of theirs) if (!list.some((l) => l.id === st.id)) dropSite(st);
+});
+network.on("left", (id) => { for (const st of sites.filter((o) => o.owner === id)) dropSite(st); });
+// a friend put a piece on one of my buildings, with their own materials
+network.on("work", (d) => {
+  const { owner, id, at } = d as { owner: number; id: string; at: number };
+  if (owner !== network.me()) return;
+  const st = sites.find((o) => !o.owner && o.id === id);
+  if (st && st.s && st.built === at && st.built < st.s.pieces.length) {
+    pops.push({ o: st.s.pieces[st.built]!.obj, t: 0 });
+    st.built++;
+    refreshSite(st);
+    saveGame();
+  }
+  shareSites();
+});
+function updateBuilding(dt: number) {
+  // nearest unfinished site
+  let best: Site | null = null, bd = 2.2;
+  for (const st of sites) {
+    if (!st.s || st.built >= st.s.pieces.length) continue;
+    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
+    if (d < (blueprintById[st.bp].furniture ? 1.2 : bd) && d < bd) { bd = d; best = st; }
+  }
+  if (siteNear.value !== best) { siteNear.value = best; workProgress.value = 0; }
+  if (working.value && best && best.s && !asleep.value && !sleeping.value) {
+    const p = best.s.pieces[best.built]!;
+    const have = haveOf(p.needs);
+    if (have.value < p.qty) {
+      working.value = false;
+      say(`Et falta material: ${matText(p.needs, p.qty - have.value)} més.`);
+    } else {
+      workProgress.value = Math.min(1, workProgress.value + dt / 0.8);
+      player.dir = Math.atan2(best.x - player.x, best.z - player.z);
+      if (character) character.group.rotation.x = Math.sin(time * 11) * 0.14;
+      if (workProgress.value >= 1) {
+        have.value -= p.qty;
+        if (best.owner) network.emit("work", { owner: best.owner, id: best.id, at: best.built }); // their building, my materials
+        best.built++;
+        workProgress.value = 0;
+        refreshSite(best);
+        pops.push({ o: p.obj, t: 0 });
+        if (best.built >= best.s.pieces.length) {
+          working.value = false;
+          say(`Obra acabada: ${blueprintById[best.bp].name}.`);
+          updateSafety();
+        }
+        saveGame();
+        if (!best.owner) shareSites();
+      }
+    }
+  }
+  // each new piece drops into place with a little bounce
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const q = pops[i]!;
+    q.t += dt;
+    const k = Math.min(1, q.t / 0.35);
+    const e = 1 + Math.sin(k * Math.PI) * 0.12;
+    q.o.scale.setScalar(k < 1 ? Math.max(0.01, k) * e : 1);
+    if (k >= 1) pops.splice(i, 1);
+  }
+}
+// "de" before a consonant, "d'" before a vowel or h: "de Mescla", "d'Harmonia"
+const buildList = computed(() => {
+  void siteTick.value;
+  const atHome = !!homeAt(player.x, player.z, 0.3, true);
+  return BLUEPRINTS.map((b) => {
+    const cost = costOf(b.id);
+    const parts = (Object.keys(cost) as BuildMaterial[]).filter((m) => cost[m]).map((m) => `${matText(m, cost[m])} (en tens ${haveOf(m).value})`);
+    const mats = (Object.keys(cost) as BuildMaterial[]).filter((m) => cost[m]).map((m) => ({ m, n: cost[m], short: Math.max(0, cost[m] - haveOf(m).value) }));
+    return {
+      ...b,
+      mats,
+      costText: parts.join(", "),
+      lockTag: b.furniture && !atHome ? "Només a casa teva" : "",
+      locked: b.furniture && !atHome ? "Entra a una cabana o casa teva acabada per posar-hi mobles." : "",
+    };
+  });
+});
+const buildLine = computed(() => {
+  void siteTick.value;
+  if (placing.value) return placeWhy.value || `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`;
+  const st = siteNear.value;
+  if (!st || !st.s) return "";
+  const p = st.s.pieces[st.built];
+  if (!p) return "";
+  const have = haveOf(p.needs).value;
+  return `${blueprintById[st.bp].name}: ${visibleBuilt(st)} de ${st.s.pieces.length} peces. Ara ${p.qty === 1 ? "cal" : "calen"} ${matText(p.needs, p.qty)}${have < p.qty ? ` i en tens ${have}` : ""}.`;
+});
+
+function spawnFauna() {
+  for (const [speciesKey, n] of POPULATION) {
+    for (let i = 0; i < n; i++) {
+      const a = buildAnimal(speciesKey);
+      let x: number, z: number, radius = 45;
+      if (speciesKey === "newt") {
+        const [gx, gz, gr] = POOLS[i % POOLS.length]!;
+        const ang = Math.random() * Math.PI * 2;
+        x = gx + Math.cos(ang) * gr * 0.6; z = gz + Math.sin(ang) * gr * 0.6; radius = gr * 0.7;
+      } else if (speciesKey === "squirrel") {
+        const [tx, tz] = world.trees[Math.floor(Math.random() * world.trees.length)]!;
+        x = tx + 1; z = tz; radius = 6;
+      } else {
+        // somewhere dry (a few tries), never born in a river
+        const dry = (px: number, pz: number) => waterSurfaceAt(px, pz) === null;
+        let tries = 0;
+        do {
+          x = (Math.random() - 0.5) * 820; z = (Math.random() - 0.5) * 620;
+          if (heightAt(x, z) > 80) { x *= 0.5; z *= 0.5; }
+        } while (!dry(x, z) && ++tries < 30);
+      }
+      a.group.position.set(x, heightAt(x, z), z);
+      scene.add(a.group);
+      fauna.push({ a, x, z, obj: [x, z], house: [x, z], radius, fleeing: false, angle: Math.random() * 6.28 });
+    }
+  }
+}
+
+function moveFauna(dt: number) {
+  for (const f of fauna) {
+    if (f.a.flies) {
+      // the goshawk glides in high circles
+      f.angle += dt * 0.25;
+      f.x = f.house[0] + Math.cos(f.angle) * 18; f.z = f.house[1] + Math.sin(f.angle) * 18;
+      f.a.group.position.set(f.x, heightAt(f.x, f.z) + 16, f.z);
+      f.a.group.rotation.y = -f.angle;
+      f.a.animate(time, true, false);
+      continue;
+    }
+    if (f === mount) continue; // your movement moves it
+    if (f.pet) {
+      // the pet follows you and stops one step away
+      const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
+      const dj = Math.hypot(f.x - player.x, f.z - player.z);
+      if (inside.value) f.obj = [f.x, f.z];
+      else if (dj > 40) { f.x = behind[0]; f.z = behind[1]; f.obj = behind; }
+      else if (dj > 2.6) f.obj = behind;
+      f.fleeing = dj > 9; // if it falls behind, it runs
+    } else {
+    // they flee from you and, above all, from the Erasers: if they run, something is coming
+    let danger: [number, number] | null = null;
+    let dDanger = Infinity;
+    const dPlayer = Math.hypot(f.x - player.x, f.z - player.z);
+    // they never flee from you: the game is kind to animals. Only the Erasers scare them.
+    for (const er of erasers) {
+      const d = Math.hypot(f.x - er.x, f.z - er.z);
+      if (d < f.a.fear * 2.2 && d < dDanger) { danger = [er.x, er.z]; dDanger = d; }
+    }
+    if (danger && !calm.value) {
+      const dx = f.x - danger[0], dz = f.z - danger[1], n = Math.hypot(dx, dz) || 1;
+      f.obj = [f.x + (dx / n) * 10, f.z + (dz / n) * 10];
+      f.fleeing = true;
+    } else if (!f.a.flies && dPlayer < 14 && dPlayer > 1.9 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
+      // they smell what you carry and come closer, curious
+      f.obj = [player.x + ((f.x - player.x) / dPlayer) * 1.7, player.z + ((f.z - player.z) / dPlayer) * 1.7];
+      f.fleeing = false;
+    } else if (Math.hypot(f.obj[0] - f.x, f.obj[1] - f.z) < 0.4) {
+      f.fleeing = false;
+      if (Math.random() < dt * 0.4) {
+        const ang = Math.random() * Math.PI * 2, r = Math.random() * f.radius;
+        f.obj = [f.house[0] + Math.cos(ang) * r, f.house[1] + Math.sin(ang) * r];
+      }
+    }
+    }
+    const dx = f.obj[0] - f.x, dz = f.obj[1] - f.z, d = Math.hypot(dx, dz);
+    const moving = d > 0.4;
+    if (moving) {
+      const v = Math.min(d, (f.fleeing ? f.a.fleeSpeed : f.a.speed) * dt);
+      const nx = f.x + (dx / d) * v, nz = f.z + (dz / d) * v;
+      // land animals don't walk into rivers and pools: at most they wade the shallow edge (and one already in walks out)
+      const depth = (x: number, z: number) => { const w = waterSurfaceAt(x, z); return w === null ? 0 : Math.max(0, w - heightAt(x, z)); };
+      const wet = !f.a.aquatic && !f.a.flies && depth(nx, nz) > 0.3 && depth(nx, nz) >= depth(f.x, f.z);
+      if (!wet && heightAt(nx, nz) < 90 && Math.abs(nx) < 440 && Math.abs(nz) < 340) { f.x = nx; f.z = nz; } else f.obj = [f.x, f.z];
+      f.a.group.rotation.y = Math.atan2(dx, dz);
+    }
+    const y = f.a.aquatic ? heightAt(f.x, f.z) + 0.6 : heightAt(f.x, f.z);
+    f.a.group.position.set(f.x, y, f.z);
+    f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
+  }
+}
+
+function spawnErasers() {
+  for (const er of erasers) scene.remove(er.e.group);
+  erasers.length = 0;
+  const n = Math.min(4, 1 + Math.floor(completed.value.size / 10)); // you start with one and more appear little by little
+  for (let i = 0; i < n; i++) {
+    const e = buildEraser(11 + i * 7);
+    let x = 0, z = 0;
+    for (let k = 0; k < 30; k++) {
+      x = (Math.random() - 0.5) * 800; z = (Math.random() - 0.5) * 600;
+      if (Math.hypot(x - player.x, z - player.z) > 140) break;
+    }
+    e.group.position.set(x, heightAt(x, z), z);
+    scene.add(e.group);
+    erasers.push({ e, x, z, obj: [x, z], wait: 0, yawn: 0 });
+  }
+}
+
+// fires the Erasers are afraid of: the torch you carry and the lit fires of campfires, hearths and shelters
+const FEAR_TORCH = 14, FEAR_FIRE = 18;
+let lastFearNotice = -99;
+type FearSource = { x: number; z: number; r: number; torch: boolean };
+function fearSources(): FearSource[] {
+  const out: FearSource[] = [];
+  if (torch && torch.group.visible) out.push({ x: player.x, z: player.z, r: FEAR_TORCH, torch: true });
+  for (const st of sites) if (st.fire && st.fire.group.visible) out.push({ x: st.x, z: st.z, r: FEAR_FIRE, torch: false });
+  return out;
+}
+function fearAt(list: FearSource[], x: number, z: number): (FearSource & { d: number }) | null {
+  let best: (FearSource & { d: number }) | null = null;
+  for (const f of list) {
+    const d = Math.hypot(x - f.x, z - f.z);
+    if (d < f.r && (!best || d - f.r < best.d - best.r)) best = { ...f, d };
+  }
+  return best;
+}
+
+const SAFE_PLACE = 13;
+// the villages (one per knowledge zone): the circle around all its places, with a margin. Erasers never go in
+const VILLAGES = ZONES.map((zn) => {
+  const ps = PLACES.filter((p) => p.zone === zn.slug);
+  const [cx, cz] = zn.centre;
+  const r = Math.max(20, ...ps.map((p) => Math.hypot(p.pos[0] - cx, p.pos[1] - cz))) + 14;
+  return { x: cx, z: cz, r };
+});
+const villageAt = (x: number, z: number) => VILLAGES.find((v) => Math.hypot(x - v.x, z - v.z) < v.r) || null;
+const SAFE_SHELTER = 2.6;
+function safePlace(x: number, z: number): { kind: "destination"; place: Place } | { kind: "shelter" } | null {
+  if (inside.value) return { kind: "destination", place: inside.value };
+  for (const l of PLACES) {
+    const st = placeState.value[l.id];
+    if ((st === "open" || st === "complete") && Math.hypot(x - l.pos[0], z - l.pos[1]) < SAFE_PLACE) return { kind: "destination", place: l };
+  }
+  for (const [rx, rz] of shelterSpots()) if (Math.hypot(x - rx, z - rz) < SAFE_SHELTER) return { kind: "shelter" };
+  if (homeAt(x, z, -0.2)) return { kind: "shelter" };
+  for (const c of caves()) if (Math.hypot(x - c.x - Math.sin(c.dir) * 3, z - c.z - Math.cos(c.dir) * 3) < 3) return { kind: "shelter" }; // at the mouth of a cave you are sheltered
+  return null;
+}
+
+let lastSafe = "";
+function updateSafety() {
+  const s = safePlace(player.x, player.z);
+  const key = s ? (s.kind === "destination" ? s.place.id : "shelter") : "";
+  if (key === lastSafe) return;
+  lastSafe = key;
+  safeOpen.value = false; // each new place starts folded
+  if (!s) { safe.value = null; return; }
+  if (s.kind === "destination") safe.value = { heading: s.place.name, sub: `${catLabel(s.place.zone)}. Aquí els Erasers no hi entren.`, place: s.place };
+  else safe.value = { heading: "Al refugi", sub: "Aquí els Erasers no t'atrapen. Espera que marxin per seguir fins al proper destí.", place: null };
+}
+
+function leave() {
+  if (inside.value) { leaveHouse(); return; }
+  // pushes you a few steps out of the safe place
+  const a = player.dir;
+  player.goal = [player.x + Math.sin(a) * 8, player.z + Math.cos(a) * 8]; goalCheck.best = Infinity; goalCheck.t = time;
+  safe.value = null;
+}
+
+/* ---------- actions ---------- */
+function learn(id: string) {
+  turnOnLight();
+  setCompleted(id, true);
+  erased.value.delete(id);
+  feed(20);
+  say("Has après alguna cosa nova. Energia +20.");
+  void bellSound();
+}
+// Reviewing what you learned is what gives you knowledge back. Reviewing the same thing many times
+// in a row helps little: spaced (once a day) you remember more. That is why each topic gives knowledge
+// once every 20 hours; what you forgot gives more, because you recover it.
+const lastReview = ref<Record<string, number>>({});
+const REVIEW_HOURS = 20;
+function review(id: string) {
+  turnOnLight();
+  const wasForgotten = erased.value.delete(id);
+  erased.value = new Set(erased.value);
+  const fa = (Date.now() - (lastReview.value[id] || 0)) / 3_600_000;
+  if (wasForgotten) { feed(18); say("Ho has recuperat. Coneixement +18."); }
+  else if (fa >= REVIEW_HOURS) { feed(10); say("Repassat. Coneixement +10."); }
+  else { feed(1); say("Ja ho has repassat avui. Torna-hi demà: repassar espaiat fa que ho recordis millor."); }
+  lastReview.value = { ...lastReview.value, [id]: Date.now() };
+  saveGame();
+}
+function cull() {
+  if (!canPick.value) return;
+  const c = nearestPickup;
+  if (!c || c.flies) return;
+  const k = c.kind;
+  if (k === "branch") branches.value++;
+  else if (k === "stone") stones.value++;
+  else if (k === "trunk") logs.value++;
+  else pantry[k]++;
+  c.flies = 0.001; c.y0 = c.m.position.y; // starts the animation: it rises towards you and disappears
+  crouchKey = 0.45;
+  player.dir = Math.atan2(c.x - player.x, c.z - player.z);
+  say(PICKUP_NAME[k]);
+  saveGame();
+}
+function goTo() {
+  const l = placeById[destination.value];
+  if (l) { player.goal = [l.pos[0], l.pos[1]]; goalCheck.best = Infinity; goalCheck.t = time; }
+  destination.value = "";
+}
+
+/* ---------- sound ---------- */
+let soundModule: typeof import("~/lib/game/sound") | null = null;
+async function toggleSound() {
+  sound.value = !sound.value;
+  soundModule ||= await import("~/lib/game/sound");
+  if (sound.value) { await soundModule.startSound(); soundModule.mute(false); soundModule.setLayers(zonePlaying.value); }
+  else soundModule.mute(true);
+}
+async function bellSound() {
+  if (!sound.value || !soundModule) return;
+  await soundModule.bell();
+  soundModule.setLayers(zonePlaying.value);
+}
+
+/* ---------- editor ---------- */
+function openEditor() { editor.value = true; }
+function closeEditor() {
+  saveLook();
+  editor.value = false;
+}
+
+/* ---------- input ---------- */
+let down: { x: number; y: number } | null = null;
+let dragging = false;
+function onPointerDown(e: PointerEvent) {
+  if (e.button === 2) { lightOn = true; return; }
+  down = { x: e.clientX, y: e.clientY }; dragging = false;
+}
+function onPointerMove(e: PointerEvent) {
+  if (document.pointerLockElement === canvasEl.value) {
+    if (focusHeld && locked) return; // focused on an Eraser: the view stays on it
+    azimuth -= e.movementX * 0.0035;
+    tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.0025));
+    locked = null;
+    return;
+  }
+  if (!down || !(e.buttons & 1)) return;
+  const dx = e.clientX - down.x;
+  if (Math.abs(dx) > 4 || Math.abs(e.clientY - down.y) > 4) dragging = true;
+  if (dragging) {
+    azimuth -= e.movementX * 0.006;
+    tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.004));
+  }
+}
+const ray = new THREE.Raycaster();
+function onPointerUp(e: PointerEvent) {
+  if (e.button === 2) { lightOn = false; return; }
+  const click = down && !dragging;
+  down = null;
+  if (!click || !renderer || editor.value) return;
+  // like third-person games: click to control the camera with the mouse, Esc to release it
+  if (document.pointerLockElement !== canvasEl.value) canvasEl.value!.requestPointerLock?.();
+}
+function onWheel(e: WheelEvent) {
+  e.preventDefault();
+  if (placing.value) { placeTurnGoal += Math.sign(e.deltaY) * (Math.PI / 12); return; } // turns what you are placing
+  camDistance = Math.min(60, Math.max(2.5, camDistance - e.deltaY * 0.02)); // up zooms in, down zooms out
+}
+// focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead (or the nearest Eraser), so
+// back steps backwards and left/right side-step, instead of turning round
+let focusHeld = false, focusFace = 0, focusSwing = 0;
+let rollHinted = false;
+function focusOn(on: boolean) {
+  if (on === focusHeld) return;
+  focusHeld = on;
+  if (on) {
+    let bestOne: (typeof erasers)[number] | null = null, dMin = 30;
+    for (const er of erasers) { const d = Math.hypot(er.x - player.x, er.z - player.z); if (d < dMin) { dMin = d; bestOne = er; } }
+    locked = bestOne;
+    focusFace = player.dir;
+    focusSwing = 0.35; // the camera swings round behind you
+  } else locked = null;
+}
+const focusing = () => focusHeld && !surf && !roll && !mount && !inside.value;
+function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fishHold = false; lightOn = false; chopping.value = false; working.value = false; }
+function onKey(e: KeyboardEvent) {
+  const tag = (e.target as HTMLElement)?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  const k = e.key.toLowerCase();
+  if (e.type === "keydown") {
+    if (player.goal && k !== "shift") player.goal = null; // any key stops walking on your own
+    if (e.metaKey && k !== "meta") return; // with Cmd held, macOS never sends the key's release
+    if (k === "meta") keys.clear();
+    // C while moving: curl into a ball (C again to get up); C standing still: crouch while you hold it
+    if (k === "c" && !e.repeat) {
+      if (roll) stopRoll();
+      else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].some((m) => keys.has(m))) startRoll();
+    }
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
+    if (k === " ") { if (!e.repeat) jumpRequested = true; // holding space must not keep bouncing
+      e.preventDefault(); }
+    if (k === "g") lightOn = true;
+    if (k === "t" && !e.repeat) throwStone();
+    if (k === "x" && !e.repeat) lightTorch();
+    if (k === "p" && !e.repeat) fishKey(true);
+    if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
+    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (nearestPickup) cull(); else if (canFeed.value) feedAnimal(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
+    if (k === "q" && !e.repeat) focusOn(true);
+    if (k === "r" && !e.repeat) mountOrDismount();
+    if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
+    if (k === "i" && !e.repeat) toggleBackpack();
+    if (k === "b" && !e.repeat) { if (placing.value) cancelPlace(); else buildOpen.value = !buildOpen.value; }
+    if (k === "m" && !e.repeat) mapOpen.value = !mapOpen.value;
+    if (k === "h" && !e.repeat) helpOpen.value = !helpOpen.value;
+    if (k === "o" && !e.repeat && safe.value) safeOpen.value = !safeOpen.value;
+
+    if (k === "f" && !e.repeat) eat();
+    if (k === "escape") { if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
+  } else {
+    keys.delete(k);
+    if (k === "g") lightOn = false;
+    if (k === "p") fishKey(false);
+    if (k === "e") { chopping.value = false; working.value = false; }
+    if (k === "q") focusOn(false);
+  }
+}
+
+/* ---------- loop ---------- */
+let nearestKey: string | null = null;
+let lastRefill = 0;
+let camDist = 13;
+// entering houses
+let house: ReturnType<typeof buildInterior> | null = null;
+let hearth: Fire | null = null;
+const shelterFires: Fire[] = [];
+const inside = shallowRef<Place | null>(null);
+const canEnter = shallowRef<Place | null>(null);
+const doorOf = (l: Place): [number, number] => [l.pos[0], l.pos[1] + (l.zone === "fonaments" ? 2.8 * PLACE_SCALE + 1.3 : 3.5)];
+let lastHouse: Place | null = null;
+
+/* ---------- train stations between the zones (a joke) ----------
+   A train almost never comes. At Riells, one a day, and the time is a surprise. */
+// the zone where the surprise train runs (on the real map, the studio's village)
+const SURPRISE_TRAIN_ZONE = "gravacio";
+type Station = { name: string; zone: string; x: number; z: number; dir: number; g: THREE.Group };
+const stations: Station[] = [];
+const canStation = shallowRef<Station | null>(null);
+const waitingForTrain = ref(false);
+const trainStopped = ref(false); // the train is at the platform and you can board it
+let train: { g: THREE.Group; e: Station; t: number; arrive: number; boarded: boolean } | null = null;
+let waitUntil = 0;
+function sign(text: string) {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 96;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#f3f1ea"; x.fillRect(0, 0, 512, 96);
+  x.fillStyle = "#1d2a3a"; x.fillRect(0, 0, 512, 8); x.fillRect(0, 88, 512, 8);
+  x.fillStyle = "#1d2a3a"; x.font = "600 40px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+  let size = 40;
+  while (x.measureText(text).width > 480 && size > 20) { size -= 2; x.font = `600 ${size}px system-ui, sans-serif`; }
+  x.fillText(text, 256, 50);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function buildStations() {
+  // one station right next to each zone
+  const used: [number, number][] = [];
+  const stone = new THREE.MeshStandardMaterial({ color: "#a59c8f", roughness: 0.9 });
+  const iron = new THREE.MeshStandardMaterial({ color: "#5b5550", roughness: 0.5, metalness: 0.6 });
+  const wood = new THREE.MeshStandardMaterial({ color: "#6a4a32", roughness: 0.85 });
+  const roof = new THREE.MeshStandardMaterial({ color: "#8a3f2c", roughness: 0.7 });
+  for (const zone of ZONES) {
+    // looks for a flat, dry spot away from the path, about 50 m from the centre
+    let x = zone.centre[0], z = zone.centre[1], bestOne = Infinity;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2, cx = zone.centre[0] + Math.cos(a) * 52, cz = zone.centre[1] + Math.sin(a) * 52;
+      if (Math.abs(cx) > 430 || Math.abs(cz) > 330) continue;
+      const slope = Math.abs(heightAt(cx + 6, cz) - heightAt(cx - 6, cz)) + Math.abs(heightAt(cx, cz + 6) - heightAt(cx, cz - 6));
+      const cost = slope + (riverDistance(cx, cz) < 12 ? 50 : 0) + (pathDistance(cx, cz) < 8 ? 20 : 0) + (PLACES.some((l) => Math.hypot(l.pos[0] - cx, l.pos[1] - cz) < 22) ? 40 : 0);
+      if (cost < bestOne) { bestOne = cost; x = cx; z = cz; }
+    }
+    const dir = Math.atan2(x - zone.centre[0], z - zone.centre[1]) + Math.PI / 2;
+    used.push([x, z]);
+    const g = new THREE.Group();
+    const y = heightAt(x, z);
+    g.position.set(x, y, z);
+    g.rotation.y = dir;
+    // platform, canopy, bench and sign
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(3, 0.5, 16), stone);
+    platform.position.set(-2.2, 0.25, 0); platform.receiveShadow = platform.castShadow = true;
+    g.add(platform);
+    for (const pz of [-3, 3]) for (const px of [-3.2, -1.2]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 8), iron);
+      pole.position.set(px, 1.8, pz); g.add(pole);
+    }
+    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 7.6), roof);
+    ceiling.position.set(-2.2, 3.15, 0); ceiling.rotation.z = 0.08; ceiling.castShadow = true; g.add(ceiling);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 2.2), wood);
+    bench.position.set(-3, 0.95, 0); g.add(bench);
+    const name = catLabel(zone.slug);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.6), new THREE.MeshBasicMaterial({ map: sign(name), side: THREE.DoubleSide }));
+    plate.position.set(-2.2, 2.7, 0); plate.rotation.y = Math.PI / 2; g.add(plate);
+    // track: two rails and sleepers, 80 m
+    for (const rx of [-0.7, 0.7]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 80), iron);
+      rail.position.set(rx + 0.6, 0.2, 0); g.add(rail);
+    }
+    const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.1, 0.25), wood, 100);
+    const m4 = new THREE.Matrix4();
+    for (let k = 0; k < 100; k++) sleeper.setMatrixAt(k, m4.makeTranslation(0.6, 0.1, -40 + k * 0.8));
+    g.add(sleeper);
+    scene.add(g);
+    stations.push({ name, zone: zone.slug, x, z, dir, g });
+  }
+}
+function buildTrain(): THREE.Group {
+  const g = new THREE.Group();
+  const body_ = new THREE.MeshStandardMaterial({ color: "#e9e6df", roughness: 0.4, metalness: 0.2 });
+  const band = new THREE.MeshStandardMaterial({ color: "#2f5d8a", roughness: 0.5 });
+  const glass = new THREE.MeshStandardMaterial({ color: "#1c2730", roughness: 0.1, metalness: 0.5 });
+  const wheel = new THREE.MeshStandardMaterial({ color: "#2b2b2b", roughness: 0.6, metalness: 0.5 });
+  for (let v = 0; v < 3; v++) {
+    const c = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2.9, 3, 13), body_);
+    box.position.y = 2.2; box.castShadow = true; c.add(box);
+    const f = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.35, 13.02), band);
+    f.position.y = 1.25; c.add(f);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.9, 11.5), glass);
+    fin.position.y = 2.6; c.add(fin);
+    for (const rz of [-4.8, -3.6, 3.6, 4.8]) for (const rx of [-1.1, 1.1]) {
+      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.2, 14).rotateZ(Math.PI / 2), wheel);
+      r.position.set(rx, 0.6, rz); c.add(r);
+    }
+    if (v === 0) {
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.2, 1.2), glass);
+      snout.position.set(0, 2.5, 6.9); c.add(snout);
+    }
+    c.position.z = -v * 13.4;
+    g.add(c);
+  }
+  return g;
+}
+const NO_TRAIN_MESSAGES = [
+  "Avui no passa cap tren.",
+  "El tren no passarà. Com gairebé sempre.",
+  "Tren suprimit. Potser demà.",
+  "Hi ha un retard indeterminat. Molt indeterminat.",
+];
+function waitForTrain() {
+  const e = canStation.value;
+  if (!e) return;
+  if (train && !train.boarded && train.e === e && train.t > train.arrive) { boardTrain(); return; }
+  if (e.zone === SURPRISE_TRAIN_ZONE) {
+    say("Passa un tren al dia i l'hora és una sorpresa. Si t'agraden les aventures, espera't.");
+    waitingForTrain.value = true;
+    waitUntil = time + 25 + Math.random() * 70; // the surprise
+    return;
+  }
+  if (Math.random() < 0.12) {
+    say("Sembla que s'acosta alguna cosa…");
+    waitingForTrain.value = true;
+    waitUntil = time + 8 + Math.random() * 12;
+  } else say(NO_TRAIN_MESSAGES[Math.floor(Math.random() * NO_TRAIN_MESSAGES.length)]!);
+}
+function trainArrives(e: Station) {
+  const g = buildTrain();
+  scene.add(g);
+  train = { g, e, t: 0, arrive: 7, boarded: false };
+  say("Arriba el tren! Puja-hi (E).");
+}
+function boardTrain() {
+  if (!train) return;
+  train.boarded = true;
+  waitingForTrain.value = false;
+  const destination = stations.filter((x) => x !== train!.e)[Math.floor(Math.random() * (stations.length - 1))]!;
+  white.value = 0.01;
+  const ori = train.e;
+  let k = 0;
+  const step = () => {
+    k += 1;
+    white.value = Math.min(1, k / 20);
+    if (k < 24) return requestAnimationFrame(step);
+    // you get off at the other station
+    const sx = Math.cos(destination.dir), sz = -Math.sin(destination.dir);
+    player.x = destination.x - sx * 2.2; player.z = destination.z - sz * 2.2; player.y = heightAt(player.x, player.z);
+    player.goal = null;
+    if (mount) { mount.x = player.x; mount.z = player.z; }
+    for (const m of pets.value) { m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
+    if (train) { scene.remove(train.g); train = null; }
+    let f = 0;
+    const back = () => { f += 1; white.value = Math.max(0, 1 - f / 30); if (f < 30) requestAnimationFrame(back); };
+    back();
+    say(`Has baixat a l'estació: ${destination.name}. ${ori.zone === SURPRISE_TRAIN_ZONE ? "Quina aventura." : ""}`.trim());
+    saveGame();
+  };
+  step();
+}
+function updateTrain(dt: number) {
+  if (waitingForTrain.value && !train) {
+    const e = stations.find((x) => Math.hypot(x.x - player.x, x.z - player.z) < 14);
+    if (!e) { waitingForTrain.value = false; say("Te n'has anat de l'estació. El tren, si passa, passarà sense tu."); }
+    else if (time > waitUntil) trainArrives(e);
+  }
+  const stopped = !!train && !train.boarded && train.t > train.arrive && train.t < train.arrive + 20;
+  if (trainStopped.value !== stopped) trainStopped.value = stopped;
+  if (!train || train.boarded) return;
+  train.t += dt;
+  const e = train.e;
+  // it arrives braking, waits 20 s and leaves
+  let z: number;
+  if (train.t < train.arrive) { const k = train.t / train.arrive; z = -90 * (1 - k) * (1 - k); }
+  else if (train.t < train.arrive + 20) z = 0;
+  else { const k = train.t - train.arrive - 20; z = 0.9 * k * k; }
+  const sx = Math.sin(e.dir), sz = Math.cos(e.dir), px = Math.cos(e.dir), pz = -Math.sin(e.dir);
+  train.g.position.set(e.x + px * 0.6 + sx * (z + 13), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + 13));
+  train.g.rotation.y = e.dir;
+  if (train.t > train.arrive + 20 && train.t < train.arrive + 20.1) { say("El tren ha marxat sense tu."); waitingForTrain.value = false; }
+  if (train.t > train.arrive + 34) { scene.remove(train.g); train = null; }
+}
+let rtDoor: THREE.WebGLRenderTarget | null = null;
+const doorCam = new THREE.PerspectiveCamera(55, 1.2 / 2.1, 0.3, 1600);
+// picture of what you see from the door, looking out; the room's door shows it
+function photoOfOutside(l: Place) {
+  if (!renderer || !house) return;
+  rtDoor ||= new THREE.WebGLRenderTarget(384, 672, { samples: 4 });
+  const [px, pz] = doorOf(l);
+  const y = heightAt(px, pz) + 1.6;
+  doorCam.position.set(px, y, pz - 0.6);
+  doorCam.lookAt(px, y - 0.15, pz + 10);
+  const pj = character?.group.visible;
+  if (character) character.group.visible = false;
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(rtDoor);
+  renderer.render(scene, doorCam);
+  renderer.setRenderTarget(previous);
+  if (character) character.group.visible = !!pj;
+  const door = house.group.userData.door as THREE.Mesh;
+  const m = door.material as THREE.MeshBasicMaterial;
+  m.map = rtDoor.texture;
+  m.color.set("#ffffff");
+  m.needsUpdate = true;
+}
+function enter(l: Place) {
+  photoOfOutside(l);
+  inside.value = l;
+  lastHouse = l;
+  player.x = INTERIOR.x; player.z = INTERIOR.z + INTERIOR.backdrop / 2 - 2.6; player.y = INTERIOR.y;
+  player.dir = Math.PI; azimuth = 0; player.goal = null;
+  camera.position.set(player.x, player.y + 2.4, player.z + 2.5);
+  say("Ets a dins. Aquí pots aprendre i repassar tranquil·lament.");
+  lastSafe = "";
+}
+const canSleep = shallowRef(false);
+// what each animal likes to eat
+const LIKES: Partial<Record<Species, Food[]>> = {
+  boar: ["chestnut", "hazelnut", "mushroom", "strawberryTree"],
+  roeDeer: ["blackberry", "strawberry", "strawberryTree"],
+  fox: ["blackberry", "strawberryTree", "strawberry"],
+  squirrel: ["hazelnut", "chestnut"],
+  badger: ["mushroom", "blackberry", "strawberry"],
+  genet: ["strawberryTree", "blackberry"],
+};
+const ANIMAL_NAME: Partial<Record<Species, string>> = { boar: "boar", roeDeer: "roeDeer", fox: "fox", squirrel: "squirrel", badger: "teixó", genet: "genet" };
+const ARTICLE: Partial<Record<Species, string>> = { boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
+const FEEDS_FOR_PET = 3;
+const RIDEABLE: Species[] = ["boar", "roeDeer"];
+const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
+const canMount = shallowRef<Beast | null>(null);
+const pets = shallowRef<Beast[]>([]);
+let mount: Beast | null = null;
+const mounted = ref(false);
+const petsText = computed(() => pets.value.map((m) => `${(ARTICLE[m.a.species] || "")}${ARTICLE[m.a.species] === "l'" ? "" : " "}${ANIMAL_NAME[m.a.species]}`).join(", ").replace(/^./, (c) => c.toUpperCase()) + (pets.value.length === 1 ? " et segueix." : " et segueixen."));
+const materials = computed(() => [
+  { k: "branch" as const, name: "Branques", n: branches.value },
+  { k: "stone" as const, name: "Pedres", n: stones.value },
+  { k: "trunk" as const, name: "Troncs", n: logs.value },
+]);
+const detail = computed(() => {
+  const k = selected.value;
+  if (!k) return null;
+  if (k === "branch") return { k, name: "Branques", n: branches.value, lines: ["Un refugi costa 6 branques i 3 pedres."], edible: false, giveable: false };
+  if (k === "stone") return { k, name: "Pedres", n: stones.value, lines: ["Un refugi costa 6 branques i 3 pedres.", "Amb la T en llences una."], edible: false, giveable: false };
+  if (k === "trunk") return { k, name: "Troncs", n: logs.value, lines: ["Els aconsegueixes talant arbres (mantén la E)."], edible: false, giveable: false };
+  const animals = (Object.keys(LIKES) as Species[]).filter((e) => (LIKES[e] as Dish[]).includes(k)).map((e) => ANIMAL_NAME[e]);
+  const lines = [`Dona +${FOOD_ENERGY[k]} d'energia.`, SEASON_NOTE[k]];
+  if (animals.length) lines.push(`Els agrada a: ${animals.join(", ")}.`);
+  const giveable = !!canFeed.value && ((LIKES[canFeed.value.f.a.species] || []) as Dish[]).includes(k) && pantry[k] > 0;
+  return { k, name: FOOD_NAME[k][1], n: pantry[k], lines, edible: true, giveable };
+});
+function nameWithArticle(f: Beast) {
+  const a = ARTICLE[f.a.species] || "";
+  return `${a}${a === "l'" ? "" : " "}${ANIMAL_NAME[f.a.species]}`;
+}
+function feedAnimal(which?: Food) {
+  const p0 = canFeed.value;
+  if (!p0) return;
+  const p = { f: p0.f, pantry: which || p0.pantry };
+  if (pantry[p.pantry] <= 0) return;
+  pantry[p.pantry]--;
+  const f = p.f;
+  f.trust = (f.trust || 0) + 1;
+  f.fleeing = false;
+  f.obj = [f.x, f.z];
+  f.a.group.rotation.y = Math.atan2(player.x - f.x, player.z - f.z);
+  crouchKey = 0.45;
+  player.dir = Math.atan2(f.x - player.x, f.z - player.z);
+  if (f.trust >= FEEDS_FOR_PET && !f.pet) {
+    f.pet = true;
+    pets.value = [...pets.value, f];
+    say(`Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? " Prem R al seu costat per muntar-hi." : ""}`);
+  } else if (!f.pet) say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()}. Et mira amb curiositat (${f.trust} de ${FEEDS_FOR_PET}).`);
+  else say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()} tot content.`);
+  saveGame();
+}
+function mountOrDismount() {
+  if (mount) {
+    // you get off next to it
+    player.x = mount.x + Math.cos(player.dir) * 1.2; player.z = mount.z - Math.sin(player.dir) * 1.2;
+    mount.obj = [mount.x, mount.z];
+    mount = null;
+    mounted.value = false;
+    say("Has baixat.");
+    return;
+  }
+  const f = canMount.value;
+  if (!f) return;
+  mount = f;
+  mounted.value = true;
+  say(`Muntes ${nameWithArticle(f)}. Prem R per baixar.`);
+}
+
+const canExit = shallowRef(false);
+const canCook = shallowRef(false);
+// torch: a branch lit at any fire, carried beside you; it lights the night for a few minutes
+const TORCH_TIME = 300;
+const canTorch = shallowRef(false);
+let torch: { group: THREE.Group; fire: Fire; glow: THREE.PointLight; left: number } | null = null;
+function lightTorch(anywhere = false) { // anywhere: only for tests in development
+  if (torch || fishing || inside.value || (!anywhere && !fireNearby())) return;
+  if (branches.value < 1) { say("Per fer una torxa et cal una branca."); return; }
+  branches.value--;
+  const group = new THREE.Group();
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 8), buildMaterials().wood);
+  stick.position.y = 0.47;
+  stick.castShadow = true;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.16, 8), new THREE.MeshStandardMaterial({ color: "#2a1d14", roughness: 1 }));
+  head.position.y = 0.95;
+  // the flame is not inside the leaning stick: it always rises straight up from the tip
+  const fire = createFire(0.68);
+  fire.light.intensity = 0;
+  const glow = new THREE.PointLight("#ffa04a", 14, 18, 1.6);
+  glow.position.y = 0.3;
+  fire.group.add(glow);
+  group.add(stick, head);
+  scene.add(group, fire.group);
+  torch = { group, fire, glow, left: TORCH_TIME };
+  canTorch.value = false;
+  say("Torxa encesa. Crema uns cinc minuts.");
+}
+/* ---------- fishing ---------- */
+const hasRod = ref(false);
+const canFish = ref(false);
+let fishing: (FishingState & { landedFor?: number }) | null = null;
+let fishHold = false;
+let rod: ReturnType<typeof buildRod> | null = null;
+let hooked: THREE.Group | null = null; // the trout hanging from the line once you land it
+const fishView = ref<null | { phase: Phase; tension: number; distance: number }>(null);
+function fishingSpot() {
+  // the river in front of you: the float lands a couple of metres into the water
+  const s = nearestRiver(player.x, player.z, 9);
+  if (!s) return null;
+  const cx = s.x + s.fz * s.u, cz = s.z - s.fx * s.u; // centre of the river beside you
+  const side = s.u >= 0 ? 1 : -1;
+  const u2 = side * Math.max(0, Math.abs(s.u) - Math.min(2.5, s.halfW * 0.6));
+  return { float: new THREE.Vector3(cx - s.fz * u2, s.y, cz + s.fx * u2), bank: new THREE.Vector3(s.x, s.y, s.z) };
+}
+function castLine() {
+  if (fishing || torch || surf || roll || mount || inside.value) return;
+  const spot = fishingSpot();
+  if (!spot) { say("Per pescar, posa't a la vora d'un riu."); return; }
+  if (!hasRod.value) {
+    if (branches.value < 1) { say("Per fer-te una canya et cal una branca."); return; }
+    branches.value--; hasRod.value = true;
+    say("T'has fet una canya amb una branca llarga i un fil.");
+    saveGame();
+  }
+  if (!rod) { rod = buildRod(buildMaterials().wood); scene.add(rod.group, rod.line, rod.float, rod.ring); }
+  rod.group.visible = rod.line.visible = rod.float.visible = true;
+  rod.ring.visible = false;
+  fishing = startFishing(spot.float, spot.bank);
+  fishHold = false;
+  player.dir = Math.atan2(spot.float.x - player.x, spot.float.z - player.z);
+  player.goal = null;
+}
+function stopFishing(message = "") {
+  fishing = null; fishHold = false; fishView.value = null;
+  if (rod) rod.group.visible = rod.line.visible = rod.float.visible = rod.ring.visible = false;
+  if (hooked) { scene.remove(hooked); hooked = null; }
+  if (character && !torch) character.holding.on = false;
+  if (message) say(message);
+}
+// P (or LB): cast; while waiting, reel in; when it bites, strike; while fighting, hold to reel
+function fishKey(down: boolean) {
+  if (!down) { fishHold = false; return; }
+  if (!fishing) { castLine(); return; }
+  if (fishing.phase === "wait") { stopFishing("Recull la canya."); return; }
+  if (fishing.phase === "bite") { strike(fishing); say("L'has enganxada! Mantén P per recollir, però deixa anar quan estiri fort."); return; }
+  if (fishing.phase === "fight") fishHold = true;
+}
+const floatAt = new THREE.Vector3();
+function updateFishing(dt: number) {
+  if (!fishing || !rod || !character) return;
+  const before = fishing.phase;
+  const result = fishing.phase === "landed" ? null : stepFishing(fishing, dt, fishHold);
+  if (before === "wait" && fishing.phase === "bite") { rod.ring.visible = true; rod.ring.userData.t = 0; }
+  if (result === "missed") { stopFishing("Ha picat, però has estirat tard. Torna a llançar (P)."); return; }
+  if (result === "escaped") { stopFishing("La truita s'ha escapat."); return; }
+  if (result === "snapped") { stopFishing("El fil s'ha trencat: has estirat massa fort. Torna a llançar (P)."); return; }
+  if (result === "caught") {
+    pantry.trout++;
+    say(`Una truita! En portes ${pantry.trout}. Fes-la a la brasa al foc i t'alimentarà molt més.`);
+    saveGame();
+    hooked = buildTrout(); scene.add(hooked);
+    fishing.landedFor = 1.6;
+  }
+  // the rod in your right hand, raised over the water
+  character.holding.on = true;
+  character.group.updateMatrixWorld(true);
+  const hand = character.grip.getWorldPosition(new THREE.Vector3());
+  const lift = fishing.phase === "fight" ? 0.55 + fishing.pull * 0.2 : fishing.phase === "landed" ? 0.35 : 0.85;
+  rod.group.rotation.set(0, character.group.rotation.y, 0);
+  rod.group.rotateX(lift);
+  rod.group.position.copy(hand).sub(new THREE.Vector3(0, 0.25, 0).applyEuler(rod.group.rotation));
+  rod.group.updateMatrixWorld(true);
+  const tip = rod.tip.getWorldPosition(new THREE.Vector3());
+  if (fishing.phase === "landed") {
+    // the trout wriggles at the end of the line, then goes into the backpack
+    fishing.landedFor! -= dt;
+    rod.float.visible = false;
+    hooked!.position.set(tip.x, tip.y - 0.55, tip.z);
+    hooked!.rotation.set(Math.PI / 2, 0, Math.sin(time * 18) * 0.5);
+    rod.setLine(tip, hooked!.position.clone().add(new THREE.Vector3(0, 0.18, 0)), 1);
+    fishView.value = { phase: "landed", tension: 0, distance: 0 };
+    if (fishing.landedFor! <= 0) stopFishing();
+    return;
+  }
+  floatPosition(fishing, floatAt);
+  rod.float.position.copy(floatAt);
+  rod.setLine(tip, floatAt, fishing.phase === "fight" ? 0.6 + fishing.tension * 0.4 : 0.1);
+  // rings on the water where it bites
+  if (rod.ring.visible) {
+    rod.ring.userData.t += dt;
+    const k = rod.ring.userData.t / 0.9;
+    rod.ring.position.set(fishing.float.x, fishing.float.y + 0.01, fishing.float.z);
+    rod.ring.scale.setScalar(0.1 + k * 0.6);
+    (rod.ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.6 * (1 - k));
+    if (k >= 1) rod.ring.visible = false;
+  }
+  const v = { phase: fishing.phase, tension: Math.round(fishing.tension * 100) / 100, distance: Math.round(fishing.distance * 100) / 100 };
+  if (!fishView.value || fishView.value.phase !== v.phase || fishView.value.tension !== v.tension || fishView.value.distance !== v.distance) fishView.value = v;
+}
+function dropTorch(message: string) {
+  if (character && !fishing) character.holding.on = false;
+  if (!torch) return;
+  scene.remove(torch.group, torch.fire.group);
+  torch.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  torch = null;
+  if (message) say(message);
+}
+function updateTorch(dt: number) {
+  if (!torch) return;
+  const pouring = !!weather && (weather.rain > 0.5 || weather.storm);
+  if (pouring && !inside.value) { dropTorch("La pluja t'ha apagat la torxa."); return; }
+  torch.left -= dt;
+  if (torch.left <= 0) { dropTorch("La torxa s'ha consumit."); return; }
+  // held in your right hand, raised in front, leaning a little forward and out; hidden indoors and while you roll
+  torch.group.visible = torch.fire.group.visible = !inside.value && !roll && !(airJump.spin > 0) && !cookAnim;
+  if (character) {
+    character.holding.on = true;
+    character.group.updateMatrixWorld(true);
+    const hand = character.grip.getWorldPosition(new THREE.Vector3());
+    torch.group.rotation.set(0, character.group.rotation.y, 0);
+    torch.group.rotateX(0.45);
+    torch.group.rotateZ(-0.15);
+    // held near the bottom of the stick, so the flame rises above your head
+    torch.group.position.copy(hand).sub(new THREE.Vector3(0, 0.12, 0).applyEuler(torch.group.rotation));
+  }
+  torch.group.updateMatrixWorld();
+  torch.fire.group.position.copy(torch.group.localToWorld(new THREE.Vector3(0, 0.99, 0)));
+  const fade = Math.min(1, torch.left / 30); // the last half minute it dies down
+  torch.fire.group.scale.setScalar(0.5 + 0.5 * fade);
+  torch.fire.update(dt, time);
+  torch.fire.light.intensity = 0;
+  torch.glow.intensity = (11 + Math.sin(time * 9) * 1.6 + Math.sin(time * 23) * 0.9) * (0.35 + 0.65 * fade);
+}
+const cooking = ref(false);
+// cooking: the character holds a long green stick over the flames, the food turns slowly and browns,
+// and when it is done it flies into the backpack
+type CookMat = { m: THREE.MeshStandardMaterial; from: THREE.Color; to: THREE.Color };
+let cookAnim: { stick: THREE.Group; food: THREE.Object3D; mats: CookMat[]; t: number; fx: number; fz: number } | null = null;
+function fireSpot(): [number, number] {
+  if (inside.value) return [INTERIOR.x + 2.2, INTERIOR.z - INTERIOR.backdrop / 2 + 0.5];
+  let best: [number, number] = [player.x + Math.sin(player.dir) * 2, player.z + Math.cos(player.dir) * 2], bd = 1e9;
+  const v = new THREE.Vector3();
+  for (const st of sites) {
+    if (!st.fire) continue;
+    st.fire.group.getWorldPosition(v);
+    const d = Math.hypot(v.x - player.x, v.z - player.z);
+    if (d < bd) { bd = d; best = [v.x, v.z]; }
+  }
+  if (bd > 4) for (const [rx, rz] of shelterSpots()) { const d = Math.hypot(rx - player.x, rz - player.z); if (d < bd) { bd = d; best = [rx, rz]; } }
+  return best;
+}
+function startCookAnim(kind: "trout" | "chestnut") {
+  if (!character || cookAnim) return;
+  const stick = new THREE.Group();
+  const wood = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 1.7, 6).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: "#7d6a45", roughness: 0.9 }));
+  wood.castShadow = true;
+  stick.add(wood);
+  const food = new THREE.Group();
+  if (kind === "trout") {
+    const t = pickupMesh("trout");
+    t.rotation.set(0, 0, Math.PI / 2); // skewered along its length
+    t.scale.setScalar(0.8);
+    food.add(t);
+  } else {
+    // three chestnuts threaded on the stick
+    for (let k = 0; k < 3; k++) {
+      const c = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 9).scale(1, 0.85, 1.1), new THREE.MeshStandardMaterial({ color: "#7a4424", roughness: 0.45 }));
+      c.position.y = k * 0.08;
+      food.add(c);
+    }
+  }
+  food.position.y = 1.45;
+  stick.add(food);
+  const mats: CookMat[] = [];
+  food.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+    mesh.material = m;
+    if (m.color) mats.push({ m, from: m.color.clone(), to: m.color.clone().multiplyScalar(0.42).lerp(new THREE.Color("#3a2414"), 0.35) });
+  });
+  scene.add(stick);
+  const [fx, fz] = fireSpot();
+  cookAnim = { stick, food, mats, t: 0, fx, fz };
+}
+function endCookAnim(cooked: "grilledTrout" | "roastedChestnuts") {
+  if (!cookAnim) return;
+  // the cooked food flies off the stick into the backpack, like anything you pick up
+  const p = cookAnim.food.getWorldPosition(new THREE.Vector3());
+  const m = pickupMesh(cooked);
+  m.position.copy(p);
+  scene.add(m);
+  pickups.push({ m, kind: "chestnut", x: p.x, z: p.z, flies: 0.001, y0: p.y });
+  scene.remove(cookAnim.stick);
+  cookAnim.stick.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  cookAnim = null;
+  if (character && !fishing && !torch) character.holding.on = false;
+}
+function updateCooking(dt: number) {
+  if (!cookAnim || !character) return;
+  const a = cookAnim;
+  a.t += dt;
+  // face the fire and hold the stick out over it
+  const want = Math.atan2(a.fx - player.x, a.fz - player.z);
+  if (!player.goal && Math.hypot(a.fx - player.x, a.fz - player.z) > 0.5) player.dir += Math.atan2(Math.sin(want - player.dir), Math.cos(want - player.dir)) * Math.min(1, dt * 6);
+  character.holding.on = true;
+  character.group.updateMatrixWorld(true);
+  const hand = character.grip.getWorldPosition(new THREE.Vector3());
+  const reach = Math.hypot(a.fx - hand.x, a.fz - hand.z);
+  // tilt so that the tip comes down over the flames (about 40 cm above the ground there)
+  const drop = hand.y - (heightAt(a.fx, a.fz) + 0.45);
+  const tilt = Math.atan2(Math.min(reach, 1.55), drop); // from vertical
+  a.stick.rotation.set(0, character.group.rotation.y, 0);
+  a.stick.rotateX(Math.min(1.45, Math.max(0.7, tilt)) + Math.sin(a.t * 2.1) * 0.03);
+  a.stick.position.copy(hand).sub(new THREE.Vector3(0, 0.2, 0).applyEuler(a.stick.rotation));
+  // the food turns on the stick and browns over the three seconds
+  a.food.rotation.y += dt * 2.4;
+  const k = Math.min(1, a.t / 3);
+  for (const c of a.mats) c.m.color.copy(c.from).lerp(c.to, k);
+}
+function fireNearby(): boolean {
+  if (inside.value) return Math.hypot(player.x - (INTERIOR.x + 2.2), player.z - (INTERIOR.z - INTERIOR.backdrop / 2 + 0.5)) < 2.6;
+  return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 3)
+    || sites.some((st) => st.bp === "hearth" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.2)
+    || sites.some((st) => st.bp === "campfire" && st.fire?.group.visible && Math.hypot(player.x - st.x, player.z - st.z) < 2.6);
+}
+function cook() {
+  if (cooking.value || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
+  cooking.value = true;
+  startCookAnim(pantry.trout > 0 ? "trout" : "chestnut");
+  const both = pantry.chestnut > 0 && pantry.trout > 0;
+  say(both ? "Les castanyes es torren i les truites es fan a la brasa…" : pantry.trout > 0 ? "Les truites es fan a la brasa…" : "Les castanyes es torren al foc…");
+  setTimeout(() => {
+    const n = pantry.chestnut, t = pantry.trout;
+    pantry.roastedChestnuts += n; pantry.chestnut = 0;
+    pantry.grilledTrout += t; pantry.trout = 0;
+    cooking.value = false;
+    endCookAnim(t > 0 ? "grilledTrout" : "roastedChestnuts");
+    const parts = [n ? (n === 1 ? "una castanya torrada" : `${n} castanyes torrades`) : "", t ? (t === 1 ? "una truita a la brasa" : `${t} truites a la brasa`) : ""].filter(Boolean);
+    const txt = parts.join(" i ");
+    say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
+    saveGame();
+  }, 3000);
+}
+const cookLabel = computed(() => (cooking.value ? "Cuinant…" : pantry.chestnut > 0 && pantry.trout > 0 ? "Cuina al foc (E)" : pantry.trout > 0 ? "Fes les truites a la brasa (E)" : "Torra les castanyes (E)"));
+const hasFood = computed(() => Object.values(pantry).some((v) => v > 0));
+const foodYouHave = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0));
+function eat() {
+  // F: eats whatever feeds you most
+  const order = (Object.keys(FOOD_ENERGY) as Dish[]).sort((a, b) => FOOD_ENERGY[b] - FOOD_ENERGY[a]);
+  const k = order.find((f) => pantry[f] > 0);
+  if (!k) { say("No tens res per menjar. Busca bolets i fruits del bosc."); return; }
+  eatOne(k);
+}
+function eatOne(k: Dish) {
+  if (sleeping.value || pantry[k] <= 0) return;
+  let gain = 0, txt = "";
+  pantry[k]--;
+  gain = FOOD_ENERGY[k];
+  txt = `${FOOD_NAME[k][0]}. Energia +${gain}.${k === "chestnut" ? " Torrada al foc t'hauria alimentat més." : k === "trout" ? " Feta a la brasa t'hauria alimentat molt més." : ""}`;
+  bodyEnergy.value = Math.min(100, bodyEnergy.value + gain);
+  say(txt);
+  saveGame();
+}
+function bedNearby(): boolean {
+  if (inside.value) return Math.hypot(player.x - (INTERIOR.x + INTERIOR.wide / 2 - 0.7), player.z - (INTERIOR.z + 1.6)) < 2.2;
+  return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
+    || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 1.8);
+}
+// where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
+type BedSpot = { x: number; z: number; y: number; dir: number; hx: number; hz: number };
+let sleepAt: BedSpot | null = null;
+let lieDir: number | null = null;
+function freeLyingDir(): number {
+  for (let k = 0; k < 12; k++) {
+    const d = player.dir + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6);
+    // lying on its side, the head is on the character's left: (-cos d, sin d)
+    const hx = -Math.cos(d), hz = Math.sin(d);
+    const clear = [0.35, 0.75, 1.15].every((t) => {
+      const px = player.x + hx * t, pz = player.z + hz * t;
+      const [rx, rz] = resolveCollision(px, pz);
+      const inRoom = !inside.value || (Math.abs(px - INTERIOR.x) < INTERIOR.wide / 2 - 0.4 && Math.abs(pz - INTERIOR.z) < INTERIOR.backdrop / 2 - 0.4);
+      return inRoom && Math.hypot(rx - px, rz - pz) < 0.05;
+    });
+    if (clear) return d;
+  }
+  return player.dir;
+}
+function bedSpot(): BedSpot | null {
+  // centre of the bed, height of the top of the mattress and the direction of the pillow
+  let cx: number, cz: number, y: number, hx: number, hz: number;
+  if (inside.value) {
+    cx = INTERIOR.x + INTERIOR.wide / 2 - 0.7; cz = INTERIOR.z + 1.6; y = INTERIOR.y + 0.62; hx = 0; hz = -1;
+  } else {
+    const st = sites.find((b) => b.bp === "bed" && siteDone(b) && Math.hypot(player.x - b.x, player.z - b.z) < 1.8);
+    if (!st) return null;
+    cx = st.x; cz = st.z; y = (st.s?.group.position.y ?? heightAt(st.x, st.z)) + 0.66;
+    hx = -Math.sin(st.rot); hz = -Math.cos(st.rot);
+  }
+  // lying on its side, the character's head is on its left: turn it so the head points at the pillow,
+  // and place it so its body sits on the middle of the mattress
+  return { x: cx - hx * 0.36, z: cz - hz * 0.36, y, dir: Math.atan2(hz, -hx), hx, hz };
+}
+function sleep() {
+  if (sleeping.value) return;
+  sleeping.value = true;
+  player.goal = null;
+  sleepAt = bedSpot();
+  say("Dorms una estona.");
+  setTimeout(() => {
+    bodyEnergy.value = 100;
+    sleeping.value = false;
+    // you get up beside the bed
+    if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1; player.z = sleepAt.z - sleepAt.hx * 1.1; player.y = sleepAt.y - 0.6; sleepAt = null; }
+    say("T'has despertat amb energia.");
+    saveGame();
+  }, 5000);
+}
+function leaveHouse() {
+  const l = inside.value;
+  if (!l) return;
+  inside.value = null;
+  const [px, pz] = doorOf(l);
+  player.x = px; player.z = pz + 1.2; player.y = heightAt(player.x, player.z); player.dir = 0; azimuth = 0;
+  camera.position.set(player.x, player.y + 4, player.z + 8);
+  lastSafe = "";
+}
+let lastLightNotice = -10;
+let padBefore: boolean[] = [];
+let prev = performance.now();
+let time = 0;
+let reduced = false;
+
+const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
+function loop(now: number, manual = false) {
+  if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
+  // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
+  if (world && house && hearth) {
+    const inn = !!inside.value;
+    if (world.group.visible === inn) world.group.visible = !inn;
+    if (house.group.visible !== inn) house.group.visible = hearth.group.visible = inn;
+    // the near trees, rocks and grass live outside the valley group: hide them too while inside
+    for (const o of [realForest?.group, realRocks?.group, grass?.mesh]) {
+      if (!o) continue;
+      if (inn && o.visible) { o.visible = false; o.userData.hiddenInside = true; }
+      else if (!inn && o.userData.hiddenInside) { o.visible = true; o.userData.hiddenInside = false; }
+    }
+  }
+  const dt = Math.min(0.05, (now - prev) / 1000);
+  prev = now;
+  time += dt;
+  if (Math.floor(time) !== Math.floor(time - dt)) tNow.value = Date.now();
+
+  // gamepad (Gamepad API)
+  let gx = 0, gz = 0;
+  const pad = navigator.getGamepads?.().find((g) => g);
+  if (pad) {
+    const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
+    gx = zone(pad.axes[0] ?? 0); gz = zone(pad.axes[1] ?? 0);
+    azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
+    tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
+    const b = (i: number) => !!pad.buttons[i]?.pressed;
+    if (b(0)) jumpRequested = true; // A: jump
+    player.running = b(1); // B: run
+    if (b(2) && !padBefore[2]) cull(); // X: pick up
+    if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
+    if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
+    lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
+    if (b(3) && !padBefore[3]) throwStone(); // Y: throw a stone
+    // RB: by a fire, light a torch; anywhere else, hold it to roll as a ball
+    if (b(5) && !padBefore[5]) { if (!torch && fireNearby()) lightTorch(); else startRoll(); }
+    if (!b(5) && padBefore[5] && roll) stopRoll();
+    if (b(4) !== !!padBefore[4]) fishKey(b(4)); // LB: fish (press to cast and strike, hold to reel)
+    padBefore = pad.buttons.map((x) => x.pressed);
+  }
+
+  // character movement
+  if (!pad) { player.running = keys.has("shift"); player.crouching = keys.has("c"); }
+  if (bodyEnergy.value < 12) player.running = false; // exhausted: you can't run
+  // in the water on foot: where you can't touch the bottom you swim; at the edge you wade
+  const wSurf = !surf && !roll && !mount && !inside.value ? waterSurfaceAt(player.x, player.z) : null;
+  const wDepth = wSurf === null ? 0 : wSurf - heightAt(player.x, player.z);
+  const swimming = wSurf !== null && wDepth > 0.9 && player.y < wSurf + 0.3;
+  const wading = wSurf !== null && !swimming && wDepth > 0.15 && player.y < wSurf + 0.3;
+  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : forgetting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 12 : bodyEnergy.value < 12 ? 4.2 : 6.5;
+  const vel = base * dt * (placing.value ? 0.55 : 1) * (wading ? 0.55 : 1); // slower while placing, to aim precisely, and in water
+  let mx = 0, mz = 0;
+  if (!editor.value) {
+    const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
+    const s = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
+    if (f || s) {
+      // relative to the camera
+      mx = -Math.sin(azimuth) * f + Math.cos(azimuth) * s;
+      mz = -Math.cos(azimuth) * f - Math.sin(azimuth) * s;
+      player.goal = null;
+    } else if (player.goal) {
+      const dx = player.goal[0] - player.x, dz = player.goal[1] - player.z;
+      const d = Math.hypot(dx, dz);
+      // if something is in the way and you stop getting closer, it gives up instead of walking forever
+      if (d < goalCheck.best - 0.25) { goalCheck.best = d; goalCheck.t = time; }
+      if (d < 0.3 || time - goalCheck.t > 1.2) player.goal = null;
+      else { mx = dx / d; mz = dz / d; }
+    } else goalCheck.best = Infinity;
+  }
+  // no sudden starts, stops or turns: the step eases in and out, and the body turns at a limited speed
+  const ease = reduced ? 1 : Math.min(1, dt * (mx || mz ? 9 : 14));
+  moveX += (mx - moveX) * ease; moveZ += (mz - moveZ) * ease;
+  if (Math.hypot(moveX, moveZ) < 0.03 && !mx && !mz) { moveX = 0; moveZ = 0; }
+  if (focusing()) {
+    // focused: the body keeps facing ahead (or the Eraser) and steps in any direction without turning
+    if (!locked) {
+      if (focusSwing > 0) focusSwing -= dt;
+      else focusFace = azimuth - Math.PI; // then it faces wherever you turn the view
+    }
+    const face = locked ? Math.atan2(locked.x - player.x, locked.z - player.z) : focusFace;
+    let turn = face - player.dir;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    player.dir += reduced ? turn : Math.max(-9 * dt, Math.min(9 * dt, turn));
+  } else if (mx || mz) {
+    // the body turns gently, with a top turning speed; it walks where it faces, so it curves instead of side-stepping
+    let turn = Math.atan2(mx, mz) - player.dir;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const most = (Math.abs(turn) > 2.4 ? 7 : 3.4) * dt; // turning round on the spot is quicker
+    player.dir += reduced ? turn : Math.max(-most, Math.min(most, turn * Math.min(1, dt * 4)));
+    if (!reduced && !player.goal) {
+      const amount = Math.hypot(moveX, moveZ) * Math.max(0, Math.cos(turn) * 0.5 + 0.5);
+      moveX = Math.sin(player.dir) * amount; moveZ = Math.cos(player.dir) * amount;
+    }
+  }
+  mx = moveX; mz = moveZ;
+  // the first time you walk down a steep slope, it tells you how to roll down it as a ball
+  if (!rollHinted && (mx || mz) && player.grounded && !surf && !roll && !mount && !inside.value && !swimming) {
+    const ahead = heightAt(player.x + Math.sin(player.dir) * 3, player.z + Math.cos(player.dir) * 3);
+    if (heightAt(player.x, player.z) - ahead > 1.2) {
+      rollHinted = true;
+      say("Baixada! Prem C mentre camines per fer la bola i lliscar (amb comandament, mantén RB). C un altre cop per aixecar-te.");
+    }
+  }
+  if (focusing() && (mx || mz)) {
+    // stepping back or sideways is slower than walking ahead
+    const ahead = mx * Math.sin(player.dir) + mz * Math.cos(player.dir), m = Math.hypot(mx, mz);
+    if (ahead < m * 0.7) { mx *= 0.62; mz *= 0.62; }
+  }
+  const walking = (mx !== 0 || mz !== 0) && vel > 0;
+  if (walking) {
+    const n = Math.max(1, Math.hypot(mx, mz));
+    if (inside.value) {
+      // inside the house: between the walls; if you go out through the door, you're back outside
+      const vI = Math.min(vel, 4.5 * dt);
+      const nx = Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.45, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.45, player.x + (mx / n) * vI));
+      const nzFree = player.z + (mz / n) * vI;
+      const atDoor = INTERIOR.z + INTERIOR.backdrop / 2 - nzFree;
+      if (atDoor < 0.6 && Math.abs(nx - INTERIOR.x) < 1.1) leaveHouse();
+      else if (atDoor < 2 && mz > 0 && Math.abs(nx - INTERIOR.x) < 2) {
+        // if you head towards the door, it takes you there: no need to aim to the millimetre
+        player.x += (INTERIOR.x - player.x) * Math.min(1, dt * 4);
+        player.z = Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree);
+        if (atDoor < 0.9) leaveHouse();
+      }
+      else [player.x, player.z] = resolveCollision(nx, Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.45, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree)));
+    } else {
+    const nx = Math.max(-445, Math.min(445, player.x + (mx / n) * vel));
+    const nz = Math.max(-345, Math.min(345, player.z + (mz / n) * vel));
+    if (heightAt(nx, nz) - heightAt(player.x, player.z) < vel * 1.6 || heightAt(nx, nz) < 100) {
+      // jumping on a rock, you don't collide
+      [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz) : [nx, nz];
+    }
+    }
+  }
+  // body energy is spent by doing things
+  if (!calm.value && !sleeping.value) {
+    const spent = (walking ? (player.running ? 0.55 : 0.12) : 0.01) + (chopping.value ? 1.2 : 0) + (swimming ? 0.35 : 0);
+    bodyEnergy.value = Math.max(0, bodyEnergy.value - spent * dt);
+  }
+  // jump and gravity
+  if (surf) {
+    const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
+    const r = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
+    updateSurf(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, r)));
+    player.crouching = true; // surfer's stance
+  }
+  if (roll) {
+    const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
+    const r = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
+    updateRoll(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, r)));
+  }
+  // lying on the floor (worn out, or asleep where there is no bed): the body stretches out sideways from where you
+  // stood, so it turns to the side where it fits instead of lying through a table or a wall
+  const onFloor = (asleep.value || sleeping.value) && !sleepAt && !mount && !forgetting;
+  if (onFloor && lieDir === null) lieDir = freeLyingDir();
+  else if (!onFloor) lieDir = null;
+  if (lieDir !== null) player.dir = lieDir;
+  // asleep in a bed: on the mattress, not on the floor
+  if (sleeping.value && sleepAt) { player.x = sleepAt.x; player.z = sleepAt.z; player.dir = sleepAt.dir; player.y = sleepAt.y; player.vy = 0; }
+  // swimming, you float with your back and head out of the water
+  const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(heightAt(player.x, player.z), floorAt(player.x, player.z));
+  // you can't jump out of deep water: only a hop where the bank is right in front of you
+  const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
+  const canJump = !asleep.value && !sleeping.value && bodyEnergy.value > 3 && (!swimming || bankAhead);
+  updateWater(dt, wSurf, swimming, wading, walking);
+  if (jumpRequested && player.grounded && canJump) { player.vy = 8.6; player.grounded = false; airJump.used = false; bodyEnergy.value = Math.max(0, bodyEnergy.value - 0.8); }
+  else if (jumpRequested && !player.grounded && !airJump.used && !mount && !roll && !inside.value && canJump) {
+    airJump.used = true;
+    airJump.spin = 0.0001;
+    // impulse: about 6 m/s forward, added to whatever you already carry, plus a small lift
+    // (on the board the river already carries you forward)
+    if (!surf) {
+      airJump.vx += Math.sin(player.dir) * 7;
+      airJump.vz += Math.cos(player.dir) * 7;
+    }
+    player.vy = Math.max(player.vy, 0) + 10; // a real second jump: about 1.6 m higher (the owner asked for more height)
+    bodyEnergy.value = Math.max(0, bodyEnergy.value - 1.2);
+  }
+  jumpRequested = false;
+  // momentum from the second jump: almost no drag in the air, ground friction stops it after landing
+  if (airJump.vx || airJump.vz) {
+    const nx = Math.max(-445, Math.min(445, player.x + airJump.vx * dt));
+    const nz = Math.max(-345, Math.min(345, player.z + airJump.vz * dt));
+    const before = [player.x, player.z];
+    [player.x, player.z] = player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz) : [nx, nz];
+    if (Math.abs(player.x - before[0]!) < Math.abs(nx - before[0]!) * 0.5 && Math.abs(player.z - before[1]!) < Math.abs(nz - before[1]!) * 0.5) { airJump.vx = 0; airJump.vz = 0; } // hit something
+    const drag = player.grounded ? Math.max(0, 1 - 7 * dt) : 1 - 0.15 * dt;
+    airJump.vx *= drag; airJump.vz *= drag;
+    if (Math.hypot(airJump.vx, airJump.vz) < 0.2) { airJump.vx = 0; airJump.vz = 0; }
+  }
+  if (!player.grounded) {
+    player.vy -= 32 * dt;
+    player.y += player.vy * dt;
+    if (player.y <= ground) { player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0; }
+  } else player.y = ground;
+  if (character) {
+    if (mount) {
+      // sitting on the pet, which walks wherever you go
+      const previous = [mount.x, mount.z];
+      mount.x = player.x; mount.z = player.z;
+      const move = Math.hypot(previous[0]! - player.x, previous[1]! - player.z) > 0.01;
+      mount.a.group.position.set(player.x, heightAt(player.x, player.z), player.z);
+      mount.a.group.rotation.y = character.group.rotation.y;
+      mount.a.animate(time, move, player.running, true);
+      character.group.position.set(player.x, player.y + (mount.a.species === "roeDeer" ? 0.95 : 0.9), player.z);
+    } else if (!forgetting) character.group.position.set(player.x, player.y, player.z);
+    // the second jump: the character becomes a ball of fur spinning very fast, with a short ghost trail
+    if (spinBall) {
+      const spinning = (airJump.spin > 0 || !!roll) && !mount && !forgetting;
+      // it is your own character that curls and spins, with its fur and its clothes; only the streaks are extra
+      spinBall.group.visible = spinning;
+      spinBall.ball.visible = true;
+      const centre = new THREE.Vector3(player.x, player.y + 0.62, player.z);
+      if (roll) {
+        // rolling: the fur turns with the distance covered, and squashes a little on a bounce
+        spinBall.group.position.copy(centre);
+        spinBall.group.rotation.y = player.dir;
+        spinBall.ball.rotation.x = roll.angle;
+        spinBall.streaks.rotation.x = -roll.angle * 0.35;
+        const sq = 1 + roll.pulse * 0.18;
+        spinBall.ball.scale.set(sq, 1 / sq, sq);
+        spinBall.streaks.visible = Math.hypot(roll.vx, roll.vz) > 20; // the speed streaks only when it really flies
+        spinBall.past.length = 0; // no ghost balls when rolling: the trail belongs to the double jump only (owner)
+      } else if (spinning) {
+        spinBall.ball.scale.set(1, 1, 1);
+        spinBall.streaks.visible = true;
+        airJump.spin += dt * Math.PI * 2 * 12; // twelve turns a second (agreed with the owner)
+        spinBall.group.position.copy(centre);
+        spinBall.group.rotation.y = player.dir;
+        spinBall.ball.rotation.x = airJump.spin;
+        spinBall.streaks.rotation.x = -airJump.spin * 0.35; // streaks drift slower than the fur: reads as a smear
+        spinBall.past.unshift(centre.clone());
+        spinBall.past.length = Math.min(spinBall.past.length, 9);
+      } else spinBall.past.length = 0;
+      spinBall.trail.forEach((m, i) => {
+        const p = spinBall!.past[(i + 1) * 3 - 1];
+        m.visible = false; // the smooth pink ghost balls are gone (owner: "la merda de boles roses"); the fur ball, its streaks and the backpack's shadows stay
+        if (p) m.position.copy(p);
+      });
+      // as agreed with the owner: while it spins, the character is the fast ball of fur, with its streaks and trail
+      character.group.visible = !spinning;
+      // your backpack turns with the ball, and leaves a fading shadow of itself behind on every turn (motion blur)
+      const pack = character.group.userData.pack as THREE.Object3D | undefined;
+      if (spinBallPack?.userData.from !== pack) {
+        if (spinBallPack) spinBall.ball.remove(spinBallPack);
+        for (const gh of spinBallGhosts) spinBall.group.remove(gh);
+        spinBallPack = null; spinBallGhosts = [];
+        if (pack) {
+          const place = (o: THREE.Object3D) => {
+            o.scale.setScalar(PLAYER_SCALE);
+            o.position.set(0, -0.05 * PLAYER_SCALE, (pack.userData.baseZ as number) * PLAYER_SCALE);
+          };
+          spinBallPack = pack.clone(true);
+          spinBallPack.userData.from = pack;
+          place(spinBallPack);
+          spinBall.ball.add(spinBallPack);
+          spinBallGhosts = [0.4, 0.26, 0.15, 0.08].map((op) => {
+            const pivot = new THREE.Group();
+            const gh = pack.clone(true);
+            gh.traverse((o) => {
+              const m = o as THREE.Mesh;
+              if (!m.isMesh) return;
+              m.castShadow = false;
+              m.material = (Array.isArray(m.material) ? m.material[0]! : m.material).clone();
+              Object.assign(m.material, { transparent: true, opacity: op, depthWrite: false });
+            });
+            place(gh);
+            pivot.add(gh);
+            spinBall!.group.add(pivot);
+            return pivot;
+          });
+        }
+      }
+      // each shadow lags a little further behind the real backpack
+      spinBallGhosts.forEach((gh, i) => {
+        gh.visible = spinning && !roll; // the backpack's fading shadows: double jump only, not when rolling
+        gh.rotation.x = spinBall!.ball.rotation.x - (i + 1) * 0.3;
+      });
+      if (character.group.rotation.x) character.group.rotation.x = 0;
+    }
+    let dTurn = player.dir - character.group.rotation.y;
+    dTurn = Math.atan2(Math.sin(dTurn), Math.cos(dTurn));
+    character.group.rotation.y += reduced ? dTurn : dTurn * Math.min(1, dt * 12);
+    if (!forgetting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching ? 0.72 : 1), PLAYER_SCALE);
+    if (crash && surf) {
+      if (!crash.landed) {
+        // a full backwards somersault while in the air, arms and fur flailing with a wobble
+        const k = Math.min(1, crash.t / 0.8), ease = 1 - (1 - k) ** 2;
+        character.group.rotation.x = -ease * Math.PI * 2;
+        character.group.rotation.z = Math.sin(crash.t * 22) * 0.25 * (1 - k) * crash.side;
+      } else {
+        // lands flat as a pancake and springs back, wobbling like jelly
+        const q = crash.squash, wob = Math.sin((1 - q) * 18) * q;
+        character.group.rotation.x = 0;
+        character.group.rotation.z = wob * 0.12;
+        character.group.scale.set(PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08), PLAYER_SCALE * (1 - q * 0.45 - wob * 0.1), PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08));
+      }
+    }
+    character.animate(time * (player.running ? 1.6 : 1), walking && player.grounded && !mount, energy.value, asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
+    updateDeadLight();
+    if (lightOff.value) turnOffLight();
+  }
+  updateFriends(dt, time);
+  updateSafety();
+  if (!inside.value) {
+    if (realForest?.group.visible) realForest.update(player.x, player.z, time);
+    if (realRocks?.group.visible) realRocks.update(player.x, player.z);
+    if (grass?.mesh.visible) grass.update(player.x, player.z, time);
+  }
+  // fires: the hearth (only while you're there) and those of nearby shelters
+  if (hearth && inside.value) hearth.update(dt, time);
+  const pouring = !!weather && (weather.rain > 0.5 || weather.storm);
+  for (const f of shelterFires) {
+    f.group.visible = !(f.group.userData.open && pouring);
+    if (f.group.visible && f.group.parent && Math.abs(f.group.parent.position.x - player.x) < 60 && Math.abs(f.group.parent.position.z - player.z) < 60) f.update(dt, time);
+  }
+  // nearby door
+  {
+    let pe: Place | null = null;
+    if (!inside.value) for (const l of PLACES) {
+      const st = placeState.value[l.id];
+      if (st !== "open" && st !== "complete") continue;
+      const [px, pz] = doorOf(l);
+      if (Math.abs(px - player.x) < 2.2 && Math.abs(pz - player.z) < 2.2) { pe = l; break; }
+    }
+    if (canEnter.value !== pe) canEnter.value = pe;
+    // animal nearby: if you have what it likes, you can give it some; if it is a rideable pet, you can climb on
+    let pa: null | { f: Beast; pantry: Food } = null, pm: Beast | null = null;
+    if (!inside.value && !mount) {
+      let dMin = 2.8;
+      for (const f of fauna) {
+        const dd = Math.hypot(f.x - player.x, f.z - player.z);
+        if (dd > dMin || f.a.flies) continue;
+        const flight = (LIKES[f.a.species] || []).find((m) => pantry[m] > 0);
+        if (flight) { pa = { f, pantry: flight }; dMin = dd; }
+        if (f.pet && RIDEABLE.includes(f.a.species)) pm = f;
+      }
+    }
+    if (canFeed.value?.f !== pa?.f || canFeed.value?.pantry !== pa?.pantry) canFeed.value = pa;
+    if (canMount.value !== pm) canMount.value = pm;
+    const es = inside.value ? null : stations.find((x) => Math.hypot(x.x - player.x, x.z - player.z) < 7) || null;
+    if (canStation.value !== es) canStation.value = es;
+    const ps = !!inside.value && Math.hypot(player.x - INTERIOR.x, player.z - (INTERIOR.z + INTERIOR.backdrop / 2)) < 2.2;
+    if (canExit.value !== ps) canExit.value = ps;
+    const fc = !fishing && !torch && !surf && !roll && !mount && !inside.value && riverDistance(player.x, player.z) < 9;
+    if (canFish.value !== fc) canFish.value = fc;
+    const tc = !torch && !fishing && !inside.value && fireNearby();
+    if (canTorch.value !== tc) canTorch.value = tc;
+    const cu = fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
+    if (canCook.value !== cu) canCook.value = cu;
+    const ll = bedNearby() && bodyEnergy.value < 99;
+    if (canSleep.value !== ll) canSleep.value = ll;
+  }
+  animateRealistic?.(time);
+  {
+    const zn = inside.value ? inside.value.zone : zoneOf(player.x, player.z);
+    if (zn !== currentZone.value) {
+      if (currentZone.value) say(`Entres a ${catLabel(zn)}.`);
+      currentZone.value = zn;
+    }
+  }
+
+  // what is near enough to pick up, and the animation of what you just picked up
+  nearestKey = null;
+  let what: null | PickupType = null;
+  let best = 2.6;
+  nearestPickup = null;
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const c = pickups[i]!;
+    if (c.flies) {
+      c.flies += dt / 0.55;
+      const t = Math.min(1, c.flies);
+      // an arc over the head that drops into the open backpack, spinning; it only shrinks as it goes in
+      const bag = bagTarget();
+      c.m.position.set(THREE.MathUtils.lerp(c.x, bag.x, t), THREE.MathUtils.lerp(c.y0!, bag.y, t) + Math.sin(t * Math.PI) * 1.4, THREE.MathUtils.lerp(c.z, bag.z, t));
+      c.m.rotation.y += dt * 10;
+      c.m.scale.setScalar(t < 0.75 ? 1 : Math.max(0.01, 1 - (t - 0.75) * 4));
+      if (t >= 1) { scene.remove(c.m); pickups.splice(i, 1); }
+      continue;
+    }
+    const d = Math.hypot(c.x - player.x, c.z - player.z);
+    if (d < best) { best = d; nearestPickup = c; what = c.kind; }
+  }
+  // the nearest item glows a little so you know what you'll pick up
+  for (const c of pickups) if (!c.flies) c.m.scale.setScalar(c === nearestPickup ? 1.12 + Math.sin(time * 6) * 0.06 : 1);
+  if (time - lastRefill > 2 && !inside.value) { lastRefill = time; refillPickups(); }
+  if (crouchKey > 0) { crouchKey -= dt; if (character) character.group.scale.y = PLAYER_SCALE * (0.78 + (1 - Math.sin((crouchKey / 0.45) * Math.PI)) * 0.22); }
+  if (canPick.value !== what) canPick.value = what;
+  // tree to chop
+  {
+    let bd = 2.6, b: WorldTree | null = null;
+    for (const a of worldTrees) {
+      const dx = a.x - player.x; if (dx > 3 || dx < -3) continue;
+      const dz = a.z - player.z; if (dz > 3 || dz < -3) continue;
+      if (chopped.has(a.key)) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < bd) { bd = d; b = a; }
+    }
+    if (b !== nearestTree) { nearestTree = b; chopProgress.value = 0; removeNotch(); }
+    if (canChop.value !== !!b) canChop.value = !!b;
+    if (chopping.value && b && !asleep.value && !surf && !mount) {
+      player.dir = Math.atan2(b.x - player.x, b.z - player.z);
+      // stand where the swing's arc brings the blade half into the trunk (not closer: the body would hit it)
+      const want = 1.1 + trunkRadius(b) * 0.5, dNow = Math.hypot(b.x - player.x, b.z - player.z);
+      if (Math.abs(dNow - want) > 0.05) {
+        const st = Math.sign(dNow - want) * Math.min(dt * 2.5, Math.abs(dNow - want));
+        [player.x, player.z] = resolveCollision(player.x + Math.sin(player.dir) * st, player.z + Math.cos(player.dir) * st);
+      }
+      // one stroke every 0.95 s; the blade bites at CHOP_BITE of each stroke
+      const before = chopPhase;
+      chopPhase += dt / 0.95;
+      if (Math.floor(before - CHOP_BITE) !== Math.floor(chopPhase - CHOP_BITE)) axeStrike(b);
+      if (character) { character.chop.on = true; character.chop.phase = chopPhase % 1; }
+      if (chopProgress.value >= 1) { chopPhase = 0; if (character) character.chop.on = false; chop(); }
+    } else {
+      chopPhase = 0;
+      if (character) character.chop.on = false;
+    }
+  }
+  updatePlacing(dt);
+  updateBuilding(dt);
+  updateRoofs();
+  updateRace();
+  updateTorch(dt);
+  if (fishing && fishing.phase !== "landed" && (keys.has("w") || keys.has("a") || keys.has("s") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") || Math.hypot(gx, gz) > 0.3)) stopFishing("Recull la canya.");
+  updateFishing(dt);
+  updateCooking(dt);
+  // falling trees
+  updateShiver(dt);
+  updateFallings(dt);
+  updateDebris(dt);
+  for (let i = fallen.length - 1; i >= 0; i--) {
+    const c = fallen[i]!;
+    c.t += dt;
+    const k = Math.min(1, c.t / 1.3);
+    c.m.rotation.x = (Math.PI / 2 - 0.08) * k * k; // speeds up as it falls
+    if (c.t > 25) { scene.remove(c.m); fallen.splice(i, 1); }
+  }
+  const message = what === "branch" ? "Una branca a terra." : what === "stone" ? "Una pedra a terra." : what === "trunk" ? "Un tronc a terra." : what ? PICKUP_NAME[what] : nearestTree ? "Un arbre." : "";
+  if (nearby.value !== message) nearby.value = message;
+
+  // antenna light: points where the camera looks
+  const fwd = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
+  const canLight = lightOn && !asleep.value && !lightOff.value && energy.value > 3;
+  if (lightOn && energy.value <= 3 && time - lastLightNotice > 3) { lastLightNotice = time; say("No et queda energia per a la llum. Aprèn alguna cosa en un lloc segur."); }
+  if (beamLight && focusLight) {
+    beamLight.visible = canLight;
+    focusLight.intensity = canLight ? 60 : 0;
+    if (canLight) {
+      const o = new THREE.Vector3(player.x, player.y + 2.2, player.z);
+      beamLight.position.copy(o);
+      beamLight.lookAt(o.clone().add(fwd));
+      focusLight.position.copy(o);
+      focusLight.target.position.copy(o.clone().add(fwd.clone().multiplyScalar(10)));
+      player.dir = Math.atan2(fwd.x, fwd.z);
+      spend(dt * 4);
+    }
+  }
+  // the more you know, the stronger the light
+  const force = 0.6 + Math.min(2.4, completed.value.size * 0.2);
+  // stones in flight
+  for (let i = flyingStones.length - 1; i >= 0; i--) {
+    const pv = flyingStones[i]!;
+    pv.v.y -= 22 * dt;
+    pv.m.position.addScaledVector(pv.v, dt);
+    pv.m.rotation.x += dt * 8;
+    pv.life -= dt;
+    let touch = false;
+    for (const er of erasers) {
+      const dx = pv.m.position.x - er.x, dz = pv.m.position.z - er.z;
+      if (Math.hypot(dx, dz) < 1.8 && pv.m.position.y < er.e.group.position.y + 13) {
+        touch = true;
+        er.wait = Math.max(er.wait, 5); // it staggers and stops chasing you for a while
+        er.yawn = 1;
+        er.x += (er.x - player.x) * 0.06; er.z += (er.z - player.z) * 0.06;
+        say("L'has fet trontollar.");
+      }
+    }
+    for (const f of fauna) {
+      // stones never hit animals: they dodge them
+      if (touch || f.a.flies) continue;
+    }
+    if (touch || pv.life <= 0 || pv.m.position.y < heightAt(pv.m.position.x, pv.m.position.z)) {
+      scene.remove(pv.m);
+      flyingStones.splice(i, 1);
+    }
+  }
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const e = bursts[i]!;
+    e.life -= dt * 1.5;
+    e.m.scale.setScalar(1 + (1 - e.life) * 9);
+    (e.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, e.life * 0.9);
+    if (e.life <= 0) { scene.remove(e.m); bursts.splice(i, 1); }
+  }
+
+  // Erasers
+  // in a village, the Erasers can't reach you either
+  const safeNow = !!safePlace(player.x, player.z) || !!villageAt(player.x, player.z);
+  const fires = fearSources();
+  let closest = Infinity;
+  let danger: (typeof erasers)[number] | null = null;
+  for (const er of erasers) {
+    const d = Math.hypot(er.x - player.x, er.z - player.z);
+    if (d < closest) { closest = d; danger = er; }
+    let moving = false;
+    // lit up: it freezes, backs off and, if you hold it long enough, bursts
+    if (canLight && d < 22) {
+      const bodyEnergy = ((er.x - player.x) * fwd.x + (er.z - player.z) * fwd.z) / (d || 1);
+      if (bodyEnergy > 0.88) {
+        er.light = (er.light || 0) + dt * force;
+        er.wait = Math.max(er.wait, 1.5);
+        er.x += ((er.x - player.x) / (d || 1)) * dt * 2.5;
+        er.z += ((er.z - player.z) / (d || 1)) * dt * 2.5;
+        er.yawn = Math.max(0, er.yawn - dt);
+        er.e.group.scale.setScalar(Math.max(0.35, 1 - er.light * 0.18));
+        if (er.light > 3.5) {
+          burst(er.x, er.e.group.position.y + 9, er.z);
+          say("L'Eraser ha esclatat. N'apareixerà un altre lluny d'aquí.");
+          feed(6);
+          er.light = 0;
+          er.e.group.scale.setScalar(1);
+          const a = Math.random() * Math.PI * 2;
+          er.x = player.x + Math.cos(a) * 260; er.z = player.z + Math.sin(a) * 260;
+          er.x = Math.max(-430, Math.min(430, er.x)); er.z = Math.max(-330, Math.min(330, er.z));
+          er.wait = 40;
+          continue;
+        }
+      }
+    } else if (er.light) {
+      er.light = Math.max(0, er.light - dt * 0.5);
+      er.e.group.scale.setScalar(Math.max(0.35, 1 - er.light * 0.18));
+    }
+    if (!calm.value && !reduced) {
+      if (er.wait > 0) er.wait -= dt;
+      const poop = !safeNow && d < (player.crouching ? 22 : 48) && er.wait <= 0;
+      if (poop) er.obj = [player.x, player.z];
+      else if (Math.hypot(er.obj[0] - er.x, er.obj[1] - er.z) < 1) er.obj = [(Math.random() - 0.5) * 800, (Math.random() - 0.5) * 600];
+      const dx = er.obj[0] - er.x, dz = er.obj[1] - er.z;
+      const dd = Math.hypot(dx, dz) || 1;
+      // walks slowly; when it is close, it takes quick strides
+      const v = (poop ? (d < 12 ? (Math.sin(time * 2.2) > 0.3 ? 7.5 : 0.8) : 3.4) : 1.6) * dt;
+      let nx = er.x + (dx / dd) * v, nz = er.z + (dz / dd) * v;
+      // it doesn't enter safe places nor villages
+      if (safePlace(nx, nz) || villageAt(nx, nz)) { nx = er.x; nz = er.z; er.obj = [(Math.random() - 0.5) * 800, (Math.random() - 0.5) * 600]; }
+      // if it ever finds itself inside a village (it appeared there), it walks straight out
+      const vin = villageAt(er.x, er.z);
+      if (vin) {
+        const ox = er.x - vin.x, oz = er.z - vin.z, od = Math.hypot(ox, oz) || 1;
+        nx = er.x + (ox / od) * 6 * dt; nz = er.z + (oz / od) * 6 * dt;
+        er.obj = [vin.x + (ox / od) * (vin.r + 40), vin.z + (oz / od) * (vin.r + 40)];
+      }
+      // it is afraid of fire: inside a fire's reach it backs away; at the edge it stops and waits
+      const scared = fearAt(fires, er.x, er.z);
+      if (scared) {
+        const ax = (er.x - scared.x) / (scared.d || 1), az = (er.z - scared.z) / (scared.d || 1);
+        nx = er.x + ax * 4.5 * dt; nz = er.z + az * 4.5 * dt;
+        er.obj = [er.x + ax * 80, er.z + az * 80];
+        er.yawn = Math.min(1, er.yawn + dt * 2); // it shrinks back, mouth wide
+        if (d < 30 && time - lastFearNotice > 25) { lastFearNotice = time; say(scared.torch ? "L'Eraser té por de la torxa i s'aparta." : "L'Eraser té por del foc i no s'hi acosta."); }
+      } else if (fearAt(fires, nx, nz)) { nx = er.x; nz = er.z; }
+      moving = Math.hypot(nx - er.x, nz - er.z) > 0.0001;
+      er.x = nx; er.z = nz;
+      er.e.group.rotation.y = scared ? Math.atan2(scared.x - er.x, scared.z - er.z) : Math.atan2(dx, dz);
+      // it caught you
+      if (poop && !scared && d < 2.4 && er.wait <= 0) trapped(er);
+    }
+    er.yawn = Math.max(0, er.yawn - dt * 0.5);
+    er.e.group.position.set(er.x, heightAt(er.x, er.z), er.z);
+    er.e.animate(time, dt, moving, er.yawn);
+  }
+  const unrestLevel = safeNow || calm.value ? 0 : Math.max(0, Math.min(1, (42 - closest) / 32));
+  if (Math.abs(unrestLevel - unrest.value) > 0.02) {
+    unrest.value = unrestLevel;
+    soundModule?.setUnrest(unrestLevel);
+  }
+
+  moveFauna(dt);
+  if (time - lastMap > 0.1) {
+    canSurf.value = !surf && !mount && !inside.value && !forgetting && riverDistance(player.x, player.z) < 5;
+    canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || null;
+    lastMap = time;
+    if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
+    if (mapOpen.value && mapEl.value) drawMap(mapEl.value, null, 0.96);
+  }
+  world.update(time);
+
+  // camera: with an Eraser nearby, it turns so you see it behind the character
+  if (roll && !locked && Math.hypot(roll.vx, roll.vz) > 4) {
+    let diff = Math.atan2(-roll.vx, -roll.vz) - azimuth;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    azimuth += reduced ? diff : diff * Math.min(1, dt * 2);
+  }
+  if (surf && !locked) {
+    let diff = Math.atan2(-surf.fx, -surf.fz) - azimuth;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    azimuth += reduced ? diff : diff * Math.min(1, dt * 2.5);
+  }
+  if (focusHeld && !locked && focusSwing > 0) {
+    let diff = focusFace + Math.PI - azimuth;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    azimuth += reduced ? diff : diff * Math.min(1, dt * 12);
+  }
+  if (locked) {
+    const goal = Math.atan2(player.x - locked.x, player.z - locked.z);
+    let diff = goal - azimuth;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    azimuth += reduced ? diff : diff * Math.min(1, dt * 6);
+  } else if (danger && unrest.value > 0.25 && !reduced && !forgetting) {
+    const goal = Math.atan2(player.x - danger.x, player.z - danger.z);
+    let diff = goal - azimuth;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    azimuth += diff * Math.min(1, dt * 2.5);
+  }
+  // surfing: low and close behind you, so the water rushes past (closer still the faster you go)
+  const inc = surf ? 0.16 : forgetting ? Math.max(0.06, tilt) : Math.max(0.06, tilt - unrest.value * 0.2);
+  // past the lowest angle you look up at the sky (as in BotW): the camera comes down close and tips its gaze upwards
+  const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
+  // if a trunk is between you and the camera, the camera moves closer
+  let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : camDistance;
+  {
+    const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
+    for (const a of worldTrees) {
+      const dx = a.x - player.x, dz = a.z - player.z;
+      if (Math.abs(dx) > camDistance || Math.abs(dz) > camDistance) continue;
+      const t = dx * sx + dz * sz; // distance along the line towards the camera
+      if (t < 1 || t > dCam) continue;
+      if (Math.abs(dx * sz - dz * sx) < 0.9 && !chopped.has(a.key)) dCam = Math.max(2.5, t - 0.8);
+    }
+  }
+  if (inside.value) dCam = Math.min(dCam, 4.6);
+  if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
+  camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), dCam < camDist ? 0.35 : 0.05);
+  const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
+  const gaze = forgetting ? 1.6 : 1.6 + (locked ? 3 : 0) + unrest.value * 4; // with an Eraser nearby, the camera drops and looks up
+  const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
+  const camTarget = inside.value
+    ? new THREE.Vector3(
+        Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.3, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.3, cx)),
+        Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(1.3, alt) + 1.1),
+        Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
+    : new THREE.Vector3(cx, Math.max(player.y + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
+  if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, surf ? 0.16 : 0.08);
+  // a jolt: an axe blow, a tree hitting the ground
+  if (camShake > 0.002 && !reduced) {
+    camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
+    camShake *= Math.max(0, 1 - dt * 9);
+  } else camShake = 0;
+  // surfing: the faster you go, the wider the view and the more the camera trembles
+  {
+    const v = surf ? surf.v : 0;
+    const fov = 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * 0.06; camera.updateProjectionMatrix(); }
+    if (surf && !reduced) {
+      const k = Math.max(0, v - 10) * 0.004;
+      camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
+    }
+  }
+  // on steep slopes the camera can never go below ground (not even while moving)
+  if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
+  camera.lookAt(player.x, player.y + gaze + lookUp * camDist * 1.5, player.z);
+  updateSky();
+  world.sun.position.set(player.x + sky.dir.x * 110, sky.dir.y * 110, player.z + sky.dir.z * 110);
+  if (stars) stars.points.position.copy(camera.position);
+  if (dome) dome.mesh.position.copy(camera.position);
+  if (home && time - lastWeather > 900) void refreshWeather(); // every 15 minutes
+  if (weather && (weather.rain || weather.snow)) {
+    if (!precip) { precip = buildPrecipitation(); scene.add(precip.lines, precip.flakes); }
+    const wind = Math.min(1, weather.wind / 40) * 6;
+    precip.update(dt, camera.position.x, camera.position.y, camera.position.z, inside.value ? 0 : weather.rain, inside.value ? 0 : weather.snow, wind, wind * 0.4);
+  } else if (precip) { precip.lines.visible = false; precip.flakes.visible = false; }
+  // lightning: now and then, the whole sky lights up for an instant
+  if (weather?.storm && !reduced) {
+    if (time > nextFlash) { flash = 0.18; nextFlash = time + 6 + Math.random() * 16; }
+    if (flash > 0) { flash -= dt; scene.backgroundIntensity = flash > 0 ? 1.2 : 0.03 + 0.97 * sky.sun; world.sun.intensity = flash > 0 ? 3 : world.sun.intensity; if (flash <= 0) updateSky(true); }
+  }
+  world.sun.target.position.set(player.x, 0, player.z);
+
+  if (!forgetting && (energy.value <= 0 || bodyEnergy.value <= 0)) startForgetting();
+  updateForgetting(dt);
+  updateTrain(dt);
+  updateQuestionMarks();
+  if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
+}
+
+/* ---------- forgetting ----------
+   If knowledge or energy reach zero, an Eraser grabs you: a tentacle comes out of its mouth,
+   sticks to your head and takes your memories (little lights rising up) while the knowledge bar
+   empties. Everything turns white and you wake up at home, dazed. You've forgotten some topics (only inside
+   the game: your real progress in Resources is untouched) and you get them back by reviewing them. */
+type Forgetting = {
+  t: number; er: (typeof erasers)[number] | null; tube: THREE.Mesh; suckerCup: THREE.Mesh;
+  records: THREE.Mesh[]; start: number; done: boolean; forgotten: string[]; ball: THREE.Mesh; camPos?: THREE.Vector3;
+};
+let forgetting: Forgetting | null = null;
+// after the Eraser spits you out, the head light stays off until you review or learn again
+const lightOff = ref(false);
+function turnOffLight() {
+  if (!character) return;
+  for (const b of character.bulbs) {
+    const m = b.material as THREE.MeshStandardMaterial;
+    m.emissiveIntensity = 0;
+    m.color.set("#5b564f");
+  }
+}
+// while an Eraser has taken your light: a faint halo breathes around the dead bulb,
+// and now and then the bulb tries to light up and fails (a short flicker)
+let deadHalo: THREE.Sprite | null = null;
+let nextFlicker = 0, flickerUntil = 0;
+function updateDeadLight() {
+  if (!character) return;
+  const off = lightOff.value;
+  const bulb = character.bulbs[0];
+  if (!bulb) return;
+  if (!deadHalo && off) {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 64;
+    const cx = cv.getContext("2d")!;
+    const gr = cx.createRadialGradient(32, 32, 6, 32, 32, 32);
+    gr.addColorStop(0, "rgba(200,215,235,0.9)"); gr.addColorStop(0.5, "rgba(170,190,220,0.35)"); gr.addColorStop(1, "rgba(170,190,220,0)");
+    cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+    deadHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, opacity: 0 }));
+    deadHalo.scale.setScalar(0.9);
+    deadHalo.userData.noAO = true;
+    bulb.add(deadHalo);
+  }
+  if (!deadHalo) return;
+  deadHalo.visible = off && bulb.visible;
+  if (!off) return;
+  // the halo breathes slowly
+  (deadHalo.material as THREE.SpriteMaterial).opacity = 0.18 + (Math.sin(time * 1.8) * 0.5 + 0.5) * 0.22;
+  deadHalo.scale.setScalar(0.8 + Math.sin(time * 1.8) * 0.12);
+  // a failed attempt to light up: two quick blinks every few seconds
+  if (time > nextFlicker) { flickerUntil = time + 0.28; nextFlicker = time + 3 + Math.random() * 4; }
+  const blink = time < flickerUntil && Math.sin((flickerUntil - time) * 70) > 0;
+  for (const b of character.bulbs) {
+    const m = b.material as THREE.MeshStandardMaterial;
+    m.emissiveIntensity = blink ? 0.9 : 0;
+    m.color.set(blink ? "#c9b48a" : "#5b564f");
+  }
+}
+function turnOnLight() {
+  if (!lightOff.value) return;
+  lightOff.value = false;
+  if (character) for (const b of character.bulbs) (b.material as THREE.MeshStandardMaterial).color.set("#ffd38a");
+  say("La llum del cap torna a brillar.");
+}
+const white = ref(0);
+const questionMarks = new THREE.Group();
+const tentacleMat = new THREE.MeshPhysicalMaterial({ color: "#e4d6c3", roughness: 0.45, emissive: "#ffcf8a", emissiveIntensity: 0, transmission: 0.55, thickness: 0.3, transparent: true, opacity: 0.85 });
+const memoryMat = new THREE.MeshBasicMaterial({ color: "#ffe3a3" });
+function startForgetting() {
+  if (forgetting || !scene) return;
+  // the nearest Eraser plants itself in front of you (forgetting gives no warning)
+  let er: (typeof erasers)[number] | null = null;
+  if (!inside.value) {
+    let dMin = Infinity;
+    for (const e of erasers) { const d = Math.hypot(e.x - player.x, e.z - player.z); if (d < dMin) { dMin = d; er = e; } }
+    if (er) {
+      const a = player.dir + Math.PI * 0.8;
+      er.x = player.x + Math.sin(a) * 5; er.z = player.z + Math.cos(a) * 5;
+      er.obj = [er.x, er.z]; er.wait = 60;
+    }
+  }
+  const tube = new THREE.Mesh(new THREE.BufferGeometry(), tentacleMat);
+  tube.castShadow = true;
+  const suckerCup = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), tentacleMat);
+  suckerCup.visible = false;
+  scene.add(tube, suckerCup);
+  const records = Array.from({ length: 14 }, () => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), memoryMat);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  // the little light ball the trunk will swallow
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.13 * PLAYER_SCALE, 14, 10), new THREE.MeshBasicMaterial({ color: "#ffd38a" }));
+  ball.visible = false;
+  scene.add(ball);
+  player.goal = null;
+  forgetting = { t: 0, er, tube, suckerCup, records, start: energy.value, done: false, forgotten: [], ball };
+  say(er ? "Un Eraser t'ha agafat…" : "Et cauen els ulls…");
+}
+function updateForgetting(dt: number) {
+  if (!forgetting || !character) return;
+  const o = forgetting;
+  o.t += dt;
+  const t = o.t;
+  const er = o.er;
+  locked = null;
+  if (er && t < 5.4) {
+    // side camera: you see the Eraser, the tentacle and you
+    azimuth = Math.atan2(er.x - player.x, er.z - player.z) + Math.PI / 2;
+    tilt = 0.3; // slightly from above, so trees don't hide it
+    camDistance = 15;
+  }
+  const suck = THREE.MathUtils.clamp((t - 1.2) / 3.0, 0, 1); // 0 → 1 while it takes your memories
+  if (er && t >= 4.2 && t < 4.8) {
+    // it spits you out: the trunk pulls back and you fall to the ground with the light off
+    const k = (t - 4.2) / 0.6;
+    o.tube.visible = o.suckerCup.visible = false;
+    o.records.forEach((r) => (r.visible = false));
+    o.ball.visible = false;
+    for (const b of character.bulbs) b.visible = true;
+    lightOff.value = true;
+    turnOffLight();
+    const alt = 0.6 * (1 - k * k) + Math.abs(Math.sin(k * Math.PI * 2)) * 0.25 * (1 - k);
+    character.group.position.set(player.x, player.y + alt, player.z);
+    character.group.rotation.z = Math.sin(k * 9) * 0.3 * (1 - k);
+    er.yawn = Math.max(0, 1.3 - k * 1.3);
+  } else if (er && t < 4.2) {
+    er.e.group.rotation.y = Math.atan2(player.x - er.x, player.z - er.z);
+    er.yawn = 1.3;
+    const mouth = new THREE.Vector3(er.x, er.e.group.position.y + er.e.mouth.position.y, er.z)
+      .add(new THREE.Vector3(player.x - er.x, 0, player.z - er.z).normalize().multiplyScalar(1.3));
+    // it lifts you a little and sways you
+    const raise = Math.min(1, t / 1.2) * 0.6;
+    character.group.position.y = player.y + raise + Math.sin(t * 5) * 0.05;
+    character.group.rotation.z = Math.sin(t * 3.1) * 0.15 * Math.min(1, t);
+    // the trunk goes for the antenna's light ball (or the head, if there is none)
+    character.group.updateMatrixWorld(true);
+    const bulb = character.bulbs[0];
+    const headY = bulb && !o.ball.visible && suck === 0 ? bulb.getWorldPosition(new THREE.Vector3()) : (o.suckerCup.userData.headY as THREE.Vector3 | undefined) || new THREE.Vector3(player.x, player.y + raise + 1.95, player.z);
+    if (suck === 0) o.suckerCup.userData.headY = headY.clone();
+    // the tentacle comes out of the mouth and curves down to the head
+    const k = Math.min(1, t / 1.0);
+    const fi = mouth.clone().lerp(headY, k * k * (3 - 2 * k));
+    const mid = mouth.clone().lerp(fi, 0.5).add(new THREE.Vector3(0, 2.2 * (1 - suck * 0.3) + Math.sin(t * 4) * 0.25, 0));
+    const curve = new THREE.CatmullRomCurve3([mouth, mouth.clone().lerp(mid, 0.6).add(new THREE.Vector3(0, 0.6, 0)), mid, fi]);
+    o.tube.geometry.dispose();
+    o.tube.geometry = new THREE.TubeGeometry(curve, 48, 0.13 + Math.sin(t * 9) * 0.015, 10, false);
+    o.suckerCup.visible = k >= 1;
+    o.suckerCup.position.copy(headY).add(new THREE.Vector3(0, 0.02, 0));
+    // the ball goes into the trunk and up to the mouth
+    if (suck > 0 && bulb) {
+      for (const b of character.bulbs) b.visible = false;
+      o.ball.visible = suck < 0.95;
+      const p = Math.min(1, suck * 1.25);
+      o.ball.position.copy(curve.getPointAt(1 - p));
+      o.ball.scale.setScalar(1 + Math.sin(t * 14) * 0.12);
+    }
+    // it glows brighter the more memories it takes
+    tentacleMat.emissiveIntensity = suck > 0 ? 0.4 + Math.sin(t * 12) * 0.25 : 0;
+    // memories: little lights rising from the head to the mouth
+    o.records.forEach((r, i) => {
+      const phase = ((t * 0.9 + i / o.records.length) % 1);
+      r.visible = suck > 0 && suck < 1;
+      r.position.copy(curve.getPointAt(1 - phase));
+      r.scale.setScalar(0.6 + Math.sin(phase * Math.PI) * 0.8);
+    });
+    // the knowledge bar empties
+    if (suck > 0) {
+      const goal = o.start * (1 - suck);
+      if (energy.value > goal) spend(energy.value - goal);
+    }
+  } else if (!er && t < 4.8) {
+    character.group.scale.y = PLAYER_SCALE * Math.max(0.4, 1 - t / 3.4);
+    if (energy.value > 0) spend(Math.min(energy.value, dt * 30));
+  }
+  // wide shot: the whole Eraser (about 13 m tall), the trunk and you, seen from the side and from afar
+  if (er && t < 5.6) {
+    const mid = new THREE.Vector3((player.x + er.x) / 2, 0, (player.z + er.z) / 2);
+    mid.y = heightAt(mid.x, mid.z) + 6;
+    const dx = er.x - player.x, dz = er.z - player.z, n = Math.hypot(dx, dz) || 1;
+    const sideSign = new THREE.Vector3(-dz / n, 0, dx / n);
+    // far and a bit high: the whole animation is seen with perspective
+    const goal = mid.clone().addScaledVector(sideSign, 38).add(new THREE.Vector3(0, 4, 0));
+    goal.y = Math.max(goal.y, heightAt(goal.x, goal.z) + 3);
+    const cp = (o.camPos ||= camera.position.clone());
+    cp.lerp(goal, Math.min(1, dt * 2.5));
+    camera.position.copy(cp);
+    camera.lookAt(mid.x, mid.y - 1, mid.z);
+  }
+  // everything turns white
+  if (t > 4.8 && t < 5.6) white.value = Math.min(1, (t - 4.8) / 0.7);
+  if (t >= 5.6 && !o.done) {
+    o.done = true;
+    scene.remove(o.tube, o.suckerCup, o.ball, ...o.records);
+    for (const b of character.bulbs) b.visible = true;
+    lightOff.value = true;
+    turnOffLight();
+    o.tube.geometry.dispose();
+    tentacleMat.emissiveIntensity = 0;
+    if (er) { er.wait = 40; const a = Math.random() * Math.PI * 2; er.x = player.x + Math.cos(a) * 200; er.z = player.z + Math.sin(a) * 200; er.obj = [er.x, er.z]; }
+    const house_ = lastHouse || PLACES.reduce((m, l) => (Math.hypot(l.pos[0] - player.x, l.pos[1] - player.z) < Math.hypot(m.pos[0] - player.x, m.pos[1] - player.z) ? l : m), PLACES[0]!);
+    enter(house_);
+    character.group.scale.setScalar(PLAYER_SCALE);
+    character.group.rotation.z = 0;
+    // you forget up to three topics (only in the game)
+    const candidates = learned.value.filter((n) => !erased.value.has(n.id)).sort(() => Math.random() - 0.5).slice(0, 3);
+    o.forgotten = candidates.map((n) => n.title);
+    erased.value = new Set([...erased.value, ...candidates.map((n) => n.id)]);
+    setEnergy(25);
+    bodyEnergy.value = Math.max(bodyEnergy.value, 60);
+    dazedUntil.value = Date.now() + 12_000; // dazed
+    scene.add(questionMarks);
+    saveGame();
+  }
+  if (t >= 5.6) {
+    white.value = Math.max(0, 1 - (t - 5.6) / 1.6);
+    if (t > 6.2) {
+      if (!o.forgotten.length) say("On sóc? … Ets a casa. Un Eraser t'ha esborrat la memòria.");
+      else say(`On sóc? … Un Eraser t'ha esborrat la memòria. Has oblidat ${o.forgotten.length === 1 ? "un tema" : o.forgotten.length + " temes"}: repassa'ls aquí per recuperar-los. El que has après de veritat no es perd.`);
+      forgetting = null;
+      white.value = 0;
+    }
+  }
+}
+// question marks spinning around the head while you're dazed
+function prepareQuestionMarks() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  x.font = "bold 54px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+  x.lineWidth = 6; x.strokeStyle = "#2a2a2a"; x.strokeText("?", 32, 34);
+  x.fillStyle = "#fff4c2"; x.fillText("?", 32, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  for (let i = 0; i < 3; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+    sp.scale.setScalar(0.3);
+    questionMarks.add(sp);
+  }
+}
+function updateQuestionMarks() {
+  const on = dazed.value && !forgetting;
+  questionMarks.visible = on;
+  if (!on) return;
+  questionMarks.position.set(player.x, player.y + 2.1, player.z);
+  questionMarks.children.forEach((sp, i) => {
+    const a = time * 2.2 + (i * Math.PI * 2) / 3;
+    sp.position.set(Math.cos(a) * 0.65, Math.sin(time * 3 + i) * 0.15, Math.sin(a) * 0.8);
+  });
+}
+
+function trapped(er: (typeof erasers)[number]) {
+  er.yawn = 1;
+  er.wait = 25; // then it goes away for a while
+  er.obj = [er.x + (er.x - player.x) * 6, er.z + (er.z - player.z) * 6];
+  dazedUntil.value = Date.now() + 25_000;
+  const candidates = learned.value.filter((n) => !erased.value.has(n.id));
+  if (candidates.length) {
+    const n = candidates[Math.floor(Math.random() * candidates.length)]!;
+    erased.value = new Set([...erased.value, n.id]);
+    say(`Un Eraser t'ha fet oblidar "${n.title}". Repassa-ho en un lloc segur per recuperar-ho. El que has après de veritat no es perd.`);
+  } else say("Un Eraser t'ha atrapat. Estàs embambat una estona.");
+  saveGame();
+}
+
+function onResize() {
+  if (!renderer || !canvasEl.value) return;
+  const w = canvasEl.value.clientWidth, h = canvasEl.value.clientHeight;
+  renderer.setSize(w, h, false);
+  postProcess?.size(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+onMounted(() => {
+  migrateLegacySave();
+  network.resumeLast();
+  try {
+    const p = JSON.parse(localStorage.getItem(WEATHER_KEY) || "null");
+    if (p && typeof p.lat === "number" && typeof p.lon === "number") { home = { lat: p.lat, lon: p.lon }; weatherOn.value = true; lastWeather = -1e9; }
+  } catch { /* no place */ }
+  reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (d) {
+      branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = d.bodyEnergy ?? 100; if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
+      for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
+      for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
+      erased.value = new Set(d.erased || []); lastReview.value = d.lastReview || {}; lightOff.value = !!d.lightOff; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
+      if (d.pos && Math.abs(d.pos[0]) < 450 && Math.abs(d.pos[1]) < 350) { player.x = d.pos[0]; player.z = d.pos[1]; }
+    }
+  } catch { /* start again */ }
+  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 6; player.z = l.pos[1] + 6; }
+  if (reduced) calm.value = true;
+
+  // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
+  // on a Retina screen, twice the pixels in each direction would make the graphics card do four times the work
+  renderer = new THREE.WebGLRenderer({ canvas: canvasEl.value!, antialias: false, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  scene = new THREE.Scene();
+  prepareQuestionMarks();
+  queueMicrotask(() => buildStations());
+  scene.background = new THREE.Color(P.sky);
+  camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
+  world = buildWorld(currentSeason(), catLabel);
+  scene.add(world.group);
+  house = buildInterior();
+  scene.add(house.group);
+  hearth = createFire(1);
+  hearth.group.position.set(HEARTH_FIRE.x, HEARTH_FIRE.y, HEARTH_FIRE.z);
+  hearth.light.castShadow = true;
+  hearth.light.shadow.camera.far = 14; // only the room: by default it would draw everything within 500 m, six times
+  scene.add(hearth.group);
+  world.solids.push(...house.solids);
+  world.setStates(placeState.value);
+  indexSolids();
+  prepareMapBackdrop();
+  prepareLight();
+  refillPickups(true);
+  prepareFruitBushes().then(upgradeFruitBushes).catch(() => {});
+  prepareTrees();
+  for (const [x, z] of shelters.value) addShelter(x, z);
+  rebuildCharacter();
+  styleQueued.then(() => { restoreSites(); setupRaces(); }); // with the realistic textures already loaded
+  spawnErasers();
+  spawnFauna();
+  applyStyle();
+  onResize();
+
+  window.addEventListener("resize", onResize);
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("keyup", onKey);
+  window.addEventListener("blur", releaseKeys); // a key held when the window loses focus never sends its release
+  document.addEventListener("visibilitychange", releaseKeys);
+  window.addEventListener("pointermove", onPointerMove);
+  canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
+  if (!created.value) editor.value = true;
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, boardTrain, canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  raf = requestAnimationFrame(loop);
+});
+
+watch(placeState, (e) => world?.setStates(e));
+watch(zonePlaying, (z) => { if (sound.value) soundModule?.setLayers(z); });
+watch(calm, () => saveGame());
+// the Erasers wear buildings down as you forget; reviewing brings the pieces back
+watch([erased, completed], () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
+
+onBeforeUnmount(() => {
+  network.leave();
+  cancelAnimationFrame(raf);
+  window.removeEventListener("resize", onResize);
+  window.removeEventListener("keydown", onKey);
+  window.removeEventListener("keyup", onKey);
+  window.removeEventListener("blur", releaseKeys);
+  document.removeEventListener("visibilitychange", releaseKeys);
+  window.removeEventListener("pointermove", onPointerMove);
+  soundModule?.mute(true);
+  renderer?.dispose();
+  renderer = null;
+});
+</script>
+
+<style scoped>
+/* Game UI: dark forest glass, light text and a single golden accent for the main action.
+   Every window (backpack, menu, map, controls, places, character) shares this system. */
+.game {
+  --glass: rgb(16 25 20 / 0.88);
+  --glass-strong: rgb(12 19 15 / 0.94);
+  --edge: rgb(236 230 210 / 0.16);
+  --text: #f1ede4;
+  --muted: #bdb9ab;
+  --accent: #dcb84c;
+  --accent-text: #1c1a10;
+  --slot: rgb(255 255 255 / 0.06);
+  --focus: #f3d77a;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #bcd8ee;
+  color: var(--text);
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+.game__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; transition: filter 0.6s; }
+.game--calm .game__canvas { transition: none; }
+.game kbd {
+  display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem;
+  border-radius: 0.35rem; border: 1px solid var(--edge); background: rgb(255 255 255 / 0.1);
+  font: 600 0.72rem/1 var(--font-sans, system-ui, sans-serif); color: var(--muted);
+}
+
+/* ---------- status (top left): no box, straight over the landscape ---------- */
+.game__status {
+  position: absolute; top: 0.9rem; left: 1rem; width: min(16rem, calc(100vw - 7rem)); font-size: 1rem;
+  color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.65); pointer-events: none;
+}
+.game__status .game__line { margin: 0.3rem 0 0; font-size: 0.95rem; }
+.game__region { font-weight: 700; margin: 0 0 0.3rem !important; }
+.game__energy { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; }
+.game__energy > span:first-child { width: 7.2rem; }
+.game__energy + .game__energy { margin-top: 0.35rem; }
+.game__bar { flex: 1; height: 0.42rem; border-radius: 1rem; overflow: hidden; background: rgb(0 0 0 / 0.35); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35); }
+.game__bar span { display: block; height: 100%; background: #d98a2b; border-radius: 1rem; transition: width 0.4s; }
+.game__bar span.low { background: #c4553a; }
+.game__bar span.body { background: #5fa06b; }
+.game__bar span.body.low { background: #c4553a; }
+
+/* ---------- tools (top right) ---------- */
+.game__tools { position: absolute; top: 0.9rem; right: 1rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.45rem; z-index: 6; max-width: calc(100vw - 2rem); }
+.game__tool {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.95rem;
+  border-radius: 0.9rem; border: 1px solid var(--edge); background: var(--glass); color: var(--text);
+  font: 600 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.22);
+}
+.game__tool:hover { background: var(--glass-strong); }
+.game__tool[aria-expanded="true"] { border-color: var(--accent); }
+
+/* ---------- windows ---------- */
+.game__window {
+  background: var(--glass); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px);
+}
+.game__window h2 { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
+.game__window h3 { margin: 1.1rem 0 0.55rem; font-size: 0.95rem; font-weight: 700; color: var(--muted); }
+.game__window-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.game__close {
+  display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; padding: 0 0.6rem 0 0.8rem;
+  border-radius: 0.7rem; border: 1px solid var(--edge); background: transparent; color: var(--muted);
+  font: 600 0.85rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer;
+}
+.game__close:hover { color: var(--text); }
+.game__note { margin: 0.6rem 0 0; font-size: 0.86rem; color: var(--muted); line-height: 1.45; }
+.game__value { margin-left: auto; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+
+/* drop-down menu */
+.game__menu-box { position: absolute; top: calc(100% + 0.45rem); right: 0; width: 16rem; padding: 0.4rem; display: grid; gap: 0.15rem; }
+.game__menu-row {
+  display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.7rem;
+  border: 0; background: transparent; color: var(--text); font: 600 0.92rem/1.2 var(--font-sans, system-ui, sans-serif);
+  text-align: left; text-decoration: none; cursor: pointer;
+}
+.game__menu-row:hover { background: rgb(255 255 255 / 0.08); }
+.game__menu-row kbd { margin-left: auto; }
+.game__menu-row[aria-pressed="true"] .game__value { color: var(--accent); }
+
+/* layer that covers the game behind a window */
+.game__overlay { position: absolute; inset: 0; z-index: 20; background: rgb(8 12 10 / 0.5); display: grid; place-items: center; padding: 1rem; }
+.game__overlay--side { place-items: stretch end; background: linear-gradient(to left, rgb(8 12 10 / 0.55), rgb(8 12 10 / 0.1) 60%); }
+
+/* friends */
+.game__friends { width: min(26rem, calc(100vw - 2rem)); padding: 1.1rem 1.2rem 1.3rem; }
+.game__code { margin: 0.6rem 0 0; font-size: 2.4rem; font-weight: 800; letter-spacing: 0.18em; color: var(--accent); }
+.game__error { margin: 0.8rem 0 0; padding: 0.7rem 0.85rem; border-radius: 0.7rem; background: rgb(196 85 58 / 0.18); border: 1px solid rgb(196 85 58 / 0.5); font-size: 0.88rem; line-height: 1.4; }
+.game__field--code { margin: 0; flex: 1; }
+.game__field--code input { text-transform: uppercase; letter-spacing: 0.15em; font-weight: 700; }
+.game__friends form { align-items: flex-end; }
+
+/* backpack */
+.game__backpack { width: min(27rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.1rem 1.2rem 1.3rem; align-self: center; }
+.game__build { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.1rem 1.2rem 1.3rem; align-self: center; }
+.game__build-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; margin-top: 0.8rem; }
+.game__tabs { display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 0.8rem; background: rgb(0 0 0 / 0.25); }
+.game__tabs button { min-height: 2.4rem; padding: 0 0.95rem; border: 0; border-radius: 0.6rem; background: none; color: var(--muted); font: 700 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; }
+.game__tabs button[aria-selected="true"] { background: rgb(255 255 255 / 0.1); color: var(--text); }
+.game__carry { display: flex; align-items: center; gap: 0.8rem; margin: 0; font-size: 0.9rem; color: var(--muted); }
+.game__carry b { color: var(--text); font-weight: 800; }
+.game__mat { display: inline-flex; align-items: center; gap: 0.2rem; }
+.game__mat svg { width: 1.45rem; height: 1.45rem; }
+.game__defs { position: absolute; }
+.game__btn--primary kbd { background: rgb(0 0 0 / 0.15); color: inherit; }
+.game__mat--short { color: #e8957a; }
+.game__plans-grid { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.65rem; }
+.game__plan-card { position: relative; width: 100%; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.45rem 0.45rem 0.6rem; border-radius: 0.9rem; border: 1px solid transparent; background: rgb(255 255 255 / 0.05); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.game__plan-card:hover { background: rgb(255 255 255 / 0.09); }
+.game__plan-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: rgb(220 184 76 / 0.08); }
+.game__plan-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.game__plan-pic { aspect-ratio: 4 / 3; border-radius: 0.6rem; overflow: hidden; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 78%, #6b6a4a 0%, #3d4434 45%, #1f2a22 100%); }
+.game__plan-pic img { width: 100%; height: 100%; object-fit: contain; }
+.game__plan-card--locked .game__plan-pic img { filter: grayscale(0.85) brightness(0.75); opacity: 0.8; }
+.game__plan-tag { position: absolute; top: 0.85rem; left: 0.85rem; max-width: calc(100% - 1.7rem); padding: 0.28rem 0.5rem; border-radius: 0.5rem; background: var(--accent); color: var(--accent-text); font-size: 0.78rem; font-weight: 700; }
+.game__plan-name { margin: 0.2rem 0.2rem 0; font-size: 0.95rem; font-weight: 800; }
+.game__plan-cost { display: flex; flex-wrap: wrap; gap: 0.55rem; margin: 0 0.2rem; font-size: 0.85rem; font-weight: 700; }
+.game__plan-detail { display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid var(--edge); }
+.game__plan-detail h3 { margin: 0 0 0.25rem; font-size: 1.1rem; font-weight: 800; }
+.game__plan-detail p { margin: 0.15rem 0 0; font-size: 0.9rem; line-height: 1.45; color: var(--muted); }
+.game__plan-detail .game__plan-lock { color: var(--accent); }
+.game__plan-need b { color: #e8957a; }
+.game__plan-detail .game__btn { flex: none; }
+.game__slots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 0.5rem; }
+.game__slot {
+  position: relative; width: 100%; display: grid; justify-items: center; gap: 0.2rem; padding: 0.45rem 0.35rem 0.55rem;
+  border-radius: 0.85rem; border: 1px solid var(--edge); background: var(--slot); color: var(--text); cursor: pointer;
+  font: 600 0.78rem/1.2 var(--font-sans, system-ui, sans-serif);
+}
+.game__slot:hover { background: rgb(255 255 255 / 0.1); }
+.game__slot[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.game__slot img { width: 4rem; height: 4rem; object-fit: contain; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.35)); }
+.game__slot-name { text-align: center; }
+.game__quantity {
+  position: absolute; top: 0.35rem; right: 0.4rem; min-width: 1.5rem; height: 1.5rem; padding: 0 0.35rem; border-radius: 1rem;
+  display: grid; place-items: center; background: var(--accent); color: var(--accent-text); font-size: 0.78rem; font-weight: 800;
+}
+.game__slot--empty img { filter: grayscale(1) opacity(0.35); }
+.game__slot--empty .game__slot-name { color: var(--muted); }
+.game__slot--empty .game__quantity { background: rgb(255 255 255 / 0.12); color: var(--muted); }
+.game__detail { display: flex; gap: 0.9rem; align-items: flex-start; margin-top: 0.8rem; padding: 0.8rem; border-radius: 0.9rem; background: rgb(255 255 255 / 0.06); }
+.game__detail img { width: 5.5rem; height: 5.5rem; flex: none; object-fit: contain; }
+.game__detail-name { margin: 0 0 0.3rem; font-weight: 800; font-size: 1.05rem; }
+.game__detail-name span { margin-left: 0.3rem; color: var(--accent); }
+.game__detail-line { margin: 0.15rem 0 0; font-size: 0.88rem; color: var(--muted); line-height: 1.4; }
+.game__pets { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.game__pets li { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; padding: 0 0.8rem; border-radius: 0.7rem; background: var(--slot); font-weight: 600; font-size: 0.92rem; }
+
+/* ---------- buttons ---------- */
+.game__btn {
+  min-height: 2.75rem; padding: 0 1rem; border-radius: 0.8rem; border: 1px solid var(--edge);
+  background: rgb(255 255 255 / 0.08); color: var(--text); font: 600 0.9rem/1.2 var(--font-sans, system-ui, sans-serif);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;
+}
+.game__btn:hover { background: rgb(255 255 255 / 0.14); }
+.game__btn[aria-pressed="true"] { background: var(--text); color: #16201a; }
+.game__btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.game__btn--primary:hover { background: #e6c45c; }
+.game__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.game :is(.game__btn, .game__tool, .game__close, .game__menu-row, .game__slot, .game__goto select, .game__field input):focus-visible,
+.game__chip input:focus-visible + span, .game__color input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.game__row { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.55rem; }
+.game__line { margin: 0.45rem 0 0; font-size: 0.9rem; }
+.game__help { margin: 0.6rem 0 0; font-size: 0.84rem; color: var(--muted); line-height: 1.45; }
+
+/* ---------- actions (bottom centre) ---------- */
+.game__hud { position: absolute; }
+.game__hud--actions {
+  left: 50%; transform: translateX(-50%); bottom: 1.25rem; max-width: calc(100vw - 16rem); padding: 0.6rem 0.75rem; text-align: center;
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+}
+.game__hud--actions .game__line { margin: 0 0 0.45rem; color: var(--muted); }
+.game__hud--actions .game__row { justify-content: center; margin: 0; }
+.game__chop { position: relative; overflow: hidden; }
+.game__chop-progress { position: absolute; inset: 0 auto 0 0; background: rgb(255 255 255 / 0.3); pointer-events: none; }
+.game__chop-text { position: relative; }
+
+/* ---------- race clock (top centre) ---------- */
+.game__race {
+  left: 50%; transform: translateX(-50%); top: 1rem; min-width: 12rem; padding: 0.55rem 1rem 0.6rem; text-align: center;
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+}
+.game__race p { margin: 0; }
+.game__fish { top: auto; bottom: 7.5rem; min-width: 17rem; }
+.game__fish-bite { font-size: 1.6rem; font-weight: 800; color: var(--accent); }
+.game__fish-bar { position: relative; margin-top: 0.45rem; height: 1.35rem; border-radius: 0.5rem; background: rgb(255 255 255 / 0.1); overflow: hidden; text-align: left; }
+.game__fish-bar i { position: absolute; inset: 0 auto 0 0; background: #8fbf6a; transition: width 0.1s linear; }
+.game__fish-bar--danger i { background: #e0563a; }
+.game__fish-bar--near i { background: var(--accent); }
+.game__fish-bar span { position: relative; z-index: 1; padding: 0 0.55rem; font-size: 0.78rem; font-weight: 700; line-height: 1.35rem; color: var(--text); text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
+.game__race-name { font-size: 0.85rem; color: var(--muted); }
+.game__race-time { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: var(--text); line-height: 1.15; }
+.game__race-gate { font-size: 0.88rem; color: var(--text); }
+.game__race-best { margin-top: 0.15rem; font-size: 0.82rem; color: var(--accent); }
+
+/* ---------- map and controls ---------- */
+.game__minimap {
+  position: absolute; right: 1rem; bottom: 1rem; width: 200px; height: 200px; border-radius: 50%;
+  border: 3px solid rgb(241 237 228 / 0.9); box-shadow: 0 8px 26px rgb(0 0 0 / 0.3); cursor: pointer;
+}
+.game__map { position: absolute; inset: 0; z-index: 20; background: rgb(8 12 10 / 0.6); display: grid; place-items: center; padding: 1rem; }
+.game__map-box {
+  background: var(--glass-strong); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem; padding: 1.1rem 1.2rem;
+  max-width: calc(100vw - 2rem); max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
+}
+.game__map-box h2 { margin: 0 0 0.7rem; font-size: 1.25rem; font-weight: 800; }
+.game__map-box canvas { display: block; width: min(880px, calc(100vw - 4.5rem)); height: auto; border-radius: 0.7rem; }
+.game__help-box { max-width: 32rem; }
+.game__controls { display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 1.1rem; margin: 0.9rem 0; font-size: 0.93rem; }
+.game__controls dt { font-weight: 700; color: var(--accent); }
+.game__controls dd { margin: 0; color: var(--text); }
+.game__goto { display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 0.8rem; font-size: 0.9rem; color: var(--muted); }
+.game__goto select { color: var(--text); min-height: 2.75rem; border-radius: 0.7rem; border: 1px solid var(--edge); padding: 0 0.6rem; font: inherit; background: rgb(255 255 255 / 0.08); max-width: 18rem; }
+.game__goto option { color: #16201a; }
+
+/* ---------- places ---------- */
+.game__panel {
+  position: absolute; right: 1rem; top: 4.5rem; bottom: 14rem; width: min(26rem, calc(100vw - 2rem)); overflow: auto;
+  background: var(--glass-strong); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem;
+  padding: 1.1rem 1.2rem; box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px);
+}
+.game__panel h2 { margin: 0; padding-right: 2rem; font-size: 1.25rem; font-weight: 800; }
+.game__close {
+  position: absolute; top: 0.7rem; right: 0.7rem; width: 2rem; height: 2rem; border-radius: 50%;
+  border: 1px solid var(--edge); background: var(--slot); color: var(--text); font-size: 1.2rem; line-height: 1; cursor: pointer;
+}
+.game__close:hover, .game__close:focus-visible { background: var(--glass-strong); }
+.game__placeTab {
+  position: absolute; right: 1rem; top: 4.5rem; display: grid; gap: 0.1rem; text-align: left; cursor: pointer;
+  padding: 0.6rem 0.95rem; border-radius: 0.9rem; border: 1px solid var(--edge); color: var(--text);
+  background: var(--glass-strong); box-shadow: 0 10px 28px rgb(0 0 0 / 0.3); backdrop-filter: blur(12px);
+}
+.game__placeTab:hover, .game__placeTab:focus-visible { transform: translateY(-1px); }
+.game__placeTab-name { font-weight: 800; font-size: 0.95rem; }
+.game__placeTab-hint { font-size: 0.8rem; color: var(--muted); }
+.game__panel h3 { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; color: var(--muted); }
+.game__sub { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.92rem; line-height: 1.45; }
+.game__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.game__levels li { padding: 0.65rem 0.8rem; border-radius: 0.8rem; background: var(--slot); border: 1px solid transparent; }
+.game__levels li.st-near, .game__levels li.st-fog { opacity: 0.6; }
+.game__levels li.erased { border: 1px dashed rgb(236 230 210 / 0.35); }
+.game__level-title { display: block; font-weight: 700; font-size: 0.93rem; }
+.game__level-state { display: block; font-size: 0.82rem; color: var(--muted); margin-top: 0.1rem; }
+
+/* ---------- character ---------- */
+.game__editor {
+  position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); width: min(24rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto;
+  background: var(--glass-strong); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem; padding: 1.2rem 1.3rem;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px); z-index: 21;
+}
+.game__editor h2 { margin: 0 0 0.3rem; font-size: 1.3rem; font-weight: 800; }
+.game__field { display: grid; gap: 0.35rem; margin: 0.9rem 0 0.4rem; font-size: 0.9rem; color: var(--muted); }
+.game__field input { background: rgb(255 255 255 / 0.08); color: var(--text); min-height: 2.75rem; border-radius: 0.7rem; border: 1px solid var(--edge); padding: 0 0.75rem; font: inherit; }
+.game__option { border: 0; padding: 0; margin: 0.8rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.game__option legend { font-size: 0.9rem; font-weight: 700; margin-bottom: 0.4rem; padding: 0; color: var(--muted); }
+.game__chip, .game__color { position: relative; }
+.game__chip input, .game__color input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.game__chip span { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.9rem; border-radius: 0.8rem; border: 1px solid var(--edge); cursor: pointer; font-size: 0.9rem; font-weight: 600; background: rgb(255 255 255 / 0.06); color: var(--text); }
+.game__chip input:checked + span { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.game__color span { display: block; width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 3px solid rgb(16 25 20); box-shadow: 0 0 0 1px var(--edge); cursor: pointer; }
+.game__color input:checked + span { box-shadow: 0 0 0 3px var(--accent); }
+.game__editor > .game__btn { margin-top: 1.1rem; }
+
+/* ---------- notices and transitions ---------- */
+.game__notice {
+  /* below the bar of buttons and the place tab, above the character: nothing covers it */
+  position: absolute; left: 50%; top: max(8.5rem, 18vh); z-index: 12; transform: translateX(-50%); background: var(--glass-strong); color: var(--text);
+  border: 1px solid var(--edge); padding: 0.65rem 1.1rem; border-radius: 0.9rem; font-size: 0.93rem; font-weight: 500;
+  max-width: min(34rem, calc(100vw - 2rem)); text-align: center; pointer-events: none; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+}
+.game__forgetting { position: absolute; inset: 0; background: #fbfaf6; pointer-events: none; z-index: 16; }
+.game__sleep { position: absolute; inset: 0; background: #0b0d12; pointer-events: none; transition: opacity 1.2s; z-index: 15; display: grid; place-items: center; color: #e9e4d8; font-size: 1.1rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .game__hud--actions { bottom: 7.5rem; max-width: calc(100vw - 2rem); }
+  .game__help { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game__bar span, .game__sleep, .game__canvas { transition: none; }
+}
+</style>

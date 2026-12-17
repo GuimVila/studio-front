@@ -15,6 +15,7 @@
     "test:nuxt": "vitest --project nuxt"
   },
   "dependencies": {
+    "@dgreenheck/ez-tree": "^1.1.0",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@fontsource-variable/source-serif-4": "^5.3.2",
     "@nuxt/content": "^3.8.2",
@@ -30,11 +31,15 @@
     "dayjs": "^1.11.19",
     "eslint": "^9.39.1",
     "fuse.js": "^7.1.0",
+    "laravel-echo": "^2.6.3",
     "motion-v": "^1.7.4",
     "nuxt": "^4.2.1",
     "pinia": "^3.0.4",
+    "pusher-js": "^8.6.0",
     "react": "^19.2.3",
     "remark-reading-time": "^2.0.2",
+    "three": "^0.187.0",
+    "tone": "^15.1.22",
     "typescript": "^5.9.3",
     "vue": "^3.5.25",
     "vue-router": "^4.6.3"

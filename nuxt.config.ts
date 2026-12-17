@@ -115,6 +115,11 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || "https://api.guillemvila.com/api",
+      // temps real del joc (Laravel Reverb); es poden canviar amb NUXT_PUBLIC_REVERB_*
+      reverbKey: "",
+      reverbHost: "",
+      reverbPort: 443,
+      reverbScheme: "https",
     },
   },
 

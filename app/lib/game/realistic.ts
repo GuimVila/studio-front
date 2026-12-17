@@ -1,0 +1,157 @@
+// Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
+import * as THREE from "three";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
+
+const BASE = "/game/textures/";
+type Tex = { color: THREE.Texture; normal: THREE.Texture };
+
+export type Realistic = {
+  materials: Record<string, THREE.Material>;
+  sky: THREE.Texture;
+  surroundings: THREE.Texture;
+};
+
+let promise: Promise<Realistic> | null = null;
+
+export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic> {
+  promise ||= (async () => {
+    const tl = new THREE.TextureLoader();
+    const tex = async (name: string, repeat = 1): Promise<Tex> => {
+      const [color, normal] = await Promise.all([tl.loadAsync(`${BASE}${name}.jpg`), tl.loadAsync(`${BASE}${name}_normal.jpg`)]);
+      color.colorSpace = THREE.SRGBColorSpace;
+      for (const t of [color, normal]) {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repeat, repeat);
+        t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      }
+      return { color, normal };
+    };
+    const ph = async (name: string): Promise<Tex> => {
+      const [color, normal] = await Promise.all([tl.loadAsync(`${BASE}${name}_diff.jpg`), tl.loadAsync(`${BASE}${name}_nor.jpg`)]);
+      color.colorSpace = THREE.SRGBColorSpace;
+      for (const t of [color, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); }
+      return { color, normal };
+    };
+    const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, waterNormal] = await Promise.all([
+      tex("grass"), tex("leafLitter"), tex("rock"), tex("bark", 1), tex("snow"), tex("riverbed"),
+      new HDRLoader().loadAsync(`${BASE}sky.hdr`),
+      ph("old_stone_wall"), ph("clay_roof_tiles"), ph("weathered_planks"),
+      tl.loadAsync(`${BASE}water_normal.jpg`),
+    ]);
+    waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const surroundings = pmrem.fromEquirectangular(hdr).texture;
+    pmrem.dispose();
+
+    // terrain: texture blend based on each vertex's weights
+    const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
+    ground.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, {
+        tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
+        tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
+      });
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute float weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying vec3 vWorldPos;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+uniform sampler2D tGrass, tLeaf, tRock, tSnow, tRiverbed;
+varying vec4 vWeights;
+varying float vPath;
+varying vec3 vWorldPos;
+vec3 sampleGrid(sampler2D t, vec2 p) { return mix(texture2D(t, p * 0.16).rgb, texture2D(t, p * 0.041).rgb, 0.45); }`)
+        .replace("#include <map_fragment>", `
+vec2 p = vWorldPos.xz;
+vec3 c = sampleGrid(tGrass, p) * vec3(0.92, 1.0, 0.85);
+c = mix(c, sampleGrid(tLeaf, p), clamp(vWeights.y * 0.85, 0.0, 1.0));
+c = mix(c, sampleGrid(tRiverbed, p), clamp(vWeights.w, 0.0, 1.0));
+c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
+vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
+c = mix(c, groundPath, clamp(vPath, 0.0, 1.0));
+c = mix(c, sampleGrid(tSnow, p), clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0));
+diffuseColor.rgb *= c;`);
+    };
+
+    const materials: Record<string, THREE.Material> = {
+      ground,
+      rock: new THREE.MeshStandardMaterial({ map: rock.color, normalMap: rock.normal, roughness: 0.9 }),
+      trunk: new THREE.MeshStandardMaterial({ map: bark.color, normalMap: bark.normal, roughness: 0.95 }),
+      path: new THREE.MeshStandardMaterial({ map: leaf.color, normalMap: leaf.normal, roughness: 1, color: "#c9a77c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      water: liveWater(waterNormal),
+      // buildings: texture projected by world position, so stones and tiles have a real size
+      wall: triplanar(wall, 0.45),
+      roof: triplanar(tile, 0.6),
+      wood: triplanar(wood, 0.7),
+    };
+    return { materials, sky: hdr, surroundings };
+  })();
+  return promise;
+}
+
+// water: two moving wave layers, sky reflection and transparency
+const clock = { value: 0 };
+export function animateRealistic(t: number) { clock.value = t; }
+function liveWater(normal: THREE.Texture): THREE.Material {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: "#1f5566", roughness: 0.06, metalness: 0, transparent: true, opacity: 0.82,
+    envMapIntensity: 1.4, clearcoat: 1, clearcoatRoughness: 0.05, normalMap: normal, normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = clock;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vWaterPos;\nattribute vec2 flow;\nvarying vec2 vFlow;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
+      .replace("#include <normal_fragment_maps>", `
+vec2 pA = vWaterPos.xz * 0.08;
+// rivers carry their waves downstream at the speed of the current; still water (pools) just stirs.
+// Two layers, a little out of phase, so the pattern doesn't look like a sliding picture.
+vec2 drift = vFlow * 0.08;
+float ph = fract(uTime * 0.25);
+vec2 still = vec2(uTime * 0.03, uTime * 0.017);
+vec2 o1 = length(vFlow) > 0.01 ? -drift * (ph * 4.0) : still;
+vec2 o2 = length(vFlow) > 0.01 ? -drift * (fract(ph + 0.5) * 4.0) + 0.37 : -vec2(uTime * 0.021, -uTime * 0.028);
+float wA = length(vFlow) > 0.01 ? abs(ph * 2.0 - 1.0) : 0.5;
+vec3 n1 = texture2D(normalMap, pA + o1).xyz * 2.0 - 1.0;
+vec3 n2 = texture2D(normalMap, pA * 1.0 + o2).xyz * 2.0 - 1.0;
+n1 = mix(n1, n2, wA); n2 = texture2D(normalMap, pA * 1.9 - drift * uTime * 1.3).xyz * 2.0 - 1.0;
+vec2 wave = (n1.xy + n2.xy) * normalScale;
+// the water is almost horizontal: the normal is built in world space and passed to camera space
+normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)).xyz);`);
+  };
+  m.customProgramCacheKey = () => "live-water";
+  return m;
+}
+// triplanar texture: doesn't depend on the geometry's UVs
+function triplanar(t: Tex, scale: number): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.92 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.tTri = { value: t.color };
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <map_fragment>", `
+vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
+w /= (w.x + w.y + w.z);
+vec3 p3 = vPosTri * ${scale.toFixed(3)};
+vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
+diffuseColor.rgb *= cTri;`);
+  };
+  m.customProgramCacheKey = () => "triplanar-" + scale;
+  return m;
+}
+
+// tree crowns: no facets, in each species' colour
+const crowns = new WeakMap<THREE.Material, THREE.Material>();
+export function realisticCrown(orig: THREE.MeshStandardMaterial): THREE.Material {
+  let m = crowns.get(orig);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color: orig.color.clone().multiplyScalar(0.85), roughness: 0.85, flatShading: false });
+    crowns.set(orig, m);
+  }
+  return m;
+}

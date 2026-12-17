@@ -1,0 +1,12 @@
+Third-party assets used by the game (/resources/joc)
+
+Poly Haven (https://polyhaven.com), CC0 licence (public domain). Downloaded on 2026-12-16.
+  textures/ (1K):
+    grass: leafy_grass · leafLitter: forest_leaves_02 · rock: rock_face_03 · bark: bark_brown_02
+    snow: snow_02 · riverbed: river_small_rocks
+    old_stone_wall · clay_roof_tiles · weathered_planks
+  textures/sky.hdr: kloofendal_48d_partly_cloudy_puresky
+  models/: rock_moss_set_01 · rock_moss_set_02 · stone_01 · tree_stump_01
+
+three.js examples (https://github.com/mrdoob/three.js, r170), MIT licence, Copyright © 2010-2024 three.js authors.
+  textures/water_normal.jpg (examples/textures/waternormals.jpg)

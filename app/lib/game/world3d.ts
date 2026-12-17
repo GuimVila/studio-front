@@ -1,0 +1,1963 @@
+// Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { PLACES, ZONES, type PlaceState } from "~/composables/game/useWorldData";
+import type { Look } from "~/composables/game/useCharacter";
+
+export type Station = "winter" | "spring" | "summer" | "autumn";
+
+/* ---------- reproducible randomness ---------- */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/* ---------- world size ---------- */
+export const WORLD = { W: 900, D: 700 };
+const ESC = 4; // the original relief was drawn at 1/4
+
+/* ---------- geography: the real Montseny, to scale ----------
+   The world spans 2.36° to 2.60° longitude and 41.68° to 41.82° latitude (about 20 × 15.5 km).
+   1 unit ≈ 22 m horizontally; height is drawn at 0.06 units per metre (exaggerated 1.3 times
+   relative to horizontal, as in relief maps: otherwise, from the valley, the massif looks like a hill).
+   North is −z. Peak and village positions come from real coordinates
+   (Diputació de Barcelona, Gran Enciclopèdia Catalana); rivers follow the general course.
+   No real name appears in the game: each village is a knowledge zone. */
+const LON0 = 2.48, LAT0 = 41.7525, KX = 3752, KZ = 5022;
+export const geo = (lat: number, lon: number): [number, number] => [Math.round((lon - LON0) * KX), Math.round(-(lat - LAT0) * KZ)];
+const M = 0.06; // units per metre of height
+// peaks and masses: [x, z, metres, radius]
+const PEAKS: [number, number, number, number][] = [
+  [...geo(41.7765, 2.4349), 1706, 175], // the highest peak
+  [...geo(41.7893, 2.4439), 1705, 140],
+  [...geo(41.806, 2.387), 1697, 165],
+  [-290, -245, 1250, 80], // ridge between the north-west peaks, with the pass in the middle
+  [-215, -210, 1200, 75],
+  [-430, 0, 1250, 150], // plateau to the west
+  [-75, -25, 760, 110], // spurs towards the south-east (low: the massif must be visible from the valley)
+  [5, -175, 950, 105],
+  [60, -290, 800, 120],
+  [200, 350, 500, 130], // range south of the valley
+  [-260, 380, 420, 120],
+];
+type River = { points: THREE.Vector2[]; alt: number[] };
+function river(ctrl: [number, number, number][]): River {
+  const curve = new THREE.SplineCurve(ctrl.map(([x, z]) => new THREE.Vector2(x, z)));
+  const n = Math.round(curve.getLength() / 1.5);
+  const points: THREE.Vector2[] = [], alt: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    points.push(curve.getPoint(t));
+    const f = t * (ctrl.length - 1), k = Math.min(ctrl.length - 2, Math.floor(f));
+    alt.push(THREE.MathUtils.lerp(ctrl[k]![2], ctrl[k + 1]![2], f - k) * M);
+  }
+  return { points, alt };
+}
+const RIVERS: River[] = [
+  // the big river: rises below the north-west pass, runs down through the mountain village and the valley, and turns east
+  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95]]),
+  // stream coming down from the reservoir through the village on the eastern slope
+  river([[-110, -95, 1330], [-62, -102, 1120], [-5, -45, 800], [55, 35, 420], [94, 95, 195], [140, 150, 150], [214, 186, 126]]),
+  // north-east stream
+  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130]]),
+  // stream coming down through the village on the north-eastern slope to the valley
+  river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 128, 112]]),
+];
+const RIVER_POINTS = RIVERS.flatMap((r) => r.points);
+export const riverPoints = () => RIVER_POINTS;
+export const rivers = () => RIVERS.map((r) => r.points);
+// for riding the current: centre line (downstream order), height of the bed line and half width of the water
+export const riverCourses = () => RIVERS.map((r, k) => ({
+  points: r.points, alt: r.alt,
+  halfWidth: (i: number) => (k === 0 ? 3 + 2 * (i / r.points.length) : 2.2),
+}));
+// reservoir (in the upper valley, below the peaks) and pools along the streams
+export const POOLS: [number, number, number][] = [
+  [-62, -102, 13],
+  [20, -20, 6],
+  [70, -300, 6],
+  [-300, -110, 6],
+];
+
+/* ---------- paths: tracks between zones and footpaths to each place ---------- */
+export type Path = { points: THREE.Vector2[]; wide: number; track: boolean };
+// tracks between zones: they roughly follow the real roads between the villages
+const TRACKS: [string, string][] = [
+  ["fonaments", "llenguatge-musical"], ["llenguatge-musical", "harmonia"], ["harmonia", "disseny-de-so"],
+  ["fonaments", "produccio"], ["produccio", "edicio"], ["edicio", "gravacio"], ["gravacio", "mescla"],
+  ["edicio", "mescla"], ["disseny-de-so", "gravacio"],
+];
+function meander(A: THREE.Vector2, B: THREE.Vector2, R: () => number, amplitude: number): THREE.Vector2[] {
+  const d = A.distanceTo(B);
+  const n = Math.max(2, Math.round(d / 40));
+  const dir = B.clone().sub(A).normalize();
+  const perp = new THREE.Vector2(-dir.y, dir.x);
+  const ctrl = [A.clone()];
+  for (let i = 1; i < n; i++) ctrl.push(A.clone().lerp(B, i / n).add(perp.clone().multiplyScalar((R() - 0.5) * 2 * amplitude)));
+  ctrl.push(B.clone());
+  return new THREE.SplineCurve(ctrl).getSpacedPoints(Math.max(8, Math.round(d / 1.2)));
+}
+const WORLD_PATHS: Path[] = (() => {
+  const R = rng(31);
+  const items: Path[] = [];
+  const hub: Record<string, THREE.Vector2> = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Vector2(z.centre[0], z.centre[1])]));
+  for (const [a, b] of TRACKS) items.push({ points: meander(hub[a]!, hub[b]!, R, 28), wide: 2.6, track: true });
+  for (const l of PLACES) items.push({ points: meander(hub[l.zone]!, new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false });
+  return items;
+})();
+export const worldPaths = () => WORLD_PATHS;
+export const POLES = ZONES.map((z) => z.centre); // signposts at the crossroads
+
+/* ---------- precomputed grids (1 unit per cell) ---------- */
+const GW = WORLD.W + 1, GD = WORLD.D + 1;
+let gRiver: Float32Array | null = null, gRiverH: Float32Array | null = null, gPath: Float32Array | null = null, gPathH: Float32Array | null = null;
+function stamp(g: Float32Array, x: number, z: number, radius: number, h?: { arr: Float32Array; v: number }) {
+  const cx = Math.round(x + WORLD.W / 2), cz = Math.round(z + WORLD.D / 2), r = Math.ceil(radius);
+  for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+    const gx = cx + i, gz = cz + j;
+    if (gx < 0 || gz < 0 || gx >= GW || gz >= GD) continue;
+    const d = Math.hypot(gx - WORLD.W / 2 - x, gz - WORLD.D / 2 - z), k = gz * GW + gx;
+    if (d < g[k]!) { g[k] = d; if (h) h.arr[k] = h.v; }
+  }
+}
+function prepareRiver() {
+  if (gRiver) return;
+  gRiver = new Float32Array(GW * GD).fill(999);
+  gRiverH = new Float32Array(GW * GD);
+  // each river valley is up to 70 units (about 1.5 km) wide
+  for (const r of RIVERS) r.points.forEach((p, i) => { if (i % 2 === 0) stamp(gRiver!, p.x, p.y, 70, { arr: gRiverH!, v: r.alt[i]! }); });
+}
+function prepare() {
+  if (gPath) return;
+  prepareRiver();
+  gPath = new Float32Array(GW * GD).fill(99);
+  gPathH = new Float32Array(GW * GD);
+  for (const c of WORLD_PATHS) {
+    // the path's height is the smoothed relief: cut and fill, like a real track
+    const hs = c.points.map((p) => baseRelief(p.x, p.y));
+    const smoothed = hs.map((_, i) => { let t = 0, n = 0; for (let k = -6; k <= 6; k++) { const v = hs[i + k]; if (v !== undefined) { t += v; n++; } } return t / n; });
+    c.points.forEach((p, i) => stamp(gPath!, p.x, p.y, c.wide + 4, { arr: gPathH!, v: smoothed[i]! }));
+  }
+}
+function sampleGrid(g: Float32Array, x: number, z: number) {
+  const fx = Math.min(GW - 1.001, Math.max(0, x + WORLD.W / 2)), fz = Math.min(GD - 1.001, Math.max(0, z + WORLD.D / 2));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+  const a = g[iz * GW + ix]!, b = g[iz * GW + ix + 1]!, c = g[(iz + 1) * GW + ix]!, d = g[(iz + 1) * GW + ix + 1]!;
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+export function riverDistance(x: number, z: number) { prepare(); return Math.min(99, sampleGrid(gRiver!, x, z)); }
+export function pathDistance(x: number, z: number) { prepare(); return sampleGrid(gPath!, x, z); }
+
+
+/* ---------- rocks and bushes: rounded, irregular shapes, not polygons ---------- */
+export function lumpyGeometry(r: number, amp = 0.28, detail = 3, flatten = 0.78, noiseSeed = Math.random() * 100): THREE.BufferGeometry {
+  // the icosahedron comes with every triangle separate: join the shared corners so the normals are smooth
+  // (otherwise every stone is faceted, like a 1990s game)
+  const raw = new THREE.IcosahedronGeometry(r, detail);
+  raw.deleteAttribute("normal");
+  const g = mergeVertices(raw);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    // smooth noise at three scales: big, medium and small bumps
+    const n = Math.sin(v.x * 2.1 + noiseSeed) * Math.cos(v.y * 2.7 + noiseSeed * 0.7) * 0.55
+      + Math.sin(v.z * 4.3 + v.x * 3.1 + noiseSeed * 1.3) * 0.3
+      + Math.sin(v.y * 9.7 + v.z * 7.9 + noiseSeed * 2.1) * 0.15;
+    const rr = r * (1 + n * amp);
+    p.setXYZ(i, v.x * rr, v.y * rr * flatten, v.z * rr);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+/* ---------- regions: each knowledge area has its own territory ---------- */
+export function zoneOf(x: number, z: number): string {
+  const wx = x + Math.sin(z * 0.03) * 14, wz = z + Math.cos(x * 0.03) * 14;
+  let bestOne = ZONES[0]!.slug, dMin = Infinity;
+  for (const zz of ZONES) { const d = (zz.centre[0] - wx) ** 2 + (zz.centre[1] - wz) ** 2; if (d < dMin) { dMin = d; bestOne = zz.slug; } }
+  return bestOne;
+}
+const ZONE_COLOR: Record<string, THREE.Color> = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Color(z.color)]));
+// landmark of each region: visible from afar (right next to the central signpost)
+export const MARKERS = ZONES.map((z) => ({ zone: z.slug, x: z.centre[0] - 10, z: z.centre[1] - 10 }));
+// no building stands in a river: the places of each village and the big landmarks are pushed out of the water
+// (it runs once, before anything is built or placed)
+function keepOffRivers(p: { x: number; z: number }, clear: number) {
+  for (let it = 0; it < 6; it++) {
+    let best = Infinity, bx = 0, bz = 0;
+    for (const q of RIVER_POINTS) {
+      const d = Math.hypot(p.x - q.x, p.z - q.y);
+      if (d < best) { best = d; bx = q.x; bz = q.y; }
+    }
+    if (best >= clear) return;
+    const ox = p.x - bx, oz = p.z - bz, od = Math.hypot(ox, oz) || 1;
+    p.x = bx + (ox / od) * (clear + 0.5); p.z = bz + (oz / od) * (clear + 0.5);
+  }
+}
+for (const l of PLACES) { const p = { x: l.pos[0], z: l.pos[1] }; keepOffRivers(p, 15); l.pos = [p.x, p.z]; }
+for (const m of MARKERS) keepOffRivers(m, 26);
+
+/* ---------- caves: on the slopes, facing downhill ---------- */
+export type Cave = { x: number; z: number; dir: number };
+let _caves: Cave[] | null = null;
+export function caves(): Cave[] {
+  if (_caves) return _caves;
+  const out: Cave[] = [];
+  for (let gz = -320; gz <= 320 && out.length < 7; gz += 9) {
+    for (let gx = -420; gx <= 420 && out.length < 7; gx += 9) {
+      const h = heightAt(gx, gz);
+      if (h < 30 || h > 77) continue;
+      const dx = heightAt(gx + 3, gz) - heightAt(gx - 3, gz), dz = heightAt(gx, gz + 3) - heightAt(gx, gz - 3);
+      if (Math.hypot(dx, dz) < 3.2) continue; // the slope has to be steep enough
+      if (pathDistance(gx, gz) < 9 || riverDistance(gx, gz) < 12) continue;
+      if (PLACES.some((l) => Math.hypot(gx - l.pos[0], gz - l.pos[1]) < 30)) continue;
+      if (out.some((c) => Math.hypot(gx - c.x, gz - c.z) < 120)) continue;
+      out.push({ x: gx, z: gz, dir: Math.atan2(-dx, -dz) }); // the mouth faces downhill
+    }
+  }
+  _caves = out;
+  return out;
+}
+
+export const PLACE_SCALE = 1.15;
+
+/* ---------- relief ---------- */
+const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
+// height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
+function mountainMetres(x: number, z: number) {
+  let m = 130 + 90 * smooth(350, -350, z);
+  for (const [cx, cz, h, r] of PEAKS) {
+    const d = Math.hypot(x - cx, z - cz) / r;
+    m = Math.max(m, 130 + (h - 130) * Math.exp(-(d ** 1.6)));
+  }
+  // ridges and gullies: the relief isn't smooth
+  const mountainness = smooth(200, 900, m);
+  m += mountainness * (70 * Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * Math.cos(z * 0.05) + 35 * Math.sin(x * 0.11 + z * 0.09));
+  m += 18 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
+  return m;
+}
+function baseRelief(x: number, z: number) {
+  prepareRiver();
+  let h = mountainMetres(x, z) * M;
+  // rivers cut their way: near them the ground drops to the bed
+  const dr = sampleGrid(gRiver!, x, z);
+  if (dr < 70) h = THREE.MathUtils.lerp(sampleGrid(gRiverH!, x, z) + 0.4, Math.max(h, sampleGrid(gRiverH!, x, z)), smooth(3, 70, dr) ** 0.8);
+  return h + 0.7 * Math.sin(x * 0.11) * Math.cos(z * 0.09) + 0.35 * Math.sin(x * 0.27 + z * 0.21);
+}
+let _flats: { x: number; z: number; h: number }[] | null = null;
+const flats = () => (_flats ||= [
+  ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]) })),
+  ...ZONES.map((z) => ({ x: z.centre[0] - 10, z: z.centre[1] - 10, h: baseRelief(z.centre[0] - 10, z.centre[1] - 10) })),
+]);
+
+export function heightAt(x: number, z: number) {
+  prepare();
+  let h = baseRelief(x, z);
+  // paths: dug into the relief, with edges that blend in
+  const dc = sampleGrid(gPath!, x, z);
+  if (dc < 6) {
+    const w = 1 - smooth(1.4, 5.5, dc);
+    h = THREE.MathUtils.lerp(h, sampleGrid(gPathH!, x, z) - 0.25, w);
+  }
+  // places sit on a shelf
+  for (const p of flats()) {
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d > 60) continue;
+    // on a slope, the shelf blends into the mountain gradually (otherwise you get a wall)
+    const r2 = 14 + Math.min(46, Math.abs(h - p.h) * 1.4);
+    if (d < r2) h = THREE.MathUtils.lerp(p.h, h, smooth(8, r2, d));
+  }
+  // river bed and pools
+  const dr = sampleGrid(gRiver!, x, z);
+  h -= (1 - smooth(2.5, 7, dr)) * 2.2;
+  for (const [gx, gz, gr] of POOLS) {
+    const d = Math.hypot(x - gx, z - gz);
+    if (d < gr * 1.4) h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3;
+  }
+  return h;
+}
+// the height of the water surface (as drawn) where you stand, or null if there is no water there
+export function waterSurfaceAt(x: number, z: number): number | null {
+  prepareRiver();
+  if (sampleGrid(gRiver!, x, z) < 6) return sampleGrid(gRiverH!, x, z) - 0.4;
+  for (const [gx, gz, gr] of POOLS) if (Math.hypot(x - gx, z - gz) < gr * 1.05) return waterLevel(gx, gz) + 0.3;
+  return null;
+}
+export function waterLevel(x: number, z: number) {
+  prepareRiver();
+  // in a river, the water follows the bed line, which only ever goes down: the bumps of the ground
+  // must not make the water climb
+  if (sampleGrid(gRiver!, x, z) < 12) return sampleGrid(gRiverH!, x, z) - 0.8;
+  return baseRelief(x, z) - 1.2;
+}
+
+/* ---------- colours by season ---------- */
+const PALETTES: Record<Station, { meadow: string; meadow2: string; forest: string; rock: string; beech: string; snow: boolean; sky: string; sun: string }> = {
+  winter: { meadow: "#8fa36a", meadow2: "#a6ad7a", forest: "#5c6b47", rock: "#8b8680", beech: "#b49a7e", snow: true, sky: "#bcd8ee", sun: "#fff2dc" },
+  spring: { meadow: "#7fbf5a", meadow2: "#a5cf6b", forest: "#4f8a45", rock: "#8b8680", beech: "#8fcf5e", snow: false, sky: "#a9d3f2", sun: "#fff6e6" },
+  summer: { meadow: "#9bb85a", meadow2: "#c2c46e", forest: "#4b7a3e", rock: "#958e85", beech: "#5f9a48", snow: false, sky: "#9fcdf2", sun: "#fff3d6" },
+  autumn: { meadow: "#a3a95e", meadow2: "#c3a85e", forest: "#56703f", rock: "#8b8680", beech: "#d9843a", snow: false, sky: "#b6d2ea", sun: "#ffe6c4" },
+};
+
+export function palette(e: Station) {
+  return PALETTES[e];
+}
+
+/* ---------- world construction ---------- */
+export type World = {
+  group: THREE.Group;
+  places: Record<string, THREE.Group>;
+  targets: THREE.Object3D[]; // invisible meshes for clicking places
+  paths: Record<string, THREE.Vector3[]>; // key "a|b" → path points
+  update: (t: number) => void;
+  trees: [number, number][]; // where branches can be picked
+  rocks: [number, number, number][]; // where stones can be picked (x, z, radius)
+  solids: [number, number, number][]; // obstacles: x, z, radius
+  forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
+  setStates: (e: Record<string, PlaceState>) => void;
+  sun: THREE.DirectionalLight;
+};
+
+export function buildWorld(station: Station, zoneName: (slug: string) => string = (s) => s): World {
+  const P = PALETTES[station];
+  const group = new THREE.Group();
+  const R = rng(7);
+  const treePositions: [number, number][] = [];
+  const rockPositions: [number, number, number][] = [];
+
+  // terrain
+  const W = WORLD.W, D = WORLD.D, SX = WORLD.W / 2, SZ = WORLD.D / 2;
+  const geo = new THREE.PlaneGeometry(W, D, SX, SZ);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const cols = new Float32Array(pos.count * 3);
+  const weights = new Float32Array(pos.count * 4);
+  const weightsB = new Float32Array(pos.count);
+  const cPath = new THREE.Color("#8f7350"), cEdge = new THREE.Color("#a79a6a");
+  const cMeadow = new THREE.Color(P.meadow), cMeadow2 = new THREE.Color(P.meadow2), cRock = new THREE.Color(P.rock), cSnow = new THREE.Color("#f4f6f8"), cSand = new THREE.Color("#c9b48a");
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const h = heightAt(x, z);
+    pos.setY(i, h);
+    const meadows = meadowsA(x, z);
+    const dc = pathDistance(x, z), dr = riverDistance(x, z);
+    const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
+    tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
+    tmp.lerp(cRock, smooth(24, 40, h) * 0.85);
+    if (dr < 5) tmp.lerp(cSand, 0.55);
+    tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
+    tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
+    tmp.lerp(ZONE_COLOR[zoneOf(x, z)]!, 0.13 * (1 - smooth(24, 40, h))); // each region has its own soil tone
+    tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
+    cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
+    // weights for the realistic style: rock, leaf litter, snow, riverbed
+    weights[i * 4] = smooth(24, 40, h);
+    weights[i * 4 + 1] = 1 - smooth(0.1, 0.55, meadows);
+    weights[i * 4 + 2] = snow;
+    weights[i * 4 + 3] = 1 - smooth(3, 6, dr);
+    weightsB[i] = 1 - smooth(1.2, 3.2, dc);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  geo.setAttribute("weights", new THREE.BufferAttribute(weights, 4));
+  geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 1));
+  geo.computeVertexNormals();
+  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
+  ground.receiveShadow = true;
+  ground.userData.kind = "ground";
+  group.add(ground);
+
+  // water: river and pools
+  const waterMat = new THREE.MeshStandardMaterial({ color: "#5aa3c8", roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+  const riverGeo = new THREE.BufferGeometry();
+  const vs: number[] = [], idx: number[] = [], flow: number[] = [];
+  for (const r of RIVERS) {
+  const pts = r.points.filter((_, i) => i % 2 === 0);
+  const alts = r.alt.filter((_, i) => i % 2 === 0);
+  const base = vs.length / 3;
+  pts.forEach((p, i) => {
+    const n = pts[Math.min(i + 1, pts.length - 1)]!.clone().sub(pts[Math.max(i - 1, 0)]!).normalize();
+    const nx = -n.y, nz = n.x, w = r === RIVERS[0] ? 3 + 2 * (i / pts.length) : 2.2; // the big river widens downstream
+    const y = alts[i]! - 0.4; // always downhill, like real water
+    vs.push(p.x + nx * w, y, p.y + nz * w, p.x - nx * w, y, p.y - nz * w);
+    // the current, for the waves: downstream, faster where the river drops (metres per second)
+    const a0 = alts[Math.max(i - 1, 0)]!, a1 = alts[Math.min(i + 1, pts.length - 1)]!;
+    const run = pts[Math.max(i - 1, 0)]!.distanceTo(pts[Math.min(i + 1, pts.length - 1)]!) || 1;
+    const speed = THREE.MathUtils.clamp(1.3 + ((a0 - a1) / run) * 40, 1.3, 7);
+    flow.push(n.x * speed, n.y * speed, n.x * speed, n.y * speed);
+    if (i < pts.length - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  });
+  }
+  riverGeo.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
+  riverGeo.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
+  riverGeo.setIndex(idx);
+  riverGeo.computeVertexNormals();
+  { const river = new THREE.Mesh(riverGeo, waterMat); river.userData.kind = "water"; group.add(river); }
+  for (const [gx, gz, gr] of POOLS) {
+    const g = new THREE.Mesh(new THREE.CircleGeometry(gr * 1.05, 40), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
+    g.rotation.x = -Math.PI / 2;
+    g.position.set(gx, waterLevel(gx, gz) + 0.3, gz);
+    g.userData.kind = "water";
+    group.add(g);
+    // rocks around the pool
+    for (let k = 0; k < 7; k++) {
+      const a = (k / 7) * Math.PI * 2 + R();
+      const rx = gx + Math.cos(a) * gr * 1.15, rz = gz + Math.sin(a) * gr * 1.15;
+      const rr = 0.8 + R() * 1.2;
+      const rock = new THREE.Mesh(lumpyGeometry(rr), new THREE.MeshStandardMaterial({ color: "#9a948c", roughness: 0.92 }));
+      rock.position.set(rx, heightAt(rx, rz) + 0.2, rz);
+      rockPositions.push([rx, rz, rr]);
+      rock.castShadow = true;
+      rock.userData.kind = "rock";
+      rock.userData.release = true;
+      group.add(rock);
+    }
+  }
+
+  // paths: the terrain draws them (dug in, earthen); here we only add stones along the edges and signposts
+  const paths: Record<string, THREE.Vector3[]> = {};
+  WORLD_PATHS.forEach((c, i) => (paths[String(i)] = c.points.map((p) => new THREE.Vector3(p.x, 0, p.y))));
+  const edgeStone = new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 });
+  for (const c of WORLD_PATHS) {
+    for (let i = 4; i < c.points.length - 4; i += 5) {
+      if (R() > 0.45) continue;
+      const p = c.points[i]!, q = c.points[i + 1]!;
+      const dir = q.clone().sub(p).normalize(), sideSign = R() > 0.5 ? 1 : -1;
+      const off = c.wide + 0.9 + R() * 0.8;
+      const x = p.x - dir.y * off * sideSign, z = p.y + dir.x * off * sideSign;
+      const rr = 0.25 + R() * 0.35;
+      const pe = new THREE.Mesh(lumpyGeometry(rr, 0.22, 2), edgeStone);
+      pe.scale.y = 0.6;
+      pe.position.set(x, heightAt(x, z) + rr * 0.2, z);
+      pe.castShadow = true;
+      pe.userData.kind = "rock";
+      group.add(pe);
+    }
+  }
+  // wooden signposts at the crossroads: each plate points to the region the track leads to
+  const poleWood = new THREE.MeshStandardMaterial({ color: "#7a5a3c", roughness: 0.85 });
+  // arrow-shaped plate: its length fits the text, and the drawing follows the arrow shape
+  const PX = 330, ALT = 0.34, TIP = 0.26;
+  const makePlate = (txt: string) => {
+    const measure = document.createElement("canvas").getContext("2d")!;
+    measure.font = "700 46px system-ui, sans-serif";
+    const len = (measure.measureText(txt).width + 56) / PX; // straight part, in units
+    const total = len + TIP;
+    const draw = (mirror: boolean) => {
+      const c = document.createElement("canvas");
+      c.width = Math.ceil(total * PX); c.height = Math.round(ALT * PX);
+      const x2 = c.getContext("2d")!;
+      const H = c.height, Lp = len * PX, W = c.width;
+      const X = (v: number) => (mirror ? W - v : v); // from behind, the tip is on the left
+      x2.beginPath(); x2.moveTo(X(4), 4); x2.lineTo(X(Lp), 4); x2.lineTo(X(W - 6), H / 2); x2.lineTo(X(Lp), H - 4); x2.lineTo(X(4), H - 4); x2.closePath();
+      x2.fillStyle = "#d9b44a"; x2.fill();
+      x2.lineWidth = 7; x2.strokeStyle = "#8a6a2a"; x2.stroke();
+      x2.fillStyle = "#2b2116"; x2.font = "700 46px system-ui, sans-serif"; x2.textBaseline = "middle";
+      x2.fillText(txt, mirror ? W - Lp + 28 : 28, H / 2 + 2);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+    const t = draw(false), tB = draw(true);
+    const shape = new THREE.Shape();
+    const y = ALT / 2;
+    shape.moveTo(0, -y); shape.lineTo(len, -y); shape.lineTo(total, 0); shape.lineTo(len, y); shape.lineTo(0, y); shape.lineTo(0, -y);
+    return { t, tB, shape, total };
+  };
+  for (const z of ZONES) {
+    const x = z.centre[0] + 4, zz = z.centre[1] + 4;
+    const pole = new THREE.Group();
+    pole.position.set(x, heightAt(x, zz), zz);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3, 6).translate(0, 1.5, 0), poleWood);
+    stem.castShadow = true;
+    pole.add(stem);
+    const destination = TRACKS.filter(([a, b]) => a === z.slug || b === z.slug).map(([a, b]) => (a === z.slug ? b : a));
+    destination.forEach((slug, k) => {
+      const o = ZONES.find((q) => q.slug === slug)!;
+      const dx = o.centre[0] - z.centre[0], dz = o.centre[1] - z.centre[1];
+      const metres = Math.round(Math.hypot(dx, dz) / 10) * 10;
+      const { t: tex, tB, shape, total } = makePlate(`${zoneName(slug)} · ${metres} m`);
+      const mat = [new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), new THREE.MeshStandardMaterial({ color: "#8a6a2a", roughness: 0.9 })]; // face and edge
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false });
+      const uv = geo.attributes.uv as THREE.BufferAttribute, pp = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, pp.getX(i) / total, (pp.getY(i) + ALT / 2) / ALT);
+      geo.translate(0.12, 0, -0.025);
+      const plate = new THREE.Mesh(geo, mat);
+      // back face: the text reads well from the other side
+      const geoB = new THREE.ShapeGeometry(shape);
+      const uvB = geoB.attributes.uv as THREE.BufferAttribute, pB = geoB.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < uvB.count; i++) uvB.setXY(i, 1 - pB.getX(i) / total, (pB.getY(i) + ALT / 2) / ALT);
+      geoB.translate(0.12, 0, -0.03);
+      const reverse = new THREE.Mesh(geoB, new THREE.MeshStandardMaterial({ map: tB, roughness: 0.8, side: THREE.BackSide }));
+      const signArm = new THREE.Group();
+      signArm.add(plate, reverse);
+      signArm.position.y = 2.65 - k * 0.42;
+      signArm.rotation.y = Math.atan2(-dz, dx); // the plate's X axis points to the destination
+      plate.castShadow = true;
+      pole.add(signArm);
+    });
+    group.add(pole);
+  }
+
+  // forests: beeches, holm oaks and firs (instanced)
+  const far = (x: number, z: number) => {
+    if (riverDistance(x, z) < 7) return false;
+    if (pathDistance(x, z) < 4.5) return false;
+    for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < 14) return false;
+    for (const f of MARKERS) if (Math.hypot(x - f.x, z - f.z) < 16) return false;
+    for (const c of caves()) if (Math.hypot(x - c.x, z - c.z) < 13) return false;
+    for (const zz of ZONES) if (Math.hypot(x - zz.centre[0] - 4, z - zz.centre[1] - 4) < 12) return false; // clearing around the signpost
+    for (const [gx, gz, gr] of POOLS) if (Math.hypot(x - gx, z - gz) < gr * 1.6) return false;
+    return true;
+  };
+  const beeches: THREE.Matrix4[] = [], holmOaks: THREE.Matrix4[] = [], firs: THREE.Matrix4[] = [];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  for (let i = 0; i < 9000; i++) {
+    const x = (R() - 0.5) * (W - 10), z = (R() - 0.5) * (D - 10);
+    if (!far(x, z)) continue;
+    if (pathDistance(x, z) < 8) continue; // paths with views, not tunnels
+    const h = heightAt(x, z);
+    const meadow = meadowsA(x, z) * 2 - 1;
+    if (meadow > 0.05 && h < 34) continue; // valley meadows stay open
+    // treeline around 1,400 m: above it, meadows, heath and rock; just below, sparse low trees
+    const limit = 84 - Math.sin(x * 0.05 + z * 0.03) * 4;
+    if (h > limit || (h > limit - 9 && R() < (h - limit + 9) / 9)) continue;
+    const scl = 0.9 + R() * 0.8;
+    if (h <= 78) treePositions.push([x, z]);
+    m.compose(new THREE.Vector3(x, h, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(scl, scl, scl));
+    // holm oaks low down (up to 800 m), beech forest in the middle (up to 1,550 m), fir stands in high, damp corners
+    if (h > 78 || (h > 64 && Math.hypot(x + 70, z + 110) < 90 && R() > 0.35)) firs.push(m.clone());
+    else if (h > 48 || (h > 34 && R() > 0.5)) beeches.push(m.clone());
+    else holmOaks.push(m.clone());
+  }
+  const trunk = new THREE.MeshStandardMaterial({ color: "#6b5444", flatShading: true });
+  function trees(list: THREE.Matrix4[], crown: THREE.BufferGeometry, color: string, height: number, speciesKey: string) {
+    const tg = new THREE.CylinderGeometry(0.14, 0.2, height, 5).translate(0, height / 2, 0);
+    const ti = new THREE.InstancedMesh(tg, trunk, list.length);
+    const ci = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9 }), list.length);
+    list.forEach((mm, i) => { ti.setMatrixAt(i, mm); ci.setMatrixAt(i, mm); });
+    ti.castShadow = ci.castShadow = true;
+    ti.userData.kind = "trunk";
+    ci.userData.kind = "crown";
+    ti.userData.forest = ci.userData.forest = true;
+    ti.userData.speciesKey = ci.userData.speciesKey = speciesKey; // so a chopped tree can be hidden // in the realistic style they are replaced by real trees
+    group.add(ti, ci);
+  }
+  const beechCrown = station === "winter"
+    ? new THREE.IcosahedronGeometry(0.85, 0).scale(0.9, 1.3, 0.9).translate(0, 2.5, 0) // in winter the beech is bare: small, reddish crown
+    : new THREE.IcosahedronGeometry(1.35, 0).scale(1, 1.15, 1).translate(0, 2.5, 0);
+  trees(beeches, beechCrown, P.beech, 1.8, "beech");
+  trees(holmOaks, new THREE.DodecahedronGeometry(1.1, 0).scale(1.2, 0.85, 1.2).translate(0, 1.6, 0), "#4d6b3c", 1.1, "holmOak");
+  trees(firs, new THREE.ConeGeometry(0.95, 3, 6).translate(0, 2.4, 0), station === "winter" ? "#3f5a45" : "#3d6a4a", 1.0, "fir");
+
+  // places
+  const places: Record<string, THREE.Group> = {};
+  const targets: THREE.Object3D[] = [];
+  const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
+  for (const l of PLACES) {
+    const g = buildPlace(l.zone, zoneColor[l.zone]!, R);
+    g.scale.setScalar(PLACE_SCALE); // real size: 2 m doors, 3 m floors
+    g.position.set(l.pos[0], heightAt(l.pos[0], l.pos[1]), l.pos[1]);
+    g.userData.placeId = l.id;
+    const target = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 5, 10), new THREE.MeshBasicMaterial({ visible: false }));
+    target.position.y = 2;
+    target.userData.placeId = l.id;
+    g.add(target);
+    targets.push(target);
+    places[l.id] = g;
+    group.add(g);
+  }
+
+  // landmarks of each region, big so they're visible from afar
+  for (const f of MARKERS) {
+    const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
+    fg.scale.setScalar(f.zone === "fonaments" ? 1.4 : 3.2);
+    fg.position.set(f.x, heightAt(f.x, f.z) - 0.3, f.z);
+    for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
+    fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+    group.add(fg);
+  }
+
+  // light
+  const sun = new THREE.DirectionalLight(P.sun, 2.6);
+  sun.position.set(-60, 90, 50);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096); // 2.2 cm per shadow pixel over the 90 m around you: no staircase edges up close
+  sun.shadow.normalBias = 0.02;
+  const sc = sun.shadow.camera as THREE.OrthographicCamera;
+  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 10; sc.far = 300;
+  sun.shadow.bias = -0.0008;
+  group.add(sun, sun.target);
+  group.add(new THREE.HemisphereLight(P.sky, "#6b6a55", 1.1));
+
+  function setStates(e: Record<string, PlaceState>) {
+    for (const [id, g] of Object.entries(places)) {
+      const st = e[id];
+      const orb = g.getObjectByName("orb") as THREE.Mesh | undefined;
+      if (orb) {
+        orb.visible = st === "open" || st === "complete";
+        (orb.material as THREE.MeshStandardMaterial).emissiveIntensity = st === "complete" ? 0.6 : 1.6;
+      }
+      const note = g.getObjectByName("note");
+      if (note) note.visible = st === "complete";
+      g.userData.state = st;
+    }
+  }
+
+  function update(t: number) {
+    for (const g of Object.values(places)) {
+      const orb = g.getObjectByName("orb");
+      if (orb?.visible) orb.position.y = 4.4 + Math.sin(t * 2 + g.position.x) * 0.25;
+      const note = g.getObjectByName("note");
+      if (note?.visible) note.rotation.y = t * 0.8;
+    }
+  }
+
+  // loose rocks across the valley and rivers
+  for (let i = 0; i < 900; i++) {
+    const x = (R() - 0.5) * (W - 20), z = (R() - 0.5) * (D - 20);
+    if (!far(x, z) && riverDistance(x, z) > 9) continue;
+    if (pathDistance(x, z) < 3.5) continue;
+    const rr = 0.4 + R() * (R() > 0.9 ? 2.2 : 0.7);
+    const rock = new THREE.Mesh(lumpyGeometry(rr, rr > 1.2 ? 0.3 : 0.24, rr > 1.2 ? 4 : 3), new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 }));
+    rock.position.set(x, heightAt(x, z) + 0.15, z);
+    rock.castShadow = true;
+    rock.userData.kind = "rock";
+    rock.userData.release = true; // in the realistic style it is replaced by a scanned rock
+    group.add(rock);
+    rockPositions.push([x, z, rr]);
+  }
+  // caves: a big rock mass on the slope with a dark arched mouth, facing downhill
+  const caveSolids: [number, number, number][] = [];
+  const mCaveRock = () => new THREE.MeshStandardMaterial({ color: "#8f897f", roughness: 0.95 });
+  const mDark = new THREE.MeshBasicMaterial({ color: "#0f0d0b" });
+  for (const c of caves()) {
+    const g = new THREE.Group();
+    const h0 = heightAt(c.x, c.z);
+    g.position.set(c.x, h0, c.z);
+    g.rotation.y = c.dir; // inside the group, +z is the direction of the mouth
+    // rock mass
+    const mass = new THREE.Mesh(lumpyGeometry(8, 0.22, 5, 0.85), mCaveRock());
+    mass.scale.set(1.45, 0.9, 1.1);
+    mass.position.set(0, 1, -7);
+    mass.userData.kind = "rock";
+    g.add(mass);
+    for (let k = 0; k < 4; k++) {
+      const r = 2.5 + R() * 2;
+      const b2 = new THREE.Mesh(lumpyGeometry(r, 0.25, 3), mCaveRock());
+      b2.position.set((k < 2 ? -1 : 1) * (6 + R() * 4), r * 0.4, -3 - R() * 4);
+      b2.rotation.set(R() * 3, R() * 3, R() * 3);
+      b2.userData.kind = "rock";
+      g.add(b2);
+    }
+    // mouth: dark arched hole and a black tunnel behind it
+    const arc = new THREE.Shape();
+    const archHalfWidth = 2.3, archHeight = 2.4;
+    arc.moveTo(-archHalfWidth, -0.5); arc.lineTo(-archHalfWidth, archHeight); arc.absarc(0, archHeight, archHalfWidth, Math.PI, 0, true); arc.lineTo(archHalfWidth, -0.5); arc.lineTo(-archHalfWidth, -0.5);
+    const mouth = new THREE.Mesh(new THREE.ShapeGeometry(arc, 16), mDark);
+    mouth.position.set(0, 0, 2.05);
+    g.add(mouth);
+    const tunnel = new THREE.Mesh(new THREE.BoxGeometry(archHalfWidth * 2, archHeight + archHalfWidth, 6), new THREE.MeshBasicMaterial({ color: "#0f0d0b", side: THREE.BackSide }));
+    tunnel.position.set(0, (archHeight + archHalfWidth) / 2 - 0.5, -1);
+    g.add(tunnel);
+    // stone frame: two pillars and a lintel
+    for (const sgn of [-1, 1]) {
+      const pillar = new THREE.Mesh(lumpyGeometry(1.3, 0.22, 3, 1), mCaveRock());
+      pillar.scale.set(0.9, 2.4, 0.9);
+      pillar.position.set(sgn * (archHalfWidth + 0.7), 2.2, 2.2);
+      pillar.userData.kind = "rock";
+      g.add(pillar);
+    }
+    const lintel = new THREE.Mesh(lumpyGeometry(1.6, 0.22, 3, 0.9), mCaveRock());
+    lintel.scale.set(2.6, 0.8, 1);
+    lintel.position.set(0, archHeight + archHalfWidth + 0.7, 2.1);
+    lintel.userData.kind = "rock";
+    g.add(lintel);
+    g.traverse((o) => { if (o !== mouth && o !== tunnel) { o.castShadow = true; o.receiveShadow = true; } });
+    group.add(g);
+    const fx = Math.sin(c.dir), fz = Math.cos(c.dir), lx = Math.cos(c.dir), lz = -Math.sin(c.dir);
+    caveSolids.push([c.x - fx * 7, c.z - fz * 7, 8]);
+    caveSolids.push([c.x - fx * 7 + lx * 7, c.z - fz * 7 + lz * 7, 6], [c.x - fx * 7 - lx * 7, c.z - fz * 7 - lz * 7, 6]);
+    for (const sgn of [-1, 1]) caveSolids.push([c.x + fx * 2.2 + lx * sgn * 3, c.z + fz * 2.2 + lz * sgn * 3, 1.1]);
+  }
+
+  // solid obstacles: trunks, rocks and buildings
+  const solids: [number, number, number][] = [
+    ...treePositions.map(([x, z]) => [x, z, 0.35] as [number, number, number]),
+    ...firs.map((mm) => { const v = new THREE.Vector3().setFromMatrixPosition(mm); return [v.x, v.z, 0.3] as [number, number, number]; }),
+    ...rockPositions.map(([x, z, r]) => [x, z, r * 0.85] as [number, number, number]),
+    ...PLACES.map((l) => [l.pos[0], l.pos[1], l.zone === "fonaments" ? 4.8 : 2.2] as [number, number, number]),
+    ...MARKERS.map((f) => [f.x, f.z, 6] as [number, number, number]),
+    ...caveSolids,
+  ];
+  return { group, places, targets, paths, update, setStates, sun, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+}
+
+/* ---------- one place per zone, made of simple shapes ---------- */
+function buildPlace(zone: string, color: string, R: () => number) {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: "#a07a58", flatShading: true });
+  const stone = new THREE.MeshStandardMaterial({ color: "#b8b0a4", flatShading: true });
+  const tile = new THREE.MeshStandardMaterial({ color: "#a8553e", flatShading: true });
+  const accent = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
+    const me = new THREE.Mesh(geo, mat);
+    me.position.set(x, y, z);
+    me.castShadow = me.receiveShadow = true;
+    if (mat.userData.realKind) me.userData.kind = mat.userData.realKind;
+    g.add(me);
+    return me;
+  };
+  stone.userData.realKind = "wall"; tile.userData.realKind = "roof"; wood.userData.realKind = "wood";
+  switch (zone) {
+    case "fonaments": { // Catalan farmhouse: stone, quoins, framed windows with shutters, voussoir doorway, eaves and tiles
+      const glass = new THREE.MeshPhysicalMaterial({ color: "#1c2830", roughness: 0.05, metalness: 0.2, clearcoat: 1 });
+      const shutters = new THREE.MeshStandardMaterial({ color: "#4f5e3b", roughness: 0.8 });
+      shutters.userData.realKind = "wood";
+      const lightStone = new THREE.MeshStandardMaterial({ color: "#d6cbb6", roughness: 0.9 });
+      const AMP = 7, FON = 5.6, HEIGHT_K = 5;
+      add(new THREE.BoxGeometry(AMP, HEIGHT_K, FON), stone, 0, HEIGHT_K / 2, 0);
+      // plinth and ashlar quoins
+      add(new THREE.BoxGeometry(AMP + 0.12, 0.5, FON + 0.12), lightStone, 0, 0.25, 0);
+      for (const cx of [-1, 1]) for (const cz of [-1, 1]) for (let k = 0; k < 6; k++) {
+        const len = k % 2 ? 0.9 : 0.6;
+        add(new THREE.BoxGeometry(len, 0.42, 0.62), lightStone, cx * (AMP / 2 - len / 2 + 0.04), 0.7 + k * 0.72, cz * (FON / 2 - 0.27));
+      }
+      // gable roof with overhanging eaves, and ridge
+      const SLOPE = 1.9, VOL = 0.55;
+      const slopeSide = (sgn: number) => {
+        const len = Math.hypot(FON / 2 + VOL, SLOPE);
+        const t = add(new THREE.BoxGeometry(AMP + VOL * 2, 0.16, len), tile, 0, HEIGHT_K + SLOPE / 2 - 0.05, sgn * (FON / 2 + VOL) / 2);
+        t.rotation.x = sgn * Math.atan2(SLOPE, FON / 2 + VOL);
+        // row of tiles along the eaves
+        for (let k = -AMP / 2 - VOL + 0.2; k < AMP / 2 + VOL; k += 0.32) {
+          const te = add(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 8, 1, true, 0, Math.PI).rotateX(Math.PI / 2), tile, k, HEIGHT_K - 0.1, sgn * (FON / 2 + VOL - 0.15));
+          te.rotation.z = Math.PI;
+        }
+      };
+      slopeSide(1); slopeSide(-1);
+      add(new THREE.CylinderGeometry(0.16, 0.16, AMP + VOL * 2, 10).rotateZ(Math.PI / 2), tile, 0, HEIGHT_K + SLOPE + 0.02, 0); // ridge
+      // triangular stone gables
+      const front = new THREE.Shape();
+      front.moveTo(-FON / 2, 0); front.lineTo(0, SLOPE); front.lineTo(FON / 2, 0); front.lineTo(-FON / 2, 0);
+      for (const sx of [-1, 1]) {
+        const f = add(new THREE.ExtrudeGeometry(front, { depth: 0.3, bevelEnabled: false }), stone, sx * (AMP / 2 - 0.3) + (sx > 0 ? 0 : 0), HEIGHT_K, 0);
+        f.rotation.y = Math.PI / 2;
+        f.position.x = sx > 0 ? AMP / 2 - 0.3 : -AMP / 2;
+      }
+      // window: stone frame, sill, glass and open shutters
+      const popup = (x: number, y: number, w: number, h: number) => {
+        const z = FON / 2;
+        add(new THREE.BoxGeometry(w + 0.3, 0.16, 0.16), lightStone, x, y + h / 2 + 0.08, z + 0.05);
+        add(new THREE.BoxGeometry(w + 0.45, 0.12, 0.3), lightStone, x, y - h / 2 - 0.06, z + 0.12); // sill
+        for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.15, h + 0.1, 0.16), lightStone, x + sx * (w / 2 + 0.07), y, z + 0.05);
+        add(new THREE.BoxGeometry(w, h, 0.05), glass, x, y, z - 0.02);
+        add(new THREE.BoxGeometry(0.05, h, 0.06), wood, x, y, z + 0.01); // transom
+        add(new THREE.BoxGeometry(w, 0.05, 0.06), wood, x, y, z + 0.01);
+        for (const sx of [-1, 1]) {
+          const p2 = add(new THREE.BoxGeometry(w / 2, h, 0.06), shutters, x + sx * (w / 2 + 0.15 + w / 4), y, z + 0.1);
+          p2.rotation.y = sx * 0.15;
+        }
+      };
+      for (const fx of [-2.3, 2.3]) popup(fx, 1.9, 0.75, 1.0);
+      for (const fx of [-2.3, 0, 2.3]) popup(fx, 3.75, 0.7, 0.9);
+      // voussoir doorway: arch of voussoirs, plank door
+      const R0 = 0.9;
+      for (let k = 0; k <= 8; k++) {
+        const a2 = Math.PI * (k / 8);
+        const dov = add(new THREE.BoxGeometry(0.28, 0.5, 0.25), lightStone, Math.cos(a2) * (R0 + 0.22), 1.4 + Math.sin(a2) * (R0 + 0.22), FON / 2 + 0.08);
+        dov.rotation.z = a2 - Math.PI / 2;
+      }
+      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.3, 1.4, 0.25), lightStone, sx * (R0 + 0.15), 0.7, FON / 2 + 0.08);
+      const arcP = new THREE.Shape();
+      arcP.moveTo(-R0, 0); arcP.lineTo(-R0, 1.4); arcP.absarc(0, 1.4, R0, Math.PI, 0, true); arcP.lineTo(R0, 0); arcP.lineTo(-R0, 0);
+      add(new THREE.ExtrudeGeometry(arcP, { depth: 0.08, bevelEnabled: false, curveSegments: 16 }), wood, 0, 0, FON / 2 - 0.05);
+      // fireplace, stone bench and firewood
+      add(new THREE.BoxGeometry(0.8, 1.8, 0.8), stone, 2.2, HEIGHT_K + 1.4, -0.9);
+      add(new THREE.BoxGeometry(0.95, 0.12, 0.95), lightStone, 2.2, HEIGHT_K + 2.35, -0.9);
+      add(new THREE.BoxGeometry(2.2, 0.45, 0.5), lightStone, -2.4, 0.23, FON / 2 + 0.45);
+      for (let k = 0; k < 9; k++) {
+        const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, AMP / 2 + 0.4, 0.15 + Math.floor(k / 3) * 0.26, -1 + (k % 3) * 0.28);
+        ll.userData.kind = "trunk";
+      }
+      break;
+    }
+    case "llenguatge-musical": // bell tower
+      add(new THREE.BoxGeometry(1.6, 4, 1.6), stone, 0, 2, 0);
+      add(new THREE.ConeGeometry(1.25, 1.6, 4).rotateY(Math.PI / 4), tile, 0, 4.8, 0);
+      add(new THREE.SphereGeometry(0.35, 24, 16), accent, 0, 3.3, 0.8);
+      break;
+    case "harmonia": // circle of standing stones
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        add(new THREE.BoxGeometry(0.6, 1.6 + R() * 0.8, 0.5), stone, Math.cos(a) * 1.8, 0.9, Math.sin(a) * 1.8).rotation.y = -a;
+      }
+      add(new THREE.CylinderGeometry(0.6, 0.7, 0.4, 28), accent, 0, 0.2, 0);
+      break;
+    case "produccio": // workshop with chimney
+      add(new THREE.BoxGeometry(3.4, 1.8, 2.4), wood, 0, 0.9, 0);
+      add(new THREE.BoxGeometry(3.6, 0.3, 2.8), tile, 0, 1.95, 0).rotation.z = 0.08;
+      add(new THREE.CylinderGeometry(0.25, 0.3, 1.4, 6), stone, 1.1, 2.6, 0.4);
+      break;
+    case "gravacio": // cave in the rock
+      add(new THREE.DodecahedronGeometry(2.4, 0).scale(1.2, 0.85, 1), stone, 0, 1.4, -0.4);
+      add(new THREE.CircleGeometry(0.9, 10), new THREE.MeshStandardMaterial({ color: "#2b2a28" }), 0, 0.9, 1.45);
+      break;
+    case "edicio": // mill
+      add(new THREE.CylinderGeometry(1.2, 1.5, 3, 8), stone, 0, 1.5, 0);
+      add(new THREE.ConeGeometry(1.4, 1.2, 8), tile, 0, 3.6, 0);
+      { const blades = add(new THREE.BoxGeometry(0.2, 3.6, 0.5), wood, 0, 2.6, 1.3); blades.name = "blades"; }
+      break;
+    case "mescla": // lighthouse
+      add(new THREE.CylinderGeometry(0.8, 1.1, 4.4, 8), stone, 0, 2.2, 0);
+      add(new THREE.CylinderGeometry(0.9, 0.9, 0.9, 32), accent, 0, 4.85, 0);
+      add(new THREE.ConeGeometry(1.0, 0.9, 8), tile, 0, 5.75, 0);
+      break;
+    default: // observatory
+      add(new THREE.CylinderGeometry(1.6, 1.8, 1.8, 10), stone, 0, 0.9, 0);
+      add(new THREE.SphereGeometry(1.6, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, 1.8, 0);
+  }
+  // orb: the place has something to learn right now
+  const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: "#e2a35c", emissive: "#e2a35c", emissiveIntensity: 1.6, flatShading: true }));
+  orb.name = "orb";
+  orb.position.y = 4.4;
+  g.add(orb);
+  // note: the place sounds again
+  const note = new THREE.Group();
+  note.name = "note";
+  const nm = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5 });
+  const headY = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8).scale(1.25, 0.9, 0.9), nm);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), nm);
+  pole.position.set(0.32, 0.55, 0);
+  note.add(headY, pole);
+  note.position.y = 4.6;
+  note.visible = false;
+  g.add(note);
+  return g;
+}
+
+/* ---------- character ---------- */
+// in each axe stroke: 0 → wind-up behind the shoulder, CHOP_BITE → the blade bites the trunk, then it pulls out and comes back
+export const CHOP_BITE = 0.6;
+// a felling axe: a slightly curved ash handle and a forged head whose edge faces where the swing goes (local -x)
+function buildAxe() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: "#9a7650", roughness: 0.62 });
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.12, 0), new THREE.Vector3(0.015, -0.3, 0), new THREE.Vector3(-0.01, -0.7, 0), new THREE.Vector3(0.03, -0.98, 0),
+  ]);
+  const handle = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.045, 10), wood);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 8).scale(1, 0.7, 1), wood);
+  knob.position.set(0, 0.12, 0);
+  // the head, drawn in profile: a poll at the back, a narrow cheek and the blade flaring out to a curved edge
+  const sh = new THREE.Shape();
+  sh.moveTo(0.07, 0.06); sh.lineTo(0.07, -0.06); sh.lineTo(-0.05, -0.05);
+  sh.quadraticCurveTo(-0.13, -0.07, -0.2, -0.13); sh.quadraticCurveTo(-0.235, -0.01, -0.2, 0.1);
+  sh.quadraticCurveTo(-0.13, 0.06, -0.05, 0.05); sh.closePath();
+  const headGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.045, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 3, curveSegments: 12 });
+  headGeo.translate(0, 0, -0.0225);
+  const steel = new THREE.MeshStandardMaterial({ color: "#5d6166", metalness: 0.8, roughness: 0.42 });
+  const head = new THREE.Mesh(headGeo, steel);
+  head.position.y = -0.9;
+  // the ground edge shines
+  const eg = new THREE.Shape();
+  eg.moveTo(-0.185, -0.12); eg.quadraticCurveTo(-0.22, -0.01, -0.185, 0.09); eg.lineTo(-0.205, 0.1); eg.quadraticCurveTo(-0.24, -0.01, -0.205, -0.13); eg.closePath();
+  const edge = new THREE.Mesh(new THREE.ExtrudeGeometry(eg, { depth: 0.05, bevelEnabled: false }).translate(0, 0, -0.025),
+    new THREE.MeshStandardMaterial({ color: "#c9ced3", metalness: 0.95, roughness: 0.18 }));
+  edge.position.y = -0.9;
+  for (const m of [handle, knob, head, edge]) { m.castShadow = true; g.add(m); }
+  g.visible = false;
+  return g;
+}
+
+export type Character3D = {
+  group: THREE.Group;
+  bulbs: THREE.Mesh[]; // the antenna's light balls
+  antennas: THREE.Group[];
+  grip: THREE.Object3D; // the inside of the right hand, where a torch or a rod is held
+  holding: { on: boolean }; // while true, the right arm stays raised in front instead of swinging
+  curled: { on: boolean }; // while true, arms and feet are tucked in: a ball of fur with its clothes on
+  balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
+  swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
+  chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
+  animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") => void;
+};
+
+// Layered fur ("shell fur"): the same shape repeated many times, each layer a little further out.
+// Each layer keeps only the points where there is a hair, and each hair thins towards the tip.
+// All layers are drawn in one go (instances) and the layer number comes from gl_InstanceID.
+const FUR_LAYERS = 22;
+export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number]): THREE.Group {
+  const g = new THREE.Group();
+  const vc = !!geo.getAttribute("color"); // if the shape carries colours (spots, stripes), the fur follows them
+  const base = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 1, vertexColors: vc }));
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+  // front faces only (the back of a layer took the light the wrong way round and glinted), no shine at all, and
+  // blended edges: each hair fades out over about a pixel instead of being cut, so the tips don't sparkle as you move
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, envMapIntensity: 0.35, vertexColors: vc, transparent: true });
+  const u = { uLength: { value: len }, uDens: { value: new THREE.Vector2(...dens) }, uWind: { value: new THREE.Vector2() } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uLength;\nuniform vec2 uWind;\nvarying float vLayer;\nvarying vec2 vFurUv;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+float layer = (float(gl_InstanceID) + 1.0) / ${FUR_LAYERS}.0;
+vLayer = layer;
+vFurUv = uv;
+transformed += objectNormal * uLength * layer;
+transformed.y -= uLength * 0.55 * layer * layer; // the fur droops a little under its weight
+transformed.xz += uWind * layer * layer;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec2 uDens;\nvarying float vLayer;\nvarying vec2 vFurUv;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+vec2 gp = vFurUv * uDens;
+vec2 sky = floor(gp);
+float h = fract(sin(dot(sky, vec2(12.9898, 78.233))) * 43758.5453);
+vec2 f = fract(gp) - 0.5 + (vec2(fract(h * 7.1), fract(h * 3.7)) - 0.5) * 0.3;
+float thick = 0.62 * (1.0 - vLayer) + 0.04;
+if (h < vLayer * 0.55) discard;
+float r = length(f), aa = max(fwidth(r), 0.02);
+float a = 1.0 - smoothstep(thick - aa, thick + aa, r);
+if (a < 0.03) discard;
+diffuseColor.a *= a;
+diffuseColor.rgb *= mix(0.62, 1.0, vLayer) * (0.92 + h * 0.16); // darker at the root, never brighter than the fur itself`);
+  };
+  mat.customProgramCacheKey = () => (vc ? "fur-colors" : "fur");
+  const layers = new THREE.InstancedMesh(geo, mat, FUR_LAYERS);
+  const id = new THREE.Matrix4();
+  for (let i = 0; i < FUR_LAYERS; i++) layers.setMatrixAt(i, id);
+  // culled like any other mesh (off screen, it costs nothing), with room for the hair around the shape
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
+  layers.boundingSphere = geo.boundingSphere!.clone();
+  layers.boundingSphere.radius += len * 1.5;
+  layers.userData.noAO = true; // the hair adds nothing to the ambient occlusion and costs a lot there
+  layers.receiveShadow = true;
+  g.add(layers);
+  g.userData.wind = u.uWind.value;
+  g.userData.layers = layers;
+  return g;
+}
+
+// small cloth and leather textures, drawn once: greyish so the material colour tints them
+const texCache: Record<string, THREE.CanvasTexture> = {};
+function drawn(key: string, w: number, h: number, draw: (x: CanvasRenderingContext2D) => void, repeat: [number, number] = [1, 1], srgb = true) {
+  if (texCache[key]) return texCache[key]!;
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  draw(cv.getContext("2d")!);
+  const t = new THREE.CanvasTexture(cv);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(...repeat);
+  t.anisotropy = 4;
+  return (texCache[key] = t);
+}
+function weaveTexture() {
+  return drawn("weave", 128, 128, (x) => {
+    x.fillStyle = "#cfcfcf"; x.fillRect(0, 0, 128, 128);
+    for (let j = 0; j < 128; j += 4) for (let i = 0; i < 128; i += 4) {
+      const over = ((i + j) / 4) % 2 === 0;
+      x.fillStyle = over ? "#e8e8e8" : "#a9a9a9";
+      x.fillRect(i, j, over ? 4 : 3, over ? 3 : 4);
+    }
+    for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; x.fillRect(Math.random() * 128, Math.random() * 128, 3, 1); }
+  }, [3, 3]);
+}
+function leatherTexture() {
+  return drawn("leather", 128, 128, (x) => {
+    x.fillStyle = "#d6d6d6"; x.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 1800; i++) { const v = 150 + Math.random() * 90; x.fillStyle = `rgba(${v},${v},${v},0.35)`; x.beginPath(); x.arc(Math.random() * 128, Math.random() * 128, 0.6 + Math.random() * 1.6, 0, 7); x.fill(); }
+    // a stitched seam near every edge
+    x.strokeStyle = "#f2eadb"; x.lineWidth = 1.4; x.setLineDash([4, 3]);
+    x.strokeRect(7, 7, 114, 114);
+  });
+}
+function knitTexture() {
+  return drawn("knit", 64, 64, (x) => {
+    x.fillStyle = "#9a9a9a"; x.fillRect(0, 0, 64, 64);
+    // rows of little V-shaped stitches
+    for (let j = 0; j < 64; j += 8) for (let i = 0; i < 64; i += 8) {
+      x.fillStyle = "#ffffff";
+      x.beginPath(); x.ellipse(i + 2.5, j + 4, 2, 3.6, -0.5, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(i + 5.5, j + 4, 2, 3.6, 0.5, 0, 7); x.fill();
+    }
+  }, [40, 3]);
+}
+function blanketRollTexture() {
+  return drawn("roll", 128, 64, (x) => {
+    x.fillStyle = "#3d6b80"; x.fillRect(0, 0, 128, 64);
+    x.fillStyle = "#2a4c5c"; for (let i = 0; i < 128; i += 32) x.fillRect(i, 0, 10, 64);
+    x.fillStyle = "rgba(230,220,190,0.7)"; for (let i = 20; i < 128; i += 32) x.fillRect(i, 0, 2, 64);
+  });
+}
+function spiralTexture() {
+  return drawn("spiral", 64, 64, (x) => {
+    x.fillStyle = "#335d70"; x.fillRect(0, 0, 64, 64);
+    x.strokeStyle = "#1d3a47"; x.lineWidth = 2;
+    x.beginPath();
+    for (let a = 0; a < 6 * Math.PI * 2; a += 0.1) { const r = a * 0.82; x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+    x.stroke();
+  });
+}
+
+export function buildCharacter(a: Look): Character3D {
+  // the body is always round and there is always one antenna with the light ball (the one the Erasers swallow),
+  // also for friends with old data
+  a = { ...a, shape: "round", antenna: "one" };
+  const group = new THREE.Group();
+  const rig = new THREE.Group();
+  group.add(rig);
+  const skin = new THREE.MeshStandardMaterial({ color: a.color, roughness: 0.9 });
+  const furs: THREE.Group[] = [];
+  const white = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.4 });
+  const black = new THREE.MeshStandardMaterial({ color: "#1d1d20", roughness: 0.3 });
+  const light = new THREE.MeshStandardMaterial({ color: "#ffd38a", emissive: "#ffb347", emissiveIntensity: 1.5 });
+
+  const scale = 1; // the body can't be changed: always the same
+  const bodyStretch = a.shape === "tall" ? 1.5 : 1;
+  const radius = a.shape === "tall" ? 0.62 : 0.9;
+  const body = furryMesh(
+    a.shape === "tall" ? new THREE.CapsuleGeometry(0.62, 0.9, 12, 40) : new THREE.SphereGeometry(0.9, 64, 40),
+    a.color, 0.17, a.shape === "tall" ? [120, 70] : [140, 70],
+  );
+  body.position.y = 1.05 * bodyStretch;
+  rig.add(body);
+  furs.push(body);
+  const headY = body.position.y + (a.shape === "tall" ? 0.75 : 0.55);
+
+  // eyes
+  const eyes = new THREE.Group();
+  const yEye = headY - 0.25 - body.position.y;
+  eyes.position.set(0, headY - 0.25, 0);
+  const eye = (x: number, r: number) => {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), white);
+    // the eye comes out of the body surface, above the fur
+    e.position.set(x, 0, Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : yEye * yEye))) + r * 0.35);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), black);
+    p.position.set(0, 0, r * 0.62);
+    e.add(p);
+    eyes.add(e);
+    return e;
+  };
+  const eyesMade = a.eyes === "single" ? [eye(0, 0.36)] : [eye(-0.28, 0.24), eye(0.28, 0.24)];
+  if (a.eyes === "sleepy") {
+    const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), skin);
+    const p2 = eyelid.clone();
+    eyelid.position.copy(eyesMade[0]!.position).add(new THREE.Vector3(0, 0.02, 0));
+    p2.position.copy(eyesMade[1]!.position).add(new THREE.Vector3(0, 0.02, 0));
+    eyelid.scale.setScalar(1.12); p2.scale.setScalar(1.12);
+    eyes.add(eyelid, p2);
+  }
+  rig.add(eyes);
+
+  // antenna with light: glows according to energy
+  const bulbs: THREE.Mesh[] = [];
+  const antennas: THREE.Group[] = []; // each antenna turns from its base on the head (it droops when the light is out)
+  const antenna = (x: number, inc: number) => {
+    const base = new THREE.Group();
+    base.position.set(x, headY - 0.05, 0);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 5), black);
+    stem.position.set(0, 0.35, 0);
+    stem.rotation.z = inc;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), light.clone());
+    b.position.set(-Math.sin(inc) * 0.38, 0.71, 0);
+    base.add(stem, b);
+    rig.add(base);
+    bulbs.push(b);
+    antennas.push(base);
+  };
+  if (a.antenna === "one") antenna(0, 0);
+  if (a.antenna === "two") { antenna(-0.25, 0.3); antenna(0.25, -0.3); }
+
+  // accessory
+  if (a.complement === "scarf") {
+    // striped wool scarf: wraps over the fur, just below the eyes, with two fringed ends hanging
+    const wool = (geo: THREE.BufferGeometry, axis: "u" | "y", stripes: number) => {
+      const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+      const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
+      const cols = new Float32Array(pos.count * 3);
+      const c1 = new THREE.Color("#c4402f"), c2 = new THREE.Color("#efe3c8");
+      for (let i = 0; i < pos.count; i++) {
+        const t = axis === "u" ? uv.getX(i) : pos.getY(i) * 3;
+        const c = Math.floor(t * stripes) % 4 === 0 ? c2 : c1; // mostly red, with thin cream stripes
+        cols.set([c.r, c.g, c.b], i * 3);
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+      return geo;
+    };
+    // knitted: a grey knit stitch pattern over the stripe colours, with matching relief
+    const knit = knitTexture();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: knit, bumpMap: knit, bumpScale: 1.2 });
+    const yB = body.position.y - 0.14;
+    const rB = Math.sqrt(radius * radius - 0.14 * 0.14) + 0.04;
+    // a knitted band hugging the body: thin, and taller than it is thick (not a ring)
+    const ring = new THREE.Mesh(wool(new THREE.TorusGeometry(rB, 0.09, 14, 72), "u", 48), mat);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.set(1, 1, 1.7);
+    ring.position.y = yB;
+    rig.add(ring);
+    // knot at the front, slightly to the side, and the two hanging ends
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12).scale(1, 0.85, 0.8), new THREE.MeshStandardMaterial({ color: "#c4402f", roughness: 1, map: knit, bumpMap: knit, bumpScale: 1.2 }));
+    knot.position.set(0.32, yB - 0.03, rB * 0.95);
+    rig.add(knot);
+    [[0.26, -0.08, 0.62], [0.42, 0.12, 0.5]].forEach(([x, turn, len]) => {
+      const tip = new THREE.Mesh(wool(new RoundedBoxGeometry(0.26, len!, 0.07, 2, 0.03).translate(0, -len! / 2, 0), "y", 1), mat);
+      tip.position.set(x!, yB - 0.1, rB * 0.97 + 0.04);
+      tip.rotation.set(-0.35, 0, turn!);
+      for (let k = 0; k < 5; k++) {
+        const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 4), new THREE.MeshStandardMaterial({ color: "#efe3c8", roughness: 1 }));
+        thread.position.set(-0.1 + k * 0.05, -len! - 0.05, 0);
+        tip.add(thread);
+      }
+      rig.add(tip);
+    });
+  } else if (a.complement === "backpack") {
+    // hiking backpack: rounded canvas body, leather lid, pocket, buckles and two straps over the shoulders
+    // woven canvas and grained leather with stitched edges, instead of flat plastic colours
+    const weave = weaveTexture(), grain = leatherTexture();
+    const canvasMat = new THREE.MeshStandardMaterial({ color: "#6a7a52", roughness: 0.95, map: weave, bumpMap: weave, bumpScale: 1.5 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: "#8a5a34", roughness: 0.62, map: grain, bumpMap: grain, bumpScale: 0.8 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: "#c9b27a", roughness: 0.35, metalness: 0.8 });
+    const m = new THREE.Group();
+    const behind = radius + 0.1;
+    m.position.set(0, body.position.y - 0.05, -behind - 0.2);
+    // where picked-up things drop in: just above the open top of the bag
+    const bagMouth = new THREE.Object3D();
+    bagMouth.position.set(0, 0.62, 0);
+    m.add(bagMouth);
+    group.userData.bagMouth = bagMouth;
+    group.userData.pack = m; // pulled in against the body while curled into a ball
+    m.userData.baseZ = m.position.z;
+    m.rotation.x = -0.12;
+    const sack = new THREE.Mesh(new RoundedBoxGeometry(0.95, 1.0, 0.5, 4, 0.16), canvasMat);
+    m.add(sack);
+    const lid = new THREE.Mesh(new RoundedBoxGeometry(0.98, 0.14, 0.56, 3, 0.06), leatherMat);
+    lid.position.set(0, 0.48, -0.02);
+    const flap = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.42, 0.06, 3, 0.03), leatherMat);
+    flap.position.set(0, 0.28, -0.27);
+    const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.38, 0.18, 3, 0.07), canvasMat);
+    pocket.position.set(0, -0.2, -0.3);
+    m.add(lid, flap, pocket);
+    for (const x of [-0.24, 0.24]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.02), leatherMat);
+      strip.position.set(x, 0.12, -0.31);
+      const buckle = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 12), metalMat);
+      buckle.position.set(x, 0.0, -0.32);
+      m.add(strip, buckle);
+    }
+    // bedroll on top
+    const rollTex = blanketRollTexture();
+    const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.05, 24, 1).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#c9d3d8", roughness: 1, map: rollTex, bumpMap: weave, bumpScale: 1 }));
+    bedroll.position.set(0, 0.64, -0.05);
+    m.add(bedroll);
+    // the rolled ends show the spiral of the blanket, and two leather ties hold it
+    for (const side of [-1, 1]) {
+      const end = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24), new THREE.MeshStandardMaterial({ map: spiralTexture(), roughness: 1 }));
+      end.rotation.y = side * Math.PI / 2;
+      end.position.set(side * 0.526, 0.64, -0.05);
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.018, 6, 28).rotateY(Math.PI / 2), leatherMat);
+      tie.position.set(side * 0.33, 0.64, -0.05);
+      m.add(end, tie);
+    }
+    rig.add(m);
+    // straps: arcs around the shoulder, from the back to the front
+    for (const x of [-0.55, 0.55]) {
+      const r = Math.sqrt(radius * radius - x * x) + 0.12;
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(r, 0.045, 6, 40, Math.PI * 1.05).scale(1, 1, 1.6), leatherMat);
+      strap.rotation.set(0, Math.PI / 2, 0);
+      strap.rotation.z = -0.15;
+      strap.position.set(x, body.position.y - 0.1, 0);
+      rig.add(strap);
+    }
+  } else if (a.complement === "hat") {
+    const bm = new THREE.MeshStandardMaterial({ color: "#3b3b44", roughness: 0.85 }); // felt
+    const wing = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 40), bm);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.5, 40), bm);
+    wing.position.y = headY + 0.12;
+    crown.position.y = headY + 0.38;
+    rig.add(wing, crown);
+  }
+
+  // feet
+  const feet = [-0.32, 0.32].map((x) => {
+    const p = furryMesh(new THREE.SphereGeometry(0.22, 24, 16).scale(1, 0.7, 1.3), a.color, 0.07, [36, 18]);
+    p.position.set(x, 0.15, 0.1);
+    group.add(p);
+    furs.push(p);
+    return p;
+  });
+
+  // short arms with three-fingered hands
+  const nails = new THREE.MeshStandardMaterial({ color: new THREE.Color(a.color).multiplyScalar(0.5), roughness: 0.6 });
+  const grip = new THREE.Object3D();
+  const holding = { on: false };
+  const curled = { on: false };
+  const balance = { on: false, lean: 0, shake: 0 };
+  const swim = { on: false, moving: false };
+  const chop = { on: false, phase: 0 };
+  const axe = buildAxe();
+  axe.position.set(0, 0.02, 0.02);
+  axe.scale.setScalar(1.3); // chunky, to the character's cartoon proportions
+  axe.rotation.x = -0.3; // the handle angles up from the hands, so the head shows above the arms
+  grip.add(axe);
+  const arms = [-1, 1].map((sideSign) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sideSign * (radius - 0.05), body.position.y - 0.05, 0.05);
+    const arm = furryMesh(new THREE.CapsuleGeometry(0.11, 0.32, 6, 16).translate(0, -0.2, 0), a.color, 0.06, [26, 20]);
+    shoulder.add(arm);
+    furs.push(arm);
+    const hand = furryMesh(new THREE.SphereGeometry(0.15, 20, 14).scale(1, 0.85, 1.05), a.color, 0.05, [24, 14]);
+    hand.position.y = -0.5;
+    shoulder.add(hand);
+    if (sideSign === -1) { grip.position.set(0, -0.52, 0.1); shoulder.add(grip); } // the right hand (the character faces +z)
+    furs.push(hand);
+    for (let k = 0; k < 3; k++) {
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.1, 4, 8), skin);
+      finger.position.set((k - 1) * 0.08, -0.64, 0.05);
+      finger.rotation.x = 0.35;
+      const nail = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), nails);
+      nail.position.y = -0.08;
+      finger.add(nail);
+      finger.castShadow = true;
+      shoulder.add(finger);
+    }
+    shoulder.rotation.z = sideSign * 0.35;
+    rig.add(shoulder);
+    return shoulder;
+  });
+
+  group.scale.setScalar(scale);
+
+  // dizzy little stars
+  const stars = new THREE.Group();
+  const mStation = new THREE.MeshStandardMaterial({ color: "#ffe27a", emissive: "#ffcf3a", emissiveIntensity: 1.2 });
+  for (let k = 0; k < 3; k++) { const e = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), mStation); stars.add(e); }
+  stars.position.y = headY + 0.45;
+  stars.visible = false;
+  rig.add(stars);
+
+  function animate(t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") {
+    const k = Math.max(0.05, energy / 100);
+    const asleep = state === "asleep";
+    // curled into a ball for the double jump and the roll: limbs tucked away
+    for (const o of [...arms, ...feet]) o.visible = !curled.on;
+    const pack = group.userData.pack as THREE.Object3D | undefined;
+    if (pack) pack.position.z = pack.userData.baseZ * (curled.on ? 0.82 : 1);
+    bulbs.forEach((b) => ((b.material as THREE.MeshStandardMaterial).emissiveIntensity = asleep ? 0.05 : 0.3 + k * 2));
+    // the fur moves with the air and, when walking, sweeps back
+    for (const p of furs) (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.015, (walking ? -0.05 : 0) + Math.cos(t * 1.1) * 0.01);
+    stars.visible = state === "dazed";
+    if (asleep) {
+      // lying on the ground, on its side, without sinking into it
+      rig.rotation.z = THREE.MathUtils.lerp(rig.rotation.z, 1.45, 0.08);
+      rig.rotation.x = 0;
+      rig.position.y = THREE.MathUtils.lerp(rig.position.y, 0.55, 0.08);
+      rig.position.x = THREE.MathUtils.lerp(rig.position.x, -0.9, 0.08);
+      eyes.scale.y = 0.12;
+      return;
+    }
+    rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, 0.15);
+    if (state === "dazed") {
+      // standing, but dizzy: it wobbles and sees stars
+      rig.rotation.z = Math.sin(t * 3) * 0.22;
+      rig.rotation.x = Math.cos(t * 2.3) * 0.12;
+      rig.position.y = 0;
+      eyes.scale.y = 0.45;
+      stars.rotation.y = t * 3;
+      stars.children.forEach((e, i) => e.position.set(Math.cos(i * 2.1) * 0.6, Math.sin(t * 4 + i) * 0.08, Math.sin(i * 2.1) * 0.6));
+      return;
+    }
+    rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0, 0.1);
+    eyes.scale.y = Math.sin(t * 0.9) > 0.985 ? 0.1 : 1; // blinks
+    if (walking) {
+      rig.position.y = Math.abs(Math.sin(t * 10)) * 0.18;
+      rig.rotation.z = Math.sin(t * 10) * 0.06;
+      feet[0]!.position.z = 0.1 + Math.sin(t * 10) * 0.25;
+      feet[1]!.position.z = 0.1 - Math.sin(t * 10) * 0.25;
+      arms[0]!.rotation.x = holding.on ? -0.75 + Math.sin(t * 10) * 0.08 : -Math.sin(t * 10) * 0.6;
+      arms[1]!.rotation.x = Math.sin(t * 10) * 0.6;
+    } else {
+      // breathes; with little energy, it moves more slowly
+      rig.position.y = Math.sin(t * (1 + k)) * 0.04;
+      rig.rotation.z = 0;
+      feet.forEach((p) => (p.position.z = 0.1));
+      arms.forEach((b, i) => (b.rotation.x = Math.sin(t * 1.2 + i) * 0.06));
+      if (holding.on) arms[0]!.rotation.x = -0.75 + Math.sin(t * 1.2) * 0.03;
+    }
+  }
+
+  // surfing: crouched low, arms out like wings, the body leaning into the turn and wobbling for balance
+  function balancePose(t: number) {
+    const wob = Math.sin(t * 7.3) * 0.04 + Math.sin(t * 3.1) * 0.05 + balance.shake * Math.sin(t * 38) * 0.25;
+    rig.rotation.z = -balance.lean * 0.42 + wob;
+    rig.rotation.x = 0.22 + Math.sin(t * 2.4) * 0.04; // leaning forward a little
+    rig.position.y = -0.12 + Math.sin(t * 5.2) * 0.03;
+    arms.forEach((a, i) => {
+      const side = i === 0 ? -1 : 1;
+      a.rotation.x = -0.25 + Math.sin(t * 4 + i) * 0.12;
+      a.rotation.z = side * (1.25 + side * balance.lean * 0.35) + Math.sin(t * 6 + i * 2) * 0.12;
+    });
+    feet[0]!.position.z = 0.32; feet[1]!.position.z = -0.12; // one foot ahead of the other
+  }
+  // felling: both hands on the handle, arms out in front; the whole body twists back like a spring and unwinds into
+  // the trunk, the blade bites with a jolt, then it tugs it free and winds up again
+  const ease = (x: number) => x * x * (3 - 2 * x);
+  let twistNow = 0;
+  function chopPose(t: number) {
+    const p = chop.phase, B = CHOP_BITE;
+    let twist: number, lift: number, lean: number, squash = 0, jolt = 0;
+    if (p < B - 0.14) {
+      // wind-up: twist back and raise the axe a little, leaning back
+      const k = ease(p / (B - 0.14));
+      twist = 0.95 * k; lift = 1.25 * k; lean = -0.12 * k; // up over the shoulder, above the head
+    } else if (p < B) {
+      // the swing: fast, accelerating into the trunk
+      const k = (p - (B - 0.14)) / 0.14, a = k * k * k;
+      twist = 0.95 * (1 - a); lift = 1.25 * (1 - a); lean = -0.12 + 0.3 * a;
+    } else if (p < B + 0.16) {
+      // the bite: stuck in the wood, the arms judder and the body squashes with the blow
+      const k = (p - B) / 0.16;
+      twist = 0; lift = 0; lean = 0.18 * (1 - k * 0.4);
+      jolt = Math.sin(k * 40) * 0.06 * (1 - k); squash = Math.sin(k * Math.PI) * 0.1;
+    } else {
+      // tug it free and settle
+      const k = ease((p - B - 0.16) / (1 - B - 0.16));
+      twist = -0.12 * Math.sin(k * Math.PI); lift = 0; lean = 0.11 * (1 - k);
+    }
+    twistNow = twist;
+    rig.rotation.y = twist;
+    rig.rotation.x = lean;
+    rig.rotation.z = jolt * 0.5;
+    rig.position.y = squash * -0.15;
+    rig.scale.set(1 + squash * 0.4, 1 - squash, 1 + squash * 0.4);
+    arms.forEach((a, i) => {
+      const side = i === 0 ? -1 : 1;
+      a.rotation.x = -1.42 - lift + jolt;
+      a.rotation.z = -side * 0.62; // both hands come together on the handle
+    });
+    feet[0]!.position.z = 0.28; feet[1]!.position.z = -0.1; // a wide, planted stance
+    eyes.scale.y = p > B && p < B + 0.12 ? 0.35 : 1; // a squint at the blow
+  }
+  const baseAnimate = animate;
+  const animateAll: typeof animate = (t, walking, energy, state) => {
+    baseAnimate(t, walking, energy, state);
+    axe.visible = chop.on;
+    if (!chop.on && (rig.rotation.y || rig.scale.y !== 1)) {
+      twistNow *= 0.8; rig.rotation.y = Math.abs(twistNow) < 0.01 ? 0 : twistNow;
+      rig.scale.set(1, 1, 1);
+    }
+    if (chop.on && state === "normal") chopPose(t);
+    else if (balance.on && state === "normal") balancePose(t);
+    else if (swim.on) {
+      // breaststroke: lying forward in the water, both arms sweeping out and back together, the body rising with each stroke
+      const k = swim.moving ? 5.5 : 2.2, a = Math.sin(t * k);
+      rig.rotation.x = swim.moving ? 0.55 : 0.2;
+      rig.rotation.z = Math.sin(t * 1.3) * 0.05;
+      rig.position.y = Math.max(0, a) * (swim.moving ? 0.07 : 0.03);
+      arms.forEach((arm, i) => {
+        const side = i === 0 ? -1 : 1;
+        arm.rotation.x = swim.moving ? -1.5 + Math.cos(t * k) * 0.55 : -0.6 + a * 0.25;
+        arm.rotation.z = side * (swim.moving ? 0.55 + a * 0.6 : 0.7 + a * 0.2);
+      });
+      feet.forEach((f, i) => (f.position.z = 0.1 - 0.35 + Math.sin(t * k + i * Math.PI) * (swim.moving ? 0.18 : 0.06)));
+    }
+    else arms.forEach((a, i) => { if (Math.abs(a.rotation.z) > 0.36) a.rotation.z = (i === 0 ? -1 : 1) * 0.35; });
+  };
+  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, animate: animateAll };
+}
+
+/* ---------- The Erasers: see eraser.ts ---------- */
+export { buildEraser, type Eraser } from "./eraser";
+
+/* ---------- branch shelter ---------- */
+// leafy boughs seen from outside: overlapping sprays of leaves in many greens, some dry, with gaps of see-through
+let thatch: THREE.Texture | null = null;
+function thatchTexture() {
+  if (thatch) return thatch;
+  const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+  const x = c.getContext("2d")!;
+  const greens = ["#4f6b3a", "#5d7a45", "#6c8a4e", "#425c31", "#7a8f52", "#8a7a48", "#6f5f3a"];
+  for (let i = 0; i < 1400; i++) {
+    const px = Math.random() * 256, py = Math.pow(Math.random(), 0.8) * 256;
+    const len = 9 + Math.random() * 12, a = Math.PI / 2 + (Math.random() - 0.5) * 0.9; // leaves hang roughly downwards
+    for (const dx of [0, -256, 256]) {
+      x.save(); x.translate(px + dx, py); x.rotate(a);
+      x.fillStyle = greens[Math.floor(Math.random() * greens.length)]!;
+      x.globalAlpha = 0.85 + Math.random() * 0.15;
+      x.beginPath(); x.ellipse(len / 2, 0, len / 2, len / 6, 0, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = "rgba(40,50,25,0.5)"; x.lineWidth = 0.6; x.beginPath(); x.moveTo(0, 0); x.lineTo(len, 0); x.stroke();
+      x.restore();
+    }
+  }
+  thatch = new THREE.CanvasTexture(c);
+  thatch.colorSpace = THREE.SRGBColorSpace;
+  thatch.anisotropy = 4;
+  return thatch;
+}
+export function buildShelter(): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: "#8a6646", roughness: 0.95 });
+  // crooked poles, round and knobbly (real bark once the realistic materials load)
+  const pole = (r0: number, r1: number, len: number, seed: number) => {
+    const geo = new THREE.CylinderGeometry(r0, r1, len, 10, 8);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / len;
+      pos.setX(i, pos.getX(i) + Math.sin(y * 5 + seed) * 0.04);
+      pos.setZ(i, pos.getZ(i) + Math.cos(y * 4 + seed * 1.7) * 0.035);
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, wood);
+    m.userData.kind = "trunk";
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  };
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2;
+    const b = pole(0.05, 0.085, 3.4, k * 2.3);
+    b.position.set(Math.cos(a) * 0.9, 1.4, Math.sin(a) * 0.9);
+    b.lookAt(0, 3.2, 0);
+    b.rotateX(Math.PI / 2);
+    g.add(b);
+  }
+  // the cover: leafy boughs laid in overlapping rows, thick and uneven, ragged at the hem, with an opening at the front
+  const leaf = new THREE.MeshStandardMaterial({ map: thatchTexture(), roughness: 0.95, side: THREE.DoubleSide, alphaTest: 0.35 });
+  leaf.map!.wrapS = leaf.map!.wrapT = THREE.RepeatWrapping;
+  for (let row = 0; row < 4; row++) {
+    const r = 1.75 - row * 0.36, h = 0.95, y = 0.62 + row * 0.62;
+    const geo = new THREE.CylinderGeometry(Math.max(0.05, r - 0.5), r, h, 40, 3, true, 0.5, Math.PI * 2 - 1.0);
+    const pos = geo.attributes.position as THREE.BufferAttribute, uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i), yy = pos.getY(i), ang = Math.atan2(z, x);
+      const bulge = 1 + Math.sin(ang * 7 + row * 2) * 0.05 + Math.sin(ang * 13 + row) * 0.035;
+      const hem = yy < -h / 2 + 0.01 ? Math.sin(ang * 23 + row * 3) * 0.08 + Math.sin(ang * 9) * 0.05 : 0; // ragged lower edge
+      pos.setXYZ(i, x * bulge, yy + hem, z * bulge);
+      uv.setXY(i, uv.getX(i) * (5 - row), uv.getY(i));
+    }
+    geo.computeVertexNormals();
+    // the lower rows are older and in the shade of the ones above: darker
+    const rowLeaf = leaf.clone(); rowLeaf.color.set(["#7d8a6c", "#8f9c7c", "#a2ad8d", "#b4bd9e"][row]!);
+    const c = new THREE.Mesh(geo, rowLeaf);
+    c.position.y = y;
+    c.rotation.y = (row % 2 ? 0.04 : -0.04); // the opening stays at the front (+z), over the fire
+    c.castShadow = true; c.receiveShadow = true;
+    g.add(c);
+  }
+  // ring of stones and firewood; the page adds the particle fire
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const p = new THREE.Mesh(lumpyGeometry(0.14, 0.22, 2), new THREE.MeshStandardMaterial({ color: "#8a847a", roughness: 0.9 }));
+    p.position.set(Math.cos(a) * 0.42, 0.08, 1.9 + Math.sin(a) * 0.42);
+    p.userData.kind = "rock";
+    g.add(p);
+  }
+  for (let k = 0; k < 4; k++) {
+    const ll = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.6, 10), wood);
+    ll.userData.kind = "trunk";
+    ll.position.set(0, 0.1, 1.9);
+    ll.rotation.set(Math.PI / 2 - 0.5, (k / 4) * Math.PI * 2, 0, "YXZ");
+    g.add(ll);
+  }
+  return g;
+}
+
+/* ---------- Montseny fauna ---------- */
+// Species documented in the Montseny Natural Park (Diputació de Barcelona; Enciclopèdia Catalana).
+export type Species = "boar" | "roeDeer" | "fox" | "squirrel" | "badger" | "genet" | "newt" | "goshawk";
+export type Animal = {
+  species: Species;
+  group: THREE.Group;
+  flies: boolean;
+  aquatic: boolean;
+  speed: number; // wandering
+  fleeSpeed: number; // fleeing
+  fear: number; // distance at which it flees
+  animate: (t: number, moving: boolean, fast: boolean, nearby?: boolean) => void;
+};
+
+// Organic shapes: a body made by turning a profile (like a lathe) along the z axis, with vertex colours
+// for each species' spots, stripes and light bellies; and layered fur on top.
+type Painter = (x: number, y: number, z: number) => string | null;
+function turnIndex(profile: [number, number][], segments: number, scY = 1, paint?: Painter): THREE.BufferGeometry {
+  // profile: [radius, z] from back to front
+  const pts = profile.map(([r, z]) => new THREE.Vector2(Math.max(0.001, r), z));
+  const geo = new THREE.LatheGeometry(pts, segments).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
+  // LatheGeometry turns around Y; after rotating, the axis is z and the profile goes from -z (back) to +z (front)
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * scY);
+  geo.computeVertexNormals();
+  if (paint) {
+    const c = new Float32Array(p.count * 3);
+    const col = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const v = paint(p.getX(i), p.getY(i), p.getZ(i));
+      col.set(v || "#ffffff");
+      c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  }
+  return geo;
+}
+function paintGeometry(geo: THREE.BufferGeometry, paint: Painter) {
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  const c = new Float32Array(p.count * 3);
+  const col = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    col.set(paint(p.getX(i), p.getY(i), p.getZ(i)) || "#ffffff");
+    c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  return geo;
+}
+const noise = (x: number, y: number, z: number) => {
+  const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+export function buildAnimal(species: Species): Animal {
+  const g = new THREE.Group();
+  const mat = (c: string, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, parent: THREE.Object3D = g) => {
+    const me = new THREE.Mesh(geo, m);
+    me.position.set(x, y, z);
+    me.castShadow = true;
+    parent.add(me);
+    return me;
+  };
+  const furs: THREE.Group[] = [];
+  const furryBody = (geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number], x = 0, y = 0, z = 0, parent: THREE.Object3D = g) => {
+    const p = furryMesh(geo, vcWhite(geo, color), len, dens);
+    p.position.set(x, y, z);
+    parent.add(p);
+    furs.push(p);
+    return p;
+  };
+  // if the shape carries vertex colours, the material must be white so the colours rule
+  const vcWhite = (geo: THREE.BufferGeometry, color: string) => (geo.getAttribute("color") ? "#ffffff" : color);
+  const eye = (x: number, y: number, z: number, r: number, parent: THREE.Object3D) => {
+    const e = add(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshPhysicalMaterial({ color: "#0d0b0a", roughness: 0.1, clearcoat: 1 }), x, y, z, parent);
+    e.castShadow = false;
+    return e;
+  };
+
+  // legs with knees: thigh and shin, and a hoof or foot at the end
+  type Leg = { thigh: THREE.Group; cane: THREE.Group; phase: number };
+  const legs: Leg[] = [];
+  const placeLegs = (color: string, alt: number, thick: number, dx: number, zFront: number, zBack: number, foot: string, furryBody_ = 0) => {
+    const mP = mat(color, 0.9), mFoot = mat(foot, 0.5);
+    [[-dx, zFront, 0], [dx, zFront, Math.PI], [-dx, zBack, Math.PI], [dx, zBack, 0]].forEach(([x, z, phase], i) => {
+      const thigh = new THREE.Group();
+      thigh.position.set(x!, alt, z!);
+      const h1 = alt * 0.5, h2 = alt * 0.5;
+      const geoC = new THREE.CapsuleGeometry(thick * 1.25, h1 - thick, 4, 10).translate(0, -h1 / 2, 0);
+      if (furryBody_) furryBody(geoC, color, furryBody_, [10, 14], 0, 0, 0, thigh);
+      else add(geoC, mP, 0, 0, 0, thigh);
+      const cane = new THREE.Group();
+      cane.position.y = -h1;
+      add(new THREE.CapsuleGeometry(thick * 0.75, h2 - thick, 4, 8).translate(0, -h2 / 2, 0), mP, 0, 0, 0, cane);
+      add(new THREE.CylinderGeometry(thick * 0.8, thick * 1.05, thick * 1.3, 8).translate(0, -h2 + thick * 0.5, 0.01), mFoot, 0, 0, 0, cane);
+      thigh.add(cane);
+      g.add(thigh);
+      legs.push({ thigh, cane, phase: phase! + (i > 1 ? 0.6 : 0) });
+    });
+  };
+  let headY: THREE.Group | null = null;
+  let tail: THREE.Object3D | null = null;
+  let ears: THREE.Object3D[] = [];
+  let wings: THREE.Object3D[] = [];
+  let bodyGroup: THREE.Object3D | null = null;
+  let a: Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed" | "fear"> = { flies: false, aquatic: false, speed: 1, fleeSpeed: 5, fear: 8 };
+
+  switch (species) {
+    case "boar": {
+      // wild boar: hump at the shoulders, wedge-shaped head, tusks, coarse dark fur
+      const paint: Painter = (x, y, z) => (y > 0.2 && z > -0.1 ? "#2c241f" : y < -0.15 ? "#3f342c" : noise(x, y, z) > 0.5 ? "#4d4036" : "#463a31");
+      const rig = turnIndex([[0.02, -0.75], [0.3, -0.68], [0.4, -0.45], [0.43, -0.1], [0.47, 0.25], [0.44, 0.5], [0.32, 0.68], [0.02, 0.74]], 40, 1.12, paint);
+      bodyGroup = furryBody(rig, "#463a31", 0.09, [70, 34], 0, 0.62, 0);
+      headY = new THREE.Group();
+      headY.position.set(0, 0.68, 0.62);
+      headY.rotation.x = 0.38;
+      furryBody(turnIndex([[0.3, 0], [0.29, 0.15], [0.22, 0.38], [0.14, 0.58], [0.12, 0.66]], 28, 1.05, (x, y) => (y > 0.1 ? "#2c241f" : "#3f342c")), "#3f342c", 0.06, [40, 20], 0, 0, 0, headY);
+      add(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 20).rotateX(Math.PI / 2), mat("#3a2a26", 0.4), 0, 0, 0.68, headY);
+      for (const s of [-1, 1]) {
+        const tusk = add(new THREE.ConeGeometry(0.022, 0.14, 8).rotateZ(s * -0.5).rotateX(-0.3), mat("#efe6d4", 0.3), s * 0.1, -0.06, 0.56, headY);
+        tusk.castShadow = false;
+        eye(s * 0.15, 0.12, 0.3, 0.028, headY);
+        const o = add(new THREE.ConeGeometry(0.07, 0.17, 10).scale(1, 1, 0.45), mat("#2c241f", 0.95), s * 0.17, 0.27, 0.08, headY);
+        o.rotation.z = s * -0.5;
+        ears.push(o);
+      }
+      g.add(headY);
+      tail = add(new THREE.CylinderGeometry(0.015, 0.025, 0.28, 6).translate(0, -0.14, 0), mat("#2c241f"), 0, 0.82, -0.72);
+      placeLegs("#2e2621", 0.5, 0.055, 0.2, 0.4, -0.42, "#1b1714", 0.04);
+      a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5, fear: 9 };
+      break;
+    }
+    case "roeDeer": {
+      // roe deer: small and slender, long neck, big ears, white rump patch, short antlers
+      const paint: Painter = (x, y, z) => (z < -0.38 && y > -0.12 ? "#f3eee4" : y < -0.16 ? "#c99b6e" : "#9a6a43");
+      const rig = turnIndex([[0.02, -0.55], [0.2, -0.5], [0.25, -0.3], [0.24, 0.0], [0.25, 0.25], [0.2, 0.45], [0.02, 0.55]], 36, 1.15, paint);
+      bodyGroup = furryBody(rig, "#9a6a43", 0.025, [90, 40], 0, 0.82, 0);
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.95, 0.38);
+      neck.rotation.x = -0.75;
+      furryBody(turnIndex([[0.13, 0], [0.1, 0.2], [0.085, 0.42]], 20, 1, () => "#9a6a43"), "#9a6a43", 0.02, [30, 20], 0, 0, 0, neck);
+      g.add(neck);
+      headY = new THREE.Group();
+      headY.position.set(0, 1.3, 0.62);
+      headY.rotation.x = 0.35;
+      furryBody(turnIndex([[0.1, -0.05], [0.11, 0.05], [0.08, 0.18], [0.045, 0.28], [0.03, 0.3]], 22, 1.1, (x, y, z) => (z > 0.22 ? "#2a211b" : y < -0.04 ? "#e8dccb" : "#9a6a43")), "#9a6a43", 0.015, [30, 16], 0, 0, 0, headY);
+      for (const s of [-1, 1]) {
+        eye(s * 0.075, 0.04, 0.09, 0.022, headY);
+        const o = add(new THREE.SphereGeometry(0.075, 14, 10).scale(0.55, 1.25, 0.25), mat("#8d6040", 0.9), s * 0.1, 0.13, -0.02, headY);
+        o.rotation.z = s * -0.6;
+        ears.push(o);
+        const horn = add(new THREE.ConeGeometry(0.014, 0.2, 6), mat("#5a4636", 0.7), s * 0.04, 0.17, 0.02, headY);
+        horn.rotation.z = s * -0.15;
+      }
+      g.add(headY);
+      placeLegs("#8c5f3c", 0.72, 0.032, 0.11, 0.4, -0.38, "#1d1815");
+      a = { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9, fear: 14 };
+      break;
+    }
+    case "fox": {
+      // fox: orange with white chest and belly, pointed snout, tall ears and a bushy tail with a white tip
+      const paint: Painter = (x, y, z) => (y < -0.04 && z > -0.05 ? "#f1ebe0" : "#c4632a");
+      const rig = turnIndex([[0.02, -0.42], [0.14, -0.36], [0.17, -0.1], [0.17, 0.15], [0.14, 0.34], [0.02, 0.42]], 30, 1.1, paint);
+      bodyGroup = furryBody(rig, "#c4632a", 0.05, [70, 30], 0, 0.42, 0);
+      headY = new THREE.Group();
+      headY.position.set(0, 0.55, 0.42);
+      furryBody(turnIndex([[0.13, -0.08], [0.14, 0.02], [0.09, 0.14], [0.035, 0.27], [0.02, 0.29]], 24, 0.95, (x, y, z) => (z > 0.24 ? "#1d1815" : y < -0.03 ? "#f1ebe0" : "#c4632a")), "#c4632a", 0.03, [34, 16], 0, 0, 0, headY);
+      for (const s of [-1, 1]) {
+        eye(s * 0.065, 0.04, 0.1, 0.018, headY);
+        const o = add(new THREE.ConeGeometry(0.055, 0.15, 10).scale(1, 1, 0.45), mat("#2b211b", 0.9), s * 0.07, 0.15, -0.02, headY);
+        o.rotation.z = s * -0.25;
+        ears.push(o);
+      }
+      g.add(headY);
+      tail = new THREE.Group();
+      tail.position.set(0, 0.48, -0.4);
+      tail.rotation.x = -0.35;
+      furryBody(turnIndex([[0.02, -0.56], [0.07, -0.5], [0.1, -0.35], [0.09, -0.15], [0.03, 0]], 20, 1, (x, y, z) => (z < -0.44 ? "#f6f1e8" : "#c4632a")), "#c4632a", 0.09, [24, 26], 0, 0, 0, tail);
+      g.add(tail);
+      placeLegs("#2f2620", 0.34, 0.028, 0.08, 0.28, -0.28, "#1d1815", 0.03);
+      a = { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7, fear: 10 };
+      break;
+    }
+    case "squirrel": {
+      const rig = turnIndex([[0.02, -0.15], [0.1, -0.1], [0.11, 0.02], [0.08, 0.12], [0.02, 0.16]], 20, 1.2, (x, y) => (y < -0.04 ? "#e9dcc7" : "#8e3f1f"));
+      bodyGroup = furryBody(rig, "#8e3f1f", 0.03, [30, 16], 0, 0.16, 0);
+      bodyGroup.rotation.x = -0.5;
+      headY = new THREE.Group();
+      headY.position.set(0, 0.26, 0.12);
+      furryBody(new THREE.SphereGeometry(0.07, 16, 12).scale(1, 0.95, 1.15), "#8e3f1f", 0.02, [16, 10], 0, 0, 0, headY);
+      for (const s of [-1, 1]) {
+        eye(s * 0.04, 0.02, 0.05, 0.013, headY);
+        const o = add(new THREE.ConeGeometry(0.02, 0.07, 8), mat("#7a3519"), s * 0.035, 0.075, -0.01, headY);
+        ears.push(o);
+      }
+      g.add(headY);
+      tail = new THREE.Group();
+      tail.position.set(0, 0.12, -0.14);
+      furryBody(turnIndex([[0.02, 0], [0.06, 0.1], [0.07, 0.22], [0.05, 0.32], [0.01, 0.36]], 16, 1, () => "#8e3f1f").rotateX(-1.9).translate(0, 0.06, 0), "#8e3f1f", 0.07, [16, 20], 0, 0, 0, tail);
+      g.add(tail);
+      placeLegs("#7a3519", 0.12, 0.015, 0.05, 0.08, -0.06, "#3a1e12");
+      a = { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8, fear: 6 };
+      break;
+    }
+    case "badger": {
+      // badger: low and wide, grey, and a white head with two black stripes
+      const rig = turnIndex([[0.02, -0.4], [0.2, -0.32], [0.26, -0.05], [0.25, 0.2], [0.17, 0.36], [0.02, 0.42]], 30, 0.8, (x, y) => (y < -0.1 ? "#2a2a2a" : "#8a867f"));
+      bodyGroup = furryBody(rig, "#8a867f", 0.06, [60, 26], 0, 0.3, 0);
+      headY = new THREE.Group();
+      headY.position.set(0, 0.3, 0.4);
+      furryBody(turnIndex([[0.13, -0.05], [0.13, 0.05], [0.08, 0.16], [0.03, 0.25]], 22, 0.85, (x) => (Math.abs(Math.abs(x) - 0.055) < 0.025 ? "#141414" : "#f2f0ea")), "#f2f0ea", 0.025, [30, 14], 0, 0, 0, headY);
+      for (const s of [-1, 1]) {
+        eye(s * 0.055, 0.03, 0.1, 0.014, headY);
+        ears.push(add(new THREE.SphereGeometry(0.03, 8, 6).scale(1, 0.7, 0.4), mat("#f2f0ea"), s * 0.1, 0.07, -0.02, headY));
+      }
+      g.add(headY);
+      placeLegs("#1f1f1f", 0.2, 0.04, 0.16, 0.24, -0.24, "#111", 0.03);
+      a = { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5, fear: 6 };
+      break;
+    }
+    case "genet": {
+      // genet: long and thin, light grey with black spots and a ringed tail
+      const paint: Painter = (x, y, z) => (y > -0.02 && noise(Math.round(x * 14), Math.round(y * 14), Math.round(z * 9)) > 0.62 ? "#25211d" : "#c9bda6");
+      const rig = turnIndex([[0.02, -0.38], [0.11, -0.32], [0.13, -0.05], [0.12, 0.2], [0.09, 0.34], [0.02, 0.4]], 26, 1.05, paint);
+      bodyGroup = furryBody(rig, "#c9bda6", 0.03, [56, 24], 0, 0.3, 0);
+      headY = new THREE.Group();
+      headY.position.set(0, 0.36, 0.4);
+      furryBody(turnIndex([[0.08, -0.04], [0.08, 0.03], [0.05, 0.12], [0.02, 0.19]], 18, 0.9, (x, y, z) => (z > 0.14 ? "#1d1815" : "#c9bda6")), "#c9bda6", 0.015, [20, 10], 0, 0, 0, headY);
+      for (const s of [-1, 1]) {
+        eye(s * 0.04, 0.03, 0.06, 0.016, headY);
+        ears.push(add(new THREE.SphereGeometry(0.035, 10, 8).scale(0.9, 1.1, 0.35), mat("#b7aa92"), s * 0.055, 0.075, -0.02, headY));
+      }
+      g.add(headY);
+      tail = new THREE.Group();
+      tail.position.set(0, 0.32, -0.36);
+      tail.rotation.x = -0.15;
+      furryBody(turnIndex([[0.01, -0.62], [0.04, -0.55], [0.05, -0.25], [0.04, 0]], 14, 1, (x, y, z) => (Math.floor((z + 1) * 14) % 2 ? "#25211d" : "#c9bda6")), "#c9bda6", 0.035, [16, 30], 0, 0, 0, tail);
+      g.add(tail);
+      placeLegs("#3a332c", 0.2, 0.02, 0.07, 0.26, -0.24, "#2b2622", 0.015);
+      a = { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6, fear: 9 };
+      break;
+    }
+    case "newt": {
+      // Montseny brook newt: smooth, damp skin, brown with light dots
+      const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.2 });
+      const rig = turnIndex([[0.005, -0.3], [0.025, -0.2], [0.045, -0.02], [0.05, 0.1], [0.04, 0.18], [0.005, 0.22]], 18, 0.7, (x, y, z) => (y < -0.015 ? "#c96a2a" : noise(Math.round(x * 60), 1, Math.round(z * 30)) > 0.8 ? "#c9b48a" : "#4a3a2a"));
+      bodyGroup = add(rig, skin, 0, 0.04, 0);
+      a = { flies: false, aquatic: true, speed: 0.25, fleeSpeed: 0.6, fear: 2 };
+      g.scale.setScalar(1.6);
+      break;
+    }
+    case "goshawk": {
+      // goshawk: dark grey above and white-barred below, long wings
+      const rig = turnIndex([[0.02, -0.32], [0.1, -0.2], [0.13, 0.02], [0.11, 0.16], [0.05, 0.26], [0.01, 0.3]], 20, 1, (x, y, z) => (y < -0.02 ? (Math.floor(z * 40) % 2 ? "#e8e2d4" : "#6a645c") : "#4a4b4e"));
+      bodyGroup = add(rig, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 0, 0, 0);
+      add(new THREE.ConeGeometry(0.025, 0.07, 8).rotateX(Math.PI / 2 + 0.6), mat("#2a2a2a", 0.4), 0, 0.0, 0.31);
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0.12); shape.quadraticCurveTo(0.45, 0.18, 0.75, 0.02); shape.lineTo(0.62, -0.1); shape.lineTo(0.48, -0.06); shape.lineTo(0.35, -0.14); shape.lineTo(0, -0.12);
+      const geoWing = paintGeometry(new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2), (x, y, z) => (Math.floor(x * 18) % 2 ? "#3f4043" : "#55565a"));
+      wings = [1, -1].map((s) => {
+        const wing = new THREE.Group();
+        const m = add(geoWing, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), 0, 0, 0, wing);
+        m.scale.x = s;
+        wing.position.set(s * 0.08, 0.03, 0.02);
+        g.add(wing);
+        return wing;
+      });
+      const tailA = add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.08, -0.3), new THREE.Vector2(-0.08, -0.3)])).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#4a4b4e", side: THREE.DoubleSide }), 0, 0, -0.28);
+      tail = tailA;
+      a = { flies: true, aquatic: false, speed: 6, fleeSpeed: 6, fear: 0 };
+      break;
+    }
+  }
+
+  let gaze = 0;
+  function animate(t: number, moving: boolean, fast: boolean, nearby = true) {
+    for (const p of furs) {
+      const layers = p.userData.layers as THREE.InstancedMesh | undefined;
+      if (layers) layers.visible = nearby; // the fur is only drawn up close: from afar it isn't noticed and it is costly
+      (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.006, moving ? -0.02 : 0);
+    }
+    const f = fast ? 13 : 6;
+    for (const pt of legs) {
+      const s = moving ? Math.sin(t * f + pt.phase) : 0;
+      pt.thigh.rotation.x = s * (fast ? 0.7 : 0.4);
+      pt.cane.rotation.x = moving ? Math.max(0, -Math.cos(t * f + pt.phase)) * (fast ? -0.9 : -0.5) : 0; // the knee bends when the leg lifts
+    }
+    if (bodyGroup && !a.flies && !a.aquatic) bodyGroup.position.y = (bodyGroup.userData.y0 ??= bodyGroup.position.y) + (moving ? Math.abs(Math.sin(t * f)) * (fast ? 0.04 : 0.015) : Math.sin(t * 1.5) * 0.004);
+    if (headY) {
+      // standing still, it looks around; now and then it lowers its head to eat
+      if (!moving && Math.sin(t * 0.3 + g.id) > 0.6) gaze = THREE.MathUtils.lerp(gaze, 0.5, 0.03);
+      else gaze = THREE.MathUtils.lerp(gaze, 0, 0.08);
+      headY.rotation.y = moving ? 0 : Math.sin(t * 0.5 + g.id) * 0.5;
+      headY.rotation.x = (headY.userData.x0 ??= headY.rotation.x) + gaze;
+    }
+    ears.forEach((o, i) => (o.rotation.x = Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0)); // they twitch now and then
+    if (tail) tail.rotation.y = Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.25);
+    wings.forEach((al, i) => (al.rotation.z = (i ? -1 : 1) * Math.sin(t * 2.5) * 0.15));
+  }
+  return { species, group: g, ...a, animate };
+}
+
+/* ---------- house interior ---------- */
+// A farmhouse room: stone walls, wooden floor, beams, a lit fireplace, table, shelves and a bed.
+// It is built far from the world (off the map) and the character goes there when entering through the door.
+// old book bindings: worn leather in muted colours, with two gilt bands on the spine
+let bookMats: THREE.MeshStandardMaterial[] | null = null;
+const bookMaterials = () => (bookMats ||= ["#5b2a22", "#2e3f45", "#4a4a2a", "#6b4a26", "#3d2b36", "#2f2a24", "#5e3a2a"].map((c) => {
+  const cv = document.createElement("canvas");
+  cv.width = 32; cv.height = 128;
+  const x = cv.getContext("2d")!;
+  x.fillStyle = c; x.fillRect(0, 0, 32, 128);
+  for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; x.fillRect(Math.random() * 32, Math.random() * 128, 2, 2); }
+  x.fillStyle = "rgba(196,160,90,0.75)";
+  x.fillRect(0, 18, 32, 4); x.fillRect(0, 104, 32, 4);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 });
+}));
+function handwritingTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = 256; cv.height = 256;
+  const x = cv.getContext("2d")!;
+  x.fillStyle = "#f4ead2"; x.fillRect(0, 0, 256, 256);
+  x.strokeStyle = "rgba(60,40,30,0.55)"; x.lineWidth = 1.2;
+  for (let l = 0; l < 17; l++) {
+    const y = 24 + l * 13;
+    x.beginPath(); x.moveTo(20, y);
+    for (let px = 20; px < 236 - (l % 4 === 3 ? 90 : 0); px += 3) x.lineTo(px, y + Math.sin(px * 0.9 + l) * 1.6);
+    x.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function woolCheckTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 256;
+  const x = cv.getContext("2d")!;
+  x.fillStyle = "#8e3b30"; x.fillRect(0, 0, 256, 256);
+  x.fillStyle = "rgba(40,20,16,0.35)";
+  for (let k = 0; k < 256; k += 64) { x.fillRect(k, 0, 22, 256); x.fillRect(0, k, 256, 22); }
+  x.fillStyle = "rgba(225,200,150,0.35)";
+  for (let k = 40; k < 256; k += 64) { x.fillRect(k, 0, 3, 256); x.fillRect(0, k, 256, 3); }
+  for (let i = 0; i < 4000; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,240,220"},0.06)`; x.fillRect(Math.random() * 256, Math.random() * 256, 1, 3); }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  return t;
+}
+export const INTERIOR = { x: 2000, y: 0, z: 2000, wide: 9, backdrop: 7, alt: 3.2 };
+export const HEARTH_FIRE = { x: INTERIOR.x + 2.2, y: INTERIOR.y + 0.3, z: INTERIOR.z - INTERIOR.backdrop / 2 + 0.5 };
+export function buildInterior(): { group: THREE.Group; solids: [number, number, number][] } {
+  const g = new THREE.Group();
+  g.position.set(INTERIOR.x, INTERIOR.y, INTERIOR.z);
+  const { wide: A, backdrop: F, alt: H } = INTERIOR;
+  const BOOK_MATS = bookMaterials();
+  const stone = new THREE.MeshStandardMaterial({ color: "#c9bfae", roughness: 0.95 });
+  const wood = new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.8 });
+  const dark = new THREE.MeshStandardMaterial({ color: "#5c4330", roughness: 0.85 });
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, kind?: string) => {
+    // no knife-sharp box edges: every box gets slightly rounded edges, which catch the light like real wood and stone
+    // (not walls, floor and ceiling: they meet each other, and rounding them would open gaps at the corners)
+    if (geo instanceof THREE.BoxGeometry && Math.max(geo.parameters.width, geo.parameters.height, geo.parameters.depth) < 2.6 && kind !== "wall") {
+      const { width: w, height: h, depth: d } = geo.parameters;
+      geo.dispose();
+      geo = new RoundedBoxGeometry(w, h, d, 3, Math.min(0.045, Math.min(w, h, d) * 0.3));
+    }
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    if (kind) m.userData.kind = kind;
+    g.add(m);
+    return m;
+  };
+  // floor, ceiling and walls (the door is on the front wall, +z)
+  add(new THREE.BoxGeometry(A, 0.2, F), wood, 0, -0.1, 0, "wood");
+  add(new THREE.BoxGeometry(A, 0.2, F), wood, 0, H + 0.1, 0, "wood");
+  add(new THREE.BoxGeometry(A, H, 0.4), stone, 0, H / 2, -F / 2 - 0.2, "wall");
+  add(new THREE.BoxGeometry(0.4, H, F), stone, -A / 2 - 0.2, H / 2, 0, "wall");
+  add(new THREE.BoxGeometry(0.4, H, F), stone, A / 2 + 0.2, H / 2, 0, "wall");
+  add(new THREE.BoxGeometry(A / 2 - 0.6, H, 0.4), stone, -(A / 4 + 0.3), H / 2, F / 2 + 0.2, "wall");
+  add(new THREE.BoxGeometry(A / 2 - 0.6, H, 0.4), stone, A / 4 + 0.3, H / 2, F / 2 + 0.2, "wall");
+  add(new THREE.BoxGeometry(1.2, H - 2.1, 0.4), stone, 0, 2.1 + (H - 2.1) / 2, F / 2 + 0.2, "wall");
+  // open door: daylight from outside
+  // the door shows what's outside: the page puts a picture of the world taken from the door
+  const hole = add(new THREE.PlaneGeometry(1.2, 2.1), new THREE.MeshBasicMaterial({ color: "#f4efe2" }), 0, 1.05, F / 2 + 0.41);
+  hole.rotation.y = Math.PI;
+  hole.castShadow = hole.receiveShadow = false;
+  g.userData.door = hole;
+  // beams
+  for (let k = -3; k <= 3; k++) add(new THREE.BoxGeometry(0.22, 0.26, F), dark, k * 1.3, H - 0.13, 0, "wood");
+  // window with daylight on the left wall
+  const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial({ color: "#dfeaf3" }), -A / 2 + 0.01, 1.7, -0.8);
+  fin.rotation.y = Math.PI / 2;
+  // fireplace on the back wall
+  add(new THREE.BoxGeometry(2.2, 0.25, 1.0), stone, 2.2, 0.12, -F / 2 + 0.5, "wall");
+  add(new THREE.BoxGeometry(0.35, 1.4, 0.9), stone, 1.25, 0.7, -F / 2 + 0.45, "wall");
+  add(new THREE.BoxGeometry(0.35, 1.4, 0.9), stone, 3.15, 0.7, -F / 2 + 0.45, "wall");
+  add(new THREE.BoxGeometry(2.4, 0.3, 1.0), dark, 2.2, 1.5, -F / 2 + 0.5, "wood");
+  add(new THREE.BoxGeometry(1.5, 1.7, 0.7), stone, 2.2, 2.35, -F / 2 + 0.35, "wall");
+  for (let k = 0; k < 3; k++) {
+    const ll = add(new THREE.CylinderGeometry(0.08, 0.08, 0.9, 7).rotateZ(Math.PI / 2), dark, 2.2, 0.32 + k * 0.05, -F / 2 + 0.45 + (k - 1) * 0.14, "trunk");
+    ll.rotation.y = (k - 1) * 0.4;
+  }
+  // embers under the fire (the page adds the particle fire, at HEARTH_FIRE)
+  add(new THREE.CircleGeometry(0.4, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ff5a1a" }), 2.2, 0.26, -F / 2 + 0.5);
+  const ceiling = new THREE.PointLight("#ffe6c4", 2.5, 12, 1.8);
+  ceiling.position.set(-1.5, 2.6, 0.5);
+  g.add(ceiling);
+  // table and benches
+  add(new THREE.BoxGeometry(2.2, 0.1, 1.0), wood, -1.3, 0.78, 0.2, "wood");
+  for (const [px, pz] of [[-2.25, -0.2], [-0.35, -0.2], [-2.25, 0.6], [-0.35, 0.6]]) add(new THREE.BoxGeometry(0.1, 0.78, 0.1), dark, px!, 0.39, pz!, "wood");
+  for (const bz of [-0.55, 0.95]) add(new THREE.BoxGeometry(2.0, 0.08, 0.32), wood, -1.3, 0.45, bz, "wood");
+  // an open book on the table: leather cover, two curved pages with lines of handwriting
+  {
+    const cover = add(new THREE.BoxGeometry(0.46, 0.025, 0.32), new THREE.MeshStandardMaterial({ color: "#5a2f22", roughness: 0.7 }), -1.1, 0.842, 0.2);
+    cover.rotation.y = 0.18;
+    const pageMat = new THREE.MeshStandardMaterial({ map: handwritingTexture(), color: "#e2d6bb", roughness: 1 });
+    for (const side of [-1, 1]) {
+      // a page bends up from the spine and flattens towards its edge
+      const pg = new THREE.PlaneGeometry(0.21, 0.29, 10, 1).rotateX(-Math.PI / 2);
+      const pos = pg.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + 0.105; pos.setY(i, Math.sin((x / 0.21) * Math.PI * 0.5 + 0.35) * 0.022 * (1 - x / 0.26)); }
+      pg.computeVertexNormals();
+      if (side < 0) pg.scale(-1, 1, 1);
+      const page = new THREE.Mesh(pg, pageMat);
+      page.position.set(-1.1 + side * 0.003, 0.857, 0.2);
+      page.rotation.y = 0.18;
+      page.receiveShadow = true;
+      g.add(page);
+    }
+  }
+  // a candle in a clay dish: wax with drips, a wick and a flickering flame
+  {
+    const cx = -1.8, cz = 0.32, top = 0.83 + 0.2;
+    add(new THREE.CylinderGeometry(0.09, 0.07, 0.025, 20), new THREE.MeshStandardMaterial({ color: "#8a4d33", roughness: 0.85 }), cx, 0.842, cz);
+    const wax = new THREE.MeshStandardMaterial({ color: "#efe3c8", roughness: 0.55 });
+    add(new THREE.CylinderGeometry(0.035, 0.038, 0.18, 16), wax, cx, 0.945, cz);
+    for (let k = 0; k < 4; k++) {
+      const a = k * 1.7 + 0.4;
+      const drip = add(new THREE.CapsuleGeometry(0.009, 0.04 + (k % 2) * 0.03, 3, 6), wax, cx + Math.cos(a) * 0.036, 0.99 - (k % 2) * 0.02, cz + Math.sin(a) * 0.036);
+      drip.castShadow = false;
+    }
+    add(new THREE.CylinderGeometry(0.003, 0.003, 0.02, 4), new THREE.MeshBasicMaterial({ color: "#1a120c" }), cx, top + 0.045, cz);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8).scale(1, 2.6, 1), new THREE.MeshBasicMaterial({ color: "#ffd27a" }));
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6).scale(1, 2.2, 1), new THREE.MeshBasicMaterial({ color: "#fff6dc" }));
+    flame.position.set(cx, top + 0.075, cz);
+    flame.add(core);
+    core.position.y = -0.006;
+    const glow = new THREE.PointLight("#ffb860", 0.9, 3.5, 2);
+    glow.position.set(cx, top + 0.1, cz);
+    flame.onBeforeRender = () => {
+      const t = performance.now() / 1000;
+      const k = 1 + Math.sin(t * 13) * 0.08 + Math.sin(t * 29 + 1) * 0.05;
+      flame.scale.set(1 / Math.sqrt(k), k, 1 / Math.sqrt(k));
+      flame.rotation.z = Math.sin(t * 7) * 0.08;
+      glow.intensity = 0.8 * k;
+    };
+    g.add(flame, glow);
+  }
+  // bookshelves
+  for (let k = 0; k < 3; k++) {
+    add(new THREE.BoxGeometry(1.8, 0.06, 0.32), wood, -2.6, 0.9 + k * 0.6, -F / 2 + 0.2, "wood");
+    // old leather-bound books: muted colours, different sizes, banded spines; some leaning, a small pile lying flat
+    let bx = -3.42;
+    for (let b = 0; b < 11 && bx < -1.85; b++) {
+      const n = b * 37 + k * 11;
+      const alt = 0.24 + (n % 7) * 0.022, thick = 0.05 + (n % 4) * 0.018, deep = 0.18 + (n % 3) * 0.03;
+      const lean = n % 5 === 0 ? 0.22 : 0;
+      const book = add(new THREE.BoxGeometry(thick, alt, deep), BOOK_MATS[n % BOOK_MATS.length]!, bx + thick / 2 + (lean ? alt * 0.1 : 0), 0.93 + k * 0.6 + alt / 2 * Math.cos(lean), -F / 2 + 0.2);
+      book.rotation.z = -lean;
+      bx += thick + 0.006 + (lean ? alt * 0.2 : 0);
+    }
+    if (k === 1) for (let p = 0; p < 3; p++) {
+      const pile = add(new THREE.BoxGeometry(0.26 - p * 0.02, 0.045, 0.19), BOOK_MATS[(p + 2) % BOOK_MATS.length]!, -1.98, 0.93 + 0.6 + 0.023 + p * 0.046, -F / 2 + 0.2);
+      pile.rotation.y = (p - 1) * 0.12;
+    }
+  }
+  // bed
+  add(new THREE.BoxGeometry(1.1, 0.45, 2.0), dark, A / 2 - 0.7, 0.23, 1.6, "wood");
+  // mattress, a checked wool blanket hanging over the sides, and a soft pillow
+  add(new THREE.BoxGeometry(1.0, 0.14, 1.9), new THREE.MeshStandardMaterial({ color: "#d9cfbd", roughness: 1 }), A / 2 - 0.7, 0.5, 1.6);
+  add(new RoundedBoxGeometry(1.12, 0.07, 1.45, 4, 0.03), new THREE.MeshStandardMaterial({ map: woolCheckTexture(), roughness: 1 }), A / 2 - 0.7, 0.585, 1.85);
+  add(new RoundedBoxGeometry(0.78, 0.15, 0.4, 5, 0.07), new THREE.MeshStandardMaterial({ color: "#ece4d4", roughness: 1 }), A / 2 - 0.7, 0.64, 0.86);
+  const solids: [number, number, number][] = [
+    [INTERIOR.x - 1.3, INTERIOR.z + 0.2, 1.1], [INTERIOR.x + 2.2, INTERIOR.z - F / 2 + 0.5, 1.2],
+    [INTERIOR.x + A / 2 - 0.7, INTERIOR.z + 1.6, 1.0], [INTERIOR.x + A / 2 - 0.7, INTERIOR.z + 2.2, 0.7],
+  ];
+  return { group: g, solids };
+}

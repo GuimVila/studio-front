@@ -1,0 +1,187 @@
+// Grass: a Mediterranean mountain meadow, not a uniform lawn (approved by the owner, 17-12-2026).
+// Grass grows in tufts with earth and litter between them; fine and broad blades; about a third of the blades
+// are dry straw; damp green patches and dry yellow patches; tall seed heads above the tufts; a few small flowers.
+// Instances in a 90 m square that follows the character; ground height and where grass may grow (not on paths,
+// river or high rock) are read from a texture made once.
+import * as THREE from "three";
+import { WORLD, heightAt, pathDistance, riverDistance, type Station } from "./world3d";
+
+const SIDE = 90;
+const BLADES = 420000;
+const HEADS = 14000;
+const FLOWERS = 16000;
+
+export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void };
+
+const SHARED = `
+attribute vec4 aOff;
+uniform vec2 uCenter, uWorld;
+uniform float uTime;
+uniform sampler2D uMap;
+varying float vHeight;
+varying float vVar;
+varying float vDry;
+varying float vDamp;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+// where a blade stands: pulled into the tuft it belongs to. Two sizes of tufts on two offset lattices,
+// tufts jittered almost a whole cell, and each blade pulled in by a different amount: no rows, no planted look
+vec2 placeIn(vec2 wxz, float pull) {
+  float big = step(0.5, fract(aOff.z * 3.31));
+  float cellSize = mix(0.85, 1.7, big);
+  vec2 q = wxz / cellSize + big * 0.37;
+  vec2 cell = floor(q);
+  vec2 centre = (cell + 0.5 + (vec2(hash(cell), hash(cell + 7.3)) - 0.5) * 0.95 - big * 0.37) * cellSize;
+  return mix(wxz, centre, pull * mix(0.45, 1.0, fract(aOff.z * 17.9)));
+}`;
+
+function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>, vertexBody: string, fragmentBody: string, key: string) {
+  const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", `#include <common>\n${SHARED}`)
+      .replace("#include <begin_vertex>", vertexBody)
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
+      .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${fragmentBody}`);
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+function instanced(base: THREE.BufferGeometry, n: number) {
+  const geo = new THREE.InstancedBufferGeometry().copy(base as THREE.InstancedBufferGeometry);
+  geo.instanceCount = n;
+  const off = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    off[i * 4] = Math.random() * SIDE; off[i * 4 + 1] = Math.random() * SIDE;
+    off[i * 4 + 2] = Math.random(); off[i * 4 + 3] = Math.random() * Math.PI * 2;
+  }
+  geo.setAttribute("aOff", new THREE.InstancedBufferAttribute(off, 4));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+  return geo;
+}
+
+// placement common to blades, heads and flowers: wrap around the character, tuft, patch density, height map
+const PLACE = (pull: string) => `
+vec2 wxz0 = uCenter + mod(aOff.xy - uCenter + ${(SIDE / 2).toFixed(1)}, ${SIDE.toFixed(1)}) - ${(SIDE / 2).toFixed(1)};
+vec2 wxz = placeIn(wxz0, ${pull});
+vec2 tuv = (wxz + uWorld * 0.5) / uWorld;
+vec4 m = texture2D(uMap, tuv);
+float dist = distance(wxz, uCenter);
+float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
+vDamp = smoothstep(0.45, 0.75, patchy);
+float bare = smoothstep(0.18, 0.32, noise(wxz * 0.19 + 3.1));                 // clearings of bare earth
+float size = m.g * bare * (1.0 - smoothstep(${(SIDE * 0.32).toFixed(1)}, ${(SIDE * 0.5).toFixed(1)}, dist));
+float c = cos(aOff.w), s = sin(aOff.w);
+float wide = max(1.0, dist / 16.0);
+float wind = sin(uTime * 1.7 + wxz.x * 0.35 + wxz.y * 0.21) * 0.5 + sin(uTime * 3.1 + wxz.x * 0.9) * 0.2;`;
+
+export function createGrass(station: Station): Grass {
+  const W = Math.ceil(WORLD.W / 2), D = Math.ceil(WORLD.D / 2);
+  const data = new Float32Array(W * D * 4);
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
+    const x = i * 2 - WORLD.W / 2, z = j * 2 - WORLD.D / 2;
+    const h = heightAt(x, z);
+    const free = THREE.MathUtils.smoothstep(pathDistance(x, z), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
+    const k = (j * W + i) * 4;
+    data[k] = h; data[k + 1] = free;
+  }
+  const tex = new THREE.DataTexture(data, W, D, THREE.RGBAFormat, THREE.FloatType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uWorld: { value: new THREE.Vector2(WORLD.W, WORLD.D) } };
+  const winter = station === "winter", autumn = station === "autumn";
+  const group = new THREE.Group();
+
+  // a blade: 3 segments, curving over as it rises
+  const blade = new THREE.BufferGeometry();
+  const P: number[] = [], UV: number[] = [], I: number[] = [];
+  const segs = 4;
+  for (let k = 0; k <= segs; k++) {
+    const t = k / segs, w = 0.017 * (1 - t * 0.85); // thin blades: wide ones looked like strips of paper
+    P.push(-w, t * 0.42, t * t * 0.12, w, t * 0.42, t * t * 0.12);
+    UV.push(0, t, 1, t);
+    if (k < segs) { const a = k * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+  }
+  blade.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  blade.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(P.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  blade.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2));
+  blade.setIndex(I);
+  const blades = new THREE.Mesh(instanced(blade, BLADES), meadowMaterial(winter ? "#8f9255" : autumn ? "#93934f" : "#6a8f3f", u, `
+${PLACE("0.82")}
+vVar = aOff.z;
+vDry = step(${winter || autumn ? "0.45" : "0.68"}, fract(aOff.z * 13.7)) * (1.0 - vDamp * 0.7);
+float broad = step(0.8, fract(aOff.z * 5.3)) * 0.6 + 1.0;                    // some blades are broad
+size *= (0.55 + aOff.z * 0.8) * mix(0.8, 1.25, vDamp);
+vec3 transformed = vec3(position.x * broad * wide, position.y * size, position.z * size);
+transformed.xz = vec2(transformed.x * c - transformed.z * s, transformed.x * s + transformed.z * c);
+transformed.x += wind * uv.y * uv.y * 0.16 * size;
+transformed.z += wind * uv.y * uv.y * 0.07 * size;
+transformed += vec3(wxz.x, m.r, wxz.y);
+vHeight = uv.y;`, `
+vec3 green = mix(vec3(0.74, 0.86, 0.52), vec3(0.5, 0.74, 0.38), vDamp);
+vec3 straw = vec3(1.55, 1.32, 0.78);
+diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.55, 1.0, vHeight) * (0.85 + vVar * 0.3);`, "meadow-blades"));
+
+  // seed heads: a thin stem with a spikelet at the top, standing above the tufts
+  const head = new THREE.BufferGeometry();
+  head.setAttribute("position", new THREE.Float32BufferAttribute([-0.004, 0, 0, 0.004, 0, 0, -0.004, 0.62, 0, 0.004, 0.62, 0, -0.016, 0.66, 0, 0.016, 0.66, 0, -0.012, 0.8, 0, 0.012, 0.8, 0, 0, 0.84, 0], 3));
+  head.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  head.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 0.74, 1, 0.74, 0, 0.78, 1, 0.78, 0, 0.95, 1, 0.95, 0.5, 1], 2));
+  head.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7, 6, 7, 8]);
+  const heads = new THREE.Mesh(instanced(head, HEADS), meadowMaterial("#b9a465", u, `
+${PLACE("0.9")}
+vVar = aOff.z; vDry = 1.0;
+size *= 0.7 + aOff.z * 0.6;
+vec3 transformed = vec3(position.x * c * wide, position.y * size, position.x * s * wide);
+transformed.x += wind * uv.y * uv.y * 0.3 * size;
+transformed.z += wind * uv.y * uv.y * 0.12 * size;
+transformed += vec3(wxz.x, m.r, wxz.y);
+vHeight = uv.y;`, `
+diffuseColor.rgb *= mix(0.6, 1.1, vHeight) * (0.85 + vVar * 0.3);`, "meadow-heads"));
+
+  // small flowers: a little cross of petals on a short stem, few and far between, in three colours
+  const flower = new THREE.BufferGeometry();
+  const fp: number[] = [], fuv: number[] = [], fi: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2, b = a + 0.5;
+    const o = fp.length / 3;
+    fp.push(0, 0.2, 0, Math.cos(a) * 0.05, 0.207, Math.sin(a) * 0.05, Math.cos(b) * 0.05, 0.207, Math.sin(b) * 0.05);
+    fuv.push(0.5, 1, 1, 1, 1, 1);
+    fi.push(o, o + 1, o + 2);
+  }
+  const so = fp.length / 3;
+  fp.push(-0.003, 0, 0, 0.003, 0, 0, -0.003, 0.2, 0, 0.003, 0.2, 0);
+  fuv.push(0, 0, 1, 0, 0, 0.5, 1, 0.5);
+  fi.push(so, so + 1, so + 2, so + 2, so + 1, so + 3);
+  flower.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3));
+  flower.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(fp.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  flower.setAttribute("uv", new THREE.Float32BufferAttribute(fuv, 2));
+  flower.setIndex(fi);
+  const flowers = new THREE.Mesh(instanced(flower, winter ? 0 : FLOWERS), meadowMaterial("#ffffff", u, `
+${PLACE("0.75")}
+vVar = aOff.z; vDry = 0.0;
+size *= (0.8 + aOff.z * 0.5) * step(0.35, vDamp + 0.2);
+vec3 transformed = vec3(position.x * c - position.z * s, position.y * size, position.x * s + position.z * c);
+transformed.x += wind * position.y * 0.3;
+transformed += vec3(wxz.x, m.r, wxz.y);
+vHeight = uv.y;`, `
+float pick = fract(vVar * 31.7);
+vec3 petal = pick < 0.5 ? vec3(0.96, 0.95, 0.9) : pick < 0.8 ? vec3(0.98, 0.82, 0.25) : vec3(0.72, 0.55, 0.86);
+diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flowers"));
+
+  for (const m of [blades, heads, flowers]) {
+    m.frustumCulled = false;
+    m.userData.noAO = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  return { mesh: group, update: (x, z, time) => { u.uCenter.value.set(x, z); u.uTime.value = time; } };
+}

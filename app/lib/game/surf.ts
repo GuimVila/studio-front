@@ -1,0 +1,277 @@
+// Riding a river on a wooden board: the current carries you downstream, faster where the river drops,
+// you steer across with left/right, paddle or brake with forward/back, and you can jump.
+import * as THREE from "three";
+import { riverCourses, lumpyGeometry } from "./world3d";
+
+export type Surf = {
+  r: number; // which river
+  i: number; // segment
+  t: number; // 0..1 along the segment
+  u: number; // metres to the right of the centre line
+  v: number; // speed along the river
+  fx: number; fz: number; // direction of travel
+  x: number; z: number; y: number; // where the board is, y on the water
+  halfW: number;
+  bump: number; // > 0 just after hitting the bank
+};
+
+type Course = ReturnType<typeof riverCourses>[number];
+let courses: Course[] | null = null;
+const all = () => (courses ||= riverCourses());
+
+// the nearest point of any river, if it is closer than `reach`
+export function nearestRiver(x: number, z: number, reach: number): Surf | null {
+  let best: Surf | null = null, bestD = reach;
+  all().forEach((c, r) => {
+    const P = c.points;
+    for (let i = 0; i < P.length - 1; i += 1) {
+      const a = P[i]!, b = P[i + 1]!;
+      if (Math.abs(a.x - x) > reach + 3 || Math.abs(a.y - z) > reach + 3) continue;
+      const dx = b.x - a.x, dz = b.y - a.y, len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.y) * dz) / len2));
+      const px = a.x + dx * t, pz = a.y + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < bestD) {
+        bestD = d;
+        const len = Math.sqrt(len2), fx = dx / len, fz = dz / len;
+        const u = (x - px) * -fz + (z - pz) * fx; // right of the flow is (-fz, fx)
+        const halfW = c.halfWidth(i);
+        best = { r, i, t, u: Math.max(-halfW + 0.6, Math.min(halfW - 0.6, u)), v: 0, fx, fz, x: px, z: pz, y: 0, halfW, bump: 0 };
+      }
+    }
+  });
+  if (best) place(best);
+  return best;
+}
+
+function place(s: Surf) {
+  const c = all()[s.r]!, a = c.points[s.i]!, b = c.points[s.i + 1]!;
+  const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz) || 1;
+  s.fx = dx / len; s.fz = dz / len;
+  s.halfW = c.halfWidth(s.i);
+  const cx = a.x + dx * s.t, cz = a.y + dz * s.t;
+  s.x = cx + -s.fz * s.u; s.z = cz + s.fx * s.u;
+  s.y = THREE.MathUtils.lerp(c.alt[s.i]!, c.alt[s.i + 1]!, s.t) - 0.4; // the water surface, as drawn (always downhill)
+}
+
+// one step; forward/right are -1..1. Returns false when the river ends (you get off).
+export function rideRiver(s: Surf, dt: number, forward: number, right: number): boolean {
+  const c = all()[s.r]!;
+  const P = c.points;
+  // how steep the river is here, from the bed line a few metres ahead
+  const k = Math.min(P.length - 1, s.i + 6);
+  const run = Math.max(1, (k - s.i) * 1.5);
+  const slope = Math.max(0, (c.alt[s.i]! - c.alt[k]!) / run);
+  // the current: from a lazy drift on the flat valley to a fast chute on the steep parts
+  // (even the flat valley runs faster than you can run: 12 m/s)
+  const current = THREE.MathUtils.clamp(13 + slope * 220, 13, 30);
+  const target = Math.max(4, current + forward * 7);
+  s.v += (target - s.v) * Math.min(1, dt * (target > s.v ? 1.4 : 0.9));
+  // steering across the river: quicker the faster you go
+  s.u += right * (4.5 + s.v * 0.12) * dt;
+  const edge = s.halfW - 0.55;
+  if (Math.abs(s.u) > edge) { s.u = Math.sign(s.u) * edge; if (s.bump <= 0) { s.v *= 0.8; s.bump = 0.4; } }
+  s.bump = Math.max(0, s.bump - dt);
+  // along the course
+  let d = s.v * dt;
+  while (d > 0) {
+    const a = P[s.i]!, b = P[s.i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const left = len * (1 - s.t);
+    if (d < left) { s.t += d / len; d = 0; }
+    else {
+      d -= left; s.i++; s.t = 0;
+      if (s.i >= P.length - 1) {
+        // where a stream flows into the big river, you ride on into it instead of falling off
+        if (joinRiver(s)) return true;
+        s.i = P.length - 2; s.t = 1; place(s); return false;
+      }
+    }
+  }
+  place(s);
+  return true;
+}
+
+// at the mouth of a stream: carry on along the river it flows into, keeping your speed
+function joinRiver(s: Surf): boolean {
+  const end = all()[s.r]!.points.at(-1)!;
+  let best: { r: number; i: number; d: number } | null = null;
+  all().forEach((c, r) => {
+    if (r === s.r) return;
+    c.points.forEach((p, i) => {
+      if (i >= c.points.length - 2) return;
+      const d = Math.hypot(p.x - end.x, p.y - end.y);
+      if (d < 16 && (!best || d < best.d)) best = { r, i, d };
+    });
+  });
+  if (!best) return false;
+  const { r, i } = best as { r: number; i: number; d: number };
+  s.r = r; s.i = i; s.t = 0;
+  s.halfW = all()[r]!.halfWidth(i);
+  s.u = Math.max(-s.halfW + 0.6, Math.min(s.halfW - 0.6, s.u));
+  place(s);
+  return true;
+}
+
+// a point further down the same river, `dist` metres ahead of you (null if the river ends first)
+export function aheadOnRiver(s: Surf, dist: number): { x: number; z: number; y: number; fx: number; fz: number; halfW: number } | null {
+  const P = all()[s.r]!.points;
+  const q: Surf = { ...s };
+  let d = dist;
+  while (d > 0) {
+    const a = P[q.i]!, b = P[q.i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const left = len * (1 - q.t);
+    if (d < left) { q.t += d / len; d = 0; }
+    else { d -= left; q.i++; q.t = 0; if (q.i >= P.length - 2) return null; }
+  }
+  q.u = 0;
+  place(q);
+  return { x: q.x, z: q.z, y: q.y, fx: q.fx, fz: q.fz, halfW: q.halfW };
+}
+
+// things in the river to jump over: a fallen trunk (a normal jump), a boulder (dodge it or jump it)
+// and a dam of logs from bank to bank (only the double jump gets you over it).
+// u0..u1 is the stretch across the river it blocks (metres to the right of the centre line), h how high it stands out of the water.
+export type ObstacleKind = "log" | "rock" | "dam";
+export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: THREE.Material; rock: THREE.Material }) {
+  const group = new THREE.Group();
+  // with the group turned to the flow, its local x points to the LEFT of the river: x = -u
+  const atU = (o: THREE.Object3D, u: number) => { o.position.x = -u; return o; };
+  const log = (len: number, r: number) => {
+    const g = new THREE.CylinderGeometry(r * 0.92, r, len, 14, 1);
+    g.rotateZ(Math.PI / 2); // lying across the river
+    // a little crooked, like a real trunk
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + Math.sin(pos.getX(i) * 0.7) * 0.05);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mats.trunk);
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  };
+  let u0 = 0, u1 = 0, h = 0, foamW = 0, foamU = 0;
+  if (kind === "log") {
+    // fallen from one bank, reaching out over most of the river
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const len = halfW * 1.35 + 1.5;
+    const root = side * (halfW + 1.5), tip = root - side * len;
+    const trunk = atU(log(len, 0.25), (root + tip) / 2);
+    trunk.position.y = 0.16; trunk.rotation.y = (Math.random() - 0.5) * 0.25;
+    group.add(trunk);
+    // its root plate on the bank and two snapped branches
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.6, 0.3, 12), mats.trunk);
+    plate.rotation.z = Math.PI / 2; atU(plate, root + side * 0.1); plate.position.y = 0.35; plate.castShadow = true;
+    group.add(plate);
+    for (const k of [0.35, 0.62]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.7, 6), mats.trunk);
+      atU(b, root - side * len * k); b.position.y = 0.55; b.rotation.set(0.5 * (k > 0.5 ? 1 : -1), 0, side * 0.6);
+      b.castShadow = true; group.add(b);
+    }
+    u0 = Math.min(root, tip); u1 = Math.max(root, tip); h = 0.45;
+    foamW = len; foamU = (root + tip) / 2;
+  } else if (kind === "rock") {
+    const r = 1.05;
+    const u = (Math.random() * 2 - 1) * Math.max(0, halfW - 1.6);
+    const g = lumpyGeometry(r, 0.3, 3, 0.85);
+    g.computeBoundingBox();
+    const m = new THREE.Mesh(g, mats.rock);
+    m.scale.set(1.1, 1.0, 1.3);
+    atU(m, u); m.position.y = 1.0 - g.boundingBox!.max.y * 1.0; // its top stands 1 m out of the water
+    m.rotation.y = Math.random() * Math.PI;
+    m.castShadow = true; m.receiveShadow = true;
+    group.add(m);
+    u0 = u - r * 1.1; u1 = u + r * 1.1; h = 1.0;
+    foamW = r * 2.6; foamU = u;
+  } else {
+    // three logs piled from bank to bank, held by stakes
+    const len = halfW * 2 + 3;
+    [0.18, 0.72, 1.26].forEach((y, k) => {
+      const l = log(len - k * 0.6, 0.3);
+      l.position.y = y; l.position.z = (k % 2 ? 0.12 : -0.08); l.rotation.y = (Math.random() - 0.5) * 0.06;
+      group.add(l);
+    });
+    for (let u = -halfW + 0.4; u <= halfW - 0.3; u += 1.6) {
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 2.1, 7), mats.trunk);
+      atU(st, u + (Math.random() - 0.5) * 0.3); st.position.set(st.position.x, 0.8, 0.45); st.rotation.set(-0.12, 0, (Math.random() - 0.5) * 0.15);
+      st.castShadow = true; group.add(st);
+    }
+    u0 = -halfW - 1.5; u1 = halfW + 1.5; h = 1.65;
+    foamW = len; foamU = 0;
+  }
+  // white water where the current breaks against it
+  const foamMat = new THREE.MeshBasicMaterial({ map: foamTexture(), color: "#f4fbfc", transparent: true, opacity: 0.75, depthWrite: false });
+  const foam = new THREE.Mesh(new THREE.PlaneGeometry(foamW, 1.8), foamMat);
+  foam.rotation.x = -Math.PI / 2; foam.rotation.z = Math.PI; // the dense end against the obstacle, fading upstream
+  atU(foam, foamU); foam.position.y = 0.03; foam.position.z = -0.9;
+  group.add(foam);
+  return { group, u0, u1, h, foam: foamMat };
+}
+
+// a dry spot on the nearer bank to step off to
+export function bankBeside(s: Surf): [number, number] {
+  const side = s.u >= 0 ? 1 : -1;
+  const out = s.halfW + 2.6;
+  return [s.x + -s.fz * side * (out - Math.abs(s.u)), s.z + s.fx * side * (out - Math.abs(s.u))];
+}
+
+// the board and its wake, built from the game's own wood
+export function buildBoard(wood: THREE.Material) {
+  const group = new THREE.Group();
+  const shape = new THREE.Shape();
+  // a plank with a rounded nose
+  shape.moveTo(-0.3, -0.85); shape.lineTo(0.3, -0.85); shape.lineTo(0.3, 0.55);
+  shape.quadraticCurveTo(0.3, 0.95, 0, 1.0); shape.quadraticCurveTo(-0.3, 0.95, -0.3, 0.55); shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 });
+  geo.rotateX(Math.PI / 2);
+  const board = new THREE.Mesh(geo, wood);
+  board.castShadow = true; board.receiveShadow = true;
+  board.position.y = 0.07;
+  group.add(board);
+  // wake: two pale streaks spreading behind
+  const wakeMat = new THREE.MeshBasicMaterial({ map: foamTexture(), color: "#f4fbfc", transparent: true, opacity: 0.5, depthWrite: false });
+  const wake: THREE.Mesh[] = [];
+  for (const side of [-1, 1]) {
+    const geo = new THREE.PlaneGeometry(0.7, 2.4);
+    geo.translate(0, 1.2, 0); // once laid flat, this runs backwards from the tail of the board
+    const m = new THREE.Mesh(geo, wakeMat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = -side * 0.38;
+    m.position.set(side * 0.22, 0.02, -0.7);
+    group.add(m); wake.push(m);
+  }
+  group.visible = false;
+  return { group, board, wake, wakeMat };
+}
+
+// broken foam: dense at the board, thinning out and fading behind
+function foamTexture() {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 256;
+  const g = c.getContext("2d")!;
+  for (let i = 0; i < 900; i++) {
+    const y = Math.random() ** 1.6 * 256; // more bubbles near the board (top of the texture)
+    const spread = 6 + (y / 256) * 26;
+    const x = 32 + (Math.random() - 0.5) * 2 * spread;
+    const a = (1 - y / 256) ** 1.5 * 0.9;
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.beginPath(); g.arc(x, y, 1 + Math.random() * 2.5, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false; // the dense top of the canvas sits at the board
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// now and then a fish leaps across your board and nips you on the way, without stopping you
+export function buildFish() {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshStandardMaterial({ color: "#8a8f78", roughness: 0.35, metalness: 0.25 }));
+  body.scale.set(0.75, 0.9, 2.6);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), new THREE.MeshStandardMaterial({ color: "#e9e2c9", roughness: 0.4 }));
+  belly.scale.set(0.7, 0.6, 2.3); belly.position.y = -0.03;
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.18, 4), body.material);
+  tail.rotation.x = -Math.PI / 2; tail.scale.x = 0.25; tail.position.z = -0.33;
+  for (const m of [body, belly, tail]) { m.castShadow = true; group.add(m); }
+  group.visible = false;
+  return group;
+}
