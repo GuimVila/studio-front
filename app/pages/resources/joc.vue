@@ -3492,7 +3492,7 @@ function loop(now: number, manual = false) {
   const wDepth = wSurf === null ? 0 : wSurf - heightAt(player.x, player.z);
   const swimming = wSurf !== null && wDepth > 0.9 && player.y < wSurf + 0.3;
   const wading = wSurf !== null && !swimming && wDepth > 0.15 && player.y < wSurf + 0.3;
-  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : forgetting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 12 : bodyEnergy.value < 12 ? 4.2 : 6.5;
+  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : forgetting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : bodyEnergy.value < 12 ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
   const vel = base * dt * (placing.value ? 0.55 : 1) * (wading ? 0.55 : 1); // slower while placing, to aim precisely, and in water
   let mx = 0, mz = 0;
   if (!editor.value) {
@@ -3741,7 +3741,8 @@ function loop(now: number, manual = false) {
         character.group.scale.set(PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08), PLAYER_SCALE * (1 - q * 0.45 - wob * 0.1), PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08));
       }
     }
-    character.animate(time * (player.running ? 1.6 : 1), walking && player.grounded && !mount, energy.value, asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
+    character.run.on = player.running && !surf && !swimming && !roll;
+    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), walking && player.grounded && !mount, energy.value, asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
     updateDeadLight();
     if (lightOff.value) turnOffLight();
   }

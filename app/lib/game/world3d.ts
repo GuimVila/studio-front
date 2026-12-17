@@ -945,6 +945,7 @@ export type Character3D = {
   curled: { on: boolean }; // while true, arms and feet are tucked in: a ball of fur with its clothes on
   balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
   swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
+  run: { on: boolean }; // running: a slow, clumsy, bouncing run
   chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
   animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") => void;
 };
@@ -1261,6 +1262,7 @@ export function buildCharacter(a: Look): Character3D {
   const holding = { on: false };
   const curled = { on: false };
   const balance = { on: false, lean: 0, shake: 0 };
+  const run = { on: false };
   const swim = { on: false, moving: false };
   const chop = { on: false, phase: 0 };
   const axe = buildAxe();
@@ -1410,7 +1412,7 @@ export function buildCharacter(a: Look): Character3D {
   const animateAll: typeof animate = (t, walking, energy, state) => {
     baseAnimate(t, walking, energy, state);
     axe.visible = chop.on;
-    if (!chop.on && (rig.rotation.y || rig.scale.y !== 1)) {
+    if (!chop.on && !run.on && (rig.rotation.y || rig.scale.y !== 1)) {
       twistNow *= 0.8; rig.rotation.y = Math.abs(twistNow) < 0.01 ? 0 : twistNow;
       rig.scale.set(1, 1, 1);
     }
@@ -1429,9 +1431,32 @@ export function buildCharacter(a: Look): Character3D {
       });
       feet.forEach((f, i) => (f.position.z = 0.1 - 0.35 + Math.sin(t * k + i * Math.PI) * (swim.moving ? 0.18 : 0.06)));
     }
+    else if (run.on && walking && state === "normal" && !curled.on) runPose(t);
     else arms.forEach((a, i) => { if (Math.abs(a.rotation.z) > 0.36) a.rotation.z = (i === 0 ? -1 : 1) * 0.35; });
   };
-  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, animate: animateAll };
+  // running, the way a ball of fur runs (owner: "slow and clumsy, but faster than walking"): heavy bouncing hops,
+  // a big side-to-side waddle, leaning forward as if about to fall, arms flapping, squashing at each landing,
+  // and now and then a little trip
+  function runPose(t: number) {
+    const w = 7.2, s = Math.sin(t * w), hop = Math.abs(s);
+    const land = Math.pow(1 - hop, 6); // just touching down
+    const trip = Math.max(0, Math.sin(t * 0.83) - 0.93) / 0.07; // every few seconds, a stumble forward
+    rig.position.y = hop * 0.34 - land * 0.05;
+    rig.rotation.x = 0.26 + trip * 0.38 + Math.sin(t * w * 2) * 0.04;
+    rig.rotation.z = s * 0.2 + Math.sin(t * 1.7) * 0.05;
+    rig.rotation.y = Math.sin(t * w) * 0.12;
+    rig.scale.set(1 + land * 0.14, 1 - land * 0.16 + hop * 0.04, 1 + land * 0.14);
+    feet[0]!.position.z = 0.1 + s * 0.38;
+    feet[1]!.position.z = 0.1 - s * 0.38;
+    arms.forEach((a, i) => {
+      const side = i === 0 ? -1 : 1;
+      a.rotation.x = (i === 0 ? -1 : 1) * s * 1.05 - 0.2;
+      a.rotation.z = side * (0.55 + 0.45 * Math.abs(Math.sin(t * w * 2 + i))) + trip * side * 0.6; // flapping, and flung out when it trips
+    });
+    if (holding.on) arms[0]!.rotation.x = -0.75 + s * 0.15;
+    eyes.scale.y = 1.12 + trip * 0.25; // wide-eyed with the effort (and the scare)
+  }
+  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, run, animate: animateAll };
 }
 
 /* ---------- The Erasers: see eraser.ts ---------- */
