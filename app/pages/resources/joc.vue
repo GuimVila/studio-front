@@ -23,14 +23,15 @@
             <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
           </select>
         </label>
-        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren. Les ombres fosques són Erasers que tens a prop.</p>
+        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir. Les ombres fosques són Erasers que tens a prop.</p>
         <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa (M)</button>
       </div>
     </div>
 
     <!-- character status -->
     <section class="game__status" aria-label="El teu personatge">
-      <p v-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
+      <p v-if="currentWonder" class="game__line game__region">{{ wonderTitle(currentWonder) }}</p>
+      <p v-else-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
       <div class="game__energy">
         <span id="body-label">Energia</span>
         <div
@@ -438,8 +439,9 @@ import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout,
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
+import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal, buildEraser, buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type Eraser, type World, type Character3D } from "~/lib/game/world3d";
+import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal, buildEraser, buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type Eraser, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -614,6 +616,7 @@ let sky: Daylight = daylight(new Date());
 let skyHour: number | undefined; // only to look at other hours while developing
 let lastSky = -1e9;
 let stars: ReturnType<typeof buildStars> | null = null;
+let wonders: Wonders | null = null;
 let dome: ReturnType<typeof buildDome> | null = null;
 // the weather where the player lives (only if they turn it on and the browser lets us know where they are)
 const WEATHER_KEY = "game-weather-v1";
@@ -666,7 +669,7 @@ function buildSpinBall(color: string) {
 let locked: { x: number; z: number } | null = null;
 // obstacle grid to quickly find the ones near you
 const CELL = 4;
-const grid = new Map<string, [number, number, number][]>();
+const grid = new Map<string, Solid[]>();
 function indexSolids() {
   grid.clear();
   for (const o of world.solids) {
@@ -675,10 +678,12 @@ function indexSolids() {
   }
 }
 const PLAYER_RADIUS = 0.55;
-function resolveCollision(x: number, z: number): [number, number] {
+// lift: how high above the ground you are (a jump clears the low obstacles)
+function resolveCollision(x: number, z: number, lift = 0): [number, number] {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-    for (const [ox, oz, r] of grid.get(`${cx + i},${cz + j}`) || []) {
+    for (const [ox, oz, r, hgt] of grid.get(`${cx + i},${cz + j}`) || []) {
+      if (hgt !== undefined && lift > hgt) continue;
       const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz), min = r + PLAYER_RADIUS;
       if (d < min && d > 1e-4) { x = ox + (dx / d) * min; z = oz + (dz / d) * min; }
     }
@@ -727,6 +732,11 @@ const safe = shallowRef<null | { heading: string; sub: string; place: Place | nu
 const safeOpen = ref(false); // the place panel is folded into a small tab until you open it
 const editor = ref(false);
 const currentZone = ref("");
+const currentWonder = ref<keyof typeof WONDERS | null>(null);
+// "la fageda de la boira" → "La fageda de la boira" (the key or the name)
+const wonderTitle = (k: string) => { const n = (WONDERS as Record<string, { name: string }>)[k]?.name ?? k; return n.charAt(0).toUpperCase() + n.slice(1); };
+const MIST_COLOR = new THREE.Color("#d9e0dc");
+const fogBase = { near: 140, far: 950, color: new THREE.Color("#b8cadd") };
 const helpOpen = ref(false);
 
 // ---------- friends (multiplayer) ----------
@@ -854,6 +864,16 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   for (const c of caves()) {
     x2.fillStyle = "#6f6a62"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 7, 0, Math.PI, true); x2.closePath(); x2.fill();
     x2.fillStyle = "#24211d"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 3.6, 0, Math.PI, true); x2.closePath(); x2.fill();
+  }
+  // the wonders: a star and their name
+  for (const wd of Object.values(WONDERS)) {
+    const sx = px(wd.end[0]), sz = pz(wd.end[1]);
+    x2.fillStyle = "#fff4c2"; x2.strokeStyle = "#5b4a1f"; x2.lineWidth = 1.5;
+    x2.beginPath();
+    for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 3.5 : 8; x2.lineTo(sx + Math.cos(a) * r, sz + Math.sin(a) * r); }
+    x2.closePath(); x2.fill(); x2.stroke();
+    x2.font = "italic 600 12px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#3a2f14";
+    x2.fillText(wonderTitle(wd.name), sx, sz + 20);
   }
   // train stations: a little station building with its platform, and its name
   for (const st of stations) {
@@ -1465,7 +1485,7 @@ function refillPickups(initial = false) {
   while (pickups.length < 36 && tries++ < 200) {
     const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 35 + Math.random() * 45;
     const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
-    if (Math.abs(x) > 440 || Math.abs(z) > 340 || riverDistance(x, z) < 3 || heightAt(x, z) > 86) continue;
+    if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10 || riverDistance(x, z) < 3 || heightAt(x, z) > 86) continue;
     // branches under trees, stones near rocks, rivers and paths
     const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
@@ -2038,6 +2058,7 @@ function updateSky(force = false) {
     // rain and low cloud close the view in; fog much more
     f.near = w?.fog ? 4 : 140 - 100 * overcast;
     f.far = w?.fog ? 110 : 950 - 600 * Math.max(overcast * 0.6, w ? Math.max(w.rain, w.snow) : 0);
+    fogBase.near = f.near; fogBase.far = f.far; fogBase.color.copy(f.color);
   }
   if (!stars) { stars = buildStars(); dome = buildDome(); scene.add(dome.mesh, stars.points); }
   paintDome(dome!, sky, overcast);
@@ -2074,7 +2095,7 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: [number, number, number][]; fire: Fire | null; owner?: number };
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number };
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
 const sites: Site[] = [];
 const buildOpen = ref(false);
@@ -2233,7 +2254,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     if (sites.some((o) => blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius - 0.2)) return "Hi ha un altre moble al mig.";
     return "";
   }
-  if (Math.abs(x) > 440 || Math.abs(z) > 340) return "Massa a la vora del mapa.";
+  if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) return "Massa a la vora del mapa.";
   if (siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
@@ -2418,7 +2439,7 @@ function spawnFauna() {
         const dry = (px: number, pz: number) => waterSurfaceAt(px, pz) === null;
         let tries = 0;
         do {
-          x = (Math.random() - 0.5) * 820; z = (Math.random() - 0.5) * 620;
+          x = (Math.random() - 0.5) * (WORLD.W - 80); z = (Math.random() - 0.5) * (WORLD.D - 80);
           if (heightAt(x, z) > 80) { x *= 0.5; z *= 0.5; }
         } while (!dry(x, z) && ++tries < 30);
       }
@@ -2483,7 +2504,7 @@ function moveFauna(dt: number) {
       // land animals don't walk into rivers and pools: at most they wade the shallow edge (and one already in walks out)
       const depth = (x: number, z: number) => { const w = waterSurfaceAt(x, z); return w === null ? 0 : Math.max(0, w - heightAt(x, z)); };
       const wet = !f.a.aquatic && !f.a.flies && depth(nx, nz) > 0.3 && depth(nx, nz) >= depth(f.x, f.z);
-      if (!wet && heightAt(nx, nz) < 90 && Math.abs(nx) < 440 && Math.abs(nz) < 340) { f.x = nx; f.z = nz; } else f.obj = [f.x, f.z];
+      if (!wet && heightAt(nx, nz) < 90 && Math.abs(nx) < WORLD.W / 2 - 10 && Math.abs(nz) < WORLD.D / 2 - 10) { f.x = nx; f.z = nz; } else f.obj = [f.x, f.z];
       f.a.group.rotation.y = Math.atan2(dx, dz);
     }
     const y = f.a.aquatic ? heightAt(f.x, f.z) + 0.6 : heightAt(f.x, f.z);
@@ -2809,18 +2830,36 @@ function buildStations() {
     const name = catLabel(zone.slug);
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.6), new THREE.MeshBasicMaterial({ map: sign(name), side: THREE.DoubleSide }));
     plate.position.set(-2.2, 2.7, 0); plate.rotation.y = Math.PI / 2; g.add(plate);
-    // track: two rails and sleepers, 80 m
-    for (const rx of [-0.7, 0.7]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 80), iron);
-      rail.position.set(rx + 0.6, 0.2, 0); g.add(rail);
+    // track: two rails on sleepers that follow the ground, 80 m. It's a low obstacle: you jump over it, you don't walk through
+    g.updateMatrixWorld(true);
+    const v3 = new THREE.Vector3();
+    const groundAt = (lx: number, lz: number) => { v3.set(lx, 0, lz); g.localToWorld(v3); return heightAt(v3.x, v3.z) - y; };
+    const N = 100, ys: number[] = [];
+    const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.12, 0.25), wood, N);
+    const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.12, 1), iron, 2 * (N - 1));
+    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s4 = new THREE.Vector3(), e4 = new THREE.Euler();
+    for (let k = 0; k < N; k++) {
+      const lz = -40 + k * 0.8;
+      ys.push(Math.max(groundAt(-0.4, lz), groundAt(0.6, lz), groundAt(1.6, lz)) + 0.04);
+      sleeper.setMatrixAt(k, m4.makeTranslation(0.6, ys[k]!, lz));
     }
-    const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.1, 0.25), wood, 100);
-    const m4 = new THREE.Matrix4();
-    for (let k = 0; k < 100; k++) sleeper.setMatrixAt(k, m4.makeTranslation(0.6, 0.1, -40 + k * 0.8));
-    g.add(sleeper);
+    let ri = 0;
+    for (let k = 0; k < N - 1; k++) {
+      const z0 = -40 + k * 0.8, dy = ys[k + 1]! - ys[k]!, len = Math.hypot(0.8, dy);
+      for (const rx of [-0.1, 1.3]) {
+        m4.compose(v3.set(rx, (ys[k]! + ys[k + 1]!) / 2 + 0.12, z0 + 0.4), q4.setFromEuler(e4.set(-Math.atan2(dy, 0.8), 0, 0)), s4.set(1, 1, len + 0.02));
+        rails.setMatrixAt(ri++, m4);
+      }
+    }
+    sleeper.receiveShadow = rails.castShadow = true;
+    g.add(sleeper, rails);
+    const toWorld = (lx: number, lz: number): [number, number] => { v3.set(lx, 0, lz); g.localToWorld(v3); return [v3.x, v3.z]; };
+    for (let lz = -40; lz <= 40; lz += 1.2) world.solids.push([...toWorld(0.6, lz), 1.0, 0.45]);
+    for (const pz of [-3, 3]) for (const px of [-3.2, -1.2]) world.solids.push([...toWorld(px, pz), 0.12]); // the canopy's posts
     scene.add(g);
     stations.push({ name, zone: zone.slug, x, z, dir, g });
   }
+  indexSolids();
 }
 function buildTrain(): THREE.Group {
   const g = new THREE.Group();
@@ -3534,7 +3573,7 @@ function loop(now: number, manual = false) {
     const nz = Math.max(-345, Math.min(345, player.z + (mz / n) * vel));
     if (heightAt(nx, nz) - heightAt(player.x, player.z) < vel * 1.6 || heightAt(nx, nz) < 100) {
       // jumping on a rock, you don't collide
-      [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz) : [nx, nz];
+      [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz, player.grounded ? 0 : player.y - heightAt(nx, nz)) : [nx, nz];
     }
     }
   }
@@ -3687,7 +3726,7 @@ function loop(now: number, manual = false) {
     let dTurn = player.dir - character.group.rotation.y;
     dTurn = Math.atan2(Math.sin(dTurn), Math.cos(dTurn));
     character.group.rotation.y += reduced ? dTurn : dTurn * Math.min(1, dt * 12);
-    if (!forgetting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching ? 0.72 : 1), PLAYER_SCALE);
+    if (!forgetting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
     if (crash && surf) {
       if (!crash.landed) {
         // a full backwards somersault while in the air, arms and fur flailing with a wobble
@@ -3759,6 +3798,11 @@ function loop(now: number, manual = false) {
   }
   animateRealistic?.(time);
   {
+    const wn = inside.value ? null : wonderAt(player.x, player.z);
+    if (wn !== currentWonder.value) {
+      if (wn) say(`Arribes a ${WONDERS[wn].name}.`);
+      currentWonder.value = wn;
+    }
     const zn = inside.value ? inside.value.zone : zoneOf(player.x, player.z);
     if (zn !== currentZone.value) {
       if (currentZone.value) say(`Entres a ${catLabel(zn)}.`);
@@ -3989,6 +4033,13 @@ function loop(now: number, manual = false) {
     if (mapOpen.value && mapEl.value) drawMap(mapEl.value, null, 0.96);
   }
   world.update(time);
+  wonders?.update(time, dt, camera.position, sky.night, sky.sun);
+  // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
+  if (scene.fog) {
+    const f = scene.fog as THREE.Fog, mist = mistAt(player.x, player.z);
+    f.near = THREE.MathUtils.lerp(fogBase.near, 1, mist); f.far = THREE.MathUtils.lerp(fogBase.far, 30, mist);
+    f.color.copy(fogBase.color).lerp(MIST_COLOR.clone().multiplyScalar(0.25 + 0.75 * sky.sun), mist * 0.85);
+  }
 
   // camera: with an Eraser nearby, it turns so you see it behind the character
   if (roll && !locked && Math.hypot(roll.vx, roll.vz) > 4) {
@@ -4376,7 +4427,7 @@ onMounted(() => {
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       erased.value = new Set(d.erased || []); lastReview.value = d.lastReview || {}; lightOff.value = !!d.lightOff; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
-      if (d.pos && Math.abs(d.pos[0]) < 450 && Math.abs(d.pos[1]) < 350) { player.x = d.pos[0]; player.z = d.pos[1]; }
+      if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
   if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 6; player.z = l.pos[1] + 6; }
@@ -4405,6 +4456,9 @@ onMounted(() => {
   hearth.light.shadow.camera.far = 14; // only the room: by default it would draw everything within 500 m, six times
   scene.add(hearth.group);
   world.solids.push(...house.solids);
+  wonders = buildWonders();
+  scene.add(wonders.group);
+  world.solids.push(...wonders.solids);
   world.setStates(placeState.value);
   indexSolids();
   prepareMapBackdrop();

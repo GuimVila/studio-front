@@ -1,7 +1,7 @@
 // Races: timed runs through a line of gates. Three courses, each made for one way of going fast:
 // down the big river on the board, down the mountain as a ball, and along a track (best on a mount).
 import * as THREE from "three";
-import { heightAt, riverCourses, waterLevel, worldPaths } from "./world3d";
+import { heightAt, riverCourses, waterLevel, worldPaths, WORLD } from "./world3d";
 
 export type Gate = { x: number; z: number; y: number; dir: number; half: number };
 export type Course = { id: string; name: string; hint: string; gates: Gate[] };
@@ -40,7 +40,7 @@ export function courses(): Course[] {
       const v = Math.hypot(vx, vz);
       if (v > 0) { const f = Math.max(0, v - (0.6 + v * 0.05) * dt) / v; vx *= f; vz *= f; }
       x += vx * dt; z += vz * dt;
-      if (Math.abs(x) > 440 || Math.abs(z) > 340) break;
+      if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) break;
       pts.push({ x, z });
       if (k > 60 && Math.hypot(vx, vz) < 1) break;
     }

@@ -18,7 +18,25 @@ const smooth = (a: number, b: number, x: number) => {
 };
 
 /* ---------- world size ---------- */
-export const WORLD = { W: 900, D: 700 };
+export const WORLD = { W: 1300, D: 1000 }; // was 900 × 700: the land around the massif, with its wonders, grew (owner, 17-12-2026)
+const AREA_GROWTH = (WORLD.W * WORLD.D) / (900 * 700); // scatter counts keep the same density
+// the wonders: four places made only to be beautiful, out in the new land, each with a track from the nearest village
+export const WONDERS = {
+  beechFog: { x: 480, z: -360, r: 140, name: "la fageda de la boira", from: "mescla", end: [480, -360] as [number, number] },
+  waterfall: { x: -600, z: 250, r: 75, top: 820, name: "el salt d'aigua", from: "harmonia", end: [-478, 252] as [number, number] },
+  rocks: { x: 470, z: 360, r: 75, name: "les roques estranyes", from: "edicio", end: [470, 360] as [number, number] },
+  clearing: { x: -470, z: 400, r: 55, name: "la clariana de les cuques de llum", from: "llenguatge-musical", end: [-470, 400] as [number, number] },
+};
+// the pool at the foot of the waterfall (the cliff face looks east)
+export const WATERFALL_POOL: [number, number, number] = [WONDERS.waterfall.x + WONDERS.waterfall.r + 14, WONDERS.waterfall.z, 11];
+// which wonder you are in (by its centre; the waterfall counts from its pool)
+export function wonderAt(x: number, z: number): keyof typeof WONDERS | null {
+  for (const [k, w] of Object.entries(WONDERS) as [keyof typeof WONDERS, (typeof WONDERS)[keyof typeof WONDERS]][]) {
+    const [cx, cz, r] = k === "waterfall" ? [WATERFALL_POOL[0] + 10, WATERFALL_POOL[1], 55] : [w.x, w.z, w.r];
+    if (Math.hypot(x - cx, z - cz) < r) return k;
+  }
+  return null;
+}
 const ESC = 4; // the original relief was drawn at 1/4
 
 /* ---------- geography: the real Montseny, to scale ----------
@@ -44,6 +62,10 @@ const PEAKS: [number, number, number, number][] = [
   [60, -290, 800, 120],
   [200, 350, 500, 130], // range south of the valley
   [-260, 380, 420, 120],
+  [WONDERS.beechFog.x + 20, WONDERS.beechFog.z - 20, 950, 150], // the beech wood's hill, in the new north-east
+  [610, 150, 620, 140], // low hills in the new land, east and west, so it isn't flat
+  [-560, -330, 1050, 160],
+  [-640, 40, 700, 120],
 ];
 type River = { points: THREE.Vector2[]; alt: number[] };
 function river(ctrl: [number, number, number][]): River {
@@ -60,11 +82,11 @@ function river(ctrl: [number, number, number][]): River {
 }
 const RIVERS: River[] = [
   // the big river: rises below the north-west pass, runs down through the mountain village and the valley, and turns east
-  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95]]),
+  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95], [560, 108, 82], [660, 96, 70]]),
   // stream coming down from the reservoir through the village on the eastern slope
   river([[-110, -95, 1330], [-62, -102, 1120], [-5, -45, 800], [55, 35, 420], [94, 95, 195], [140, 150, 150], [214, 186, 126]]),
   // north-east stream
-  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130]]),
+  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130], [560, -112, 112], [660, -104, 96]]),
   // stream coming down through the village on the north-eastern slope to the valley
   river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 128, 112]]),
 ];
@@ -82,6 +104,7 @@ export const POOLS: [number, number, number][] = [
   [20, -20, 6],
   [70, -300, 6],
   [-300, -110, 6],
+  WATERFALL_POOL,
 ];
 
 /* ---------- paths: tracks between zones and footpaths to each place ---------- */
@@ -108,6 +131,7 @@ const WORLD_PATHS: Path[] = (() => {
   const hub: Record<string, THREE.Vector2> = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Vector2(z.centre[0], z.centre[1])]));
   for (const [a, b] of TRACKS) items.push({ points: meander(hub[a]!, hub[b]!, R, 28), wide: 2.6, track: true });
   for (const l of PLACES) items.push({ points: meander(hub[l.zone]!, new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false });
+  for (const w of Object.values(WONDERS)) items.push({ points: meander(hub[w.from]!, new THREE.Vector2(w.end[0], w.end[1]), R, 30), wide: 2.2, track: true });
   return items;
 })();
 export const worldPaths = () => WORLD_PATHS;
@@ -239,6 +263,9 @@ function mountainMetres(x: number, z: number) {
   const mountainness = smooth(200, 900, m);
   m += mountainness * (70 * Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * Math.cos(z * 0.05) + 35 * Math.sin(x * 0.11 + z * 0.09));
   m += 18 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
+  // the waterfall's table mountain: a flat top and a sheer face all round
+  const wf = WONDERS.waterfall, dm = Math.hypot(x - wf.x, z - wf.z);
+  if (dm < wf.r + 10) m = Math.max(m, THREE.MathUtils.lerp(m, wf.top + 25 * Math.sin(x * 0.09) * Math.cos(z * 0.08), 1 - smooth(wf.r - 3, wf.r + 7, dm)));
   return m;
 }
 function baseRelief(x: number, z: number) {
@@ -309,6 +336,8 @@ export function palette(e: Station) {
 }
 
 /* ---------- world construction ---------- */
+// an obstacle: x, z, radius, and optionally a height (low ones, like rails, can be jumped over)
+export type Solid = [number, number, number, number?];
 export type World = {
   group: THREE.Group;
   places: Record<string, THREE.Group>;
@@ -317,7 +346,7 @@ export type World = {
   update: (t: number) => void;
   trees: [number, number][]; // where branches can be picked
   rocks: [number, number, number][]; // where stones can be picked (x, z, radius)
-  solids: [number, number, number][]; // obstacles: x, z, radius
+  solids: Solid[]; // obstacles: x, z, radius (and, for low ones you can jump over, their height)
   forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
   setStates: (e: Record<string, PlaceState>) => void;
   sun: THREE.DirectionalLight;
@@ -341,15 +370,22 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const cPath = new THREE.Color("#8f7350"), cEdge = new THREE.Color("#a79a6a");
   const cMeadow = new THREE.Color(P.meadow), cMeadow2 = new THREE.Color(P.meadow2), cRock = new THREE.Color(P.rock), cSnow = new THREE.Color("#f4f6f8"), cSand = new THREE.Color("#c9b48a");
   const tmp = new THREE.Color();
+  // heights first, so the steepness can be read from the neighbours: sheer faces are bare rock, whatever their height
+  const hs = new Float32Array(pos.count), row = SX + 1, step = W / SX;
+  for (let i = 0; i < pos.count; i++) hs[i] = heightAt(pos.getX(i), pos.getZ(i));
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    const h = heightAt(x, z);
+    const h = hs[i]!;
     pos.setY(i, h);
+    const ix = i % row, iz = (i - ix) / row;
+    const gx = (hs[ix < row - 1 ? i + 1 : i]! - hs[ix > 0 ? i - 1 : i]!) / (2 * step);
+    const gz = (hs[iz < SZ ? i + row : i]! - hs[iz > 0 ? i - row : i]!) / (2 * step);
+    const rocky = Math.max(smooth(24, 40, h), smooth(0.8, 1.4, Math.hypot(gx, gz)));
     const meadows = meadowsA(x, z);
     const dc = pathDistance(x, z), dr = riverDistance(x, z);
     const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
     tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
-    tmp.lerp(cRock, smooth(24, 40, h) * 0.85);
+    tmp.lerp(cRock, rocky * 0.85);
     if (dr < 5) tmp.lerp(cSand, 0.55);
     tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
     tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
@@ -357,7 +393,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
     cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
     // weights for the realistic style: rock, leaf litter, snow, riverbed
-    weights[i * 4] = smooth(24, 40, h);
+    weights[i * 4] = rocky;
     weights[i * 4 + 1] = 1 - smooth(0.1, 0.55, meadows);
     weights[i * 4 + 2] = snow;
     weights[i * 4 + 3] = 1 - smooth(3, 6, dr);
@@ -518,9 +554,32 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   };
   const beeches: THREE.Matrix4[] = [], holmOaks: THREE.Matrix4[] = [], firs: THREE.Matrix4[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-  for (let i = 0; i < 9000; i++) {
-    const x = (R() - 0.5) * (W - 10), z = (R() - 0.5) * (D - 10);
+  const wfog = WONDERS.beechFog, wcl = WONDERS.clearing, wro = WONDERS.rocks;
+  const samples = Math.round(9000 * AREA_GROWTH), fogExtra = 2600;
+  for (let i = 0; i < samples + fogExtra; i++) {
+    // the last samples all fall inside the beech wood: denser there
+    let x: number, z: number;
+    if (i < samples) { x = (R() - 0.5) * (W - 10); z = (R() - 0.5) * (D - 10); }
+    else { const a = R() * Math.PI * 2, rr = Math.sqrt(R()) * wfog.r; x = wfog.x + Math.cos(a) * rr; z = wfog.z + Math.sin(a) * rr; }
     if (!far(x, z)) continue;
+    const dCl = Math.hypot(x - wcl.x, z - wcl.z), dFog = Math.hypot(x - wfog.x, z - wfog.z);
+    if (dCl < wcl.r || Math.hypot(x - wro.x, z - wro.z) < wro.r * 0.8) continue; // the clearing and the rocks stay open
+    if (dCl < wcl.r + 35) { // a dense ring of trees closes the clearing in
+      if (pathDistance(x, z) < 8) continue;
+      const h0 = heightAt(x, z), sc = 1 + R() * 0.7;
+      treePositions.push([x, z]);
+      m.compose(new THREE.Vector3(x, h0, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(sc, sc, sc));
+      (R() > 0.5 ? beeches : holmOaks).push(m.clone());
+      continue;
+    }
+    if (dFog < wfog.r) { // the beech wood: only beeches, tall and close together
+      if (pathDistance(x, z) < 5) continue;
+      const h0 = heightAt(x, z), sc = 1.2 + R() * 0.6;
+      treePositions.push([x, z]);
+      m.compose(new THREE.Vector3(x, h0, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(sc, sc, sc));
+      beeches.push(m.clone());
+      continue;
+    }
     if (pathDistance(x, z) < 8) continue; // paths with views, not tunnels
     const h = heightAt(x, z);
     const meadow = meadowsA(x, z) * 2 - 1;
@@ -620,9 +679,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // loose rocks across the valley and rivers
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < Math.round(900 * AREA_GROWTH); i++) {
     const x = (R() - 0.5) * (W - 20), z = (R() - 0.5) * (D - 20);
     if (!far(x, z) && riverDistance(x, z) > 9) continue;
+    if (Math.hypot(x - wcl.x, z - wcl.z) < wcl.r) continue; // the flower clearing stays soft
     if (pathDistance(x, z) < 3.5) continue;
     const rr = 0.4 + R() * (R() > 0.9 ? 2.2 : 0.7);
     const rock = new THREE.Mesh(lumpyGeometry(rr, rr > 1.2 ? 0.3 : 0.24, rr > 1.2 ? 4 : 3), new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 }));
