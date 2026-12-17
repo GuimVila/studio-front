@@ -161,6 +161,38 @@ export function buildWonders(): Wonders {
       m.renderOrder = 2;
       return { m, tex };
     };
+    // the rock face behind the fall: the terrain grid can't draw a sheer face (it turns into dark steps), so a real
+    // wall of wet, dark rock stands in front of it, leaning out like the face, and sinks into the ground at its sides
+    {
+      const H = topY - waterY + 3, SEGS = 72, ROWS = 28, half = 0.42;
+      const geo = new THREE.CylinderGeometry(w.r - 2, w.r + 8, H, SEGS, ROWS, true, Math.PI / 2 - half, half * 2);
+      const pa = geo.attributes.position as THREE.BufferAttribute, cols: number[] = [];
+      const Rr = rng(41);
+      const bumps = Array.from({ length: 9 }, () => [Rr() * 6, Rr() * 6, 0.6 + Rr() * 1.6]);
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+        const ang = Math.atan2(x, z) - Math.PI / 2, rad = Math.hypot(x, z);
+        const side = Math.abs(ang) / half; // 0 in the middle, 1 at the edges
+        // ledges and cracks: layered rock, strongest across, a little down the face
+        let n = 0.9 * Math.sin(y * 0.55 + Math.sin(ang * 9) * 1.5) + 0.5 * Math.sin(ang * 31 + y * 0.12);
+        for (const [a, b, k] of bumps) n += k * 0.35 * Math.sin(ang * (7 + a * 3) + b) * Math.sin(y * (0.08 + a * 0.02) + b);
+        const out = 0.8 + n * 0.6 - Math.pow(side, 3) * 6; // the sides sink back into the hill
+        const r2 = rad + out;
+        pa.setXYZ(i, Math.sin(ang + Math.PI / 2) * r2, y, Math.cos(ang + Math.PI / 2) * r2);
+        // wet near the fall (darker), drier and warmer towards the sides; dark streaks where water runs down
+        const wet = Math.max(0, 1 - Math.abs(ang) / 0.16);
+        const streak = 0.5 + 0.5 * Math.sin(ang * 140 + Math.sin(y * 0.05) * 2);
+        const v = 0.36 + 0.1 * n * 0.5 - wet * 0.12 - streak * 0.04 + Rr() * 0.03;
+        cols.push(v * 1.05, v * 0.98, v * 0.9);
+      }
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+      geo.computeVertexNormals();
+      const face = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }));
+      face.position.set(w.x, waterY - 2 + H / 2, w.z);
+      face.receiveShadow = true;
+      face.userData.kind = "rock";
+      group.add(face);
+    }
     const sheets = [build(7, 1.8, 3), build(5.2, 2.4, 8)];
     for (const s of sheets) group.add(s.m);
     // spray rising where it lands
@@ -355,5 +387,8 @@ export function buildWonders(): Wonders {
     });
   }
 
+  // see-through things (spray, foam, falling water, mist, light shafts, the rainbow, fireflies) must stay out of the
+  // ambient-occlusion pass, or it draws them as dark blocks
+  group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.transparent) o.userData.noAO = true; });
   return { group, solids, update: (t, dt, cam, night, sun) => { for (const u of updates) u(t, dt, cam, night, sun); } };
 }
