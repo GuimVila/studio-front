@@ -178,6 +178,15 @@
     "seo": {
       "title": "Guillem Vila · Artist, music producer and audio engineer",
       "description": "My name is Guillem Vila and I am an artist, music producer, and audio engineer. I offer professional recording, mixing, music production services and creative collaborations for artistic and musical projects."
+    },
+    "door": {
+      "place": "Riells i Viabrea",
+      "sound": "Sound",
+      "soundOn": "On",
+      "soundOff": "Off",
+      "backgroundPending": "[Home background · video or photo]",
+      "play": "Play",
+      "pause": "Pause"
     }
   },
   "gallery": {

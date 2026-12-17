@@ -1,21 +1,9 @@
 <template>
-  <div>
-    <HomeHero />
-    <HomeTestimonial />
-    <HomeProcess />
-    <HomeServices />
-    <HomeResources />
-    <HomeClosing />
-  </div>
+  <HomeDoor />
 </template>
 
 <script setup>
-import HomeHero from "~/components/home/HomeHero.vue";
-import HomeTestimonial from "~/components/home/HomeTestimonial.vue";
-import HomeProcess from "~/components/home/HomeProcess.vue";
-import HomeServices from "~/components/home/HomeServices.vue";
-import HomeResources from "~/components/home/HomeResources.vue";
-import HomeClosing from "~/components/home/HomeClosing.vue";
+import HomeDoor from "~/components/home/HomeDoor.vue";
 
 const { t } = useI18n();
 

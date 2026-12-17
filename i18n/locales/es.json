@@ -178,6 +178,15 @@
     "seo": {
       "title": "Guillem Vila · Artista, productor musical y ingeniero de sonido",
       "description": "Me llamo Guillem Vila y soy artista, productor musical e ingeniero de sonido. Ofrezco servicios profesionales de grabación, mezcla, producción musical y colaboraciones creativas para proyectos artísticos y musicales."
+    },
+    "door": {
+      "place": "Riells i Viabrea",
+      "sound": "Sonido",
+      "soundOn": "Sí",
+      "soundOff": "No",
+      "backgroundPending": "[Fondo de la portada · vídeo o foto]",
+      "play": "Reproduce",
+      "pause": "Pausa"
     }
   },
   "gallery": {

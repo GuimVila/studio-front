@@ -178,6 +178,15 @@
     "seo": {
       "title": "Guillem Vila · Artista, productor musical i enginyer de so",
       "description": "Em dic Guillem Vila i sóc artista, productor musical i enginyer de so. Ofereixo serveis professionals de gravació, mescla, producció musical i col·laboracions creatives per projectes artístics i musicals."
+    },
+    "door": {
+      "place": "Riells i Viabrea",
+      "sound": "So",
+      "soundOn": "Sí",
+      "soundOff": "No",
+      "backgroundPending": "[Fons de la portada · vídeo o foto]",
+      "play": "Reprodueix",
+      "pause": "Pausa"
     }
   },
   "gallery": {
