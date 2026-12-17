@@ -578,7 +578,7 @@ const canvasEl = ref<HTMLCanvasElement>();
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
-const erasers: { e: Eraser; x: number; z: number; obj: [number, number]; wait: number; yawn: number; light?: number }[] = [];
+const erasers: { e: Eraser; x: number; z: number; obj: [number, number]; wait: number; yawn: number; light?: number; chasing?: boolean; alert?: number }[] = [];
 const shelterObjs: THREE.Group[] = [];
 type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean };
 const fauna: Beast[] = [];
@@ -691,6 +691,9 @@ function resolveCollision(x: number, z: number, lift = 0): [number, number] {
   return [x, z];
 } // target locked with Q
 let jumpRequested = false;
+// forgiving jumps, as in platform games: a press just before landing still counts (buffer), and so does one just
+// after leaving the ground, e.g. when the ball flies off a bump on a descent (coyote time)
+let jumpBuffer = 0, coyote = 0;
 let lightOn = false; // G, right click or right trigger
 let beamLight: THREE.Mesh | null = null;
 let focusLight: THREE.SpotLight | null = null;
@@ -1841,7 +1844,8 @@ function updateRoll(dt: number, forward: number, right: number) {
   if (sleeping.value || asleep.value || forgetting || mount || inside.value) { stopRoll(); return; }
   // into deep water: it uncurls and swims (a ball doesn't roll along a river bed)
   const wTop = waterSurfaceAt(player.x, player.z);
-  if (wTop !== null && wTop - heightAt(player.x, player.z) > 0.9) {
+  // (only once it touches the water: a ball jumping over a river carries on flying)
+  if (wTop !== null && wTop - heightAt(player.x, player.z) > 0.9 && player.y < wTop + 0.4) {
     // rolling into a river: the ball opens up on the board and the fun goes on, surfing at the speed you brought
     const speed = Math.hypot(roll.vx, roll.vz);
     roll = null; rolling.value = false;
@@ -1893,8 +1897,8 @@ function updateRoll(dt: number, forward: number, right: number) {
   speed = Math.hypot(r.vx, r.vz);
   if (speed > 26) { r.vx *= 26 / speed; r.vz *= 26 / speed; speed = 26; }
   // move, and bounce off whatever stands in the way
-  const nx = Math.max(-445, Math.min(445, player.x + r.vx * dt));
-  const nz = Math.max(-345, Math.min(345, player.z + r.vz * dt));
+  const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + r.vx * dt));
+  const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + r.vz * dt));
   const low = player.y - heightAt(nx, nz) < 1;
   const [cx, cz] = low ? resolveCollision(nx, nz) : [nx, nz];
   const pushX = cx - nx, pushZ = cz - nz, push = Math.hypot(pushX, pushZ);
@@ -2521,7 +2525,7 @@ function spawnErasers() {
     const e = buildEraser(11 + i * 7);
     let x = 0, z = 0;
     for (let k = 0; k < 30; k++) {
-      x = (Math.random() - 0.5) * 800; z = (Math.random() - 0.5) * 600;
+      x = (Math.random() - 0.5) * (WORLD.W - 100); z = (Math.random() - 0.5) * (WORLD.D - 100);
       if (Math.hypot(x - player.x, z - player.z) > 140) break;
     }
     e.group.position.set(x, heightAt(x, z), z);
@@ -2532,7 +2536,7 @@ function spawnErasers() {
 
 // fires the Erasers are afraid of: the torch you carry and the lit fires of campfires, hearths and shelters
 const FEAR_TORCH = 14, FEAR_FIRE = 18;
-let lastFearNotice = -99;
+let lastFearNotice = -99, lastSpotted = -99;
 type FearSource = { x: number; z: number; r: number; torch: boolean };
 function fearSources(): FearSource[] {
   const out: FearSource[] = [];
@@ -3569,8 +3573,8 @@ function loop(now: number, manual = false) {
       }
       else [player.x, player.z] = resolveCollision(nx, Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.45, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree)));
     } else {
-    const nx = Math.max(-445, Math.min(445, player.x + (mx / n) * vel));
-    const nz = Math.max(-345, Math.min(345, player.z + (mz / n) * vel));
+    const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + (mx / n) * vel));
+    const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + (mz / n) * vel));
     if (heightAt(nx, nz) - heightAt(player.x, player.z) < vel * 1.6 || heightAt(nx, nz) < 100) {
       // jumping on a rock, you don't collide
       [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz, player.grounded ? 0 : player.y - heightAt(nx, nz)) : [nx, nz];
@@ -3608,13 +3612,21 @@ function loop(now: number, manual = false) {
   const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
   const canJump = !asleep.value && !sleeping.value && bodyEnergy.value > 3 && (!swimming || bankAhead);
   updateWater(dt, wSurf, swimming, wading, walking);
-  if (jumpRequested && player.grounded && canJump) { player.vy = 8.6; player.grounded = false; airJump.used = false; bodyEnergy.value = Math.max(0, bodyEnergy.value - 0.8); }
-  else if (jumpRequested && !player.grounded && !airJump.used && !mount && !roll && !inside.value && canJump) {
+  if (jumpRequested) jumpBuffer = 0.15;
+  coyote = player.grounded ? 0.15 : Math.max(0, coyote - dt);
+  if (jumpBuffer > 0 && (player.grounded || coyote > 0) && canJump) {
+    // rolling, the ball bounces up higher: it carries momentum, and a jump that barely shows feels like no jump
+    player.vy = roll ? 11 : 8.6; player.grounded = false; airJump.used = false; coyote = 0; jumpBuffer = 0;
+    bodyEnergy.value = Math.max(0, bodyEnergy.value - 0.8);
+  }
+  else if (jumpRequested && !player.grounded && !airJump.used && !mount && !inside.value && canJump) {
+    jumpBuffer = 0;
     airJump.used = true;
     airJump.spin = 0.0001;
     // impulse: about 6 m/s forward, added to whatever you already carry, plus a small lift
     // (on the board the river already carries you forward)
-    if (!surf) {
+    if (roll) { const sp = Math.hypot(roll.vx, roll.vz) || 1; roll.vx += (roll.vx / sp) * 3; roll.vz += (roll.vz / sp) * 3; }
+    else if (!surf) {
       airJump.vx += Math.sin(player.dir) * 7;
       airJump.vz += Math.cos(player.dir) * 7;
     }
@@ -3622,10 +3634,11 @@ function loop(now: number, manual = false) {
     bodyEnergy.value = Math.max(0, bodyEnergy.value - 1.2);
   }
   jumpRequested = false;
+  jumpBuffer = Math.max(0, jumpBuffer - dt);
   // momentum from the second jump: almost no drag in the air, ground friction stops it after landing
   if (airJump.vx || airJump.vz) {
-    const nx = Math.max(-445, Math.min(445, player.x + airJump.vx * dt));
-    const nz = Math.max(-345, Math.min(345, player.z + airJump.vz * dt));
+    const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + airJump.vx * dt));
+    const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + airJump.vz * dt));
     const before = [player.x, player.z];
     [player.x, player.z] = player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz) : [nx, nz];
     if (Math.abs(player.x - before[0]!) < Math.abs(nx - before[0]!) * 0.5 && Math.abs(player.z - before[1]!) < Math.abs(nz - before[1]!) * 0.5) { airJump.vx = 0; airJump.vz = 0; } // hit something
@@ -3972,7 +3985,7 @@ function loop(now: number, manual = false) {
           er.e.group.scale.setScalar(1);
           const a = Math.random() * Math.PI * 2;
           er.x = player.x + Math.cos(a) * 260; er.z = player.z + Math.sin(a) * 260;
-          er.x = Math.max(-430, Math.min(430, er.x)); er.z = Math.max(-330, Math.min(330, er.z));
+          er.x = Math.max(-WORLD.W / 2 + 20, Math.min(WORLD.W / 2 - 20, er.x)); er.z = Math.max(-WORLD.D / 2 + 20, Math.min(WORLD.D / 2 - 20, er.z));
           er.wait = 40;
           continue;
         }
@@ -3983,16 +3996,30 @@ function loop(now: number, manual = false) {
     }
     if (!calm.value && !reduced) {
       if (er.wait > 0) er.wait -= dt;
-      const poop = !safeNow && d < (player.crouching ? 22 : 48) && er.wait <= 0;
+      // it sees you only as far as you could see it: in the mist of the beech wood, much closer
+      const sight = Math.min(player.crouching ? 22 : 48, ((scene.fog as THREE.Fog | null)?.far ?? 950) * 0.85);
+      const poop = !safeNow && d < sight && er.wait <= 0;
+      if (poop && !er.chasing) {
+        // spotted: it stops, rears up with its mouth open and only then comes for you, so you have time to run or get ready
+        er.chasing = true; er.alert = 1.4; er.yawn = 1;
+        if (time - lastSpotted > 12) {
+          lastSpotted = time;
+          const rel = Math.atan2(er.x - player.x, er.z - player.z) - (azimuth + Math.PI);
+          const a = Math.atan2(Math.sin(rel), Math.cos(rel));
+          const where = Math.abs(a) < 0.8 ? "al davant" : Math.abs(a) > 2.35 ? "per darrere" : a > 0 ? "per l'esquerra" : "per la dreta";
+          say(`Un Eraser t'ha vist i ve ${where}! Corre, amaga't en un poble o encén la torxa.`);
+        }
+      } else if (!poop) er.chasing = false;
+      if (er.alert && er.alert > 0) { er.alert -= dt; er.yawn = 1; }
       if (poop) er.obj = [player.x, player.z];
-      else if (Math.hypot(er.obj[0] - er.x, er.obj[1] - er.z) < 1) er.obj = [(Math.random() - 0.5) * 800, (Math.random() - 0.5) * 600];
+      else if (Math.hypot(er.obj[0] - er.x, er.obj[1] - er.z) < 1) er.obj = [(Math.random() - 0.5) * (WORLD.W - 100), (Math.random() - 0.5) * (WORLD.D - 100)];
       const dx = er.obj[0] - er.x, dz = er.obj[1] - er.z;
       const dd = Math.hypot(dx, dz) || 1;
       // walks slowly; when it is close, it takes quick strides
-      const v = (poop ? (d < 12 ? (Math.sin(time * 2.2) > 0.3 ? 7.5 : 0.8) : 3.4) : 1.6) * dt;
+      const v = (er.alert && er.alert > 0 ? 0 : poop ? (d < 12 ? (Math.sin(time * 2.2) > 0.3 ? 7.5 : 0.8) : 3.4) : 1.6) * dt;
       let nx = er.x + (dx / dd) * v, nz = er.z + (dz / dd) * v;
       // it doesn't enter safe places nor villages
-      if (safePlace(nx, nz) || villageAt(nx, nz)) { nx = er.x; nz = er.z; er.obj = [(Math.random() - 0.5) * 800, (Math.random() - 0.5) * 600]; }
+      if (safePlace(nx, nz) || villageAt(nx, nz)) { nx = er.x; nz = er.z; er.obj = [(Math.random() - 0.5) * (WORLD.W - 100), (Math.random() - 0.5) * (WORLD.D - 100)]; }
       // if it ever finds itself inside a village (it appeared there), it walks straight out
       const vin = villageAt(er.x, er.z);
       if (vin) {
