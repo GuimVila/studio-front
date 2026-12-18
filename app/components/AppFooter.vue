@@ -72,8 +72,9 @@
         </form>
       </section>
 
-      <div class="site-footer__grid">
-        <div>
+      <!-- Approved (maqueta 44): one line, like the page line: the drawn name, where and how to reach me, the socials -->
+      <div class="site-footer__line">
+        <div class="site-footer__who">
           <LocaleLink to="/" class="footer-brand">
             <img
               src="/images/logo-web_blanc.png"
@@ -89,55 +90,34 @@
               width="28"
               height="28"
             >
-            <span>Guillem Vila</span>
+            <svg class="footer-brand__name" viewBox="-12 -38 698 190" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Guillem Vila"><path d="M60,70 A30,30 0 1,1 60,69.9 M60,40 V112 A28,28 0 0,1 32,140 H14 M84,40 V70 A30,30 0 0,0 144,70 M144,40 V100 M168,40 V100 M168,12 V22 M192,-14 V100 M216,2 V100 M240,70 H300 A30,30 0 1,0 291.2,91.2 M324,40 V100 M324,65 A25,25 0 0,1 374,65 V100 M374,65 A25,25 0 0,1 424,65 V100 M482,40 L512,100 L542,40 M566,40 V100 M566,4 V22 M590,-26 V100 M674,70 A30,30 0 1,1 674,69.9 M674,40 V100"/></svg>
           </LocaleLink>
-          <p class="footer-text">{{ $t("footer.brandDescription") }}</p>
-
-          <ul class="socials" role="list">
-            <li v-for="social in socialLinks" :key="social.name">
-              <a
-                :href="social.href"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="icon-button"
-                :aria-label="social.name"
-              >
-                <component :is="social.icon" aria-hidden="true" />
-              </a>
-            </li>
-          </ul>
-        </div>
-
-        <div>
-          <h2 class="footer-title">{{ $t("footer.sections.services") }}</h2>
-          <ul class="footer-links" role="list">
-            <li v-for="service in services" :key="service.label">
-              <LocaleLink :to="service.to">{{ service.label }}</LocaleLink>
-            </li>
-          </ul>
-        </div>
-
-        <div>
-          <h2 class="footer-title">{{ $t("footer.sections.contact") }}</h2>
-          <ul class="footer-links" role="list">
+          <ul class="footer-contact" role="list" :aria-label="$t('footer.sections.contact')">
             <li>
               <a
                 href="https://www.google.com/maps/search/?api=1&query=Riells+i+Viabrea"
                 target="_blank"
                 rel="noopener noreferrer"
-              >
-                {{ $t("footer.contact.location") }}
-              </a>
+              >{{ $t("footer.contact.location") }}</a>
             </li>
+            <li><a href="mailto:info@guillemvila.com">info@guillemvila.com</a></li>
             <li><a href="tel:+34682463081">+34 682 463 081</a></li>
-            <li>
-              <a href="mailto:info@guillemvila.com">info@guillemvila.com</a>
-            </li>
           </ul>
         </div>
-
+        <ul class="socials" role="list">
+          <li v-for="social in socialLinks" :key="social.name">
+            <a
+              :href="social.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="icon-button"
+              :aria-label="social.name"
+            >
+              <component :is="social.icon" aria-hidden="true" />
+            </a>
+          </li>
+        </ul>
       </div>
-
       <div class="site-footer__bottom">
         <p>{{ $t("footer.legal.copyright", { year }) }} {{ $t("footer.legal.credit") }}</p>
         <nav class="footer-legal" :aria-label="$t('a11y.legalNav')">
@@ -178,14 +158,6 @@ const socialLinks = [
   { name: "WhatsApp", href: "https://wa.me/34682463081", icon: WhatsAppIcon },
 ];
 
-const services = computed(() => [
-  { label: t("footer.servicesList.musicProduction"), to: "/services#produccio" },
-  { label: t("footer.servicesList.editing"), to: "/services#edicio" },
-  { label: t("footer.servicesList.recording"), to: "/services#gravacio" },
-  { label: t("footer.servicesList.mixing"), to: "/services#mescla" },
-  { label: t("footer.servicesList.soundDesign"), to: "/services#produccio" },
-]);
-
 async function handleNewsletterSubmit() {
   if (!newsletterPrivacyAccepted.value) {
     success.value = false;
@@ -220,11 +192,56 @@ async function handleNewsletterSubmit() {
   letter-spacing: -0.02em;
 }
 
-.site-footer__grid {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
-  gap: var(--space-600);
-  padding-block: var(--space-500);
+.site-footer__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-200) var(--space-400);
+  padding-block: var(--space-300);
+}
+
+.site-footer__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-100) var(--space-300);
+}
+
+.footer-brand__name {
+  display: block;
+  height: 22px;
+  width: auto;
+}
+
+.footer-contact {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.95rem;
+}
+
+.footer-contact li {
+  white-space: nowrap;
+}
+
+.footer-contact li + li::before {
+  content: "·";
+  padding-inline: 0.5rem;
+  color: var(--content-secondary);
+}
+
+.footer-contact a {
+  color: var(--content-secondary);
+  text-decoration: none;
+}
+
+.footer-contact a:hover {
+  color: var(--content-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .footer-brand {
@@ -254,12 +271,6 @@ async function handleNewsletterSubmit() {
   display: block;
 }
 
-.footer-title {
-  font-size: var(--font-size-base);
-  letter-spacing: var(--tracking-normal);
-  margin-bottom: var(--space-100);
-}
-
 .footer-text {
   max-width: 36ch;
   font-size: var(--font-size-sm);
@@ -269,21 +280,9 @@ async function handleNewsletterSubmit() {
 .socials {
   display: flex;
   flex-wrap: wrap;
-  margin-top: var(--space-200);
-  margin-left: calc(-1 * var(--space-150));
-}
-
-.footer-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-height);
-  color: var(--content-secondary);
-}
-
-.footer-links a:hover {
-  color: var(--content-primary);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  margin: 0 calc(-1 * var(--space-150)) 0 0;
+  padding: 0;
+  list-style: none;
 }
 
 .newsletter {
@@ -359,19 +358,38 @@ async function handleNewsletterSubmit() {
 }
 
 @media (max-width: 899px) {
-  .footer-newsletter,
-  .site-footer__grid {
+  .footer-newsletter {
     grid-template-columns: 1fr;
     gap: var(--space-400);
+  }
+
+  .site-footer__line,
+  .site-footer__who {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .footer-contact {
+    flex-direction: column;
+  }
+
+  .footer-contact li + li::before {
+    content: none;
+  }
+
+  /* each contact line is easy to tap */
+  .footer-contact a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .socials {
+    margin: 0 0 0 calc(-1 * var(--space-150));
   }
 }
 
 @media (max-width: 599px) {
-  .site-footer__grid {
-    grid-template-columns: 1fr;
-    gap: var(--space-400);
-  }
-
   .newsletter__row {
     flex-direction: column;
   }
