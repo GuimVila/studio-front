@@ -422,7 +422,7 @@
       "gameImageAlt": "El personaje frente al salto de agua, en el mundo del juego",
       "countOf": "{read} de {total}",
       "gameTitle": "Juego",
-      "gameText": "Mundo 3D en el que cada artículo es un lugar. Leer artículos abre zonas; los materiales sirven para construir.",
+      "gameText": "Los recursos en forma de mundo 3D: cada área es una zona y cada módulo, un lugar.",
       "gameCta": "Abrir el juego",
       "gameShared": "Progreso compartido entre la lista y el juego: {count} artículos leídos.",
       "startLine": "Por dónde empezar",

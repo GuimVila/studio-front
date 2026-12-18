@@ -422,7 +422,7 @@
       "gameImageAlt": "El personatge davant del salt d’aigua, en el món del joc",
       "countOf": "{read} de {total}",
       "gameTitle": "Joc",
-      "gameText": "Món 3D on cada article és un lloc. Llegir articles obre zones; els materials serveixen per construir.",
+      "gameText": "Els recursos en forma de món 3D: cada àrea és una zona i cada mòdul, un lloc.",
       "gameCta": "Obrir el joc",
       "gameShared": "Progrés compartit entre la llista i el joc: {count} articles llegits.",
       "startLine": "Per on començar",

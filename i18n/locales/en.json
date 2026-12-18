@@ -422,7 +422,7 @@
       "gameImageAlt": "The character in front of the waterfall, in the game world",
       "countOf": "{read} of {total}",
       "gameTitle": "Game",
-      "gameText": "3D world where each article is a place. Reading articles opens areas; materials are used to build.",
+      "gameText": "The resources as a 3D world: each area is a zone and each module, a place.",
       "gameCta": "Open the game",
       "gameShared": "Progress shared between the list and the game: {count} articles read.",
       "startLine": "Where to start",
