@@ -232,6 +232,8 @@ onBeforeUnmount(() => {
 
 .song__play[aria-disabled="true"] {
   cursor: default;
+  background: #4a4a52;
+  color: #b4b3bb;
 }
 
 .song__body {
@@ -279,6 +281,12 @@ onBeforeUnmount(() => {
 .door :focus-visible {
   outline: 3px solid var(--door-accent);
   outline-offset: 3px;
+}
+
+/* The door is a full-bleed dark band: the footer sits right against it, with no gap.
+   Unlayered on purpose, so it outweighs the footer's own (scoped) margin. */
+:global(.main:has(> .door) + .site-footer) {
+  margin-top: 0;
 }
 
 @media (max-width: 899px) {
