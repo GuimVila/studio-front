@@ -9,11 +9,6 @@
 
     <!-- ===== List: every article, in the study guide's order ===== -->
     <div v-show="format === 'list'">
-      <p v-if="next" class="start">
-        {{ readCount ? t("resourcesHub.hub.continueLine") : t("resourcesHub.hub.startLine") }}:
-        <NuxtLink :to="linkOf(next)">{{ titleOf(next) }}</NuxtLink>
-      </p>
-
       <div class="guide">
         <nav class="guide__index" :aria-label="t('resourcesHub.hub.topicsLabel')">
           <a
@@ -203,20 +198,9 @@ watch(
   padding-bottom: clamp(3rem, 6vw, 5rem);
 }
 
-/* ---------- "Where to start": one line (maqueta 39) ---------- */
-.start {
-  margin: 0.25rem 0 clamp(2.5rem, 5vw, 4rem);
-  font-size: 1.1rem;
-}
-
-.start a {
-  color: var(--content-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 /* ---------- The guide: a quiet index of topics, and the chapters in the guide's order ---------- */
 .guide {
+  margin-top: var(--space-300); /* the same gap below the page line as Services */
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
   gap: clamp(2rem, 5vw, 4rem);
@@ -251,6 +235,12 @@ watch(
   padding-top: 1rem;
   border-top: 1px solid var(--border-default);
   scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+/* no rule above the first topic: the page line is enough */
+.chapter:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .chapter__title {
