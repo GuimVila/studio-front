@@ -1,7 +1,7 @@
 <template>
   <div class="container">
-    <header class="page-header form-column">
-      <h1 class="page-header__title">{{ title }}</h1>
+    <PageHeader :title="title" />
+    <header class="form-column">
       <p class="page-header__lead">{{ body }}</p>
 
       <div class="button-row verify-actions">

@@ -1,8 +1,8 @@
 <template>
   <div>
-    <section class="page-header">
+    <section class="legal">
       <div class="container">
-        <h1 class="page-header__title">{{ t("terms.title") }}</h1>
+        <PageHeader :title="t('terms.title')" />
         <p class="updated">{{ t("terms.updated") }}</p>
         <p>{{ t("terms.intro") }}</p>
 
@@ -51,13 +51,16 @@ useHead(() => ({
 </script>
 
 <style scoped>
+.legal {
+  padding-bottom: var(--section-gap);
+}
+
 h2 {
   margin-top: 2rem;
   margin-bottom: 1rem;
 }
 
 .updated {
-  margin-top: var(--space-250);
   margin-bottom: 2rem;
   color: var(--text-secondary);
   font-size: 0.95rem;

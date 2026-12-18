@@ -54,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { latest } from "../../../data/music";
 import { doorBackground } from "../../../data/home";
 
@@ -63,17 +63,8 @@ const bg = doorBackground;
 
 // With no photo or video, the background is the light of the hour in the studio (plugins/hour-light.client.ts).
 
-// the place has its own time: the studio's clock
-const time = ref("");
-let timer: ReturnType<typeof setInterval> | undefined;
-const tick = () => {
-  const now = new Date();
-  time.value = now.toLocaleTimeString("ca-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
-};
-onMounted(() => {
-  tick();
-  timer = setInterval(tick, 10000);
-});
+// the place has its own time: the studio's clock (the same on every page's line)
+const time = useStudioTime();
 
 // a fixed, hand-shaped wave (the same on server and client)
 const bars = Array.from({ length: 64 }, (_, i) => Math.round(28 + 60 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.23))));
@@ -108,7 +99,6 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 onBeforeUnmount(() => {
   audio?.pause();
-  if (timer) clearInterval(timer);
 });
 </script>
 
@@ -180,8 +170,9 @@ onBeforeUnmount(() => {
   height: auto;
 }
 
+/* the same column as .container (components.css), so the home's line sits where every page's line sits */
 .door__in {
-  width: min(100% - 4.5rem, 80rem);
+  width: min(100% - 2 * var(--gutter), var(--container-max) - 2 * var(--gutter));
   margin-inline: auto;
 }
 
@@ -310,10 +301,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 899px) {
-  .door__in {
-    width: calc(100% - 2.5rem);
-  }
-
   .door__name img {
     width: 72vw;
   }

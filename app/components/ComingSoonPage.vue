@@ -1,7 +1,6 @@
 <template>
-  <header class="page-header container">
-    <h1 class="page-header__title">{{ t(`${ns}.title`) }}</h1>
-    <p class="page-header__lead">{{ t(`${ns}.lead`) }}</p>
+  <div class="container">
+    <PageHeader :title="t(`${ns}.title`)" />
 
     <section class="empty" :aria-labelledby="`${ns}-empty-title`">
       <h2 :id="`${ns}-empty-title`" class="empty__title">{{ t(`${ns}.emptyTitle`) }}</h2>
@@ -20,7 +19,7 @@
         </a>
       </div>
     </section>
-  </header>
+  </div>
 </template>
 
 <script setup>

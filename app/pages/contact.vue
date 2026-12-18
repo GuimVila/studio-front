@@ -1,9 +1,6 @@
 <template>
   <div>
-    <header class="page-header container">
-      <h1 class="page-header__title">{{ t("contact.title") }}</h1>
-      <p class="page-header__lead">{{ t("contact.subtitle") }}</p>
-    </header>
+    <div class="container"><PageHeader :title="t('contact.title')" /></div>
 
     <div class="container contact">
       <section

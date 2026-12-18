@@ -1,9 +1,6 @@
 <template>
   <div class="container music">
-    <header class="page-header music__head">
-      <h1 class="page-header__title">{{ t("musicPage.title") }}</h1>
-      <p class="page-header__lead">{{ t("musicPage.intro") }}</p>
-    </header>
+    <PageHeader :title="t('musicPage.title')" />
 
     <!-- the latest song -->
     <section class="latest" aria-labelledby="latest-title">
@@ -145,10 +142,6 @@ onBeforeUnmount(() => audio?.pause());
 <style scoped>
 .music {
   padding-bottom: clamp(3rem, 6vw, 5rem);
-}
-
-.music__head .page-header__lead {
-  max-width: 52ch;
 }
 
 /* ---------- The latest song: one panel of cloth ---------- */

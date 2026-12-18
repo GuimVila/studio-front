@@ -1,19 +1,6 @@
 <template>
   <div>
-    <header class="page-header container">
-      <h1 class="page-header__title">{{ t("services.title") }}</h1>
-      <p class="page-header__lead">{{ t("services.subtitle") }}</p>
-      <nav class="jump" :aria-label="t('services.jumpLabel')">
-        <a
-          v-for="section in sections"
-          :key="section.id"
-          class="link link--standalone"
-          :href="`#${section.id}`"
-        >
-          {{ t(`services.sections.${section.key}`) }}
-        </a>
-      </nav>
-    </header>
+    <div class="container"><PageHeader :title="t('services.title')" /></div>
 
     <!-- Maqueta aprovada (02-serveis-v2): una sola graella per a tota la pàgina.
          Columna 1: el nom de la família (a Mescla, també les etiquetes de fila).
@@ -171,13 +158,6 @@ useSeoMeta({
 </script>
 
 <style scoped>
-.jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-300);
-  margin-top: var(--space-400);
-}
-
 /* ---------- Una família: una fila de la graella de la pàgina ---------- */
 .fam {
   display: grid;
@@ -187,6 +167,13 @@ useSeoMeta({
   padding-top: 1.25rem;
   border-top: 2px solid var(--content-primary);
   scroll-margin-top: var(--header-height);
+}
+
+/* nothing above the first family: no rule over it */
+.fam:first-child {
+  margin-top: var(--space-300);
+  padding-top: 0;
+  border-top: 0;
 }
 
 .fam__title {

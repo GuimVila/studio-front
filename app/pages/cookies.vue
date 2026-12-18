@@ -1,8 +1,8 @@
 <template>
   <div>
-    <section class="page-header">
+    <section class="legal">
       <div class="container">
-        <h1 class="page-header__title">{{ t("cookies.title") }}</h1>
+        <PageHeader :title="t('cookies.title')" />
         <p class="updated">{{ t("cookies.updated") }}</p>
 
         <p>{{ t("cookies.intro") }}</p>
@@ -68,13 +68,16 @@ useHead(() => ({
 </script>
 
 <style scoped>
+.legal {
+  padding-bottom: var(--section-gap);
+}
+
 h2 {
   margin-top: 2rem;
   margin-bottom: 1rem;
 }
 
 .updated {
-  margin-top: var(--space-250);
   margin-bottom: 2rem;
   color: var(--text-secondary);
   font-size: 0.95rem;

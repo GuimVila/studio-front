@@ -31,7 +31,42 @@
     margin-top: var(--stack-gap, var(--space-200));
   }
 
-  /* ---------- Capçalera de pàgina ---------- */
+  /* ---------- The page line (PageHeader.vue): the home's small line of place and hour, on every page ---------- */
+  .page-line {
+    padding-top: var(--header-height);
+  }
+
+  .page-line__in {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    padding-block: 1.1rem;
+    font-size: 0.95rem;
+    color: var(--content-secondary);
+  }
+
+  .page-line__title {
+    display: inline;
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: inherit;
+    color: var(--content-primary);
+  }
+
+  /* form and status pages keep their instructions under the line, apart from the form */
+  .page-line + .form-column {
+    padding-bottom: var(--space-500);
+  }
+
+  .page-line + .form-column > .page-header__lead:first-child {
+    margin-top: var(--space-200);
+  }
+
+  /* ---------- Capçalera de pàgina (still used by Recursos) ---------- */
   .page-header {
     padding-top: calc(var(--header-height) + var(--section-gap));
     padding-bottom: var(--space-600);

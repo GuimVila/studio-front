@@ -1,9 +1,6 @@
 <template>
   <div>
-    <header class="page-header container">
-      <h1 class="page-header__title">{{ t("about.title") }}</h1>
-      <p class="page-header__lead">{{ t("about.subtitle") }}</p>
-    </header>
+    <div class="container"><PageHeader :title="t('about.title')" /></div>
 
     <!-- Maqueta aprovada (03-sobre-mi): el retrat fix a l'esquerra i la lectura a la dreta -->
     <div class="container about">

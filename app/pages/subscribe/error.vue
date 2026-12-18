@@ -1,7 +1,7 @@
 <template>
   <div class="container">
-    <header class="page-header form-column">
-      <h1 class="page-header__title">{{ t("subscribeError.title") }}</h1>
+    <PageHeader :title="t('subscribeError.title')" />
+    <header class="form-column">
       <p class="page-header__lead">{{ t("subscribeError.message") }}</p>
       <div class="button-row error-actions">
         <LocaleLink to="/subscribe" class="button button--primary">

@@ -1,7 +1,7 @@
 <template>
   <div class="container">
-    <header class="page-header form-column">
-      <h1 class="page-header__title">{{ t("auth.register.title") }}</h1>
+    <PageHeader :title="t('auth.register.title')" />
+    <header class="form-column">
       <p class="page-header__lead">{{ t("auth.register.subtitle") }}</p>
     </header>
 

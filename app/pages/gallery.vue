@@ -1,9 +1,6 @@
 <template>
   <div>
-    <header class="page-header container">
-      <h1 class="page-header__title">{{ t("gallery.title") }}</h1>
-      <p class="page-header__lead">{{ t("gallery.subtitle") }}</p>
-    </header>
+    <div class="container"><PageHeader :title="t('gallery.title')" /></div>
 
     <ul class="container gallery" role="list">
       <li v-for="(img, i) in images" :key="img.src" class="gallery__item">

@@ -1,7 +1,7 @@
 <template>
   <div class="container">
-    <header class="page-header form-column">
-      <h1 class="page-header__title">{{ t("confirmSubscribe.title") }}</h1>
+    <PageHeader :title="t('confirmSubscribe.title')" />
+    <header class="form-column">
       <p
         class="notice confirm-status"
         :class="statusClass"
