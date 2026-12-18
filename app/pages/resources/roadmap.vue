@@ -1,56 +1,128 @@
 <template>
   <div class="container guide">
-    <!-- Approved (proposta Guia d'estudi): not an index; it says what to read now, one article at a time -->
+    <!-- Approved (maqueta 53): stages by level, blocs by module, each bloc in four moments -->
     <PageHeader :title="t('readingProgress.roadmap.eyebrow')">
       <template #aside>
         <ResourcesFormat current="guide" />
       </template>
     </PageHeader>
 
-    <!-- what you want to learn: the topics, on or off -->
-    <section class="topics" aria-labelledby="topics-title">
-      <h2 id="topics-title" class="topics__title">{{ t("resourcesHub.guide.topicsTitle") }}</h2>
-      <div class="topics__list">
-        <button
-          v-for="d in disciplines"
-          :key="d.slug"
-          type="button"
-          class="topic"
-          :aria-pressed="chosen.has(d.slug)"
-          @click="toggleTopic(d.slug)"
-        >{{ d.label }}</button>
-      </div>
+    <!-- review: questions from earlier articles (pending content) -->
+    <section class="review">
+      <p class="review__title">{{ g("review") }}</p>
+      <p><span class="pending">[{{ g("reviewPending") }}]</span></p>
+      <button type="button" class="text-button" disabled>{{ g("reviewStart") }}</button>
     </section>
 
-    <!-- the one article to read now -->
-    <section v-if="now" class="now" aria-labelledby="now-title">
-      <p class="now__meta">
-        <span class="num">{{ now.seq }}</span>{{ labelOf(now) }} · {{ t("readingProgress.roadmap.guide.minutes", { count: now.estMinutes || 20 }) }}
-      </p>
-      <h2 id="now-title" class="now__title">{{ titleOf(now) }}</h2>
-      <div class="now__actions">
-        <template v-if="isOpen(now)">
-          <NuxtLink class="button button--primary" :to="linkOf(now)">{{ t("readingProgress.roadmap.guide.openArticle") }}</NuxtLink>
-          <button type="button" class="now__done" @click="setRead(now.path, true)">{{ t("readingProgress.article.markRead") }}</button>
-        </template>
-        <span v-else class="soon">{{ t("readingProgress.roadmap.guide.comingSoon") }}</span>
-      </div>
-    </section>
-    <section v-else class="now">
-      <h2 class="now__title">{{ t("readingProgress.roadmap.guide.allDoneTitle") }}</h2>
-      <p class="now__meta">{{ t("readingProgress.roadmap.guide.allDoneBody") }}</p>
-    </section>
+    <template v-if="current">
+      <section class="stage">
+        <p class="stage__line">
+          {{ g("stageOf", { n: current.stage + 1, total: stages.length }) }} ·
+          <span class="pending">[{{ g("stageNamePending", { n: current.stage + 1 }) }}]</span>
+        </p>
+        <p class="goal">
+          <span>{{ g("stageGoal") }}</span>
+          <span class="pending">[{{ g("stageGoalPending") }}]</span>
+        </p>
+      </section>
 
-    <!-- the next three, and no more -->
-    <section v-if="after.length" class="after" aria-labelledby="after-title">
-      <h2 id="after-title" class="after__title">{{ t("resourcesHub.guide.after") }}</h2>
-      <ol class="after__list" role="list">
-        <li v-for="n in after" :key="n.id">
-          <span class="num">{{ n.seq }}</span>
-          <NuxtLink v-if="isOpen(n)" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
-          <span v-else class="soon">{{ titleOf(n) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
-        </li>
-      </ol>
+      <section class="bloc" aria-labelledby="bloc-title">
+        <p class="bloc__meta">
+          {{ g("blocMeta", { area: current.bloc.area, n: current.index + 1, total: currentStage.length, count: current.bloc.count }) }}
+        </p>
+        <h2 id="bloc-title" class="bloc__title">{{ current.bloc.name }}</h2>
+        <p class="goal">
+          <span>{{ g("blocGoal") }}</span>
+          <span class="pending">[{{ g("blocGoalPending") }}]</span>
+        </p>
+
+        <ol class="moments" role="list">
+          <li>
+            <h3><span class="step">1</span>{{ g("know") }}</h3>
+            <div>
+              <p><span class="pending">[{{ g("knowPending") }}]</span></p>
+              <p class="row">
+                <button type="button" class="text-button" disabled>{{ g("check") }}</button>
+                <span class="note">{{ g("skipNote") }}</span>
+              </p>
+            </div>
+          </li>
+          <li>
+            <h3><span class="step">2</span>{{ g("learn") }}</h3>
+            <ol class="articles" role="list">
+              <li
+                v-for="(n, i) in current.bloc.learn"
+                :key="n.id"
+                :class="{ 'is-read': isRead(n.path), 'is-now': n === current.article }"
+              >
+                <span class="num">{{ i + 1 }}</span>
+                <div>
+                  <NuxtLink v-if="isOpen(n)" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+                  <span v-else class="soon">{{ titleOf(n) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
+                  <p class="why">{{ whyOf(n) }}</p>
+                  <p v-if="n === current.article && isOpen(n)" class="actions">
+                    <NuxtLink class="button button--primary" :to="linkOf(n)">{{ t("readingProgress.roadmap.guide.openArticle") }}</NuxtLink>
+                    <button type="button" class="text-button" @click="setRead(n.path, true)">{{ t("readingProgress.article.markRead") }}</button>
+                  </p>
+                </div>
+                <span v-if="isRead(n.path)" class="mark" :aria-label="g('read')">✓</span>
+                <span v-else-if="n === current.article" class="here">{{ g("now") }}</span>
+              </li>
+            </ol>
+          </li>
+          <li>
+            <h3><span class="step">3</span>{{ g("learned") }}</h3>
+            <div v-if="current.bloc.summary" :class="{ 'is-now': current.bloc.summary === current.article }">
+              <NuxtLink v-if="isOpen(current.bloc.summary)" :to="linkOf(current.bloc.summary)">{{ titleOf(current.bloc.summary) }}</NuxtLink>
+              <span v-else class="soon">{{ titleOf(current.bloc.summary) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
+              <span v-if="isRead(current.bloc.summary.path)" class="mark" :aria-label="g('read')"> ✓</span>
+              <p class="why">{{ whyOf(current.bloc.summary) }}</p>
+              <p v-if="current.bloc.summary === current.article && isOpen(current.bloc.summary)" class="actions">
+                <NuxtLink class="button button--primary" :to="linkOf(current.bloc.summary)">{{ t("readingProgress.roadmap.guide.openArticle") }}</NuxtLink>
+                <button type="button" class="text-button" @click="setRead(current.bloc.summary.path, true)">{{ t("readingProgress.article.markRead") }}</button>
+              </p>
+            </div>
+          </li>
+          <li>
+            <h3><span class="step">4</span>{{ g("apply") }}</h3>
+            <div>
+              <p><span class="pending">[{{ g("applyTask") }}]</span></p>
+              <p><span class="pending">[{{ g("applyRubric") }}]</span></p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="blocs-list" aria-labelledby="blocs-title">
+        <h2 id="blocs-title" class="small-title">{{ g("blocsOf", { n: current.stage + 1 }) }}</h2>
+        <ol class="blocs" role="list">
+          <li
+            v-for="(b, i) in currentStage"
+            :key="b.name"
+            :class="{ 'is-read': blocDone(b), 'is-now': b === current.bloc }"
+          >
+            <span class="num">{{ i + 1 }}</span>
+            <span class="blocs__name">{{ b.name }}</span>
+            <span class="blocs__area">{{ b.area }}</span>
+            <span v-if="blocDone(b)" class="mark" :aria-label="g('done')">✓</span>
+            <span v-else-if="b === current.bloc" class="here">{{ g("now") }}</span>
+          </li>
+        </ol>
+      </section>
+
+      <section class="stages">
+        <p v-for="(st, si) in stages" v-show="si !== current.stage" :key="si">
+          <span class="num">{{ si + 1 }}</span>
+          {{ g("stage", { n: si + 1 }) }} ·
+          <span class="pending">[{{ g("stageNamePending", { n: si + 1 }) }}]</span>
+          <span class="stages__count">{{ g("blocs", { count: st.length }) }}</span>
+        </p>
+      </section>
+    </template>
+
+    <section v-else class="bloc">
+      <h2 class="bloc__title">{{ t("readingProgress.roadmap.guide.allDoneTitle") }}</h2>
+      <p class="bloc__meta">{{ t("readingProgress.roadmap.guide.allDoneBody") }}</p>
     </section>
 
     <!-- coming from a video: look a concept up -->
@@ -63,9 +135,8 @@
         autocomplete="off"
         :placeholder="t('readingProgress.roadmap.guide.searchPlaceholder')"
       >
-      <ol v-if="query.trim()" class="after__list search__results" role="list" aria-live="polite">
+      <ol v-if="query.trim()" class="results" role="list" aria-live="polite">
         <li v-for="n in results" :key="n.id">
-          <span class="num">{{ n.seq }}</span>
           <NuxtLink v-if="isOpen(n)" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
           <span v-else class="soon">{{ titleOf(n) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
         </li>
@@ -75,7 +146,7 @@
 
     <p class="progress">
       {{ t("resourcesHub.hub.countOf", { read: readInPool, total: pool.length }) }}
-      <button v-if="readInPool" type="button" @click="reset(pool.map((n) => n.path))">{{ t("readingProgress.roadmap.guide.reset") }}</button>
+      <button v-if="readInPool" type="button" class="text-button" @click="reset(pool.map((n) => n.path))">{{ t("readingProgress.roadmap.guide.reset") }}</button>
     </p>
   </div>
 </template>
@@ -84,7 +155,8 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel, resourceCategorySlug } from "~/utils/resourceCategories";
-import { localizedResourceTitle } from "~/utils/resourceLocales";
+import { localizedResourceSummary, localizedResourceTitle } from "~/utils/resourceLocales";
+import { GUIDE_STAGES, isPackTitle, isSummaryTitle } from "~/utils/guideStages";
 import roadmap from "../../../data/roadmap.json";
 
 type Node = {
@@ -100,15 +172,11 @@ useSeoMeta({
   description: () => t("resourcesHub.intro"),
 });
 
-const ORDER = ["fonaments", "llenguatge-musical", "harmonia", "produccio", "gravacio", "edicio", "mescla", "disseny-de-so"];
 const nodes = ((roadmap as { nodes: Node[] }).nodes || []).slice().sort((a, b) => a.seq - b.seq);
 const slugOf = (n: Node) => resourceCategorySlug(n.categorySlug || n.category) || "";
 const labelOf = (n: Node) => resourceCategoryLabel(slugOf(n), t);
 const titleOf = (n: Node) => localizedResourceTitle(n, locale.value);
 
-const disciplines = computed(() =>
-  ORDER.filter((slug) => nodes.some((n) => slugOf(n) === slug)).map((slug) => ({ slug, label: resourceCategoryLabel(slug, t) })),
-);
 
 // which articles are published: the ones whose page has a body, in this language or in Catalan
 const { data: docs, refresh } = await useAsyncData(
@@ -141,38 +209,42 @@ function linkOf(n: Node) {
 
 const { isRead, setRead, reset } = useReadingProgress("article");
 
-// the topics you want: remembered; all of them until you choose
-const TOPICS_KEY = "guillem-guide-topics";
-const chosen = ref(new Set<string>(ORDER));
-onMounted(() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(TOPICS_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) chosen.value = new Set(saved);
-  } catch {
-    /* keep all topics */
-  }
-});
-function toggleTopic(slug: string) {
-  const next = new Set(chosen.value);
-  if (next.has(slug)) {
-    if (next.size === 1) return; // at least one topic stays on
-    next.delete(slug);
-  } else {
-    next.add(slug);
-  }
-  chosen.value = next;
-  localStorage.setItem(TOPICS_KEY, JSON.stringify([...next]));
-}
+const g = (key: string, params?: Record<string, unknown>) => t(`resourcesHub.guide.${key}`, params || {});
+const whyOf = (n: Node) => localizedResourceSummary(n, locale.value);
 
-const pool = computed(() => nodes.filter((n) => chosen.value.has(slugOf(n))));
-const unread = computed(() => pool.value.filter((n) => !isRead(n.path)));
-// now: the first unread article you can open (or, if none is out yet, the next one coming); after: the three that follow it
-const now = computed(() => unread.value.find((n) => isOpen(n)) || unread.value[0] || null);
-const after = computed(() => {
-  const from = now.value ? unread.value.indexOf(now.value) + 1 : 0;
-  return unread.value.slice(from, from + 3);
+// the stages: each bloc is a roadmap module, its articles in order, its summary apart, no premium pack
+type Bloc = { name: string; area: string; learn: Node[]; summary: Node | null; count: number };
+const stages: Bloc[][] = GUIDE_STAGES.map((names) =>
+  names
+    .map((name) => {
+      const all = nodes.filter((n) => n.module === name);
+      const learn = all.filter((n) => !isSummaryTitle(n.title) && !isPackTitle(n.title));
+      const summary = all.find((n) => isSummaryTitle(n.title)) || null;
+      return { name, area: all[0] ? labelOf(all[0]) : "", learn, summary, count: learn.length + (summary ? 1 : 0) };
+    })
+    .filter((b) => b.learn.length),
+);
+const blocArticles = (b: Bloc) => (b.summary ? [...b.learn, b.summary] : b.learn);
+const blocDone = (b: Bloc) => blocArticles(b).every((n) => isRead(n.path));
+
+// where you are: the first unread article you can open, in guide order (or, if none is out yet, the first unread one)
+const current = computed(() => {
+  let waiting: { stage: number; index: number; bloc: Bloc; article: Node } | null = null;
+  for (const [stage, blocs] of stages.entries()) {
+    for (const [index, bloc] of blocs.entries()) {
+      for (const article of blocArticles(bloc)) {
+        if (isRead(article.path)) continue;
+        if (isOpen(article)) return { stage, index, bloc, article };
+        waiting ||= { stage, index, bloc, article };
+      }
+    }
+  }
+  return waiting;
 });
-const readInPool = computed(() => pool.value.filter((n) => isRead(n.path)).length);
+const currentStage = computed(() => (current.value ? stages[current.value.stage] : []));
+
+const pool = stages.flat().flatMap(blocArticles);
+const readInPool = computed(() => pool.filter((n) => isRead(n.path)).length);
 
 const query = ref("");
 const results = computed(() => {
@@ -195,60 +267,80 @@ const results = computed(() => {
   padding-bottom: clamp(4rem, 8vw, 6rem);
 }
 
-.topics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.25rem;
-  margin-top: 0.25rem;
-}
-
-.topics__title,
-.after__title {
+.guide p {
   margin: 0;
-  font-size: 0.95rem;
-  font-weight: 600;
-  letter-spacing: 0;
+}
+
+/* content still to be written: a visible placeholder */
+.pending {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border: 1px dashed var(--border-default);
+  border-radius: 0.2rem;
   color: var(--content-secondary);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--content-primary) 7%, transparent) 0 10px,
+    color-mix(in srgb, var(--content-primary) 3%, transparent) 10px 20px
+  );
+  font-size: 0.92em;
 }
 
-.topics__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.topic {
-  min-height: 2.25rem;
-  padding: 0 0.85rem;
-  border: 1px solid var(--border-default);
-  border-radius: 999px;
+.text-button {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
   background: none;
-  color: var(--content-secondary);
+  color: var(--content-primary);
   font: inherit;
-  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.topic[aria-pressed="true"] {
-  border-color: var(--content-primary);
-  color: var(--content-primary);
+.text-button:disabled {
+  cursor: default;
 }
 
-/* the article to read now: the one big thing on the page */
-.now {
-  margin-top: clamp(3rem, 7vw, 5.5rem);
-  max-width: 46rem;
-}
-
-.now__meta {
+.review {
   display: flex;
-  align-items: baseline;
-  margin: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  max-width: 46rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0 0.5rem 1rem;
+  border-left: 2px solid var(--content-primary);
+}
+
+.review__title {
+  font-weight: 600;
+}
+
+.stage,
+.bloc {
+  max-width: 46rem;
+  margin-top: clamp(2.5rem, 5vw, 3.5rem);
+}
+
+.stage__line,
+.bloc__meta {
   color: var(--content-secondary);
 }
 
-.now__title {
+.guide .goal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.goal > span:first-child {
+  color: var(--content-secondary);
+}
+
+.guide .bloc__title {
   margin: 0.5rem 0 0;
   font-size: clamp(1.9rem, 4vw, 3rem);
   font-weight: 650;
@@ -256,73 +348,186 @@ const results = computed(() => {
   letter-spacing: -0.02em;
 }
 
-.now__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.5rem;
-  margin-top: 1.75rem;
-}
-
-.now__done,
-.progress button {
+.moments {
+  margin: 2rem 0 0;
   padding: 0;
-  border: 0;
-  background: none;
-  color: var(--content-secondary);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.now__done {
-  min-height: 2.75rem;
-}
-
-.after,
-.search {
-  margin-top: clamp(3rem, 6vw, 4.5rem);
-  max-width: 46rem;
-  padding-top: 1rem;
+  list-style: none;
   border-top: 1px solid var(--border-default);
 }
 
-.after__list {
-  margin: 0.5rem 0 0;
+.moments > li {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.5rem 1.5rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.moments h3 {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.guide .moments > li > div > p + p {
+  margin-top: 0.6rem;
+}
+
+.step,
+.num {
+  color: var(--content-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+}
+
+.note,
+.guide .why {
+  color: var(--content-secondary);
+  font-size: 0.9rem;
+}
+
+.guide .why {
+  margin-top: 0.15rem;
+}
+
+.articles,
+.blocs,
+.results {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.after__list li {
-  display: flex;
-  gap: 0.9rem;
+.articles li {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr auto;
+  gap: 0.6rem;
   align-items: baseline;
   padding: 0.45rem 0;
 }
 
-.after__list a {
+.moments a:not(.button),
+.results a {
   color: var(--content-primary);
   text-underline-offset: 3px;
 }
 
-.num {
-  flex: none;
-  min-width: 2.2rem;
+.articles li.is-read a {
   color: var(--content-secondary);
-  font-variant-numeric: tabular-nums;
+}
+
+.articles li.is-now a,
+.is-now > a {
+  font-weight: 600;
+}
+
+.mark {
+  color: var(--content-secondary);
+}
+
+.here {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.guide .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.5rem;
+  margin: 0.9rem 0 0.4rem;
 }
 
 .soon {
   color: var(--content-secondary);
 }
 
+.blocs-list {
+  max-width: 46rem;
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+}
+
+.small-title,
+.search__label {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--content-secondary);
+}
+
+.blocs {
+  margin-top: 0.5rem;
+  columns: 2;
+  column-gap: 2.5rem;
+}
+
+.blocs li {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr auto;
+  column-gap: 0.6rem;
+  padding: 0.4rem 0;
+  break-inside: avoid;
+}
+
+.blocs__area {
+  grid-column: 2;
+  color: var(--content-secondary);
+  font-size: 0.85rem;
+}
+
+.blocs .mark,
+.blocs .here {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.blocs li.is-now .blocs__name {
+  font-weight: 600;
+}
+
+.stages {
+  max-width: 46rem;
+  margin-top: 1.5rem;
+  color: var(--content-secondary);
+}
+
+.guide .stages p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 0.35rem 0;
+}
+
+.stages .num {
+  min-width: 1.6rem;
+}
+
+.stages__count {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+.search {
+  max-width: 46rem;
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-default);
+}
+
 .search__label {
   display: block;
   margin-bottom: 0.6rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--content-secondary);
 }
 
 .search input {
@@ -331,12 +536,35 @@ const results = computed(() => {
   background: var(--surface-page);
 }
 
-.progress {
+.results li {
+  padding: 0.45rem 0;
+}
+
+.results {
+  margin-top: 0.5rem;
+}
+
+.guide .progress {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem 1.25rem;
   margin-top: 2.5rem;
   color: var(--content-secondary);
   font-size: 0.9rem;
+}
+
+.progress .text-button {
+  color: var(--content-secondary);
+}
+
+@media (max-width: 899px) {
+  .moments > li {
+    grid-template-columns: 1fr;
+  }
+
+  .blocs {
+    columns: 1;
+  }
 }
 </style>

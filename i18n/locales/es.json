@@ -448,8 +448,31 @@
       "formatGuide": "Guía"
     },
     "guide": {
-      "topicsTitle": "Qué quieres aprender",
-      "after": "Después"
+      "review": "Repaso de hoy",
+      "reviewPending": "3 preguntas de artículos que ya has leído, de días distintos",
+      "reviewStart": "Empieza el repaso",
+      "stageOf": "Etapa {n} de {total}",
+      "stage": "Etapa {n}",
+      "stageNamePending": "Nombre de la etapa {n}",
+      "stageGoal": "Al acabar la etapa sabrás",
+      "stageGoalPending": "qué sabrás hacer al acabar la etapa, en una frase",
+      "blocMeta": "{area} · bloque {n} de {total} · {count} artículos",
+      "blocGoal": "Al acabar el bloque sabrás",
+      "blocGoalPending": "qué sabrás hacer al acabar el bloque",
+      "know": "¿Qué sabes?",
+      "knowPending": "5 preguntas cortas del bloque",
+      "check": "Compruébalo",
+      "skipNote": "Si las aciertas, puedes saltarte el bloque.",
+      "learn": "Aprende",
+      "learned": "Qué has aprendido",
+      "apply": "Aplícalo",
+      "applyTask": "una tarea real del bloque",
+      "applyRubric": "rúbrica: 3 o 4 criterios, cada uno con sus niveles, para autoevaluarte",
+      "now": "Ahora",
+      "read": "Leído",
+      "done": "Hecho",
+      "blocsOf": "Los bloques de la etapa {n}",
+      "blocs": "{count} bloques"
     }
   },
   "auth": {

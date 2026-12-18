@@ -448,8 +448,31 @@
       "formatGuide": "Guia"
     },
     "guide": {
-      "topicsTitle": "Què vols aprendre",
-      "after": "Després"
+      "review": "Repàs d'avui",
+      "reviewPending": "3 preguntes d'articles que ja has llegit, de dies diferents",
+      "reviewStart": "Comença el repàs",
+      "stageOf": "Etapa {n} de {total}",
+      "stage": "Etapa {n}",
+      "stageNamePending": "Nom de l'etapa {n}",
+      "stageGoal": "En acabar l'etapa sabràs",
+      "stageGoalPending": "què sabràs fer en acabar l'etapa, en una frase",
+      "blocMeta": "{area} · bloc {n} de {total} · {count} articles",
+      "blocGoal": "En acabar el bloc sabràs",
+      "blocGoalPending": "què sabràs fer en acabar el bloc",
+      "know": "Què en saps?",
+      "knowPending": "5 preguntes curtes del bloc",
+      "check": "Comprova-ho",
+      "skipNote": "Si les encertes, pots saltar el bloc.",
+      "learn": "Aprèn",
+      "learned": "Què has après",
+      "apply": "Aplica-ho",
+      "applyTask": "una tasca real del bloc",
+      "applyRubric": "rúbrica: 3 o 4 criteris, cadascun amb els seus nivells, per autoavaluar-te",
+      "now": "Ara",
+      "read": "Llegit",
+      "done": "Fet",
+      "blocsOf": "Els blocs de l'etapa {n}",
+      "blocs": "{count} blocs"
     }
   },
   "auth": {
