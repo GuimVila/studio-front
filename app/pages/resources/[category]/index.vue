@@ -1,13 +1,13 @@
 <template>
-  <section class="page">
-    <section class="section">
-      <h1 class="section-title heading-accent capitalize">
+  <section class="page container">
+    <header class="page-header">
+      <h1 class="page-header__title capitalize">
         {{ categoryLabelText }}
       </h1>
       <NuxtLink class="back" :to="localePath('/resources')">
         {{ $t("resourcesHub.back") }}
       </NuxtLink>
-    </section>
+    </header>
 
     <section class="progress-strip">
       <div>
@@ -189,10 +189,9 @@ function confirmResetCategory() {
 </script>
 
 <style scoped>
+/* width and side margins come from .container (components.css) */
 .page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 4rem 2rem;
+  padding-bottom: 4rem;
   color: var(--text);
 }
 
@@ -200,7 +199,7 @@ function confirmResetCategory() {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  margin-top: 1rem;
+  margin-top: var(--space-400);
   padding: 0.75rem 1.5rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -407,7 +406,7 @@ function confirmResetCategory() {
 
 @media (max-width: 768px) {
   .page {
-    padding: 3rem 1.5rem;
+    padding-bottom: 3rem;
   }
 
   .progress-strip {

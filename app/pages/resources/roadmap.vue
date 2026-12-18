@@ -1,10 +1,10 @@
 <template>
-  <div class="page">
-    <section class="guide-hero">
+  <div class="page container">
+    <header class="page-header">
       <p class="eyebrow">{{ $t("readingProgress.roadmap.eyebrow") }}</p>
-      <h1>{{ $t("readingProgress.roadmap.title") }}</h1>
-      <p>{{ $t("readingProgress.roadmap.intro") }}</p>
-    </section>
+      <h1 class="page-header__title">{{ $t("readingProgress.roadmap.title") }}</h1>
+      <p class="page-header__lead">{{ $t("readingProgress.roadmap.intro") }}</p>
+    </header>
 
     <section class="progress-account">
       <div>
@@ -569,16 +569,10 @@ watch([selectedPathId, search], () => {
 </script>
 
 <style scoped>
+/* width and side margins come from .container (components.css) */
 .page {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 4rem 2rem;
+  padding-bottom: 4rem;
   color: var(--text);
-}
-
-.guide-hero {
-  max-width: 900px;
-  margin: 0 0 1.5rem;
 }
 
 .eyebrow {
@@ -590,7 +584,6 @@ watch([selectedPathId, search], () => {
   text-transform: uppercase;
 }
 
-.guide-hero h1,
 .section-head h2,
 .study-summary h2,
 .next-panel h2,
@@ -599,23 +592,6 @@ watch([selectedPathId, search], () => {
   color: var(--text);
   font-weight: 950;
   line-height: 1.04;
-}
-
-.guide-hero h1 {
-  max-width: 840px;
-  font-size: 3.4rem;
-  background: linear-gradient(135deg, var(--text) 0%, var(--text) 54%, var(--accent) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.guide-hero p:not(.eyebrow) {
-  max-width: 780px;
-  margin: 1rem 0 0;
-  color: var(--text-secondary);
-  font-size: 1.08rem;
-  line-height: 1.65;
 }
 
 .progress-account,
@@ -1130,11 +1106,7 @@ watch([selectedPathId, search], () => {
 
 @media (max-width: 720px) {
   .page {
-    padding: 3rem 1rem;
-  }
-
-  .guide-hero h1 {
-    font-size: 2.45rem;
+    padding-bottom: 3rem;
   }
 
   .progress-account,

@@ -2,8 +2,8 @@
   <div class="container hero-wrap">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero__text">
-        <h1 id="hero-title" class="hero__title">{{ $t("hero.title") }}</h1>
-        <p class="hero__lead">{{ $t("hero.subtitle") }}</p>
+        <h1 id="hero-title" class="page-header__title">{{ $t("hero.title") }}</h1>
+        <p class="page-header__lead">{{ $t("hero.subtitle") }}</p>
         <ul class="hero__price" role="list" :aria-label="$t('homePage.hero.priceLabel')">
           <li class="hero__price-main">{{ $t("homePage.hero.price") }}</li>
           <li>{{ $t("homePage.hero.revisions") }}</li>
@@ -49,22 +49,10 @@ import HomeListen from "~/components/home/HomeListen.vue";
   grid-template-columns: 1.05fr 1fr;
   gap: clamp(var(--space-400), 5vw, 4.5rem);
   align-items: center;
-  padding-block: clamp(var(--space-600), 7vw, 5.5rem) clamp(var(--space-500), 5vw, var(--space-800));
+  /* top: the same space as the shared page header (components.css) */
+  padding-block: var(--section-gap) clamp(var(--space-500), 5vw, var(--space-800));
 }
 
-.hero__title {
-  font-size: var(--font-size-display);
-  line-height: 1;
-  letter-spacing: var(--tracking-display);
-  max-width: 12ch;
-}
-
-.hero__lead {
-  margin-top: var(--space-250);
-  max-width: 52ch;
-  font-size: var(--font-size-md);
-  color: var(--content-secondary);
-}
 
 .hero__price {
   display: flex;

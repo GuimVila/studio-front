@@ -1,8 +1,8 @@
 <template>
-  <article class="page">
-    <section class="section article-header">
-      <h1 class="section-title heading-accent">{{ doc.title }}</h1>
-      <p v-if="articleSubtitle" class="article-subtitle">
+  <article class="page container">
+    <header class="page-header article-header">
+      <h1 class="page-header__title">{{ doc.title }}</h1>
+      <p v-if="articleSubtitle" class="page-header__lead">
         {{ articleSubtitle }}
       </p>
 
@@ -53,7 +53,7 @@
           </NuxtLink>
         </div>
       </div>
-    </section>
+    </header>
 
     <!-- IMPORTANT: només encapsulem el markdown -->
     <div v-if="articleHasContent" class="prose">
@@ -368,31 +368,12 @@ function roadmapCategoryLabel(category) {
 </script>
 
 <style scoped>
+/* width and side margins come from .container (components.css); the reading column stays narrow, on the same left edge */
 .page {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 4.75rem 2rem 6rem;
+  padding-bottom: 6rem;
   color: var(--text);
 }
 
-.article-header {
-  max-width: 900px;
-  padding: 2.75rem 0 1rem;
-}
-
-.article-header .section-title {
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.article-subtitle {
-  max-width: 760px;
-  margin: 1.1rem auto 0;
-  color: var(--text-secondary);
-  font-size: clamp(1.05rem, 2.2vw, 1.25rem);
-  font-weight: 650;
-  line-height: 1.55;
-}
 
 /* Botó enrere: no el centrem ni el movem del teu layout */
 .back {
@@ -437,7 +418,7 @@ function roadmapCategoryLabel(category) {
 }
 
 .article-progress {
-  margin: 1.25rem auto 0;
+  margin: 1.25rem 0 0;
   max-width: 760px;
   display: flex;
   justify-content: space-between;
@@ -523,14 +504,18 @@ function roadmapCategoryLabel(category) {
 }
 
 /* Wrapper del markdown */
+.page > :not(.page-header) {
+  max-width: 900px;
+}
+
 .prose {
   max-width: 760px;
-  margin: 2.75rem auto 0;
+  margin: 2.75rem 0 0;
 }
 
 .coming-soon-panel {
   max-width: 760px;
-  margin: 2.75rem auto 0;
+  margin: 2.75rem 0 0;
   padding: 1.5rem;
   border: 1px solid rgba(208, 138, 63, 0.32);
   border-radius: 14px;
@@ -832,11 +817,7 @@ function roadmapCategoryLabel(category) {
 
 @media (max-width: 768px) {
   .page {
-    padding: 4rem 1.5rem;
-  }
-
-  .article-header {
-    padding-top: 2rem;
+    padding-bottom: 4rem;
   }
 
   .article-progress {

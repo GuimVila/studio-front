@@ -1,8 +1,8 @@
 <template>
   <div>
-    <section class="section">
+    <section class="page-header">
       <div class="container">
-        <h1 class="section-title heading-accent">{{ t("cookies.title") }}</h1>
+        <h1 class="page-header__title">{{ t("cookies.title") }}</h1>
         <p class="updated">{{ t("cookies.updated") }}</p>
 
         <p>{{ t("cookies.intro") }}</p>
@@ -74,6 +74,7 @@ h2 {
 }
 
 .updated {
+  margin-top: var(--space-250);
   margin-bottom: 2rem;
   color: var(--text-secondary);
   font-size: 0.95rem;

@@ -1,8 +1,8 @@
 <template>
   <div>
-    <section class="section">
+    <section class="page-header">
       <div class="container">
-        <h1 class="section-title heading-accent">{{ t("privacy.title") }}</h1>
+        <h1 class="page-header__title">{{ t("privacy.title") }}</h1>
         <p class="updated">{{ t("privacy.updated") }}</p>
 
         <!-- Controller -->
@@ -127,6 +127,7 @@ h1 {
 }
 
 .updated {
+  margin-top: var(--space-250);
   margin-bottom: 3rem;
   color: var(--text-secondary);
   font-size: 0.95rem;
