@@ -16,7 +16,8 @@
           width="28"
           height="28"
         >
-        <span>Guillem Vila</span>
+        <!-- Approved (maqueta 41): the same drawn name as the home -->
+        <svg class="brand__name" viewBox="-12 -38 698 190" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Guillem Vila"><path d="M60,70 A30,30 0 1,1 60,69.9 M60,40 V112 A28,28 0 0,1 32,140 H14 M84,40 V70 A30,30 0 0,0 144,70 M144,40 V100 M168,40 V100 M168,12 V22 M192,-14 V100 M216,2 V100 M240,70 H300 A30,30 0 1,0 291.2,91.2 M324,40 V100 M324,65 A25,25 0 0,1 374,65 V100 M374,65 A25,25 0 0,1 424,65 V100 M482,40 L512,100 L542,40 M566,40 V100 M566,4 V22 M590,-26 V100 M674,70 A30,30 0 1,1 674,69.9 M674,40 V100"/></svg>
       </LocaleLink>
 
       <nav class="site-nav" :aria-label="$t('a11y.mainNav')">
@@ -244,6 +245,12 @@ async function changeLocale(code) {
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-title);
   white-space: nowrap;
+}
+
+.brand__name {
+  display: block;
+  height: 24px;
+  width: auto;
 }
 
 .brand__logo {
