@@ -3239,7 +3239,7 @@
       "module": "Comping i neteja",
       "title": "Filosofia d'edició: transparent vs creativa",
       "prereqIds": [
-        "GR-22"
+        "GR-07"
       ],
       "categorySlug": "edicio",
       "slug": "filosofia-d-edicio-transparent-vs-creativa",
@@ -3261,7 +3261,7 @@
       "module": "Comping i neteja",
       "title": "Comping: selecció de takes i coherència",
       "prereqIds": [
-        "GR-22",
+        "GR-07",
         "ED-01"
       ],
       "categorySlug": "edicio",
@@ -3284,7 +3284,7 @@
       "module": "Comping i neteja",
       "title": "Crossfades i pops/clicks",
       "prereqIds": [
-        "GR-22",
+        "GR-07",
         "ED-02"
       ],
       "categorySlug": "edicio",
@@ -3307,7 +3307,7 @@
       "module": "Comping i neteja",
       "title": "Neteja: soroll, respiracions i gate manual",
       "prereqIds": [
-        "GR-22",
+        "GR-07",
         "ED-03"
       ],
       "categorySlug": "edicio",
@@ -3330,7 +3330,7 @@
       "module": "Comping i neteja",
       "title": "Edició de silenci vs room tone",
       "prereqIds": [
-        "GR-22",
+        "GR-07",
         "ED-04"
       ],
       "categorySlug": "edicio",
@@ -3864,7 +3864,7 @@
       "module": "Preparació i static mix",
       "title": "Objectius de mescla: traducció i intenció",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26"
       ],
       "categorySlug": "mescla",
@@ -3887,7 +3887,7 @@
       "module": "Preparació i static mix",
       "title": "Preparar sessió: gain staging, groups i routing",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26",
         "ME-01"
       ],
@@ -3911,7 +3911,7 @@
       "module": "Preparació i static mix",
       "title": "Static mix: volum i pan primer",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26",
         "ME-02"
       ],
@@ -3935,7 +3935,7 @@
       "module": "Preparació i static mix",
       "title": "Referències i nivell d'escolta (A/B)",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26",
         "ME-03"
       ],
@@ -3959,7 +3959,7 @@
       "module": "Preparació i static mix",
       "title": "Workflow: ordre d'operacions (macro→micro)",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26",
         "ME-04"
       ],
@@ -3983,7 +3983,7 @@
       "module": "Preparació i static mix",
       "title": "Automatització bàsica de balances",
       "prereqIds": [
-        "ED-27",
+        "ED-06",
         "FT-26",
         "ME-05"
       ],
