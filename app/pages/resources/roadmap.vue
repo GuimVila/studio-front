@@ -99,13 +99,23 @@
         </ol>
       </section>
 
+      <!-- the other stages fold open to show their blocs -->
       <section class="stages">
-        <p v-for="(st, si) in stages" v-show="si !== current.stage" :key="si">
-          <span class="num">{{ si + 1 }}</span>
-          {{ g("stage", { n: si + 1 }) }} ·
-          {{ stageName(si) }}
-          <span class="stages__count">{{ g("blocs", { count: st.length }) }}</span>
-        </p>
+        <details v-for="(st, si) in stages" v-show="si !== current.stage" :key="si" class="stages__item">
+          <summary>
+            <span class="num">{{ si + 1 }}</span>
+            <span>{{ g("stage", { n: si + 1 }) }} · {{ stageName(si) }}</span>
+            <span class="stages__count">{{ g("blocs", { count: st.length }) }}</span>
+          </summary>
+          <ol class="blocs" role="list">
+            <li v-for="(b, i) in st" :key="b.name" :class="{ 'is-read': blocDone(b) }">
+              <span class="num">{{ i + 1 }}</span>
+              <span class="blocs__name">{{ b.name }}</span>
+              <span class="blocs__area">{{ b.area }}</span>
+              <span v-if="blocDone(b)" class="mark" :aria-label="g('done')">✓</span>
+            </li>
+          </ol>
+        </details>
       </section>
     </template>
 
@@ -476,12 +486,42 @@ const results = computed(() => {
   color: var(--content-secondary);
 }
 
-.guide .stages p {
+.stages__item summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.6rem;
   margin: 0.35rem 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.stages__item summary::-webkit-details-marker {
+  display: none;
+}
+
+.stages__item summary:hover {
+  color: var(--content-primary);
+}
+
+/* a chevron that turns when the stage is open */
+.stages__item summary::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: 0.2rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-0.15rem) rotate(45deg);
+}
+
+.stages__item[open] summary::after {
+  transform: translateY(0.05rem) rotate(-135deg);
+}
+
+.stages__item .blocs {
+  margin: 0.25rem 0 1rem 2.2rem;
+  color: var(--content-primary);
 }
 
 .stages .num {
