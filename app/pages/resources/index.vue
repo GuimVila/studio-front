@@ -3,20 +3,11 @@
     <!-- Approved (maqueta 39): the home's line, the format switch where the home has its sound switch -->
     <PageHeader :title="t('resourcesHub.title')">
       <template #aside>
-        <div class="format" role="group" :aria-label="t('resourcesHub.hub.formatLabel')">
-          <button type="button" :aria-pressed="format === 'list'" @click="setFormat('list')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
-            {{ t("resourcesHub.hub.formatList") }}
-          </button>
-          <button type="button" :aria-pressed="format === 'game'" @click="setFormat('game')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="5" /><path d="M7.5 11v3M6 12.5h3M15.5 12h.01M18 13.5h.01" /></svg>
-            {{ t("resourcesHub.hub.formatGame") }}
-          </button>
-        </div>
+        <ResourcesFormat :current="format" />
       </template>
     </PageHeader>
 
-    <!-- ===== List: the study guide is the list itself, in its order ===== -->
+    <!-- ===== List: every article, in the study guide's order ===== -->
     <div v-show="format === 'list'">
       <p v-if="next" class="start">
         {{ readCount ? t("resourcesHub.hub.continueLine") : t("resourcesHub.hub.startLine") }}:
@@ -102,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel, resourceCategorySlug } from "~/utils/resourceCategories";
 import { localizedResourceTitle } from "~/utils/resourceLocales";
@@ -113,7 +104,6 @@ type Node = { id: string; seq: number; title: string; module: string; path: stri
 const { locale, t } = useI18n();
 const localePath = useLocalePath();
 const route = useRoute();
-const router = useRouter();
 
 useSeoMeta({
   title: () => t("resourcesHub.title"),
@@ -196,52 +186,21 @@ onMounted(() => {
   if (route.query.format === "game" || route.query.format === "list") return;
   if (localStorage.getItem(FORMAT_KEY) === "game") format.value = "game";
 });
-function setFormat(f: "list" | "game") {
-  format.value = f;
-  localStorage.setItem(FORMAT_KEY, f);
-  void router.replace({ query: { ...route.query, format: f === "game" ? "game" : undefined } });
-}
+// the switch links here with ?format=list or ?format=game: follow it and remember it
+watch(
+  () => route.query.format,
+  (f) => {
+    if (f !== "list" && f !== "game") return;
+    format.value = f;
+    if (import.meta.client) localStorage.setItem(FORMAT_KEY, f);
+  },
+  { immediate: true },
+);
 </script>
 
 <style scoped>
 .hub {
   padding-bottom: clamp(3rem, 6vw, 5rem);
-}
-
-/* the format switch: two joined buttons, the chosen one filled */
-.format {
-  display: inline-flex;
-  padding: 0.25rem;
-  border-radius: 0.65rem;
-  background: var(--surface-highlight);
-}
-
-.format button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-width: 6.5rem;
-  min-height: 2.75rem;
-  padding-inline: 1.1rem;
-  border: 0;
-  border-radius: 0.45rem;
-  background: transparent;
-  color: var(--content-secondary);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.format button[aria-pressed="true"] {
-  background: var(--surface-page);
-  color: var(--content-primary);
-  box-shadow: 0 0 0 1px var(--border-default);
-}
-
-.format svg {
-  width: 18px;
-  height: 18px;
 }
 
 /* ---------- "Where to start": one line (maqueta 39) ---------- */

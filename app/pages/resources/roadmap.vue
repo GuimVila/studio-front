@@ -1,1130 +1,342 @@
 <template>
-  <div class="page container">
-    <header class="page-header">
-      <p class="eyebrow">{{ $t("readingProgress.roadmap.eyebrow") }}</p>
-      <h1 class="page-header__title">{{ $t("readingProgress.roadmap.title") }}</h1>
-      <p class="page-header__lead">{{ $t("readingProgress.roadmap.intro") }}</p>
-    </header>
+  <div class="container guide">
+    <!-- Approved (proposta Guia d'estudi): not an index; it says what to read now, one article at a time -->
+    <PageHeader :title="t('readingProgress.roadmap.eyebrow')">
+      <template #aside>
+        <ResourcesFormat current="guide" />
+      </template>
+    </PageHeader>
 
-    <section class="progress-account">
-      <div>
-        <p class="eyebrow">
-          {{
-            userStore.isLoggedIn
-              ? $t("readingProgress.roadmap.synced")
-              : $t("readingProgress.roadmap.local")
-          }}
-        </p>
-        <p v-if="userStore.isLoggedIn" class="account-copy">
-          {{ $t("readingProgress.roadmap.connected") }}
-          <strong>{{ userStore.user?.email }}</strong>.
-          {{
-            isSyncing
-              ? $t("readingProgress.common.syncing")
-              : $t("readingProgress.roadmap.saved")
-          }}
-        </p>
-        <p v-else class="account-copy">
-          {{ $t("readingProgress.roadmap.localCopy") }}
-        </p>
-        <p v-if="syncError" class="sync-error">{{ syncError }}</p>
-      </div>
-
-      <NuxtLink
-        v-if="!userStore.isLoggedIn"
-        class="login-link"
-        :to="{ path: localePath('/login'), query: { redirect: route.fullPath } }"
-      >
-        {{ $t("readingProgress.roadmap.login") }}
-      </NuxtLink>
-    </section>
-
-    <section class="path-picker">
-      <div class="section-head">
-        <div>
-          <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.chooseKicker") }}</p>
-          <h2>{{ $t("readingProgress.roadmap.guide.chooseTitle") }}</h2>
-        </div>
-        <p>{{ $t("readingProgress.roadmap.guide.chooseIntro") }}</p>
-      </div>
-
-      <div class="path-grid">
+    <!-- what you want to learn: the topics, on or off -->
+    <section class="topics" aria-labelledby="topics-title">
+      <h2 id="topics-title" class="topics__title">{{ t("resourcesHub.guide.topicsTitle") }}</h2>
+      <div class="topics__list">
         <button
-          v-for="path in guidePaths"
-          :key="path.id"
-          class="path-card"
+          v-for="d in disciplines"
+          :key="d.slug"
           type="button"
-          :class="{ active: selectedPathId === path.id }"
-          @click="selectPath(path.id)"
-        >
-          <span class="path-icon">
-            <UIcon :name="path.icon" aria-hidden="true" />
-          </span>
-          <span class="path-copy">
-            <strong>{{ $t(path.titleKey) }}</strong>
-            <span>{{ $t(path.descriptionKey) }}</span>
-          </span>
-          <small>
-            {{
-              $t("readingProgress.roadmap.guide.pathMeta", {
-                count: pathStats(path).total,
-                pending: pathStats(path).pending,
-              })
-            }}
-          </small>
-        </button>
+          class="topic"
+          :aria-pressed="chosen.has(d.slug)"
+          @click="toggleTopic(d.slug)"
+        >{{ d.label }}</button>
       </div>
     </section>
 
-    <section class="quick-search-panel">
-      <div class="quick-search-copy">
-        <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.searchKicker") }}</p>
-        <h2>{{ $t("readingProgress.roadmap.guide.searchTitle") }}</h2>
-        <p>{{ $t("readingProgress.roadmap.guide.searchIntro") }}</p>
+    <!-- the one article to read now -->
+    <section v-if="now" class="now" aria-labelledby="now-title">
+      <p class="now__meta">
+        <span class="num">{{ now.seq }}</span>{{ labelOf(now) }} · {{ t("readingProgress.roadmap.guide.minutes", { count: now.estMinutes || 20 }) }}
+      </p>
+      <h2 id="now-title" class="now__title">{{ titleOf(now) }}</h2>
+      <div class="now__actions">
+        <template v-if="isOpen(now)">
+          <NuxtLink class="button button--primary" :to="linkOf(now)">{{ t("readingProgress.roadmap.guide.openArticle") }}</NuxtLink>
+          <button type="button" class="now__done" @click="setRead(now.path, true)">{{ t("readingProgress.article.markRead") }}</button>
+        </template>
+        <span v-else class="soon">{{ t("readingProgress.roadmap.guide.comingSoon") }}</span>
       </div>
+    </section>
+    <section v-else class="now">
+      <h2 class="now__title">{{ t("readingProgress.roadmap.guide.allDoneTitle") }}</h2>
+      <p class="now__meta">{{ t("readingProgress.roadmap.guide.allDoneBody") }}</p>
+    </section>
 
-      <button
-        class="ghost-button search-toggle"
-        type="button"
-        :aria-expanded="searchOpen || isSearchActive"
-        @click="toggleSearch"
+    <!-- the next three, and no more -->
+    <section v-if="after.length" class="after" aria-labelledby="after-title">
+      <h2 id="after-title" class="after__title">{{ t("resourcesHub.guide.after") }}</h2>
+      <ol class="after__list" role="list">
+        <li v-for="n in after" :key="n.id">
+          <span class="num">{{ n.seq }}</span>
+          <NuxtLink v-if="isOpen(n)" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+          <span v-else class="soon">{{ titleOf(n) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
+        </li>
+      </ol>
+    </section>
+
+    <!-- coming from a video: look a concept up -->
+    <section class="search">
+      <label class="search__label" for="guide-search">{{ t("readingProgress.roadmap.guide.searchLabel") }}</label>
+      <input
+        id="guide-search"
+        v-model="query"
+        type="search"
+        autocomplete="off"
+        :placeholder="t('readingProgress.roadmap.guide.searchPlaceholder')"
       >
-        <UIcon
-          :name="searchOpen || isSearchActive ? 'i-lucide-x' : 'i-lucide-search'"
-          aria-hidden="true"
-        />
-        {{
-          searchOpen || isSearchActive
-            ? $t("readingProgress.roadmap.guide.searchClose")
-            : $t("readingProgress.roadmap.guide.searchOpen")
-        }}
-      </button>
-
-      <label v-if="searchOpen || isSearchActive" class="search-form">
-        <span>{{ $t("readingProgress.roadmap.guide.searchLabel") }}</span>
-        <div class="search-box">
-          <UIcon name="i-lucide-search" aria-hidden="true" />
-          <input
-            v-model="search"
-            type="search"
-            autocomplete="off"
-            :placeholder="$t('readingProgress.roadmap.guide.searchPlaceholder')"
-          >
-        </div>
-        <small>{{ $t("readingProgress.roadmap.guide.searchHint") }}</small>
-      </label>
+      <ol v-if="query.trim()" class="after__list search__results" role="list" aria-live="polite">
+        <li v-for="n in results" :key="n.id">
+          <span class="num">{{ n.seq }}</span>
+          <NuxtLink v-if="isOpen(n)" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+          <span v-else class="soon">{{ titleOf(n) }} ({{ t("readingProgress.roadmap.guide.comingSoon") }})</span>
+        </li>
+        <li v-if="!results.length" class="soon">{{ t("readingProgress.roadmap.guide.emptyTitle") }}</li>
+      </ol>
     </section>
 
-    <section ref="studyLayoutEl" class="study-layout">
-      <aside class="study-summary">
-        <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.currentPath") }}</p>
-        <h2>{{ $t(selectedPath.titleKey) }}</h2>
-        <p>{{ $t(selectedPath.descriptionKey) }}</p>
-
-        <div class="progress-meter">
-          <div>
-            <strong>{{ completedInPath }}</strong>
-            <span>/ {{ selectedPathNodes.length }}</span>
-          </div>
-          <div class="meter-track">
-            <span :style="{ width: `${pathProgress}%` }" />
-          </div>
-          <small>{{ $t("readingProgress.roadmap.guide.completedInPath") }}</small>
-        </div>
-
-        <button class="reset-button" type="button" @click="confirmReset">
-          <UIcon name="i-lucide-rotate-ccw" aria-hidden="true" />
-          {{ $t("readingProgress.roadmap.guide.reset") }}
-        </button>
-      </aside>
-
-      <div class="study-flow">
-        <section v-if="nextNode" class="next-panel">
-          <div>
-            <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.nextKicker") }}</p>
-            <h2>{{ nodeTitle(nextNode) }}</h2>
-            <p>{{ nodeSummary(nextNode) }}</p>
-            <div class="lesson-meta">
-              <span>{{ nextNode.id }}</span>
-              <span>{{ categoryLabel(nextNode.category) }}</span>
-              <span v-if="nextNode.estMinutes">
-                {{
-                  $t("readingProgress.roadmap.guide.minutes", {
-                    count: nextNode.estMinutes,
-                  })
-                }}
-              </span>
-            </div>
-          </div>
-
-          <div class="next-actions">
-            <NuxtLink
-              v-if="hasArticle(nextNode)"
-              class="primary-link"
-              :to="resourcePath(nextNode)"
-            >
-              {{ $t("readingProgress.roadmap.guide.openArticle") }}
-              <UIcon name="i-lucide-arrow-right" aria-hidden="true" />
-            </NuxtLink>
-            <span v-else class="disabled-link">
-              {{ $t("readingProgress.roadmap.guide.comingSoon") }}
-            </span>
-            <button
-              class="ghost-button"
-              type="button"
-              :disabled="!hasArticle(nextNode)"
-              @click="toggleNode(nextNode)"
-            >
-              {{
-                isNodeRead(nextNode)
-                  ? $t("readingProgress.article.markPending")
-                  : $t("readingProgress.article.markRead")
-              }}
-            </button>
-          </div>
-        </section>
-
-        <section v-else class="empty-panel">
-          <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.allDoneKicker") }}</p>
-          <h2>{{ $t("readingProgress.roadmap.guide.allDoneTitle") }}</h2>
-          <p>{{ $t("readingProgress.roadmap.guide.allDoneBody") }}</p>
-        </section>
-
-        <section class="lesson-section">
-          <div class="section-head compact">
-            <div>
-              <p class="eyebrow">{{ $t("readingProgress.roadmap.guide.listKicker") }}</p>
-              <h2>{{ listTitle }}</h2>
-            </div>
-            <p>{{ listIntro }}</p>
-          </div>
-
-          <div v-if="displayNodes.length" class="lesson-list">
-            <article
-              v-for="(node, index) in displayNodes"
-              :key="node.id"
-              class="lesson-card"
-              :class="{ done: isNodeRead(node) }"
-            >
-              <span class="lesson-index">{{ String(index + 1).padStart(2, "0") }}</span>
-              <div class="lesson-copy">
-                <p>{{ node.id }} · {{ categoryLabel(node.category) }}</p>
-                <h3>{{ nodeTitle(node) }}</h3>
-                <span>{{ nodeSummary(node) }}</span>
-                <div class="lesson-tags">
-                  <small>{{ node.module }}</small>
-                  <small v-if="node.estMinutes">
-                    {{
-                      $t("readingProgress.roadmap.guide.minutes", {
-                        count: node.estMinutes,
-                      })
-                    }}
-                  </small>
-                </div>
-              </div>
-
-              <div class="lesson-actions">
-                <NuxtLink v-if="hasArticle(node)" :to="resourcePath(node)">
-                  {{ $t("readingProgress.roadmap.guide.openArticle") }}
-                </NuxtLink>
-                <span v-else class="lesson-upcoming">
-                  {{ $t("readingProgress.roadmap.guide.comingSoon") }}
-                </span>
-                <button
-                  type="button"
-                  :disabled="!hasArticle(node)"
-                  @click="toggleNode(node)"
-                >
-                  {{
-                    isNodeRead(node)
-                      ? $t("readingProgress.article.markPending")
-                      : $t("readingProgress.article.markRead")
-                  }}
-                </button>
-              </div>
-            </article>
-          </div>
-
-          <div v-else class="empty-list">
-            <h3>{{ $t("readingProgress.roadmap.guide.emptyTitle") }}</h3>
-            <p>{{ $t("readingProgress.roadmap.guide.emptyBody") }}</p>
-          </div>
-        </section>
-      </div>
-    </section>
+    <p class="progress">
+      {{ t("resourcesHub.hub.countOf", { read: readInPool, total: pool.length }) }}
+      <button v-if="readInPool" type="button" @click="reset(pool.map((n) => n.path))">{{ t("readingProgress.roadmap.guide.reset") }}</button>
+    </p>
   </div>
 </template>
 
-<script setup>
-import { computed, nextTick, ref, watch } from "vue";
-import {
-  resourceCategoryLabel,
-  resourceCategorySlug,
-} from "~/utils/resourceCategories";
-import {
-  localizedResourceDocumentPath,
-  localizedResourceSummary,
-  localizedResourceTitle,
-} from "~/utils/resourceLocales";
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useI18n, useLocalePath } from "#i18n";
+import { resourceCategoryLabel, resourceCategorySlug } from "~/utils/resourceCategories";
+import { localizedResourceTitle } from "~/utils/resourceLocales";
 import roadmap from "../../../data/roadmap.json";
 
-const route = useRoute();
-const router = useRouter();
-const userStore = useUserStore();
-const localePath = useLocalePath();
+type Node = {
+  id: string; seq: number; title: string; module: string; path: string; category: string;
+  categorySlug?: string; estMinutes?: number; objective?: string; tags?: string[] | string;
+};
+
 const { locale, t } = useI18n();
+const localePath = useLocalePath();
 
-const {
-  isSyncing,
-  syncError,
-  isRead,
-  setRead,
-  reset,
-} = useReadingProgress("article");
-
-const guidePaths = [
-  {
-    id: "start",
-    icon: "i-lucide-play",
-    slugs: [],
-    titleKey: "readingProgress.roadmap.guide.paths.start.title",
-    descriptionKey: "readingProgress.roadmap.guide.paths.start.description",
-  },
-  {
-    id: "song",
-    icon: "i-lucide-music-2",
-    slugs: ["produccio", "gravacio", "edicio", "mescla"],
-    titleKey: "readingProgress.roadmap.guide.paths.song.title",
-    descriptionKey: "readingProgress.roadmap.guide.paths.song.description",
-  },
-  {
-    id: "mix",
-    icon: "i-lucide-sliders-horizontal",
-    slugs: ["mescla", "fonaments"],
-    titleKey: "readingProgress.roadmap.guide.paths.mix.title",
-    descriptionKey: "readingProgress.roadmap.guide.paths.mix.description",
-  },
-  {
-    id: "theory",
-    icon: "i-lucide-piano",
-    slugs: ["llenguatge-musical", "harmonia"],
-    titleKey: "readingProgress.roadmap.guide.paths.theory.title",
-    descriptionKey: "readingProgress.roadmap.guide.paths.theory.description",
-  },
-  {
-    id: "sound",
-    icon: "i-lucide-audio-waveform",
-    slugs: ["disseny-de-so", "produccio"],
-    titleKey: "readingProgress.roadmap.guide.paths.sound.title",
-    descriptionKey: "readingProgress.roadmap.guide.paths.sound.description",
-  },
-];
-
-function normalizeId(id) {
-  return String(id || "")
-    .trim()
-    .toUpperCase();
-}
-
-function queryValue(key) {
-  const value = route.query[key];
-  return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-}
-
-function validPathId(value) {
-  return guidePaths.some((path) => path.id === value) ? value : "start";
-}
-
-const selectedPathId = ref(validPathId(queryValue("path")));
-const search = ref(queryValue("q"));
-const searchOpen = ref(Boolean(queryValue("q")));
-const studyLayoutEl = ref(null);
-
-const { data: resourceDocs } = await useAsyncData(
-  "roadmap-resource-availability",
-  async () => {
-    return await queryCollection("resources").select("path", "body").all();
-  },
-  { default: () => [] }
-);
-
-const allNodes = computed(() =>
-  [...(roadmap.nodes || [])].sort((a, b) => {
-    const seqA = Number.isFinite(a.seq) ? a.seq : 999999;
-    const seqB = Number.isFinite(b.seq) ? b.seq : 999999;
-    return seqA - seqB || normalizeId(a.id).localeCompare(normalizeId(b.id));
-  })
-);
-
-const selectedPath = computed(
-  () => guidePaths.find((path) => path.id === selectedPathId.value) || guidePaths[0]
-);
-
-function nodeSlug(node) {
-  return String(node.categorySlug || resourceCategorySlug(node.category));
-}
-
-function nodeMatchesPath(node, path) {
-  if (!path.slugs.length) return true;
-  return path.slugs.includes(nodeSlug(node));
-}
-
-function pathNodes(path) {
-  return allNodes.value.filter((node) => nodeMatchesPath(node, path));
-}
-
-const selectedPathNodes = computed(() => pathNodes(selectedPath.value));
-
-const completedInPath = computed(
-  () => selectedPathNodes.value.filter((node) => isNodeRead(node)).length
-);
-
-const pathProgress = computed(() => {
-  if (!selectedPathNodes.value.length) return 0;
-  return Math.round((completedInPath.value / selectedPathNodes.value.length) * 100);
+useSeoMeta({
+  title: () => t("readingProgress.roadmap.eyebrow"),
+  description: () => t("resourcesHub.intro"),
 });
 
-const searchResults = computed(() => {
-  const q = search.value.trim().toLowerCase();
+const ORDER = ["fonaments", "llenguatge-musical", "harmonia", "produccio", "gravacio", "edicio", "mescla", "disseny-de-so"];
+const nodes = ((roadmap as { nodes: Node[] }).nodes || []).slice().sort((a, b) => a.seq - b.seq);
+const slugOf = (n: Node) => resourceCategorySlug(n.categorySlug || n.category) || "";
+const labelOf = (n: Node) => resourceCategoryLabel(slugOf(n), t);
+const titleOf = (n: Node) => localizedResourceTitle(n, locale.value);
+
+const disciplines = computed(() =>
+  ORDER.filter((slug) => nodes.some((n) => slugOf(n) === slug)).map((slug) => ({ slug, label: resourceCategoryLabel(slug, t) })),
+);
+
+// which articles are published: the ones whose page has a body, in this language or in Catalan
+const { data: docs, refresh } = await useAsyncData(
+  "resources-guide-docs",
+  () => queryCollection("resources").select("path", "canonicalPath", "locale", "body").all(),
+  { default: () => [] },
+);
+onMounted(() => {
+  if (!(docs.value || []).length) refresh();
+});
+
+const published = computed(() => {
+  const map = new Map<string, { path: string; locale: string }[]>();
+  for (const d of docs.value || []) {
+    const body = (d as { body?: { value?: unknown[] } }).body;
+    if (!Array.isArray(body?.value) || !body.value.length) continue;
+    const key = String((d as { canonicalPath?: string }).canonicalPath || d.path);
+    const list = map.get(key) || [];
+    list.push({ path: String(d.path), locale: String((d as { locale?: string }).locale || "ca") });
+    map.set(key, list);
+  }
+  return map;
+});
+const isOpen = (n: Node) => published.value.has(n.path);
+function linkOf(n: Node) {
+  const list = published.value.get(n.path) || [];
+  const mine = list.find((x) => x.locale === locale.value) || list[0];
+  return localePath(mine?.path || n.path);
+}
+
+const { isRead, setRead, reset } = useReadingProgress("article");
+
+// the topics you want: remembered; all of them until you choose
+const TOPICS_KEY = "guillem-guide-topics";
+const chosen = ref(new Set<string>(ORDER));
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOPICS_KEY) || "null");
+    if (Array.isArray(saved) && saved.length) chosen.value = new Set(saved);
+  } catch {
+    /* keep all topics */
+  }
+});
+function toggleTopic(slug: string) {
+  const next = new Set(chosen.value);
+  if (next.has(slug)) {
+    if (next.size === 1) return; // at least one topic stays on
+    next.delete(slug);
+  } else {
+    next.add(slug);
+  }
+  chosen.value = next;
+  localStorage.setItem(TOPICS_KEY, JSON.stringify([...next]));
+}
+
+const pool = computed(() => nodes.filter((n) => chosen.value.has(slugOf(n))));
+const unread = computed(() => pool.value.filter((n) => !isRead(n.path)));
+// now: the first unread article you can open (or, if none is out yet, the next one coming); after: the three that follow it
+const now = computed(() => unread.value.find((n) => isOpen(n)) || unread.value[0] || null);
+const after = computed(() => {
+  const from = now.value ? unread.value.indexOf(now.value) + 1 : 0;
+  return unread.value.slice(from, from + 3);
+});
+const readInPool = computed(() => pool.value.filter((n) => isRead(n.path)).length);
+
+const query = ref("");
+const results = computed(() => {
+  const q = query.value.trim().toLowerCase();
   if (!q) return [];
-
-  return allNodes.value.filter((node) => {
-    const haystack = [
-      node.id,
-      node.title,
-      node.category,
-      node.module,
-      node.objective,
-      node.tags,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-
-    return haystack.includes(q);
-  });
-});
-
-const isSearchActive = computed(() => Boolean(search.value.trim()));
-
-const availableResourcePaths = computed(() => {
-  const paths = new Set();
-
-  for (const doc of resourceDocs.value || []) {
-    if (!documentHasBody(doc)) continue;
-    paths.add(normalizePath(doc.path));
-  }
-
-  return paths;
-});
-
-const candidateNodes = computed(() => {
-  if (isSearchActive.value) return searchResults.value;
-  return selectedPathNodes.value;
-});
-
-const nextNode = computed(() => {
-  return (
-    candidateNodes.value.find((node) => !isNodeRead(node)) ||
-    candidateNodes.value[0] ||
-    null
-  );
-});
-
-const displayNodes = computed(() => {
-  const nodes = candidateNodes.value;
-  const pending = nodes.filter((node) => !isNodeRead(node));
-  const source = pending.length ? pending : nodes;
-  return source.slice(0, 8);
-});
-
-const listTitle = computed(() =>
-  isSearchActive.value
-    ? t("readingProgress.roadmap.guide.searchResults")
-    : t("readingProgress.roadmap.guide.listTitle")
-);
-
-const listIntro = computed(() =>
-  isSearchActive.value
-    ? t("readingProgress.roadmap.guide.searchResultsIntro")
-    : t("readingProgress.roadmap.guide.listIntro")
-);
-
-function categoryLabel(category) {
-  return resourceCategoryLabel(category, t);
-}
-
-function nodeSummary(node) {
-  return localizedResourceSummary(node, locale.value);
-}
-
-function nodeTitle(node) {
-  return localizedResourceTitle(node, locale.value);
-}
-
-function resourcePath(node) {
-  return localePath(localizedResourceDocumentPath(node, locale.value));
-}
-
-function hasArticle(node) {
-  const paths = availableResourcePaths.value;
-  return (
-    paths.has(normalizePath(localizedResourceDocumentPath(node, locale.value))) ||
-    paths.has(normalizePath(node.path))
-  );
-}
-
-function normalizePath(value) {
-  return String(value || "").replace(/\/+$/g, "");
-}
-
-function documentHasBody(doc) {
-  return Array.isArray(doc?.body?.value) && doc.body.value.length > 0;
-}
-
-function nodeKey(node) {
-  return String(node.path || `/resources/${nodeSlug(node)}/${node.slug || ""}`);
-}
-
-function isNodeRead(node) {
-  return isRead(nodeKey(node));
-}
-
-function pathStats(path) {
-  const nodes = pathNodes(path);
-  const pending = nodes.filter((node) => !isNodeRead(node)).length;
-  return {
-    total: nodes.length,
-    pending,
-  };
-}
-
-function selectPath(pathId) {
-  selectedPathId.value = validPathId(pathId);
-  search.value = "";
-  searchOpen.value = false;
-  nextTick(scrollToStudyLayout);
-}
-
-function scrollToStudyLayout() {
-  if (!import.meta.client || !studyLayoutEl.value) return;
-
-  const rect = studyLayoutEl.value.getBoundingClientRect();
-  const shouldScroll = window.innerWidth < 980 || rect.top > window.innerHeight * 0.55;
-
-  if (!shouldScroll) return;
-
-  window.scrollTo({
-    top: rect.top + window.scrollY - 88,
-    behavior: "smooth",
-  });
-}
-
-function toggleSearch() {
-  searchOpen.value = !searchOpen.value;
-  if (!searchOpen.value) {
-    search.value = "";
-  }
-}
-
-function toggleNode(node) {
-  setRead(nodeKey(node), !isNodeRead(node));
-}
-
-function confirmReset() {
-  if (!import.meta.client || window.confirm(t("readingProgress.roadmap.confirmReset"))) {
-    reset(allNodes.value.map((node) => nodeKey(node)));
-  }
-}
-
-watch(
-  () => route.query,
-  () => {
-    const nextSearch = queryValue("q");
-    selectedPathId.value = validPathId(queryValue("path"));
-    search.value = nextSearch;
-    searchOpen.value = Boolean(nextSearch);
-  }
-);
-
-watch([selectedPathId, search], () => {
-  if (!import.meta.client) return;
-
-  const query = { ...route.query };
-
-  if (selectedPathId.value === "start") {
-    delete query.path;
-  } else {
-    query.path = selectedPathId.value;
-  }
-
-  if (search.value.trim()) {
-    query.q = search.value.trim();
-  } else {
-    delete query.q;
-  }
-
-  router.replace({ query });
+  return nodes
+    .filter((n) =>
+      [titleOf(n), n.title, n.module, n.objective, Array.isArray(n.tags) ? n.tags.join(" ") : n.tags, labelOf(n)]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    )
+    .slice(0, 8);
 });
 </script>
 
 <style scoped>
-/* width and side margins come from .container (components.css) */
-.page {
-  padding-bottom: 4rem;
-  color: var(--text);
+.guide {
+  padding-bottom: clamp(4rem, 8vw, 6rem);
 }
 
-.eyebrow {
-  margin: 0 0 0.45rem;
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 850;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.section-head h2,
-.study-summary h2,
-.next-panel h2,
-.empty-panel h2 {
-  margin: 0;
-  color: var(--text);
-  font-weight: 950;
-  line-height: 1.04;
-}
-
-.progress-account,
-.path-picker,
-.study-summary,
-.quick-search-panel,
-.next-panel,
-.empty-panel,
-.lesson-section {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
-}
-
-.progress-account {
+.topics {
   display: flex;
-  justify-content: space-between;
-  gap: 1.5rem;
+  flex-wrap: wrap;
   align-items: center;
-  margin: 0 0 1.5rem;
-  padding: 1.15rem;
+  gap: 0.75rem 1.25rem;
+  margin-top: 0.25rem;
 }
 
-.account-copy,
-.section-head p,
-.study-summary p,
-.quick-search-panel p,
-.search-form small,
-.next-panel p,
-.empty-panel p,
-.lesson-copy span {
-  color: var(--text-secondary);
-  line-height: 1.55;
-}
-
-.account-copy {
+.topics__title,
+.after__title {
   margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--content-secondary);
 }
 
-.account-copy strong {
-  color: var(--text);
-}
-
-.sync-error {
-  margin: 0.75rem 0 0;
-  color: #fca5a5;
-  font-size: 0.92rem;
-}
-
-.login-link,
-.primary-link,
-.ghost-button,
-.reset-button,
-.lesson-actions a,
-.lesson-actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  min-height: 42px;
-  border-radius: 999px;
-  font: inherit;
-  font-weight: 850;
-  text-decoration: none;
-  cursor: pointer;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    background 0.2s ease;
-}
-
-.login-link,
-.primary-link {
-  padding: 0.75rem 1.1rem;
-  border: 1px solid rgba(208, 138, 63, 0.7);
-  background: linear-gradient(135deg, var(--accent-dark), var(--accent));
-  color: #0a0a0a;
-}
-
-.login-link:hover,
-.primary-link:hover,
-.ghost-button:hover,
-.reset-button:hover,
-.lesson-actions a:hover,
-.lesson-actions button:hover {
-  transform: translateY(-2px);
-}
-
-.path-picker {
-  padding: 1.25rem;
-}
-
-.section-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 470px);
-  gap: 1.5rem;
-  align-items: end;
-  margin: 0 0 1rem;
-}
-
-.section-head.compact {
-  align-items: start;
-}
-
-.section-head h2 {
-  font-size: 1.8rem;
-}
-
-.section-head p {
-  margin: 0;
-}
-
-.path-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-
-.path-card {
-  min-height: 172px;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 0.8rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    background 0.2s ease;
-}
-
-.path-card:hover,
-.path-card.active {
-  transform: translateY(-2px);
-  border-color: rgba(208, 138, 63, 0.65);
-  background:
-    linear-gradient(180deg, rgba(208, 138, 63, 0.12), transparent 70%),
-    var(--surface-2);
-}
-
-.path-icon {
-  width: 38px;
-  height: 38px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(208, 138, 63, 0.14);
-  color: var(--accent);
-}
-
-.path-copy {
-  display: grid;
+.topics__list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
 }
 
-.path-copy strong {
-  font-size: 1.05rem;
-  line-height: 1.2;
+.topic {
+  min-height: 2.25rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: none;
+  color: var(--content-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
 }
 
-.path-copy span,
-.path-card small {
-  color: var(--text-secondary);
-  line-height: 1.45;
+.topic[aria-pressed="true"] {
+  border-color: var(--content-primary);
+  color: var(--content-primary);
 }
 
-.path-card small {
-  font-weight: 800;
+/* the article to read now: the one big thing on the page */
+.now {
+  margin-top: clamp(3rem, 7vw, 5.5rem);
+  max-width: 46rem;
 }
 
-.study-layout {
-  display: grid;
-  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
-  gap: 1rem;
-  margin-top: 1rem;
-  align-items: start;
-}
-
-.study-summary {
-  display: grid;
-  gap: 1rem;
-  padding: 1.25rem;
-}
-
-.study-summary h2 {
-  font-size: 1.7rem;
-}
-
-.study-summary p {
-  margin: 0;
-}
-
-.progress-meter {
-  display: grid;
-  gap: 0.65rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-
-.progress-meter div:first-child {
+.now__meta {
   display: flex;
   align-items: baseline;
-  gap: 0.25rem;
-}
-
-.progress-meter strong {
-  color: var(--accent);
-  font-size: 2rem;
-  line-height: 1;
-}
-
-.progress-meter span,
-.progress-meter small {
-  color: var(--text-secondary);
-  font-weight: 800;
-}
-
-.meter-track {
-  height: 7px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-:root[data-theme="light"] .meter-track {
-  background: rgba(20, 20, 20, 0.08);
-}
-
-.meter-track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent-dark), var(--accent));
-}
-
-.reset-button,
-.ghost-button,
-.lesson-actions button {
-  padding: 0.7rem 1rem;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-}
-
-.ghost-button:disabled,
-.lesson-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.48;
-  transform: none;
-}
-
-.study-flow {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
-
-.quick-search-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 1rem;
-  align-items: center;
-  margin-top: 1rem;
-  padding: 1rem;
-}
-
-.quick-search-copy h2 {
   margin: 0;
-  color: var(--text);
-  font-size: 1.45rem;
+  color: var(--content-secondary);
+}
+
+.now__title {
+  margin: 0.5rem 0 0;
+  font-size: clamp(1.9rem, 4vw, 3rem);
+  font-weight: 650;
   line-height: 1.12;
+  letter-spacing: -0.02em;
 }
 
-.quick-search-copy p:not(.eyebrow) {
-  margin: 0.45rem 0 0;
-}
-
-.search-toggle {
-  white-space: nowrap;
-}
-
-.search-form {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 0.45rem;
-  color: var(--text);
-  font-weight: 850;
-}
-
-.search-box {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.7rem;
-  align-items: center;
-  min-height: 48px;
-  padding: 0 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-
-.search-box input {
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-}
-
-.search-form small {
-  font-size: 0.92rem;
-  font-weight: 500;
-}
-
-.next-panel,
-.empty-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 1rem;
-  align-items: center;
-  padding: 1.25rem;
-  background:
-    linear-gradient(135deg, rgba(208, 138, 63, 0.16), transparent 58%),
-    var(--surface);
-}
-
-.next-panel h2,
-.empty-panel h2 {
-  font-size: 2rem;
-}
-
-.next-panel p:not(.eyebrow),
-.empty-panel p:not(.eyebrow) {
-  margin: 0.6rem 0 0;
-}
-
-.lesson-meta,
-.lesson-tags {
+.now__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-top: 0.85rem;
-}
-
-.lesson-meta span,
-.lesson-tags small {
-  display: inline-flex;
-  min-height: 28px;
   align-items: center;
-  padding: 0.25rem 0.55rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-  font-weight: 850;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.75rem;
 }
 
-.next-actions {
-  display: grid;
-  gap: 0.65rem;
-  justify-items: stretch;
+.now__done,
+.progress button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--content-secondary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.disabled-link,
-.lesson-upcoming {
-  display: inline-flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: center;
-  padding: 0.65rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-weight: 850;
+.now__done {
+  min-height: 2.75rem;
 }
 
-.lesson-upcoming {
-  min-height: 38px;
-  color: var(--accent);
+.after,
+.search {
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+  max-width: 46rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-default);
 }
 
-.lesson-section {
-  padding: 1.25rem;
+.after__list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.lesson-list {
-  display: grid;
-  gap: 0.75rem;
+.after__list li {
+  display: flex;
+  gap: 0.9rem;
+  align-items: baseline;
+  padding: 0.45rem 0;
 }
 
-.lesson-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 1rem;
-  align-items: center;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
+.after__list a {
+  color: var(--content-primary);
+  text-underline-offset: 3px;
 }
 
-.lesson-card.done {
-  border-color: rgba(74, 222, 128, 0.35);
+.num {
+  flex: none;
+  min-width: 2.2rem;
+  color: var(--content-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.lesson-index {
-  width: 42px;
-  height: 42px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(208, 138, 63, 0.14);
-  color: var(--accent);
-  font-weight: 950;
+.soon {
+  color: var(--content-secondary);
 }
 
-.lesson-copy {
-  min-width: 0;
-}
-
-.lesson-copy p {
-  margin: 0 0 0.25rem;
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 850;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.lesson-copy h3 {
-  margin: 0;
-  color: var(--text);
-  font-size: 1.1rem;
-  line-height: 1.24;
-}
-
-.lesson-copy span {
+.search__label {
   display: block;
-  margin-top: 0.35rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--content-secondary);
 }
 
-.lesson-actions {
-  display: grid;
-  gap: 0.5rem;
+.search input {
+  width: 100%;
+  min-height: 3rem;
+  background: var(--surface-page);
 }
 
-.lesson-actions a {
-  padding: 0.65rem 0.9rem;
-  border: 1px solid rgba(208, 138, 63, 0.55);
-  background: rgba(208, 138, 63, 0.1);
-  color: var(--accent);
-}
-
-.lesson-actions button {
-  min-height: 38px;
-  padding: 0.55rem 0.85rem;
-  font-size: 0.88rem;
-}
-
-.empty-list {
-  padding: 2rem;
-  text-align: center;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  color: var(--text-secondary);
-}
-
-.empty-list h3 {
-  margin: 0 0 0.5rem;
-  color: var(--text);
-}
-
-.empty-list p {
-  margin: 0;
-}
-
-@media (max-width: 980px) {
-  .path-grid,
-  .study-layout,
-  .section-head,
-  .quick-search-panel,
-  .next-panel,
-  .empty-panel {
-    grid-template-columns: 1fr;
-  }
-
-  .study-summary {
-    position: static;
-  }
-
-  .next-actions {
-    justify-items: start;
-  }
-
-  .search-toggle {
-    justify-self: start;
-  }
-}
-
-@media (max-width: 720px) {
-  .page {
-    padding-bottom: 3rem;
-  }
-
-  .progress-account,
-  .lesson-card {
-    align-items: stretch;
-    grid-template-columns: 1fr;
-  }
-
-  .progress-account {
-    flex-direction: column;
-  }
-
-  .path-grid {
-    gap: 0.7rem;
-  }
-
-  .lesson-actions {
-    justify-items: start;
-  }
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 2.5rem;
+  color: var(--content-secondary);
+  font-size: 0.9rem;
 }
 </style>

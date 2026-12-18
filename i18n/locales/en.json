@@ -444,7 +444,12 @@
       "more": "and {count} more articles",
       "reset": "Reset progress",
       "readLabel": "Read",
-      "next": "Next"
+      "next": "Next",
+      "formatGuide": "Guide"
+    },
+    "guide": {
+      "topicsTitle": "What you want to learn",
+      "after": "Then"
     }
   },
   "auth": {

@@ -1,6 +1,6 @@
 <template>
-  <!-- Approved (maqueta 39): the room as a place, a short plain list of what's in it, the gear in its place, and one line to Services -->
   <div class="container studio">
+    <!-- Approved (maqueta 39): the room as a place, a short plain list of what's in it, the gear in its place, and one line to Services -->
     <PageHeader :title="t('nav.studio')" />
 
     <figure class="room is-pending">
