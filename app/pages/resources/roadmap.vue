@@ -82,37 +82,21 @@
         </ol>
       </section>
 
-      <section class="blocs-list" aria-labelledby="blocs-title">
-        <h2 id="blocs-title" class="small-title">{{ g("blocsOf", { n: current.stage + 1 }) }}</h2>
-        <ol class="blocs" role="list">
-          <li
-            v-for="(b, i) in currentStage"
-            :key="b.name"
-            :class="{ 'is-read': blocDone(b), 'is-now': b === current.bloc }"
-          >
-            <span class="num">{{ i + 1 }}</span>
-            <span class="blocs__name">{{ b.name }}</span>
-            <span class="blocs__area">{{ b.area }}</span>
-            <span v-if="blocDone(b)" class="mark" :aria-label="g('done')">✓</span>
-            <span v-else-if="b === current.bloc" class="here">{{ g("now") }}</span>
-          </li>
-        </ol>
-      </section>
-
-      <!-- the other stages fold open to show their blocs -->
+      <!-- every stage the same: a line that folds open to show its blocs; the current stage starts open -->
       <section class="stages">
-        <details v-for="(st, si) in stages" v-show="si !== current.stage" :key="si" class="stages__item">
+        <details v-for="(st, si) in stages" :key="si" class="stages__item" :open="si === current.stage">
           <summary>
             <span class="num">{{ si + 1 }}</span>
             <span>{{ g("stage", { n: si + 1 }) }} · {{ stageName(si) }}</span>
             <span class="stages__count">{{ g("blocs", { count: st.length }) }}</span>
           </summary>
           <ol class="blocs" role="list">
-            <li v-for="(b, i) in st" :key="b.name" :class="{ 'is-read': blocDone(b) }">
+            <li v-for="(b, i) in st" :key="b.name" :class="{ 'is-read': blocDone(b), 'is-now': b === current.bloc }">
               <span class="num">{{ i + 1 }}</span>
               <span class="blocs__name">{{ b.name }}</span>
               <span class="blocs__area">{{ b.area }}</span>
               <span v-if="blocDone(b)" class="mark" :aria-label="g('done')">✓</span>
+              <span v-else-if="b === current.bloc" class="here">{{ g("now") }}</span>
             </li>
           </ol>
         </details>
@@ -436,11 +420,6 @@ const results = computed(() => {
   color: var(--content-secondary);
 }
 
-.blocs-list {
-  max-width: 46rem;
-  margin-top: clamp(3rem, 6vw, 4.5rem);
-}
-
 .small-title,
 .search__label {
   margin: 0;
@@ -482,7 +461,7 @@ const results = computed(() => {
 
 .stages {
   max-width: 46rem;
-  margin-top: 1.5rem;
+  margin-top: clamp(3rem, 6vw, 4.5rem);
   color: var(--content-secondary);
 }
 

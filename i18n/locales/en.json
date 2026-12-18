@@ -453,7 +453,6 @@
       "now": "Now",
       "read": "Read",
       "done": "Done",
-      "blocsOf": "Blocks in stage {n}",
       "blocs": "{count} blocks",
       "stageNames": [
         "Sound, digital audio, notes and scales",
