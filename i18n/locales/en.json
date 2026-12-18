@@ -436,9 +436,6 @@
       "formatGuide": "Guide"
     },
     "guide": {
-      "review": "Daily review",
-      "reviewPending": "3 questions from articles already read, from different days",
-      "reviewStart": "Start the review",
       "stageOf": "Stage {n} of {total}",
       "stage": "Stage {n}",
       "blocMeta": "{area} · block {n} of {total} · {count} articles",

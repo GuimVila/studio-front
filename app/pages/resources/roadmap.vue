@@ -7,13 +7,6 @@
       </template>
     </PageHeader>
 
-    <!-- review: questions from earlier articles (pending content) -->
-    <section class="review">
-      <p class="review__title">{{ g("review") }}</p>
-      <p><span class="pending">[{{ g("reviewPending") }}]</span></p>
-      <button type="button" class="text-button" disabled>{{ g("reviewStart") }}</button>
-    </section>
-
     <template v-if="current">
       <section class="stage">
         <p class="stage__line">
@@ -297,21 +290,6 @@ const results = computed(() => {
 
 .text-button:disabled {
   cursor: default;
-}
-
-.review {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1.25rem;
-  max-width: 46rem;
-  margin-top: 0.25rem;
-  padding: 0.5rem 0 0.5rem 1rem;
-  border-left: 2px solid var(--content-primary);
-}
-
-.review__title {
-  font-weight: 600;
 }
 
 .stage,

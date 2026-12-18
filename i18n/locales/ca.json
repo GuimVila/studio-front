@@ -436,9 +436,6 @@
       "formatGuide": "Guia"
     },
     "guide": {
-      "review": "Repàs del dia",
-      "reviewPending": "3 preguntes d'articles ja llegits, de dies diferents",
-      "reviewStart": "Començar el repàs",
       "stageOf": "Etapa {n} de {total}",
       "stage": "Etapa {n}",
       "blocMeta": "{area} · bloc {n} de {total} · {count} articles",

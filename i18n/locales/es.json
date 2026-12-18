@@ -436,9 +436,6 @@
       "formatGuide": "Guía"
     },
     "guide": {
-      "review": "Repaso del día",
-      "reviewPending": "3 preguntas de artículos ya leídos, de días distintos",
-      "reviewStart": "Empezar el repaso",
       "stageOf": "Etapa {n} de {total}",
       "stage": "Etapa {n}",
       "blocMeta": "{area} · bloque {n} de {total} · {count} artículos",
