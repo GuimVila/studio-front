@@ -436,8 +436,8 @@
       "formatGuide": "Guide"
     },
     "guide": {
-      "review": "Today's review",
-      "reviewPending": "3 questions from articles you have already read, from different days",
+      "review": "Daily review",
+      "reviewPending": "3 questions from articles already read, from different days",
       "reviewStart": "Start the review",
       "stageOf": "Stage {n} of {total}",
       "stage": "Stage {n}",
@@ -450,12 +450,12 @@
       "learn": "Articles",
       "learned": "Summary",
       "apply": "Practice",
-      "applyTask": "a practice to do on your own",
-      "applyRubric": "rubric: 3 or 4 criteria, each with its levels, to assess yourself",
+      "applyTask": "independent practice, nothing to hand in",
+      "applyRubric": "self-assessment rubric: 3 or 4 criteria with levels",
       "now": "Now",
       "read": "Read",
       "done": "Done",
-      "blocsOf": "The blocks of stage {n}",
+      "blocsOf": "Blocks in stage {n}",
       "blocs": "{count} blocks",
       "stageNames": [
         "Sound, digital audio, notes and scales",
