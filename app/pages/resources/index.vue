@@ -1,9 +1,9 @@
 <template>
   <div class="container hub">
-    <header class="hub__head">
+    <header class="page-header hub__head">
       <div>
-        <h1 class="hub__title">{{ t("resourcesHub.title") }}</h1>
-        <p class="hub__intro">{{ t("resourcesHub.intro") }}</p>
+        <h1 class="page-header__title">{{ t("resourcesHub.title") }}</h1>
+        <p class="page-header__lead">{{ t("resourcesHub.intro") }}</p>
       </div>
       <div class="format" role="group" :aria-label="t('resourcesHub.hub.formatLabel')">
         <button type="button" :aria-pressed="format === 'list'" @click="setFormat('list')">
@@ -235,25 +235,12 @@ function setFormat(f: "list" | "game") {
   padding-bottom: clamp(3rem, 6vw, 5rem);
 }
 
+/* the shared page header (components.css), with the format switch at its right */
 .hub__head {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 2rem;
   align-items: end;
-  padding-block: clamp(3rem, 6vw, 5rem) 2rem;
-}
-
-.hub__title {
-  font-size: clamp(2.6rem, 6vw, 4.4rem);
-  line-height: 1;
-  letter-spacing: -0.03em;
-}
-
-.hub__intro {
-  max-width: 52ch;
-  margin-top: 1.25rem;
-  color: var(--content-secondary);
-  font-size: 1.15rem;
 }
 
 /* the format switch: two joined buttons, the chosen one filled */
