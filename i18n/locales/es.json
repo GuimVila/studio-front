@@ -424,7 +424,6 @@
       "gameTitle": "Juego",
       "gameText": "Mundo 3D en el que cada artículo es un lugar. Leer artículos abre zonas; los materiales sirven para construir.",
       "gameCta": "Abrir el juego",
-      "gameControls": "Teclado y ratón, o mando. Controles: tecla H.",
       "gameShared": "Progreso compartido entre la lista y el juego: {count} artículos leídos.",
       "startLine": "Por dónde empezar",
       "continueLine": "Continúa",

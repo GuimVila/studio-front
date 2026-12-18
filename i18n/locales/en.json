@@ -424,7 +424,6 @@
       "gameTitle": "Game",
       "gameText": "3D world where each article is a place. Reading articles opens areas; materials are used to build.",
       "gameCta": "Open the game",
-      "gameControls": "Keyboard and mouse, or controller. Controls: H key.",
       "gameShared": "Progress shared between the list and the game: {count} articles read.",
       "startLine": "Where to start",
       "continueLine": "Continue",

@@ -80,7 +80,6 @@
           <h2 id="game-title" class="game__title">{{ t("resourcesHub.hub.gameTitle") }}</h2>
           <p class="game__text">{{ t("resourcesHub.hub.gameText") }}</p>
           <NuxtLink class="button button--primary game__cta" :to="localePath('/resources/joc')">{{ t("resourcesHub.hub.gameCta") }}</NuxtLink>
-          <p class="game__controls">{{ t("resourcesHub.hub.gameControls") }}</p>
         </div>
       </section>
       <i18n-t keypath="resourcesHub.hub.gameShared" tag="p" class="game__shared" scope="global">
@@ -391,8 +390,7 @@ watch(
   letter-spacing: -0.02em;
 }
 
-.game__text,
-.game__controls {
+.game__text {
   max-width: 40ch;
   margin-top: 1rem;
   color: var(--content-secondary);
@@ -405,11 +403,6 @@ watch(
 
 .game__cta {
   margin-top: 1.75rem;
-}
-
-.game__controls {
-  margin-top: 1.25rem;
-  font-size: 0.95rem;
 }
 
 .game__shared {

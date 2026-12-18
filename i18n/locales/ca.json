@@ -424,7 +424,6 @@
       "gameTitle": "Joc",
       "gameText": "Món 3D on cada article és un lloc. Llegir articles obre zones; els materials serveixen per construir.",
       "gameCta": "Obrir el joc",
-      "gameControls": "Teclat i ratolí, o comandament. Controls: tecla H.",
       "gameShared": "Progrés compartit entre la llista i el joc: {count} articles llegits.",
       "startLine": "Per on començar",
       "continueLine": "Continua",
