@@ -89,6 +89,8 @@
         <button type="button" class="game__menu-row" @click="helpOpen = true"><span>Controls</span><kbd>H</kbd></button>
         <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'list' } }"><span>Veure-ho en llista</span></NuxtLink>
       </div>
+      <!-- leaving the game: always visible, last in the bar, in the accent colour -->
+      <NuxtLink class="game__tool game__exit" :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir del joc</NuxtLink>
     </nav>
 
     <!-- friends -->
@@ -4837,6 +4839,8 @@ onBeforeUnmount(() => {
 }
 .game__tool:hover { background: var(--glass-strong); }
 .game__tool[aria-expanded="true"] { border-color: var(--accent); }
+.game__exit { background: var(--accent); border-color: var(--accent); color: var(--accent-text); text-decoration: none; }
+.game__exit:hover { background: var(--accent); filter: brightness(1.08); }
 
 /* ---------- windows ---------- */
 .game__window {
