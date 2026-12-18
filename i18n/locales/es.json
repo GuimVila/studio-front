@@ -437,7 +437,14 @@
       "gameText": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco.",
       "gameCta": "Lorem ipsum",
       "gameControls": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor.",
-      "gameShared": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed {count} lorem ipsum."
+      "gameShared": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed {count} lorem ipsum.",
+      "startLine": "Por dónde empezar",
+      "continueLine": "Continúa",
+      "topicsLabel": "Temas",
+      "more": "y {count} artículos más",
+      "reset": "Reinicia el progreso",
+      "readLabel": "Leído",
+      "next": "Siguiente"
     }
   },
   "auth": {
@@ -1352,5 +1359,30 @@
     "listen": "Escucha en YouTube",
     "contact": "Pide referencias",
     "seoDescription": "Proyectos de grabación, producción y mezcla realizados por Guillem Vila."
+  },
+  "studioPage": {
+    "whatTitle": "Qué hay",
+    "gearLabel": "El equipo",
+    "room": "Sala",
+    "pending": {
+      "room": "[Foto: la sala entera, 12 m²]",
+      "roomValue": "12 m² [tratamiento acústico]",
+      "interface": "[Interfaz]",
+      "speakers": "[Altavoces]",
+      "mics": "[Micrófonos]",
+      "instruments": "[Instrumentos]",
+      "software": "[Software]",
+      "model": "[modelo]",
+      "models": "[modelos]",
+      "which": "[cuáles]",
+      "rack": "[El rack]",
+      "mic": "[El micrófono]",
+      "computer": "[El ordenador]",
+      "rackPhoto": "[Foto: el rack, de cerca]",
+      "micPhoto": "[Foto: el micrófono, de cerca]",
+      "computerPhoto": "[Foto: el ordenador, de cerca]",
+      "why": "[Una línea: por qué está]",
+      "end": "[Una línea: si quieres trabajar aquí]"
+    }
   }
 }

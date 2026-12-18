@@ -69,38 +69,12 @@
       </NuxtLink>
     </section>
 
-    <section v-if="articleHasContent && recommendedArticles.length" class="continue-panel">
-      <p class="eyebrow">{{ $t("readingProgress.article.continueKicker") }}</p>
-      <h2>{{ $t("readingProgress.article.continueTitle") }}</h2>
-      <p>{{ $t("readingProgress.article.continueIntro") }}</p>
-
-      <div class="continue-list">
-        <NuxtLink
-          v-for="node in availableRecommendedArticles"
-          :key="node.id"
-          class="continue-card"
-          :to="resourceNodePath(node)"
-        >
-          <span>{{ node.id }} · {{ roadmapCategoryLabel(node.category) }}</span>
-          <strong>{{ roadmapNodeTitle(node) }}</strong>
-          <small>{{ node.module }}</small>
-        </NuxtLink>
-        <div
-          v-for="node in unavailableRecommendedArticles"
-          :key="node.id"
-          class="continue-card disabled"
-        >
-          <span>{{ node.id }} · {{ roadmapCategoryLabel(node.category) }}</span>
-          <strong>{{ roadmapNodeTitle(node) }}</strong>
-          <small>{{ $t("resourcesHub.upcoming") }}</small>
-        </div>
-      </div>
-
-      <NuxtLink class="guide-link" :to="localePath('/resources/roadmap')">
-        {{ $t("readingProgress.article.openGuide") }}
-        <UIcon name="i-lucide-arrow-right" aria-hidden="true" />
-      </NuxtLink>
-    </section>
+    <!-- Approved (maqueta 39): the guide's next article, in one line -->
+    <p v-if="articleHasContent && nextNode" class="next-line">
+      {{ $t("resourcesHub.hub.next") }}:
+      <NuxtLink v-if="hasArticle(nextNode)" :to="resourceNodePath(nextNode)">{{ roadmapNodeTitle(nextNode) }}</NuxtLink>
+      <span v-else class="next-line__soon">{{ roadmapNodeTitle(nextNode) }} ({{ $t("resourcesHub.upcoming") }})</span>
+    </p>
   </article>
 </template>
 
@@ -295,28 +269,11 @@ const currentRoadmapNode = computed(() =>
   })
 );
 
-const recommendedArticles = computed(() => {
+// the next article in the study guide's order
+const nextNode = computed(() => {
   const current = currentRoadmapNode.value;
-  if (!current) return [];
-
-  const afterCurrent = roadmapNodes.value.filter((node) => {
-    if (String(node.id) === String(current.id)) return false;
-    return Number(node.seq || 0) > Number(current.seq || 0);
-  });
-
-  const sameModule = afterCurrent.filter(
-    (node) => node.category === current.category && node.module === current.module
-  );
-  const sameCategory = afterCurrent.filter(
-    (node) => node.category === current.category && node.module !== current.module
-  );
-
-  const unique = new Map();
-  for (const node of [...sameModule, ...sameCategory]) {
-    unique.set(String(node.id), node);
-  }
-
-  return Array.from(unique.values()).slice(0, 3);
+  if (!current) return null;
+  return roadmapNodes.value.find((node) => Number(node.seq || 0) > Number(current.seq || 0)) || null;
 });
 
 const availableResourcePaths = computed(() => {
@@ -329,14 +286,6 @@ const availableResourcePaths = computed(() => {
 
   return paths;
 });
-
-const availableRecommendedArticles = computed(() =>
-  recommendedArticles.value.filter((node) => hasArticle(node))
-);
-
-const unavailableRecommendedArticles = computed(() =>
-  recommendedArticles.value.filter((node) => !hasArticle(node))
-);
 
 function resourceNodePath(node) {
   return localePath(localizedResourceDocumentPath(node, locale.value));
@@ -538,79 +487,21 @@ function roadmapCategoryLabel(category) {
   line-height: 1.6;
 }
 
-.continue-panel {
-  margin-top: 3rem;
-  padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
+.next-line {
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border-default);
+  font-size: 1.1rem;
 }
 
-.continue-panel h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: 1.8rem;
-  line-height: 1.15;
+.next-line a {
+  color: var(--content-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.continue-panel > p:not(.eyebrow) {
-  margin: 0.65rem 0 0;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-.continue-list {
-  display: grid;
-  gap: 0.75rem;
-  margin-top: 1rem;
-}
-
-.continue-card {
-  display: grid;
-  gap: 0.3rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--text);
-  text-decoration: none;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.continue-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(208, 138, 63, 0.58);
-}
-
-.continue-card.disabled {
-  cursor: default;
-  opacity: 0.7;
-}
-
-.continue-card.disabled:hover {
-  transform: none;
-  border-color: var(--border);
-}
-
-.continue-card span {
-  color: var(--accent);
-  font-size: 0.78rem;
-  font-weight: 850;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.continue-card strong {
-  color: var(--text);
-  font-size: 1.05rem;
-  line-height: 1.25;
-}
-
-.continue-card small {
-  color: var(--text-secondary);
+.next-line__soon {
+  color: var(--content-secondary);
 }
 
 .guide-link {

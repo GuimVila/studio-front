@@ -437,7 +437,14 @@
       "gameText": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco.",
       "gameCta": "Lorem ipsum",
       "gameControls": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor.",
-      "gameShared": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed {count} lorem ipsum."
+      "gameShared": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed {count} lorem ipsum.",
+      "startLine": "Per on començar",
+      "continueLine": "Continua",
+      "topicsLabel": "Temes",
+      "more": "i {count} articles més",
+      "reset": "Reinicia el progrés",
+      "readLabel": "Llegit",
+      "next": "Següent"
     }
   },
   "auth": {
@@ -1352,5 +1359,30 @@
     "listen": "Escolta a YouTube",
     "contact": "Demana referències",
     "seoDescription": "Projectes de gravació, producció i mescla realitzats per Guillem Vila."
+  },
+  "studioPage": {
+    "whatTitle": "Què hi ha",
+    "gearLabel": "L’equip",
+    "room": "Sala",
+    "pending": {
+      "room": "[Foto: la sala sencera, 12 m²]",
+      "roomValue": "12 m² [tractament acústic]",
+      "interface": "[Interfície]",
+      "speakers": "[Altaveus]",
+      "mics": "[Micròfons]",
+      "instruments": "[Instruments]",
+      "software": "[Programari]",
+      "model": "[model]",
+      "models": "[models]",
+      "which": "[quins]",
+      "rack": "[El rack]",
+      "mic": "[El micròfon]",
+      "computer": "[L’ordinador]",
+      "rackPhoto": "[Foto: el rack, de prop]",
+      "micPhoto": "[Foto: el micròfon, de prop]",
+      "computerPhoto": "[Foto: l’ordinador, de prop]",
+      "why": "[Una línia: per què hi és]",
+      "end": "[Una línia: si vols treballar aquí]"
+    }
   }
 }

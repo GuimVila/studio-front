@@ -1,101 +1,84 @@
 <template>
   <div class="container hub">
-    <header class="page-header hub__head">
-      <div>
-        <h1 class="page-header__title">{{ t("resourcesHub.title") }}</h1>
-        <p class="page-header__lead">{{ t("resourcesHub.intro") }}</p>
-      </div>
-      <div class="format" role="group" :aria-label="t('resourcesHub.hub.formatLabel')">
-        <button type="button" :aria-pressed="format === 'list'" @click="setFormat('list')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
-          {{ t("resourcesHub.hub.formatList") }}
-        </button>
-        <button type="button" :aria-pressed="format === 'game'" @click="setFormat('game')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="5" /><path d="M7.5 11v3M6 12.5h3M15.5 12h.01M18 13.5h.01" /></svg>
-          {{ t("resourcesHub.hub.formatGame") }}
-        </button>
-      </div>
-    </header>
+    <!-- Approved (maqueta 39): the home's line, the format switch where the home has its sound switch -->
+    <PageHeader :title="t('resourcesHub.title')">
+      <template #aside>
+        <div class="format" role="group" :aria-label="t('resourcesHub.hub.formatLabel')">
+          <button type="button" :aria-pressed="format === 'list'" @click="setFormat('list')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /></svg>
+            {{ t("resourcesHub.hub.formatList") }}
+          </button>
+          <button type="button" :aria-pressed="format === 'game'" @click="setFormat('game')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="11" rx="5" /><path d="M7.5 11v3M6 12.5h3M15.5 12h.01M18 13.5h.01" /></svg>
+            {{ t("resourcesHub.hub.formatGame") }}
+          </button>
+        </div>
+      </template>
+    </PageHeader>
 
-    <!-- ===== List ===== -->
+    <!-- ===== List: the study guide is the list itself, in its order ===== -->
     <div v-show="format === 'list'">
-      <section v-if="next" class="resume" aria-labelledby="resume-label">
-        <div>
-          <p id="resume-label" class="resume__label">{{ readCount ? t("resourcesHub.hub.continueLabel") : t("resourcesHub.hub.startLabel") }}</p>
-          <h2 class="resume__title">{{ titleOf(next) }}</h2>
-          <p class="resume__meta">
-            {{ disciplineLabel(next) }}, {{ next.module }}.
-            {{ t("resourcesHub.hub.minutes", { minutes: next.estMinutes || 20 }) }}
-          </p>
-          <NuxtLink class="button button--primary resume__cta" :to="linkOf(next)">{{ t("resourcesHub.hub.continueCta") }}</NuxtLink>
-        </div>
-        <div class="total">
-          <strong>{{ t("resourcesHub.hub.countOf", { read: readCount, total: nodes.length }) }}</strong>
-          <span>{{ t("resourcesHub.hub.totalLabel") }}</span>
-          <div class="bar" aria-hidden="true"><i v-if="readCount" :style="{ width: `${(readCount / Math.max(1, nodes.length)) * 100}%` }" /></div>
-        </div>
-      </section>
-
-      <p class="legend">
-        <span><i class="sq sq--read" />{{ t("resourcesHub.hub.legendRead") }}</span>
-        <span><i class="sq sq--open" />{{ t("resourcesHub.hub.legendOpen") }}</span>
-        <span><i class="sq sq--soon" />{{ t("resourcesHub.hub.legendSoon") }}</span>
+      <p v-if="next" class="start">
+        {{ readCount ? t("resourcesHub.hub.continueLine") : t("resourcesHub.hub.startLine") }}:
+        <NuxtLink :to="linkOf(next)">{{ titleOf(next) }}</NuxtLink>
       </p>
 
-      <section
-        v-for="d in disciplines"
-        :key="d.slug"
-        class="row"
-        :aria-labelledby="`d-${d.slug}`"
-      >
-        <div>
-          <h2 :id="`d-${d.slug}`" class="row__title">{{ d.label }}</h2>
-          <p class="row__count">{{ t("resourcesHub.hub.countOf", { read: d.read, total: d.total }) }} {{ t("resourcesHub.hub.countLabel") }}</p>
-        </div>
-        <div>
-          <p class="row__text">{{ d.description }}</p>
-          <!-- every article is a square: read (full), to read (copper edge, clickable), not published yet (grey) -->
-          <div class="strip" aria-hidden="true">
-            <span v-for="m in d.modules" :key="m.name" class="strip__module">
-              <template v-for="n in m.nodes" :key="n.id">
-                <NuxtLink v-if="state(n) === 'open'" class="sq sq--open" :to="linkOf(n)" :title="titleOf(n)" tabindex="-1" />
-                <span v-else class="sq" :class="`sq--${state(n)}`" :title="titleOf(n)" />
-              </template>
-            </span>
-          </div>
-          <details :open="openSlugs.has(d.slug)">
-            <summary>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-              {{ t("resourcesHub.hub.expand") }}
-            </summary>
-            <div class="modules">
-              <div v-for="m in d.modules" :key="m.name" class="module">
-                <div class="module__head">
-                  {{ m.name }}<span>{{ t("resourcesHub.hub.countOf", { read: m.read, total: m.nodes.length }) }}</span>
-                </div>
-                <ul class="articles" role="list">
-                  <li v-for="n in m.nodes" :key="n.id">
-                    <span class="sq" :class="`sq--${state(n)}`" />
-                    <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
-                    <span v-else class="articles__soon">{{ titleOf(n) }}</span>
-                    <span v-if="state(n) !== 'open'" class="articles__state">
-                      {{ state(n) === "read" ? t("resourcesHub.hub.stateRead") : t("resourcesHub.hub.stateSoon") }}
-                    </span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </details>
-        </div>
-      </section>
+      <div class="guide">
+        <nav class="guide__index" :aria-label="t('resourcesHub.hub.topicsLabel')">
+          <a
+            v-for="d in disciplines"
+            :key="d.slug"
+            :href="`#d-${d.slug}`"
+            :aria-current="next && slugOf(next) === d.slug ? 'true' : undefined"
+          >{{ d.label }}</a>
+        </nav>
 
-      <section class="row" aria-labelledby="collab-title">
-        <h2 id="collab-title" class="row__title">{{ t("resourcesHub.collaboration.title") }}</h2>
         <div>
-          <p class="row__text">{{ t("resourcesHub.collaboration.body") }}</p>
-          <NuxtLink class="button button--outline row__cta" :to="collaborationContactLink">{{ t("resourcesHub.collaboration.cta") }}</NuxtLink>
+          <section
+            v-for="(d, i) in disciplines"
+            :id="`d-${d.slug}`"
+            :key="d.slug"
+            class="chapter"
+            :aria-labelledby="`h-${d.slug}`"
+          >
+            <h2 :id="`h-${d.slug}`" class="chapter__title">
+              <span class="num">{{ i + 1 }}</span>{{ d.label }}
+              <span class="chapter__count">{{ t("resourcesHub.hub.countOf", { read: d.read, total: d.total }) }}</span>
+            </h2>
+            <ol class="chapter__list" role="list">
+              <li v-for="n in d.nodes.slice(0, SHOWN)" :key="n.id" :class="`is-${state(n)}`">
+                <span class="num">{{ n.seq }}</span>
+                <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+                <span v-else>{{ titleOf(n) }}</span>
+                <svg v-if="state(n) === 'read'" class="chapter__read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" :aria-label="t('resourcesHub.hub.readLabel')" role="img"><path d="m5 12 5 5 9-10" /></svg>
+              </li>
+            </ol>
+            <details v-if="d.nodes.length > SHOWN" class="chapter__more">
+              <summary>{{ t("resourcesHub.hub.more", { count: d.nodes.length - SHOWN }) }}</summary>
+              <ol class="chapter__list" role="list">
+                <li v-for="n in d.nodes.slice(SHOWN)" :key="n.id" :class="`is-${state(n)}`">
+                  <span class="num">{{ n.seq }}</span>
+                  <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
+                  <span v-else>{{ titleOf(n) }}</span>
+                  <svg v-if="state(n) === 'read'" class="chapter__read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" :aria-label="t('resourcesHub.hub.readLabel')" role="img"><path d="m5 12 5 5 9-10" /></svg>
+                </li>
+              </ol>
+            </details>
+          </section>
+
+          <section class="row" aria-labelledby="collab-title">
+            <h2 id="collab-title" class="row__title">{{ t("resourcesHub.collaboration.title") }}</h2>
+            <div>
+              <p class="row__text">{{ t("resourcesHub.collaboration.body") }}</p>
+              <NuxtLink class="button button--outline row__cta" :to="collaborationContactLink">{{ t("resourcesHub.collaboration.cta") }}</NuxtLink>
+            </div>
+          </section>
+
+          <p v-if="readCount" class="reset">
+            <button type="button" @click="resetProgress">{{ t("resourcesHub.hub.reset") }}</button>
+          </p>
         </div>
-      </section>
+      </div>
     </div>
 
     <!-- ===== Game ===== -->
@@ -165,7 +148,11 @@ const published = computed(() => {
   return map;
 });
 
-const { isRead } = useReadingProgress("article");
+const { isRead, reset } = useReadingProgress("article");
+const SHOWN = 4; // articles shown per chapter before "and N more"
+function resetProgress() {
+  reset(nodes.map((n) => n.path));
+}
 
 function state(n: Node): "read" | "open" | "soon" {
   if (isRead(n.path)) return "read";
@@ -192,29 +179,15 @@ const next = computed(
 const disciplines = computed(() =>
   ORDER.map((slug) => {
     const own = nodes.filter((n) => slugOf(n) === slug);
-    const modules: { name: string; nodes: Node[]; read: number }[] = [];
-    for (const n of own) {
-      let m = modules.find((x) => x.name === n.module);
-      if (!m) modules.push((m = { name: n.module, nodes: [], read: 0 }));
-      m.nodes.push(n);
-      if (state(n) === "read") m.read += 1;
-    }
     return {
       slug,
       label: resourceCategoryLabel(slug, t),
-      description: t(`resourcesHub.categoryDescriptions.${slug}`),
-      modules,
+      nodes: own,
       total: own.length,
       read: own.filter((n) => state(n) === "read").length,
     };
   }).filter((d) => d.total),
 );
-
-// on a wide screen, the discipline you're in comes open; on a phone they all start closed
-const openSlugs = ref(new Set<string>());
-onMounted(() => {
-  if (window.matchMedia("(min-width: 900px)").matches && next.value) openSlugs.value = new Set([slugOf(next.value)]);
-});
 
 // list or game: remembered, and reachable straight from a link (?format=game)
 const FORMAT_KEY = "guillem-resources-format";
@@ -233,14 +206,6 @@ function setFormat(f: "list" | "game") {
 <style scoped>
 .hub {
   padding-bottom: clamp(3rem, 6vw, 5rem);
-}
-
-/* the shared page header (components.css), with the format switch at its right */
-.hub__head {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2rem;
-  align-items: end;
 }
 
 /* the format switch: two joined buttons, the chosen one filled */
@@ -279,105 +244,136 @@ function setFormat(f: "list" | "game") {
   height: 18px;
 }
 
-/* ---------- Where you left off ---------- */
-.resume {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(14rem, 20rem);
-  gap: 1.5rem clamp(2rem, 5vw, 4rem);
-  align-items: center;
-  padding: clamp(1.5rem, 3vw, 2.25rem);
-  border-radius: var(--radius-md);
-  background: var(--surface-highlight);
+/* ---------- "Where to start": one line (maqueta 39) ---------- */
+.start {
+  margin: 0.25rem 0 clamp(2.5rem, 5vw, 4rem);
+  font-size: 1.1rem;
 }
 
-.resume__label,
-.resume__meta {
-  color: var(--content-secondary);
-}
-
-.resume__label {
-  font-size: 0.95rem;
-}
-
-.resume__title {
-  margin-top: 0.35rem;
-  font-size: clamp(1.4rem, 2.6vw, 1.9rem);
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-
-.resume__meta {
-  margin-top: 0.5rem;
-}
-
-.resume__cta {
-  margin-top: 1.25rem;
-}
-
-.total {
-  color: var(--content-secondary);
-}
-
-.total strong {
-  display: block;
+.start a {
   color: var(--content-primary);
-  font-size: 2.2rem;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- The guide: a quiet index of topics, and the chapters in the guide's order ---------- */
+.guide {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+
+.guide__index {
+  position: sticky;
+  top: calc(var(--header-height) + 1.5rem);
+  display: grid;
+  gap: 0.15rem;
+}
+
+.guide__index a {
+  padding: 0.3rem 0;
+  color: var(--content-secondary);
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+
+.guide__index a:hover,
+.guide__index a[aria-current="true"] {
+  color: var(--content-primary);
+}
+
+.guide__index a[aria-current="true"] {
+  font-weight: 600;
+}
+
+.chapter {
+  margin-bottom: clamp(2rem, 4vw, 3rem);
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-default);
+  scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+.chapter__title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.chapter__count {
+  margin-left: auto;
+  color: var(--content-secondary);
+  font-size: 0.9rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
-.bar {
-  height: 0.5rem;
-  margin-top: 0.9rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--content-primary) 12%, transparent);
-  overflow: hidden;
-}
-
-.bar i {
-  display: block;
-  min-width: 0.5rem;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--content-primary);
-}
-
-/* ---------- Squares ---------- */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.75rem;
-  margin-top: 2.5rem;
-  color: var(--content-secondary);
-  font-size: 0.95rem;
-}
-
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.sq {
-  display: inline-block;
+.num {
   flex: none;
-  width: 0.95rem;
-  height: 0.95rem;
-  border-radius: 0.2rem;
+  min-width: 2.2rem;
+  color: var(--content-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
-.sq--read {
-  background: var(--content-primary);
+.chapter__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.sq--open {
-  box-shadow: inset 0 0 0 2px var(--accent-text);
+.chapter__list li {
+  display: flex;
+  gap: 0.9rem;
+  align-items: baseline;
+  padding: 0.45rem 0;
 }
 
-.sq--soon {
-  background: color-mix(in srgb, var(--border-default) 35%, transparent);
-  box-shadow: inset 0 0 0 1px var(--control-border);
+.chapter__list a {
+  color: var(--content-primary);
+  text-underline-offset: 3px;
+}
+
+.chapter__list .is-soon {
+  color: var(--content-secondary);
+}
+
+.chapter__read {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  align-self: center;
+  color: var(--content-secondary);
+}
+
+.chapter__more summary {
+  margin-left: 3.1rem;
+  padding: 0.45rem 0;
+  color: var(--content-secondary);
+  cursor: pointer;
+}
+
+.chapter__more[open] summary {
+  display: none;
+}
+
+.reset {
+  margin-top: 2rem;
+}
+
+.reset button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--content-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* ---------- Rows: the same 2px line and 12rem column as Services ---------- */
@@ -413,104 +409,6 @@ function setFormat(f: "list" | "game") {
   margin-top: 1rem;
 }
 
-.strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.9rem;
-  margin-top: 1rem;
-}
-
-.strip__module {
-  display: flex;
-  gap: 0.3rem;
-}
-
-details {
-  margin-top: 1rem;
-}
-
-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-height: 2.75rem;
-  color: var(--accent-text);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-  list-style: none;
-}
-
-summary::-webkit-details-marker {
-  display: none;
-}
-
-summary svg {
-  transition: transform 0.2s;
-}
-
-details[open] summary svg {
-  transform: rotate(90deg);
-}
-
-.modules {
-  display: grid;
-  margin-top: 0.5rem;
-}
-
-.module {
-  padding-block: 0.9rem;
-  border-top: 1px solid var(--border-default);
-}
-
-.module__head {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  font-weight: 650;
-}
-
-.module__head span {
-  color: var(--content-secondary);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.articles {
-  display: grid;
-  gap: 0.1rem;
-  margin: 0.5rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.articles li {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 2.5rem;
-}
-
-.articles a {
-  color: var(--accent-text);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.articles__soon {
-  color: var(--content-secondary);
-}
-
-.articles__state {
-  margin-left: auto;
-  color: var(--content-secondary);
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-
-/* ---------- Game ---------- */
 .game {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
@@ -572,21 +470,18 @@ details[open] summary svg {
 }
 
 @media (max-width: 899px) {
-  .hub__head,
-  .resume,
+  .guide {
+    grid-template-columns: 1fr;
+  }
+
+  .guide__index {
+    display: none;
+  }
+
   .row,
   .game {
     grid-template-columns: 1fr;
   }
-
-  .hub__head {
-    align-items: start;
-  }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  summary svg {
-    transition: none;
-  }
-}
 </style>
