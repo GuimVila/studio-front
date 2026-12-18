@@ -1,6 +1,6 @@
 <template>
   <div class="container guide">
-    <!-- Approved (maqueta 53): stages by level, blocs by module, each bloc in four moments -->
+    <!-- Approved (maqueta 53, seven stages since 18-12-2026): blocs by module, each bloc in four moments -->
     <PageHeader :title="t('readingProgress.roadmap.eyebrow')">
       <template #aside>
         <ResourcesFormat current="guide" />
@@ -18,11 +18,7 @@
       <section class="stage">
         <p class="stage__line">
           {{ g("stageOf", { n: current.stage + 1, total: stages.length }) }} ·
-          <span class="pending">[{{ g("stageNamePending", { n: current.stage + 1 }) }}]</span>
-        </p>
-        <p class="goal">
-          <span>{{ g("stageGoal") }}</span>
-          <span class="pending">[{{ g("stageGoalPending") }}]</span>
+          {{ stageName(current.stage) }}
         </p>
       </section>
 
@@ -31,9 +27,9 @@
           {{ g("blocMeta", { area: current.bloc.area, n: current.index + 1, total: currentStage.length, count: current.bloc.count }) }}
         </p>
         <h2 id="bloc-title" class="bloc__title">{{ current.bloc.name }}</h2>
-        <p class="goal">
+        <p v-if="BLOC_CONTENTS[current.bloc.name]" class="goal">
           <span>{{ g("blocGoal") }}</span>
-          <span class="pending">[{{ g("blocGoalPending") }}]</span>
+          <span>{{ BLOC_CONTENTS[current.bloc.name] }}</span>
         </p>
 
         <ol class="moments" role="list">
@@ -114,7 +110,7 @@
         <p v-for="(st, si) in stages" v-show="si !== current.stage" :key="si">
           <span class="num">{{ si + 1 }}</span>
           {{ g("stage", { n: si + 1 }) }} ·
-          <span class="pending">[{{ g("stageNamePending", { n: si + 1 }) }}]</span>
+          {{ stageName(si) }}
           <span class="stages__count">{{ g("blocs", { count: st.length }) }}</span>
         </p>
       </section>
@@ -156,7 +152,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel, resourceCategorySlug } from "~/utils/resourceCategories";
 import { localizedResourceSummary, localizedResourceTitle } from "~/utils/resourceLocales";
-import { GUIDE_STAGES, isPackTitle, isSummaryTitle } from "~/utils/guideStages";
+import { BLOC_CONTENTS, GUIDE_STAGES, isPackTitle, isSummaryTitle } from "~/utils/guideStages";
 import roadmap from "../../../data/roadmap.json";
 
 type Node = {
@@ -210,6 +206,7 @@ function linkOf(n: Node) {
 const { isRead, setRead, reset } = useReadingProgress("article");
 
 const g = (key: string, params?: Record<string, unknown>) => t(`resourcesHub.guide.${key}`, params || {});
+const stageName = (i: number) => t(`resourcesHub.guide.stageNames.${i}`);
 const whyOf = (n: Node) => localizedResourceSummary(n, locale.value);
 
 // the stages: each bloc is a roadmap module, its articles in order, its summary apart, no premium pack
