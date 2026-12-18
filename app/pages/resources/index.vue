@@ -32,18 +32,21 @@
               <span class="chapter__count">{{ t("resourcesHub.hub.countOf", { read: d.read, total: d.total }) }}</span>
             </h2>
             <ol class="chapter__list" role="list">
-              <li v-for="n in d.nodes.slice(0, SHOWN)" :key="n.id" :class="`is-${state(n)}`">
-                <span class="num">{{ n.seq }}</span>
+              <li v-for="(n, k) in d.nodes.slice(0, SHOWN)" :key="n.id" :class="`is-${state(n)}`">
+                <span class="num">{{ k + 1 }}</span>
                 <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
                 <span v-else>{{ titleOf(n) }}</span>
                 <svg v-if="state(n) === 'read'" class="chapter__read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" :aria-label="t('resourcesHub.hub.readLabel')" role="img"><path d="m5 12 5 5 9-10" /></svg>
               </li>
             </ol>
             <details v-if="d.nodes.length > SHOWN" class="chapter__more">
-              <summary>{{ t("resourcesHub.hub.more", { count: d.nodes.length - SHOWN }) }}</summary>
+              <summary>
+                <span class="chapter__more-closed">{{ t("resourcesHub.hub.more", { count: d.nodes.length - SHOWN }) }}</span>
+                <span class="chapter__more-open">{{ t("resourcesHub.hub.less") }}</span>
+              </summary>
               <ol class="chapter__list" role="list">
-                <li v-for="n in d.nodes.slice(SHOWN)" :key="n.id" :class="`is-${state(n)}`">
-                  <span class="num">{{ n.seq }}</span>
+                <li v-for="(n, k) in d.nodes.slice(SHOWN)" :key="n.id" :class="`is-${state(n)}`">
+                  <span class="num">{{ SHOWN + k + 1 }}</span>
                   <NuxtLink v-if="state(n) !== 'soon'" :to="linkOf(n)">{{ titleOf(n) }}</NuxtLink>
                   <span v-else>{{ titleOf(n) }}</span>
                   <svg v-if="state(n) === 'read'" class="chapter__read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" :aria-label="t('resourcesHub.hub.readLabel')" role="img"><path d="m5 12 5 5 9-10" /></svg>
@@ -306,7 +309,9 @@ watch(
   cursor: pointer;
 }
 
-.chapter__more[open] summary {
+/* the summary stays visible so an open list can be folded again */
+.chapter__more[open] .chapter__more-closed,
+.chapter__more:not([open]) .chapter__more-open {
   display: none;
 }
 

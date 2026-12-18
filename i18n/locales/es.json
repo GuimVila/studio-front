@@ -433,7 +433,8 @@
       "reset": "Reinicia el progreso",
       "readLabel": "Leído",
       "next": "Siguiente",
-      "formatGuide": "Guía"
+      "formatGuide": "Guía",
+      "less": "Plegar la lista"
     },
     "guide": {
       "stageOf": "Etapa {n} de {total}",

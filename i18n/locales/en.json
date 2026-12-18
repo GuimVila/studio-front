@@ -433,7 +433,8 @@
       "reset": "Reset progress",
       "readLabel": "Read",
       "next": "Next",
-      "formatGuide": "Guide"
+      "formatGuide": "Guide",
+      "less": "Fold the list"
     },
     "guide": {
       "stageOf": "Stage {n} of {total}",
