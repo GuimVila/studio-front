@@ -12,8 +12,10 @@
         playsinline
         :muted="!soundOn"
       />
-      <span v-else class="door__pending"><span>{{ t("home.door.backgroundPending") }}</span></span>
+      <span v-else class="door__light" :style="light" />
     </div>
+
+    <h1 class="door__name"><img src="/images/home/name.svg" alt="Guillem Vila" width="698" height="190" /></h1>
 
     <div class="door__in door__top">
       <span>
@@ -52,18 +54,38 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { latest } from "../../../data/music";
 import { doorBackground } from "../../../data/home";
 
 const { t } = useI18n();
 const bg = doorBackground;
 
+// With no photo or video, the background is the light of the hour in the studio:
+// dawn, day, dusk and night, following the real time in Riells.
+const HOUR_LIGHT: [hour: number, bg: string, sun: string][] = [
+  [0, "#0d0e14", "rgb(60 70 120 / 0.35)"],
+  [6, "#1b1820", "rgb(214 128 92 / 0.7)"],
+  [9, "#2a2a30", "rgb(240 214 170 / 0.25)"],
+  [14, "#2c2b2f", "rgb(240 224 196 / 0.22)"],
+  [19, "#1e1618", "rgb(226 120 60 / 0.75)"],
+  [21, "#111219", "rgb(90 80 140 / 0.35)"],
+];
+const hour = ref<number | null>(null);
+const light = computed(() => {
+  if (hour.value === null) return {};
+  const h = hour.value;
+  const [, bg, sun] = [...HOUR_LIGHT].reverse().find(([from]) => from <= h) ?? HOUR_LIGHT[0]!;
+  return { "--light-bg": bg, "--light-sun": sun, "--light-x": `${10 + (80 * h) / 24}%` };
+});
+
 // the place has its own time: the studio's clock
 const time = ref("");
 let timer: ReturnType<typeof setInterval> | undefined;
 const tick = () => {
-  time.value = new Date().toLocaleTimeString("ca-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
+  const now = new Date();
+  time.value = now.toLocaleTimeString("ca-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
+  hour.value = Number(now.toLocaleString("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", hour12: false })) % 24;
 };
 onMounted(() => {
   tick();
@@ -144,20 +166,35 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, rgb(10 10 12 / 0.5), transparent 35%, rgb(10 10 12 / 0.75));
 }
 
-.door__pending {
-  display: grid;
-  place-items: center;
+.door__light {
+  display: block;
   height: 100%;
-  background: repeating-linear-gradient(135deg, #2a2a2f 0 14px, #232327 14px 28px);
+  background:
+    radial-gradient(110% 85% at var(--light-x, 50%) 120%, var(--light-sun, transparent), transparent 70%),
+    var(--light-bg, #101012);
+  transition: background 2s ease;
 }
 
-.door__pending span {
-  padding: 0.35rem 0.75rem;
-  border: 1px dashed rgb(236 235 238 / 0.6);
-  border-radius: 0.35rem;
-  background: rgb(16 16 18 / 0.7);
-  font-size: 1rem;
-  font-weight: 600;
+@media (prefers-reduced-motion: reduce) {
+  .door__light {
+    transition: none;
+  }
+}
+
+/* The name: a drawn wordmark, centred on the door. */
+.door__name {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  pointer-events: none;
+}
+
+.door__name img {
+  width: min(52vw, 40rem);
+  height: auto;
 }
 
 .door__in {
@@ -292,6 +329,10 @@ onBeforeUnmount(() => {
 @media (max-width: 899px) {
   .door__in {
     width: calc(100% - 2.5rem);
+  }
+
+  .door__name img {
+    width: 72vw;
   }
 }
 </style>
