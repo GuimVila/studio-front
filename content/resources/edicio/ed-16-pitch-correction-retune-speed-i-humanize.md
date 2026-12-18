@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"
 level: 1
-seq: 158
+seq: 138
 slug: "pitch-correction-retune-speed-i-humanize"
 path: "/resources/edicio/ed-16-pitch-correction-retune-speed-i-humanize"
 prereqIds: ["ED-08", "LM-06", "ED-15"]

@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"
 level: 1
-seq: 124
+seq: 109
 slug: "tecniques-estereo-xy-ortf-ab-ms"
 path: "/resources/gravacio/gr-10-tecniques-estereo-xy-ortf-ab-ms"
 prereqIds: ["GR-01", "FT-04", "GR-09"]

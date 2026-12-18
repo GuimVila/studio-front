@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"
 level: 1
-seq: 161
+seq: 141
 slug: "afinacio-d-instruments-monofonics-guitarra-baix"
 path: "/resources/edicio/ed-19-afinacio-d-instruments-monofonics-guitarra-baix"
 prereqIds: ["ED-08", "LM-06", "ED-18"]

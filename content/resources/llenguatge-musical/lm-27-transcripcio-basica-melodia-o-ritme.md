@@ -6,7 +6,7 @@ category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"
 level: 1
-seq: 53
+seq: 48
 slug: "transcripcio-basica-melodia-o-ritme"
 path: "/resources/llenguatge-musical/lm-27-transcripcio-basica-melodia-o-ritme"
 prereqIds: ["LM-16", "LM-26"]

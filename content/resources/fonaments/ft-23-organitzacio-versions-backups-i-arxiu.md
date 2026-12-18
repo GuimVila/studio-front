@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"
 level: 0
-seq: 23
+seq: 21
 slug: "organitzacio-versions-backups-i-arxiu"
 path: "/resources/fonaments/ft-23-organitzacio-versions-backups-i-arxiu"
 prereqIds: ["FT-13", "FT-22"]

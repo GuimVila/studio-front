@@ -6,10 +6,10 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"
 level: 0
-seq: 147
+seq: 129
 slug: "edicio-de-silenci-vs-room-tone"
 path: "/resources/edicio/ed-05-edicio-de-silenci-vs-room-tone"
-prereqIds: ["GR-22", "ED-04"]
+prereqIds: ["GR-07", "ED-04"]
 resourceType: "Tutorial"
 estMinutes: 30
 tags: "edició, comping, neteja, silenci, room, tone"

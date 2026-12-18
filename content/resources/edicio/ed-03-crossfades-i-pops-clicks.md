@@ -6,10 +6,10 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"
 level: 0
-seq: 145
+seq: 127
 slug: "crossfades-i-pops-clicks"
 path: "/resources/edicio/ed-03-crossfades-i-pops-clicks"
-prereqIds: ["GR-22", "ED-02"]
+prereqIds: ["GR-07", "ED-02"]
 resourceType: "Article"
 estMinutes: 35
 tags: "edició, comping, neteja, crossfades, pops/clicks"

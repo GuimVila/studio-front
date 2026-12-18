@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 117
+seq: 103
 slug: "preamps-i-guany-soroll-headroom-color"
 path: "/resources/gravacio/gr-03-preamps-i-guany-soroll-headroom-color"
 prereqIds: ["FT-13", "GR-02"]

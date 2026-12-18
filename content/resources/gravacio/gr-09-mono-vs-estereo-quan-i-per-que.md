@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"
 level: 1
-seq: 123
+seq: 108
 slug: "mono-vs-estereo-quan-i-per-que"
 path: "/resources/gravacio/gr-09-mono-vs-estereo-quan-i-per-que"
 prereqIds: ["GR-01", "FT-04"]

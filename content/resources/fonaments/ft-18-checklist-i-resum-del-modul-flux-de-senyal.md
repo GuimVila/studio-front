@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"
 level: 0
-seq: 18
+seq: 17
 slug: "checklist-i-resum-del-modul-flux-de-senyal"
 path: "/resources/fonaments/ft-18-checklist-i-resum-del-modul-flux-de-senyal"
 prereqIds: ["FT-17"]

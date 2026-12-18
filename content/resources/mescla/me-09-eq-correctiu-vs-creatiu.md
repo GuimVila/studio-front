@@ -6,7 +6,7 @@ category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"
 level: 1
-seq: 178
+seq: 155
 slug: "eq-correctiu-vs-creatiu"
 path: "/resources/mescla/me-09-eq-correctiu-vs-creatiu"
 prereqIds: ["ME-01"]

@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"
 level: 1
-seq: 103
+seq: 91
 slug: "baix-sub-mid-bass-i-articulacio"
 path: "/resources/produccio/pr-18-baix-sub-mid-bass-i-articulacio"
 prereqIds: ["PR-08", "FT-13", "PR-17"]

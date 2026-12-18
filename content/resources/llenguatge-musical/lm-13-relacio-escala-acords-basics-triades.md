@@ -6,7 +6,7 @@ category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"
 level: 0
-seq: 39
+seq: 36
 slug: "relacio-escala-acords-basics-triades"
 path: "/resources/llenguatge-musical/lm-13-relacio-escala-acords-basics-triades"
 prereqIds: ["LM-01", "LM-12"]

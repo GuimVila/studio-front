@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"
 level: 2
-seq: 168
+seq: 147
 slug: "checklist-i-resum-del-modul-preparacio-per-mescla"
 path: "/resources/edicio/ed-26-checklist-i-resum-del-modul-preparacio-per-mescla"
 prereqIds: ["ED-25", "FT-06"]

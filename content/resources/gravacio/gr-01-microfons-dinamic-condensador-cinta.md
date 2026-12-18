@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 115
+seq: 101
 slug: "microfons-dinamic-condensador-cinta"
 path: "/resources/gravacio/gr-01-microfons-dinamic-condensador-cinta"
 prereqIds: ["FT-13"]

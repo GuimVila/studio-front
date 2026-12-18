@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"
 level: 2
-seq: 167
+seq: 146
 slug: "projecte-edicio-completa-d-una-canco-curta-30-60-pistes"
 path: "/resources/edicio/ed-25-projecte-edicio-completa-d-una-canco-curta-30-60-pistes"
 prereqIds: ["ED-15", "ED-24", "FT-06"]

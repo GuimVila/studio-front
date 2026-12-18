@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 116
+seq: 102
 slug: "patrons-polars-i-efecte-proximitat"
 path: "/resources/gravacio/gr-02-patrons-polars-i-efecte-proximitat"
 prereqIds: ["FT-13", "GR-01"]

@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"
 level: 1
-seq: 127
+seq: 112
 slug: "vocals-posicio-distancia-i-take-strategy"
 path: "/resources/gravacio/gr-13-vocals-posicio-distancia-i-take-strategy"
 prereqIds: ["GR-01", "FT-04", "GR-12"]

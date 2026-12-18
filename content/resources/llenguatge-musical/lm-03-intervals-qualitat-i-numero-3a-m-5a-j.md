@@ -6,7 +6,7 @@ category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"
 level: 0
-seq: 29
+seq: 26
 slug: "intervals-qualitat-i-numero-3a-m-5a-j"
 path: "/resources/llenguatge-musical/lm-03-intervals-qualitat-i-numero-3a-m-5a-j"
 prereqIds: ["FT-01", "LM-02"]

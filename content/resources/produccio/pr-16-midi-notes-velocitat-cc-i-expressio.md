@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"
 level: 1
-seq: 101
+seq: 89
 slug: "midi-notes-velocitat-cc-i-expressio"
 path: "/resources/produccio/pr-16-midi-notes-velocitat-cc-i-expressio"
 prereqIds: ["PR-08", "FT-13"]

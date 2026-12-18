@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 119
+seq: 105
 slug: "di-reamp-i-instrument-level"
 path: "/resources/gravacio/gr-05-di-reamp-i-instrument-level"
 prereqIds: ["FT-13", "GR-04"]

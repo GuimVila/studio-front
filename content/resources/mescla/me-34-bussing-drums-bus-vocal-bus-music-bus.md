@@ -6,7 +6,7 @@ category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"
 level: 2
-seq: 203
+seq: 177
 slug: "bussing-drums-bus-vocal-bus-music-bus"
 path: "/resources/mescla/me-34-bussing-drums-bus-vocal-bus-music-bus"
 prereqIds: ["ME-27"]

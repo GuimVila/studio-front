@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"
 level: 2
-seq: 164
+seq: 143
 slug: "consolidacio-align-i-export-de-pistes"
 path: "/resources/edicio/ed-22-consolidacio-align-i-export-de-pistes"
 prereqIds: ["ED-15", "FT-06"]

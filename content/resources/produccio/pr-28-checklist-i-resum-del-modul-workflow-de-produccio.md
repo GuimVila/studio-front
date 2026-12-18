@@ -6,10 +6,10 @@ category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"
 level: 2
-seq: 113
+seq: 100
 slug: "checklist-i-resum-del-modul-workflow-i-entregables"
 path: "/resources/produccio/pr-28-checklist-i-resum-del-modul-workflow-i-entregables"
-prereqIds: ["PR-27", "FT-12"]
+prereqIds: ["PR-27", "FT-11"]
 resourceType: "Checklist"
 estMinutes: 15
 tags: "producció, workflow, entregables, checklist, resum, del, mòdul"

@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 120
+seq: 106
 slug: "control-de-plosives-sibilancia-i-pops-a-la-font"
 path: "/resources/gravacio/gr-06-control-de-plosives-sibilancia-i-pops-a-la-font"
 prereqIds: ["FT-13", "GR-05"]

@@ -6,7 +6,7 @@ category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Entregables i integració"
 level: 2
-seq: 241
+seq: 210
 slug: "checklist-i-resum-del-modul-entregables-i-integracio"
 path: "/resources/disseny-de-so/ds-32-checklist-i-resum-del-modul-entregables-i-integracio"
 prereqIds: ["DS-31"]

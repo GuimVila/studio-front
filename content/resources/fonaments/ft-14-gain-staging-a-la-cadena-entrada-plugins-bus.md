@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"
 level: 0
-seq: 14
+seq: 13
 slug: "gain-staging-a-la-cadena-entrada-plugins-bus"
 path: "/resources/fonaments/ft-14-gain-staging-a-la-cadena-entrada-plugins-bus"
 prereqIds: ["FT-06", "FT-13"]

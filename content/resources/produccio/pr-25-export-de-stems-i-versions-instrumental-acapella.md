@@ -6,10 +6,10 @@ category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"
 level: 2
-seq: 110
+seq: 97
 slug: "export-de-stems-i-versions-instrumental-acapella"
 path: "/resources/produccio/pr-25-export-de-stems-i-versions-instrumental-acapella"
-prereqIds: ["PR-16", "PR-24", "FT-12"]
+prereqIds: ["PR-16", "PR-24", "FT-11"]
 resourceType: "Tutorial"
 estMinutes: 35
 tags: "producció, workflow, entregables, export, stems, versions, instrumental, acapella"

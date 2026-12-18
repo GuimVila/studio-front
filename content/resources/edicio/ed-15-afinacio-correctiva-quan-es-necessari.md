@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"
 level: 1
-seq: 157
+seq: 137
 slug: "afinacio-correctiva-quan-es-necessari"
 path: "/resources/edicio/ed-15-afinacio-correctiva-quan-es-necessari"
 prereqIds: ["ED-08", "LM-06"]

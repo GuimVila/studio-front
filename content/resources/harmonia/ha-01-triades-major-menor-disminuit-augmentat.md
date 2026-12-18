@@ -6,7 +6,7 @@ category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"
 level: 0
-seq: 56
+seq: 50
 slug: "triades-major-menor-disminuit-augmentat"
 path: "/resources/harmonia/ha-01-triades-major-menor-disminuit-augmentat"
 prereqIds: ["LM-03"]

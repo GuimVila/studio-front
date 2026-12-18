@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"
 level: 0
-seq: 15
+seq: 14
 slug: "routing-inserts-sends-buses-i-subgrups"
 path: "/resources/fonaments/ft-15-routing-inserts-sends-buses-i-subgrups"
 prereqIds: ["FT-06", "FT-14"]

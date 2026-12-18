@@ -6,7 +6,7 @@ category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"
 level: 0
-seq: 215
+seq: 188
 slug: "sintesi-subtractiva-patching-sistematic"
 path: "/resources/disseny-de-so/ds-06-sintesi-subtractiva-patching-sistematic"
 prereqIds: ["FT-01", "DS-05"]

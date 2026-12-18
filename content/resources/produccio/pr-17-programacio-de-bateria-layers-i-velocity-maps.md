@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"
 level: 1
-seq: 102
+seq: 90
 slug: "programacio-de-bateria-layers-i-velocity-maps"
 path: "/resources/produccio/pr-17-programacio-de-bateria-layers-i-velocity-maps"
 prereqIds: ["PR-08", "FT-13", "PR-16"]

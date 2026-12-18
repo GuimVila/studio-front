@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"
 level: 0
-seq: 13
+seq: 12
 slug: "nivells-mic-line-instrument-i-impedancia-practic"
 path: "/resources/fonaments/ft-13-nivells-mic-line-instrument-i-impedancia-practic"
 prereqIds: ["FT-06"]

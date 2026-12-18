@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"
 level: 1
-seq: 99
+seq: 88
 slug: "checklist-i-resum-del-modul-arranjament"
 path: "/resources/produccio/pr-14-checklist-i-resum-del-modul-arranjament"
 prereqIds: ["PR-13"]

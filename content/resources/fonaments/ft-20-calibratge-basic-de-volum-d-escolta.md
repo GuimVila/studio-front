@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"
 level: 0
-seq: 20
+seq: 18
 slug: "calibratge-basic-de-volum-d-escolta"
 path: "/resources/fonaments/ft-20-calibratge-basic-de-volum-d-escolta"
 prereqIds: ["FT-13"]

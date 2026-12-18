@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"
 level: 0
-seq: 22
+seq: 20
 slug: "vocabulari-de-timbre-i-traduccio-a-accions"
 path: "/resources/fonaments/ft-22-vocabulari-de-timbre-i-traduccio-a-accions"
 prereqIds: ["FT-13", "FT-21"]

@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"
 level: 1
-seq: 126
+seq: 111
 slug: "microfonia-de-bateria-overview"
 path: "/resources/gravacio/gr-12-microfonia-de-bateria-overview"
 prereqIds: ["GR-01", "FT-04", "GR-11"]

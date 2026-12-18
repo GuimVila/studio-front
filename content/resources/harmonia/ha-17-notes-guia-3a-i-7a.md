@@ -6,7 +6,7 @@ category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"
 level: 1
-seq: 72
+seq: 64
 slug: "notes-guia-3a-i-7a"
 path: "/resources/harmonia/ha-17-notes-guia-3a-i-7a"
 prereqIds: ["HA-09"]

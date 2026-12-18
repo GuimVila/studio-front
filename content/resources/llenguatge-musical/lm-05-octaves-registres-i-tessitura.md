@@ -6,7 +6,7 @@ category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"
 level: 0
-seq: 31
+seq: 28
 slug: "octaves-registres-i-tessitura"
 path: "/resources/llenguatge-musical/lm-05-octaves-registres-i-tessitura"
 prereqIds: ["FT-01", "LM-04"]

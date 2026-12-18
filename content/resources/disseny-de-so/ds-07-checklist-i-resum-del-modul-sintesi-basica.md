@@ -6,7 +6,7 @@ category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"
 level: 0
-seq: 216
+seq: 189
 slug: "checklist-i-resum-del-modul-sintesi-basica"
 path: "/resources/disseny-de-so/ds-07-checklist-i-resum-del-modul-sintesi-basica"
 prereqIds: ["DS-06"]

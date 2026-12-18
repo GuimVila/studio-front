@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"
 level: 0
-seq: 16
+seq: 15
 slug: "latencia-buffer-i-monitoratge"
 path: "/resources/fonaments/ft-16-latencia-buffer-i-monitoratge"
 prereqIds: ["FT-06", "FT-15"]

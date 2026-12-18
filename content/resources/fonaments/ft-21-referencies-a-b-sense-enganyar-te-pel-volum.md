@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"
 level: 0
-seq: 21
+seq: 19
 slug: "referencies-a-b-sense-enganyar-te-pel-volum"
 path: "/resources/fonaments/ft-21-referencies-a-b-sense-enganyar-te-pel-volum"
 prereqIds: ["FT-13", "FT-20"]

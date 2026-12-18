@@ -6,7 +6,7 @@ category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"
 level: 0
-seq: 118
+seq: 104
 slug: "convertidors-i-drivers-configuracio-estable"
 path: "/resources/gravacio/gr-04-convertidors-i-drivers-configuracio-estable"
 prereqIds: ["FT-13", "GR-03"]

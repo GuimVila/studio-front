@@ -6,7 +6,7 @@ category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"
 level: 0
-seq: 25
+seq: 23
 slug: "checklist-i-resum-del-modul-escolta-critica-i-workflow"
 path: "/resources/fonaments/ft-25-checklist-i-resum-del-modul-escolta-critica-i-workflow"
 prereqIds: ["FT-24"]

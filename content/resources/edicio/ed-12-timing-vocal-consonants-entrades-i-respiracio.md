@@ -6,10 +6,10 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"
 level: 1
-seq: 154
+seq: 135
 slug: "timing-vocal-consonants-entrades-i-respiracio"
 path: "/resources/edicio/ed-12-timing-vocal-consonants-entrades-i-respiracio"
-prereqIds: ["ED-01", "LM-23", "ED-11"]
+prereqIds: ["ED-01", "LM-22", "ED-11"]
 resourceType: "Tutorial"
 estMinutes: 45
 tags: "edició, temporal, timing, vocal, consonants, entrades, respiració"

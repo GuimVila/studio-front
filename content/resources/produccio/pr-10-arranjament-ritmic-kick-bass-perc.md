@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"
 level: 1
-seq: 95
+seq: 84
 slug: "arranjament-ritmic-kick-bass-perc"
 path: "/resources/produccio/pr-10-arranjament-ritmic-kick-bass-perc"
 prereqIds: ["PR-01", "HA-01", "PR-09"]

@@ -6,7 +6,7 @@ category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"
 level: 2
-seq: 165
+seq: 144
 slug: "edicio-de-respiracions-per-a-compressio-futura"
 path: "/resources/edicio/ed-23-edicio-de-respiracions-per-a-compressio-futura"
 prereqIds: ["ED-15", "ED-22", "FT-06"]

@@ -6,7 +6,7 @@ category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"
 level: 1
-seq: 97
+seq: 86
 slug: "transicions-fills-risers-drops-silencis"
 path: "/resources/produccio/pr-12-transicions-fills-risers-drops-silencis"
 prereqIds: ["PR-01", "HA-01", "PR-11"]
