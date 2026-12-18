@@ -12,7 +12,7 @@
         playsinline
         :muted="!soundOn"
       />
-      <span v-else class="door__light" :style="light" />
+      <span v-else class="door__light" />
     </div>
 
     <h1 class="door__name"><img src="/images/home/name.svg" alt="Guillem Vila" width="698" height="190" /></h1>
@@ -54,30 +54,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { latest } from "../../../data/music";
 import { doorBackground } from "../../../data/home";
 
 const { t } = useI18n();
 const bg = doorBackground;
 
-// With no photo or video, the background is the light of the hour in the studio:
-// dawn, day, dusk and night, following the real time in Riells.
-const HOUR_LIGHT: [hour: number, bg: string, sun: string][] = [
-  [0, "#0d0e14", "rgb(60 70 120 / 0.35)"],
-  [6, "#1b1820", "rgb(214 128 92 / 0.7)"],
-  [9, "#2a2a30", "rgb(240 214 170 / 0.25)"],
-  [14, "#2c2b2f", "rgb(240 224 196 / 0.22)"],
-  [19, "#1e1618", "rgb(226 120 60 / 0.75)"],
-  [21, "#111219", "rgb(90 80 140 / 0.35)"],
-];
-const hour = ref<number | null>(null);
-const light = computed(() => {
-  if (hour.value === null) return {};
-  const h = hour.value;
-  const [, bg, sun] = [...HOUR_LIGHT].reverse().find(([from]) => from <= h) ?? HOUR_LIGHT[0]!;
-  return { "--light-bg": bg, "--light-sun": sun, "--light-x": `${10 + (80 * h) / 24}%` };
-});
+// With no photo or video, the background is the light of the hour in the studio (plugins/hour-light.client.ts).
 
 // the place has its own time: the studio's clock
 const time = ref("");
@@ -85,7 +69,6 @@ let timer: ReturnType<typeof setInterval> | undefined;
 const tick = () => {
   const now = new Date();
   time.value = now.toLocaleTimeString("ca-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
-  hour.value = Number(now.toLocaleString("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", hour12: false })) % 24;
 };
 onMounted(() => {
   tick();
@@ -170,8 +153,8 @@ onBeforeUnmount(() => {
   display: block;
   height: 100%;
   background:
-    radial-gradient(110% 85% at var(--light-x, 50%) 120%, var(--light-sun, transparent), transparent 70%),
-    var(--light-bg, #101012);
+    radial-gradient(110% 85% at var(--hour-x, 50%) 120%, var(--hour-sun, transparent), transparent 70%),
+    var(--hour-bg, #101012);
   transition: background 2s ease;
 }
 

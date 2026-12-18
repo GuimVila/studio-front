@@ -59,14 +59,16 @@
     /* ---------- Semàntics: tema fosc (per defecte) ---------- */
     color-scheme: dark;
 
-    --surface-page: var(--graphite-950);
-    --surface-default: #1c1c20;
-    --surface-raised: var(--graphite-930);
-    --surface-muted: #2c2c31;
-    --surface-footer: var(--graphite-930);
-    --surface-highlight: var(--graphite-930); /* l'opció destacada de cada tarifa (tela) */
+    /* the light of the studio's hour tints every page (plugins/hour-light.client.ts sets --hour-*) */
+    --surface-hour: color-mix(in srgb, var(--hour-bg, var(--graphite-950)) 70%, var(--graphite-950));
+    --surface-page: var(--surface-hour);
+    --surface-default: color-mix(in srgb, var(--surface-hour) 95%, white);
+    --surface-raised: color-mix(in srgb, var(--surface-hour) 93%, white);
+    --surface-muted: color-mix(in srgb, var(--surface-hour) 88%, white);
+    --surface-footer: color-mix(in srgb, var(--surface-hour) 93%, white);
+    --surface-highlight: color-mix(in srgb, var(--surface-hour) 93%, white); /* l'opció destacada de cada tarifa (tela) */
     --surface-inverse: var(--wall-50);
-    --surface-header: rgb(23 23 26 / 90%);
+    --surface-header: color-mix(in srgb, var(--surface-hour) 90%, transparent);
     --surface-console: var(--graphite-1000); /* panell del comparador: un aparell, fosc en els dos temes */
 
     --content-primary: #ecebee;
@@ -194,14 +196,15 @@
   :root[data-theme="light"] {
     color-scheme: light;
 
-    --surface-page: var(--wall-50);
-    --surface-default: var(--paper-50);
-    --surface-raised: #f8f8f9;
-    --surface-muted: var(--wall-100);
-    --surface-footer: var(--wall-100);
-    --surface-highlight: var(--wall-100);
+    --surface-hour: color-mix(in srgb, var(--wall-50) 95%, var(--hour-tint, var(--wall-50)));
+    --surface-page: var(--surface-hour);
+    --surface-default: color-mix(in srgb, var(--surface-hour) 55%, white);
+    --surface-raised: color-mix(in srgb, var(--surface-hour) 45%, white);
+    --surface-muted: color-mix(in srgb, var(--surface-hour) 94%, var(--graphite-900));
+    --surface-footer: color-mix(in srgb, var(--surface-hour) 94%, var(--graphite-900));
+    --surface-highlight: color-mix(in srgb, var(--surface-hour) 94%, var(--graphite-900));
     --surface-inverse: var(--graphite-950);
-    --surface-header: rgb(242 242 243 / 90%);
+    --surface-header: color-mix(in srgb, var(--surface-hour) 90%, transparent);
     --surface-console: var(--graphite-850);
 
     --content-primary: var(--graphite-900);
