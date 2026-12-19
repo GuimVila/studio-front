@@ -44,7 +44,7 @@
                   </p>
                 </div>
                 <span v-if="isRead(n.path)" class="mark" :aria-label="g('read')">✓</span>
-                <span v-else-if="n === current.article" class="here">{{ g("now") }}</span>
+                <span v-else-if="n === current.article && !isOpen(n)" class="here">{{ g("now") }}</span>
               </li>
             </ol>
           </li>
@@ -274,8 +274,8 @@ const results = computed(() => {
   cursor: default;
 }
 
+/* full container width, on the same 12rem label column as Services */
 .bloc {
-  max-width: 46rem;
   margin-top: clamp(2rem, 4vw, 3rem);
 }
 
@@ -307,9 +307,9 @@ const results = computed(() => {
 
 .moments > li {
   display: grid;
-  grid-template-columns: 11rem 1fr;
-  gap: 0.5rem 1.5rem;
-  padding: 1.25rem 0;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 0.5rem 2.5rem;
+  padding: 1.75rem 0;
   border-bottom: 1px solid var(--border-default);
 }
 
@@ -359,7 +359,8 @@ const results = computed(() => {
 
 .articles li {
   display: grid;
-  grid-template-columns: 1.6rem 1fr auto;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  grid-auto-columns: auto;
   gap: 0.6rem;
   align-items: baseline;
   padding: 0.45rem 0;
@@ -441,17 +442,16 @@ const results = computed(() => {
 }
 
 .stages {
-  max-width: 46rem;
   margin-top: clamp(3rem, 6vw, 4.5rem);
   color: var(--content-secondary);
 }
 
 .stages__item summary {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto auto;
   align-items: baseline;
   gap: 0.6rem;
-  margin: 0.35rem 0;
+  padding: 0.5rem 0.2rem 0.5rem 0;
   list-style: none;
   cursor: pointer;
 }
@@ -484,17 +484,11 @@ const results = computed(() => {
   color: var(--content-primary);
 }
 
-.stages .num {
-  min-width: 1.6rem;
-}
-
 .stages__count {
-  margin-left: auto;
   font-size: 0.85rem;
 }
 
 .search {
-  max-width: 46rem;
   margin-top: clamp(3rem, 6vw, 4.5rem);
   padding-top: 1rem;
   border-top: 1px solid var(--border-default);
@@ -531,6 +525,59 @@ const results = computed(() => {
 
 .progress .text-button {
   color: var(--content-secondary);
+}
+
+@media (min-width: 900px) {
+  /* title and objective on the left, the actions on the same row at the right */
+  .articles li > div,
+  .moments > li > div.is-now {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 2rem;
+    align-items: center;
+  }
+
+  .articles li {
+    padding: 0.7rem 0;
+  }
+
+  .articles li:first-child {
+    padding-top: 0;
+  }
+
+  .guide .why {
+    grid-column: 1;
+  }
+
+  .guide .actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-wrap: nowrap;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .search {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr);
+    column-gap: 2.5rem;
+    align-items: center;
+    padding-top: 1.75rem;
+  }
+
+  .search__label {
+    margin: 0;
+  }
+
+  .results {
+    grid-column: 2;
+  }
+}
+
+@media (min-width: 1100px) {
+  .blocs {
+    columns: 3;
+  }
 }
 
 @media (max-width: 899px) {
