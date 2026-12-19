@@ -4374,10 +4374,9 @@ function loop(now: number, manual = false) {
   const safeNow = !!safePlace(player.x, player.z) || !!villageAt(player.x, player.z) || !!ride || choosingStation.value || trainStopped.value;
   const fires = fearSources();
   let closest = Infinity;
-  let danger: (typeof erasers)[number] | null = null;
   for (const er of erasers) {
     const d = Math.hypot(er.x - player.x, er.z - player.z);
-    if (d < closest) { closest = d; danger = er; }
+    if (d < closest) closest = d;
     let moving = false;
     // lit up: it freezes, backs off and, if you hold it long enough, bursts
     if (canLight && d < 22) {
@@ -4481,7 +4480,8 @@ function loop(now: number, manual = false) {
     f.color.copy(fogBase.color).lerp(MIST_COLOR.clone().multiplyScalar(0.25 + 0.75 * sky.sun), mist * 0.85);
   }
 
-  // camera: with an Eraser nearby, it turns so you see it behind the character
+  // camera: it is yours. An Eraser nearby never turns it: you walk where the camera faces, so turning it towards
+  // the Eraser made running away take you straight to it. Only holding the focus (Q) keeps the view on one.
   if (roll && !locked && Math.hypot(roll.vx, roll.vz) > 4) {
     let diff = Math.atan2(-roll.vx, -roll.vz) - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -4502,14 +4502,9 @@ function loop(now: number, manual = false) {
     let diff = goal - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     azimuth += reduced ? diff : diff * Math.min(1, dt * 6);
-  } else if (danger && unrest.value > 0.25 && !reduced && !forgetting) {
-    const goal = Math.atan2(player.x - danger.x, player.z - danger.z);
-    let diff = goal - azimuth;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    azimuth += diff * Math.min(1, dt * 2.5);
   }
   // surfing: low and close behind you, so the water rushes past (closer still the faster you go)
-  const inc = surf ? 0.16 : forgetting ? Math.max(0.06, tilt) : Math.max(0.06, tilt - unrest.value * 0.2);
+  const inc = surf ? 0.16 : Math.max(0.06, tilt);
   // past the lowest angle you look up at the sky (as in BotW): the camera comes down close and tips its gaze upwards
   const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
   // if a trunk is between you and the camera, the camera moves closer
@@ -4542,7 +4537,7 @@ function loop(now: number, manual = false) {
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
-  const gaze = forgetting ? 1.6 : 1.6 + (locked ? 3 : 0) + unrest.value * 4; // with an Eraser nearby, the camera drops and looks up
+  const gaze = 1.6 + (locked && !forgetting ? 3 : 0);
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
   const camTarget = inside.value
     ? new THREE.Vector3(
@@ -4610,6 +4605,7 @@ function loop(now: number, manual = false) {
 type Forgetting = {
   t: number; er: (typeof erasers)[number] | null; tube: THREE.Mesh; suckerCup: THREE.Mesh;
   records: THREE.Mesh[]; start: number; done: boolean; forgotten: string[]; ball: THREE.Mesh; camPos?: THREE.Vector3;
+  view: { tilt: number; distance: number }; // your camera, given back when you wake up
 };
 let forgetting: Forgetting | null = null;
 // after the Eraser spits you out, the head light stays off until you review or learn again
@@ -4697,7 +4693,7 @@ function startForgetting() {
   ball.visible = false;
   scene.add(ball);
   player.goal = null;
-  forgetting = { t: 0, er, tube, suckerCup, records, start: energy.value, done: false, forgotten: [], ball };
+  forgetting = { t: 0, er, tube, suckerCup, records, start: energy.value, done: false, forgotten: [], ball, view: { tilt, distance: camDistance } };
   say(er ? "Un Eraser t'ha agafat…" : "Et cauen els ulls…");
 }
 function updateForgetting(dt: number) {
@@ -4794,6 +4790,7 @@ function updateForgetting(dt: number) {
   if (t > 4.8 && t < 5.6) white.value = Math.min(1, (t - 4.8) / 0.7);
   if (t >= 5.6 && !o.done) {
     o.done = true;
+    tilt = o.view.tilt; camDistance = o.view.distance;
     scene.remove(o.tube, o.suckerCup, o.ball, ...o.records);
     for (const b of character.bulbs) b.visible = true;
     lightOff.value = true;
