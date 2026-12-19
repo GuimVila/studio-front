@@ -436,10 +436,7 @@
       "less": "Plegar la llista"
     },
     "guide": {
-      "stageOf": "Etapa {n} de {total}",
       "stage": "Etapa {n}",
-      "blocMeta": "{area} · bloc {n} de {total} · {count} articles",
-      "blocGoal": "Continguts",
       "know": "Prova inicial",
       "knowPending": "5 preguntes curtes sobre el bloc",
       "check": "Comprova",

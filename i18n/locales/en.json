@@ -436,10 +436,7 @@
       "less": "Fold the list"
     },
     "guide": {
-      "stageOf": "Stage {n} of {total}",
       "stage": "Stage {n}",
-      "blocMeta": "{area} · block {n} of {total} · {count} articles",
-      "blocGoal": "Contents",
       "know": "Placement check",
       "knowPending": "5 short questions on the block",
       "check": "Check",

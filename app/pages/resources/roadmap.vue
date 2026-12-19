@@ -8,22 +8,11 @@
     </PageHeader>
 
     <template v-if="current">
-      <section class="stage">
-        <p class="stage__line">
-          {{ g("stageOf", { n: current.stage + 1, total: stages.length }) }} ·
-          {{ stageName(current.stage) }}
-        </p>
-      </section>
-
       <section class="bloc" aria-labelledby="bloc-title">
-        <p class="bloc__meta">
-          {{ g("blocMeta", { area: current.bloc.area, n: current.index + 1, total: currentStage.length, count: current.bloc.count }) }}
-        </p>
+        <!-- approved (maqueta 56): one line of context, the title, and the contents as a subtitle -->
+        <p class="bloc__meta">{{ current.bloc.area }} · {{ g("stage", { n: current.stage + 1 }) }}</p>
         <h2 id="bloc-title" class="bloc__title">{{ current.bloc.name }}</h2>
-        <p v-if="BLOC_CONTENTS[current.bloc.name]" class="goal">
-          <span>{{ g("blocGoal") }}</span>
-          <span>{{ BLOC_CONTENTS[current.bloc.name] }}</span>
-        </p>
+        <p v-if="BLOC_CONTENTS[current.bloc.name]" class="bloc__contents">{{ BLOC_CONTENTS[current.bloc.name] }}</p>
 
         <ol class="moments" role="list">
           <li>
@@ -225,7 +214,6 @@ const current = computed(() => {
   }
   return waiting;
 });
-const currentStage = computed(() => (current.value ? stages[current.value.stage] : []));
 
 const pool = stages.flat().flatMap(blocArticles);
 const readInPool = computed(() => pool.filter((n) => isRead(n.path)).length);
@@ -286,35 +274,28 @@ const results = computed(() => {
   cursor: default;
 }
 
-.stage,
 .bloc {
   max-width: 46rem;
-  margin-top: clamp(2.5rem, 5vw, 3.5rem);
+  margin-top: clamp(2rem, 4vw, 3rem);
 }
 
-.stage__line,
 .bloc__meta {
   color: var(--content-secondary);
 }
 
-.guide .goal {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.6rem;
-  margin-top: 0.5rem;
-}
-
-.goal > span:first-child {
+.guide .bloc__contents {
+  margin-top: 0.75rem;
   color: var(--content-secondary);
+  font-size: 1.15rem;
+  line-height: 1.55;
 }
 
 .guide .bloc__title {
   margin: 0.5rem 0 0;
   font-size: clamp(1.9rem, 4vw, 3rem);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.12;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .moments {
