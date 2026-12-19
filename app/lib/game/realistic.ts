@@ -83,6 +83,7 @@ diffuseColor.rgb *= c;`);
       wall: triplanar(wall, 0.45),
       roof: triplanar(tile, 0.6),
       wood: triplanar(wood, 0.7),
+      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55), // dressed stone: quoins, window frames, voussoirs
     };
     return { materials, sky: hdr, surroundings };
   })();
@@ -125,8 +126,9 @@ normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)
   return m;
 }
 // triplanar texture: doesn't depend on the geometry's UVs
-function triplanar(t: Tex, scale: number): THREE.Material {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.92 });
+// `even` > 0 tones the texture down towards a plain colour: smooth stone with just its grain
+function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
     sh.vertexShader = sh.vertexShader
@@ -139,9 +141,10 @@ vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
 w /= (w.x + w.y + w.z);
 vec3 p3 = vPosTri * ${scale.toFixed(3)};
 vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
+${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
 diffuseColor.rgb *= cTri;`);
   };
-  m.customProgramCacheKey = () => "triplanar-" + scale;
+  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even;
   return m;
 }
 

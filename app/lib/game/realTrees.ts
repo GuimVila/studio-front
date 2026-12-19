@@ -3,6 +3,7 @@
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
 import * as THREE from "three";
 import type { Station } from "./world3d";
+import { farTreeColor, inDaylight, lightPlant, roundCrown } from "./plantLight";
 
 type Species = "beech" | "holmOak" | "fir";
 export type Forests = Record<Species, THREE.Matrix4[]>;
@@ -12,7 +13,7 @@ const NEAR_R = 70; // full trees up to this distance (metres); beyond it, the pi
 const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 
 export type ForestSystem = { speciesKey: Species; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
-export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number) => void; refresh: () => void; systems: ForestSystem[] };
+export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number) => void; refresh: () => void; reach: (metres: number) => void; systems: ForestSystem[] };
 
 export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean }): Promise<RealForest> {
   const { Tree } = await import("@dgreenheck/ez-tree");
@@ -60,8 +61,13 @@ function cleanEdges(tex: THREE.Texture) {
       const a = p[i + 3]! / 255;
       if (a < 0.9) { p[i] = p[i]! * a + r * (1 - a); p[i + 1] = p[i + 1]! * a + g * (1 - a); p[i + 2] = p[i + 2]! * a + b * (1 - a); }
     }
-    x.putImageData(d, 0, 0);
-    tex.image = c;
+    // the pixels go to the graphics card as they are: putting them back on a canvas throws away the colour of the
+    // transparent ones, which is what made the leaves dark and covered in white dots from afar
+    const data = new Uint8Array(p.length), line = c.width * 4;
+    for (let y = 0; y < c.height; y++) data.set(p.subarray(y * line, (y + 1) * line), (c.height - 1 - y) * line);
+    tex.image = { data, width: c.width, height: c.height } as unknown as HTMLImageElement;
+    (tex as THREE.DataTexture & { isDataTexture: boolean }).isDataTexture = true;
+    tex.flipY = false;
     tex.premultiplyAlpha = false;
     tex.needsUpdate = true;
     return true;
@@ -97,6 +103,9 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
       );
     };
     leavesMat.customProgramCacheKey = () => "instanced-leaves";
+    if (t.leavesMesh.geometry.attributes.position?.count) roundCrown(t.leavesMesh.geometry);
+    lightPlant(leavesMat, { leaf: true, grey: 0.42 });
+    lightPlant(t.branchesMesh.material as THREE.MeshPhongMaterial, { grey: 0.25 });
     const leaves = new THREE.InstancedMesh(t.leavesMesh.geometry, leavesMat, NEARBY);
     // shadow shaped like the leaves, not squares
     leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leavesMat.map, alphaTest: 0.5 });
@@ -109,11 +118,12 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
 
     // impostor: a picture of the tree, from the side, on a transparent background
     const W = 256, H = 512;
-    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
+    rt.texture.anisotropy = 4;
     const scl2 = new THREE.Scene();
     const copyOf = t.clone();
     scl2.add(copyOf);
-    scl2.add(new THREE.HemisphereLight("#dfe9f2", "#5b5444", 2.2));
+    scl2.add(new THREE.HemisphereLight("#dfe9f2", "#7a7460", 1.5));
     const light = new THREE.DirectionalLight("#fff3df", 2.4);
     light.position.set(30, 60, 40);
     scl2.add(light);
@@ -131,10 +141,10 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
       const color = renderer.getClearColor(new THREE.Color());
       const clear = renderer.getClearAlpha();
       renderer.setRenderTarget(rt);
-      // background in the foliage colour (transparent): that way edges don't turn black
-      renderer.setClearColor(0x3d4a2a, 0);
+      // on black: the material below takes the background back out of the half-covered pixels
+      renderer.setClearColor(0x000000, 0);
       renderer.clear();
-      renderer.render(scl2, cam);
+      inDaylight(() => renderer.render(scl2, cam));
       renderer.setRenderTarget(previous);
       renderer.setClearColor(color, clear);
     };
@@ -148,7 +158,12 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
     const cross = mergeFlats(plane, plane2);
     // the picture already carries the lighting: we don't light it again (otherwise far trees turn black)
     // alpha to coverage: the edge of the picture fades over the 4 samples of each pixel instead of being cut
-    const impostorMat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.2, alphaToCoverage: true, side: THREE.DoubleSide, color: "#e6e6e6" });
+    const impostorMat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide });
+    impostorMat.onBeforeCompile = (sh) => {
+      // from afar most pixels are half leaf, half background: without this, far trees were almost black
+      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb /= clamp(sampledDiffuseColor.a, 0.3, 1.0);");
+    };
+    impostorMat.color = farTreeColor; // shared: it follows the time of day
     const far = new THREE.InstancedMesh(cross, impostorMat, items.length);
     far.castShadow = true;
     far.frustumCulled = false;
@@ -162,6 +177,7 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
   const tmp = new THREE.Matrix4();
   let last = -10;
   let lastX = Infinity, lastZ = Infinity;
+  let nearR = NEAR_R;
   function update(x: number, z: number, time: number) {
     for (const s of systems) s.t.update(time); // wind in the leaves
     if (time - last < 0.5 && Math.hypot(x - lastX, z - lastZ) < 6) return;
@@ -173,7 +189,7 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
       let n = 0, f = 0;
       for (const [d2, i] of order) {
         if (chopped.has(`${s.speciesKey}:${i}`)) continue;
-        if (n < NEARBY && d2 < NEAR_R * NEAR_R) {
+        if (n < NEARBY && d2 < nearR * nearR) {
           tmp.multiplyMatrices(s.items[i]!, s.base);
           s.branches.setMatrixAt(n, tmp);
           s.leaves.setMatrixAt(n, tmp);
@@ -187,7 +203,7 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
       s.branches.instanceMatrix.needsUpdate = s.leaves.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true;
     }
   }
-  return { group, update, systems, refresh: () => { last = -10; lastX = Infinity; } } as RealForest;
+  return { group, update, systems, refresh: () => { last = -10; lastX = Infinity; }, reach: (r: number) => { nearR = r; last = -10; lastX = Infinity; } } as RealForest;
 }
 
 function mergeFlats(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {

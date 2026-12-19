@@ -1,0 +1,56 @@
+// Light for the generated trees and bushes. Their kind of material ignores the light of the sky picture, which
+// everything else in the scene gets: without this, whatever is in the shade is black.
+import * as THREE from "three";
+
+const lift = { value: 3 }; // how much sky reaches the shade; follows the time of day
+const picture = new THREE.Color("#e6e6e6"), PICTURE_NIGHT = new THREE.Color("#2c3a56"), PICTURE_DUSK = new THREE.Color("#b98a78"), PICTURE_DAY = new THREE.Color("#e6e6e6");
+
+/** Far trees are pictures that carry their own light, so their brightness has to follow the sky too. */
+export const farTreeColor = picture;
+
+export function lightPlants(day: number, dusk: number) {
+  lift.value = 2.4 - 0.6 * day;
+  picture.copy(PICTURE_NIGHT).lerp(PICTURE_DAY, Math.max(day, dusk * 0.4)).lerp(PICTURE_DUSK, dusk * 0.45);
+}
+
+/** Runs `draw` with the light of full day: the pictures of the far trees must not depend on the hour. */
+export function inDaylight(draw: () => void) {
+  const now = lift.value;
+  lift.value = 3;
+  draw();
+  lift.value = now;
+}
+
+/** `grey` > 0 takes some of the colour out: the leaf pictures are greener than any real leaf. */
+export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, grey = 0 } = {}) {
+  material.shininess = 0;
+  material.specular.set(0x000000);
+  const before = material.onBeforeCompile.bind(material);
+  material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
+    before(shader, renderer);
+    shader.uniforms.skyLift = lift;
+    let f = "uniform float skyLift;\n" + shader.fragmentShader;
+    // both faces of a leaf take the light of the crown
+    if (leaf) f = f.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
+    f = f.replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.72), ${grey.toFixed(2)});`);
+    f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= skyLift;");
+    shader.fragmentShader = f;
+  };
+  const key = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${key()}-plant-${leaf}-${grey}`;
+  material.needsUpdate = true;
+}
+
+/** A leaf card lit on its own turns black from behind: the whole crown is lit as one round mass. */
+export function roundCrown(geometry: THREE.BufferGeometry) {
+  const p = geometry.attributes.position as THREE.BufferAttribute, n = geometry.attributes.normal as THREE.BufferAttribute;
+  geometry.computeBoundingBox();
+  const middle = geometry.boundingBox!.getCenter(new THREE.Vector3()), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).sub(middle).normalize();
+    v.y += 0.45;
+    v.normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  n.needsUpdate = true;
+}

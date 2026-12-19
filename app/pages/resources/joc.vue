@@ -1,5 +1,5 @@
 <template>
-  <div class="game" :class="{ 'game--calm': calm }">
+  <div class="game" :class="{ 'game--calm': calm, 'game--touch': touch }">
     <canvas
       ref="canvasEl"
       class="game__canvas"
@@ -7,6 +7,7 @@
       aria-hidden="true"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
       @contextmenu.prevent
     />
 
@@ -24,7 +25,7 @@
           </select>
         </label>
         <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir. Les ombres fosques són Erasers que tens a prop.</p>
-        <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa (M)</button>
+        <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa{{ hint(" (M)") }}</button>
       </div>
     </div>
 
@@ -43,7 +44,7 @@
           aria-valuemax="100"
           :aria-valuetext="`${Math.round(bodyEnergy)} de 100${sleeping ? ', dormint' : ''}`"
         >
-          <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ baixa: bodyEnergy < 20 }" />
+          <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ low: bodyEnergy < 20 }" />
         </div>
       </div>
       <div class="game__energy">
@@ -57,7 +58,7 @@
           aria-valuemax="100"
           :aria-valuetext="`${energy} de 100${asleep ? ', adormit' : ''}`"
         >
-          <span :style="{ width: energy + '%' }" :class="{ baixa: energy < 35 }" />
+          <span :style="{ width: energy + '%' }" :class="{ low: energy < 35 }" />
         </div>
       </div>
       <p class="game__line">
@@ -74,13 +75,18 @@
 
     <!-- tools: backpack, map and menu -->
     <nav class="game__tools" aria-label="Opcions del joc">
-      <button type="button" class="game__tool" :aria-expanded="backpackOpen" aria-controls="game-backpack" @click="toggleBackpack">
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="backpackOpen" aria-controls="game-backpack" @click="toggleBackpack">
         Motxilla <kbd>I</kbd>
       </button>
-      <button type="button" class="game__tool" :aria-expanded="buildOpen" aria-controls="game-build" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
-      <button type="button" class="game__tool" @click="mapOpen = true">Mapa <kbd>M</kbd></button>
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="buildOpen" aria-controls="game-build" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
+      <button v-if="!touch" type="button" class="game__tool" @click="mapOpen = true">Mapa <kbd>M</kbd></button>
       <button type="button" class="game__tool" :aria-expanded="menuOpen" aria-controls="game-menu" @click="menuOpen = !menuOpen">Menú</button>
       <div v-show="menuOpen" id="game-menu" class="game__window game__menu-box" @click="($event.target as HTMLElement).closest('button,a') && (menuOpen = false)">
+        <template v-if="touch">
+          <button type="button" class="game__menu-row" @click="toggleBackpack"><span>Motxilla</span></button>
+          <button type="button" class="game__menu-row" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)"><span>Construeix</span></button>
+          <button type="button" class="game__menu-row" @click="mapOpen = true"><span>Mapa</span></button>
+        </template>
         <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="weatherOn" @click="toggleWeather"><span>El temps de casa teva</span><span class="game__value">{{ weatherOn ? weatherText || "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="calm" @click="calm = !calm"><span>Mode calma</span><span class="game__value">{{ calm ? "Activat" : "Apagat" }}</span></button>
@@ -90,8 +96,39 @@
         <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'list' } }"><span>Veure-ho en llista</span></NuxtLink>
       </div>
       <!-- leaving the game: always visible, last in the bar, in the accent colour -->
-      <NuxtLink class="game__tool game__exit" :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir del joc</NuxtLink>
+      <NuxtLink class="game__tool game__exit" :to="{ path: localePath('/resources'), query: { format: 'game' } }">{{ touch ? "Sortir" : "Sortir del joc" }}</NuxtLink>
     </nav>
+
+    <!-- touch controls: a stick for the left thumb, the moves for the right one; dragging the landscape turns the camera -->
+    <template v-if="touch && !editor && !loading">
+      <div
+        class="game__stick"
+        :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
+        role="application"
+        aria-label="Palanca per caminar; fins al límit, córrer"
+        @pointerdown.prevent="stickDown"
+        @pointermove.prevent="stickMove"
+        @pointerup.prevent="stickUp"
+        @pointercancel="stickUp"
+        @lostpointercapture="stickUp"
+      >
+        <span class="game__stick-knob" :style="{ transform: `translate(${stick.x * 2.4}rem, ${stick.y * 2.4}rem)` }" />
+      </div>
+      <div class="game__pads" aria-label="Moviments">
+        <button v-if="fishView" type="button" class="game__pad game__pad--main" @pointerdown.prevent="fishKey(true)" @pointerup="fishKey(false)" @pointercancel="fishKey(false)" @pointerleave="fishKey(false)">Estira</button>
+        <button v-else type="button" class="game__pad game__pad--main" @pointerdown.prevent="jumpRequested = true">Salta</button>
+        <button type="button" class="game__pad" :aria-pressed="rolling" @pointerdown.prevent="touchRoll">Bola</button>
+        <button type="button" class="game__pad" :aria-pressed="lampOn" @pointerdown.prevent="touchLamp">Llum</button>
+        <button type="button" class="game__pad" @click="eat">Menja</button>
+      </div>
+    </template>
+
+    <!-- nothing is shown until it can move smoothly -->
+    <div v-if="loading" class="game__loading" role="status">
+      <p>Carregant el joc…</p>
+      <span class="game__bar"><span :style="{ width: loadProgress + '%' }" /></span>
+      <NuxtLink :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir</NuxtLink>
+    </div>
 
     <!-- friends -->
     <div v-if="friendsOpen" class="game__overlay" @click.self="friendsOpen = false">
@@ -247,11 +284,11 @@
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
         <p class="game__race-name">Pescant</p>
-        <p class="game__race-gate">Espera que el suro s'enfonsi. P per recollir la canya.</p>
+        <p class="game__race-gate">Espera que el suro s'enfonsi.{{ hint(" P per recollir la canya.") }}</p>
       </template>
-      <p v-else-if="fishView.phase === 'bite'" class="game__fish-bite" aria-live="assertive">Pica! Prem P!</p>
+      <p v-else-if="fishView.phase === 'bite'" class="game__fish-bite" aria-live="assertive">{{ touch ? "Pica! Prem «Estira»!" : "Pica! Prem P!" }}</p>
       <template v-else-if="fishView.phase === 'fight'">
-        <p class="game__race-name">Mantén P per recollir. Deixa anar quan el fil es tensi.</p>
+        <p class="game__race-name">{{ touch ? "Mantén «Estira» per recollir. Deixa anar quan el fil es tensi." : "Mantén P per recollir. Deixa anar quan el fil es tensi." }}</p>
         <div class="game__fish-bar" :class="{ 'game__fish-bar--danger': fishView.tension > 0.75 }"><span>Tensió del fil</span><i :style="{ width: Math.min(100, fishView.tension * 100) + '%' }" /></div>
         <div class="game__fish-bar game__fish-bar--near"><span>Truita</span><i :style="{ width: Math.max(0, 100 - fishView.distance * 100) + '%' }" /></div>
       </template>
@@ -265,12 +302,13 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch" class="game__hud game__hud--actions" aria-label="Accions">
-      <p v-if="buildLine" class="game__line">{{ buildLine }}</p>
+    <section v-if="placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+      <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
       <div v-if="placing" class="game__row">
-        <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí (E)</button>
-        <button type="button" class="game__btn" @click="cancelPlace">Cancel·la (B)</button>
+        <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
+        <button v-if="touch" type="button" class="game__btn" @click="turnPlacing">Gira</button>
+        <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
       <div v-else-if="siteNear" class="game__row">
         <button
@@ -283,18 +321,18 @@
           @keyup.enter="working = false"
         >
           <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
-          <span class="game__chop-text">Construeix (mantén E)</span>
+          <span class="game__chop-text">Construeix{{ hint(" (mantén E)") }}</span>
         </button>
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
       <div v-else class="game__row">
-        <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull ({{ pickKey }})</button>
-        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)` }}</button>
-        <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }} (E)</button>
-        <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra (E)</button>
-        <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt (E)</button>
-        <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ cookLabel }}</button>
-        <button v-else-if="canSleep" type="button" class="game__btn game__btn--primary" :disabled="sleeping" @click="sleep">Dorm (E)</button>
+        <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull{{ hint(` (${pickKey})`) }}</button>
+        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
+        <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }}{{ hint(" (E)") }}</button>
+        <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
+        <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt{{ hint(" (E)") }}</button>
+        <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
+        <button v-else-if="canSleep" type="button" class="game__btn game__btn--primary" :disabled="sleeping" @click="sleep">Dorm{{ hint(" (E)") }}</button>
         <button
           v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
@@ -306,16 +344,16 @@
           @keyup.enter="chopping = false"
         >
           <span class="game__chop-progress" :style="{ width: chopProgress * 100 + '%' }" />
-          <span class="game__chop-text">Tala (mantén E)</span>
+          <span class="game__chop-text">Tala{{ hint(" (mantén E)") }}</span>
         </button>
-        <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't (E)</button>
+        <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
-        <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula (V)</button>
-        <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja (V)</button>
-        <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa (X)</button>
-        <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)" }}</button>
-        <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa (R)</button>
-        <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta (R)</button>
+        <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
+        <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
+        <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
+        <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hinted(hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)") }}</button>
+        <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa{{ hint(" (R)") }}</button>
+        <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta{{ hint(" (R)") }}</button>
       </div>
     </section>
 
@@ -341,7 +379,18 @@
     <div v-if="helpOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="help-title" @click.self="helpOpen = false">
       <div class="game__map-box game__help-box">
         <h2 id="help-title">Controls</h2>
-        <dl class="game__controls">
+        <dl v-if="touch" class="game__controls">
+          <dt>Palanca</dt><dd>Caminar. Fins al límit, córrer</dd>
+          <dt>Arrossegar el paisatge</dt><dd>Girar la càmera</dd>
+          <dt>Pessigar</dt><dd>Apropar o allunyar la càmera</dd>
+          <dt>Salta</dt><dd>Saltar. Un altre cop a l'aire, doble salt</dd>
+          <dt>Bola</dt><dd>Fer la bola i rodolar; la palanca la dirigeix. Un altre cop, aixecar-se</dd>
+          <dt>Llum</dt><dd>Encendre o apagar la llum de l'antena</dd>
+          <dt>Menja</dt><dd>Menjar el que més alimenta</dd>
+          <dt>Botó del centre</dt><dd>El que pots fer on ets: recollir, entrar, talar, pescar, surfejar, muntar…</dd>
+          <dt>Minimapa</dt><dd>Obrir el mapa</dd>
+        </dl>
+        <dl v-else class="game__controls">
           <dt>WASD o fletxes</dt><dd>Caminar</dd>
           <dt>Majúscules</dt><dd>Córrer</dd>
           <dt>Espai</dt><dd>Saltar</dd>
@@ -364,18 +413,18 @@
           <dt>O</dt><dd>En un lloc o un refugi: obrir o tancar el que hi pots aprendre i repassar</dd>
           <dt>H</dt><dd>Obrir o tancar aquesta ajuda</dd>
         </dl>
-        <p class="game__help">El que costa cada obra i cada moble ho veus a la finestra de construir (B). També funciona amb comandament.</p>
-        <button type="button" class="game__btn" @click="helpOpen = false">Tanca (H)</button>
+        <p v-if="!touch" class="game__help">El que costa cada obra i cada moble ho veus a la finestra de construir (B). També funciona amb comandament.</p>
+        <button type="button" class="game__btn" @click="helpOpen = false">Tanca{{ hint(" (H)") }}</button>
       </div>
     </div>
 
     <!-- safe place: a small tab you open when you want, not a panel in your face -->
     <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
       <span class="game__placeTab-name">{{ safe.heading }}</span>
-      <span class="game__placeTab-hint">{{ safe.place ? "Què pots aprendre aquí" : "Ets a recer" }} · O</span>
+      <span class="game__placeTab-hint">{{ safe.place ? "Què pots aprendre aquí" : "Ets a recer" }}{{ hint(" · O") }}</span>
     </button>
     <aside v-if="safe && safeOpen" class="game__panel" aria-labelledby="safe-title">
-      <button type="button" class="game__close" aria-label="Tanca" @click="safeOpen = false">×</button>
+      <button type="button" class="game__x" aria-label="Tanca" @click="safeOpen = false">×</button>
       <h2 id="safe-title">{{ safe.heading }}</h2>
       <p class="game__sub">{{ safe.sub }}</p>
 
@@ -396,7 +445,7 @@
       <h3>Repassa el que ja saps</h3>
       <p v-if="!learned.length" class="game__line">Encara no has après res. Busca un destí obert.</p>
       <ul v-else class="game__levels">
-        <li v-for="n in learned" :key="n.id" :class="{ esborrat: erased.has(n.id) }">
+        <li v-for="n in learned" :key="n.id" :class="{ erased: erased.has(n.id) }">
           <span class="game__level-title">{{ n.title }}</span>
           <span class="game__level-state">{{ erased.has(n.id) ? "Ho has oblidat. Repassa-ho per recuperar-ho" : catLabel(n.categorySlug) }}</span>
           <span class="game__row">
@@ -443,7 +492,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
 import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel } from "~/utils/resourceCategories";
@@ -454,6 +503,8 @@ import { migrateLegacySave } from "~/lib/game/legacySave";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
+import { QUALITIES, chunkTerrain, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
+import { lightPlants } from "~/lib/game/plantLight";
 import { courses, buildGate, through, clock, type Course } from "~/lib/game/race";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
@@ -573,6 +624,73 @@ const dazedUntil = ref(0);
 const tNow = ref(Date.now());
 const dazed = computed(() => tNow.value < dazedUntil.value);
 const notice = ref("");
+// ---------- touch ----------
+const touch = ref(false); // set on mount: no mouse, so on-screen controls and no key hints
+const hint = (s: string) => (touch.value ? "" : s);
+const hinted = (s: string) => (touch.value ? s.replace(/ \((mantén )?[A-Z]\)/g, "").replace(/mantén E( al costat)?/g, "mantén premut «Construeix»") : s);
+const stick = reactive({ id: null as number | null, x: 0, y: 0, run: false });
+function stickDown(e: PointerEvent) {
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  stick.id = e.pointerId; player.goal = null;
+  stickMove(e);
+}
+function stickMove(e: PointerEvent) {
+  if (e.pointerId !== stick.id) return;
+  const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), R = b.width / 2;
+  let x = (e.clientX - b.left - R) / (R * 0.8), y = (e.clientY - b.top - R) / (R * 0.8);
+  const d = Math.hypot(x, y);
+  stick.run = d > 0.95;
+  if (d > 1) { x /= d; y /= d; }
+  stick.x = x; stick.y = y;
+}
+function stickUp(e?: PointerEvent) {
+  if (e && e.pointerId !== stick.id) return;
+  stick.id = null; stick.x = 0; stick.y = 0; stick.run = false;
+}
+function touchRoll() { if (roll) stopRoll(); else startRoll(); }
+const lampOn = ref(false);
+function touchLamp() { lampOn.value = !lampOn.value; lightOn = lampOn.value; }
+function turnPlacing() { placeTurnGoal += Math.PI / 12; }
+// ---------- loading ----------
+const loading = ref(true);
+const loadProgress = ref(5);
+// Before opening, the game is drawn behind the loading screen at each level until one runs smoothly:
+// otherwise the first seconds of playing were spent finding out.
+async function chooseQuality() {
+  if (!governor || !postProcess || document.hidden) return;
+  const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
+  for (let level = governor.level(); level < QUALITIES.length; level++) {
+    governor.set(level);
+    const times: number[] = [];
+    for (let i = 0, last = await frame(); i < 14; i++) {
+      if (!renderer || !postProcess) return; // left meanwhile
+      renderer.shadowMap.needsUpdate = i % quality.shadowEvery === 0;
+      postProcess.render();
+      const now = await frame();
+      if (i > 3) times.push(now - last);
+      last = now;
+    }
+    if (times.sort((a, b) => a - b)[times.length >> 1]! < 19) return;
+  }
+}
+async function openGame() {
+  try {
+    await styleQueued;
+    loadProgress.value = 75;
+    if (!renderer) return; // left while loading
+    // the shaders are prepared in the background before the first picture, not in the middle of the game
+    if (house && hearth) house.group.visible = hearth.group.visible = !!inside.value;
+    await Promise.race([postProcess?.prepare(), new Promise((done) => setTimeout(done, 12000))]);
+    loadProgress.value = 90;
+    await chooseQuality();
+    loadProgress.value = 100;
+  } catch (e) {
+    console.error(e);
+  } finally {
+    prev = performance.now();
+    loading.value = false;
+  }
+}
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 function say(txt: string) {
   notice.value = txt;
@@ -647,9 +765,9 @@ let weather: Weather | null = null;
 let lastWeather = -1e9;
 let precip: ReturnType<typeof buildPrecipitation> | null = null;
 let flash = 0, nextFlash = 0;
-const SUN_DAY = new THREE.Color("#fff3d6"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#a9bde0");
+const SUN_DAY = new THREE.Color("#fff3d6"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#7f9ce0");
 const FOG_DAY = new THREE.Color("#b8cadd"), FOG_DUSK = new THREE.Color("#d7a98d"), FOG_NIGHT = new THREE.Color("#0c121c");
-const HEMI_DAY = new THREE.Color("#a9cdf0"), HEMI_NIGHT = new THREE.Color("#1b2a44"), FOG_GREY = new THREE.Color("#9aa1a8");
+const HEMI_DAY = new THREE.Color("#a9cdf0"), HEMI_NIGHT = new THREE.Color("#56709f"), FOG_GREY = new THREE.Color("#9aa1a8");
 function buildSpinBall(color: string) {
   const group = new THREE.Group();
   const r = 0.62;
@@ -997,12 +1115,11 @@ async function applyStyleNow() {
     scene.add(grass.mesh);
   }
   if (grass) grass.mesh.visible = true;
-  world?.group.traverse((o) => { if (o.userData.release) o.visible = false; });
   if (realForest) realForest.group.visible = true;
   world?.group.traverse((o) => { if (o.userData.forest) o.visible = false; });
   scene.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.material || Array.isArray(m.material)) return;
+    if (o.userData.chunk || !m.isMesh || !m.material || Array.isArray(m.material)) return;
     const orig = (m.userData.originalMat ||= m.material) as THREE.MeshStandardMaterial;
     if (!(orig as THREE.Material).visible) return;
     const kind = m.userData.kind as string | undefined;
@@ -1013,8 +1130,34 @@ async function applyStyleNow() {
   // distance fog: far mountains turn bluish and read as big and far away
   scene.fog = new THREE.Fog("#b8cadd", 140, 950);
   scene.backgroundIntensity = 1;
-  if (renderer) renderer.toneMappingExposure = 1;
+  if (renderer) renderer.toneMappingExposure = 0.86;
   updateSky(true); // the time of day on top
+  if (!merged) {
+    merged = true;
+    chunkTerrain(world.group.children[0] as THREE.Mesh);
+    mergeStatic(world.group);
+  }
+  governor ||= createGovernor(startLevel(), setQuality);
+}
+// ---------- quality: what the device can draw smoothly ----------
+let merged = false;
+let governor: ReturnType<typeof createGovernor> | null = null;
+let quality: Quality = QUALITIES[0]!;
+let frameCount = 0;
+const startLevel = () => (touch.value ? 2 : (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0);
+function setQuality(level: number) {
+  quality = QUALITIES[level]!;
+  if (!renderer || !world) return;
+  const pixels = Math.min(quality.pixels, window.devicePixelRatio);
+  renderer.setPixelRatio(pixels);
+  postProcess?.quality(pixels, quality.samples, quality.bloom);
+  grass?.density(quality.grass);
+  realForest?.reach(quality.trees);
+  const shadow = world.sun.shadow;
+  if (shadow.mapSize.x !== quality.shadow) { shadow.mapSize.set(quality.shadow, quality.shadow); shadow.map?.dispose(); shadow.map = null; }
+  renderer.shadowMap.autoUpdate = false; // the loop asks for the shadows every few frames
+  renderer.shadowMap.needsUpdate = true;
+  onResize();
 }
 const nearby = ref("");
 // Montseny food, each in its season: strawberry-tree fruit (autumn and winter), chestnuts and hazelnuts
@@ -1846,7 +1989,7 @@ function startRoll() {
   if (!rollExplained) {
     rollExplained = true;
     const pad = !!navigator.getGamepads?.().find((g) => g);
-    say(pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sol).");
+    say(touch.value ? "Bola! La palanca la dirigeix i enrere frena. Prem «Bola» un altre cop per aixecar-te." : pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sol).");
   }
 }
 let rollExplained = false;
@@ -2066,16 +2209,18 @@ function updateSky(force = false) {
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
   const sun = world.sun;
   if (sky.sun > 0.02) {
-    sun.intensity = 2.6 * sky.sun * (1 - 0.82 * overcast);
+    sun.intensity = 2.35 * sky.sun * (1 - 0.82 * overcast);
     sun.color.copy(SUN_DAY).lerp(SUN_DUSK, sky.dusk);
   } else {
-    sun.intensity = 0.45 * sky.night; // moonlight
+    sun.intensity = 1.3 * sky.night; // moonlight
     sun.color.copy(MOON);
   }
   const hemi = world.group.children.find((o) => (o as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight | undefined;
-  if (hemi) { hemi.intensity = 1.1 * (0.12 + 0.88 * sky.sun) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
+  // before sunrise and after sunset neither the sun nor the moon light anything: the sky does
+  if (hemi) { hemi.intensity = (1.9 - 0.83 * sky.sun - 0.5 * sky.night) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
+  lightPlants(sky.sun * (1 - 0.35 * overcast), sky.dusk);
   scene.backgroundIntensity = 0.03 + 0.97 * sky.sun;
-  scene.environmentIntensity = (0.1 + 0.9 * sky.sun) * (1 - 0.45 * overcast);
+  scene.environmentIntensity = (0.3 + 0.65 * sky.sun) * (1 - 0.45 * overcast);
   if (scene.fog) {
     const f = scene.fog as THREE.Fog;
     f.color.copy(FOG_NIGHT).lerp(FOG_DAY, sky.sun).lerp(FOG_DUSK, sky.dusk * 0.6 * (1 - overcast)).lerp(FOG_GREY, overcast * sky.sun * 0.8);
@@ -2315,7 +2460,7 @@ function confirmPlace() {
   addSite(st, placeStruct);
   placeStruct = null;
   placing.value = null;
-  say("Obra començada. Porta-hi el material i mantén E al costat per construir.");
+  say(hinted("Obra començada. Porta-hi el material i mantén E al costat per construir."));
   saveGame();
   shareSites();
 }
@@ -2476,6 +2621,7 @@ function spawnFauna() {
 
 function moveFauna(dt: number) {
   for (const f of fauna) {
+    f.a.group.visible = f === mount || Math.hypot(f.x - player.x, f.z - player.z) < 120; // farther away it is a few pixels
     if (f.a.flies) {
       // the goshawk glides in high circles
       f.angle += dt * 0.25;
@@ -2685,11 +2831,28 @@ function closeEditor() {
 /* ---------- input ---------- */
 let down: { x: number; y: number } | null = null;
 let dragging = false;
+const fingers = new Map<number, { x: number; y: number }>(); // on the landscape: one turns the camera, two zoom
 function onPointerDown(e: PointerEvent) {
+  if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
   if (e.button === 2) { lightOn = true; return; }
   down = { x: e.clientX, y: e.clientY }; dragging = false;
 }
 function onPointerMove(e: PointerEvent) {
+  const finger = fingers.get(e.pointerId);
+  if (finger) {
+    const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
+    if (fingers.size === 1) {
+      azimuth -= dx * 0.007;
+      tilt = Math.min(1.2, Math.max(-0.9, tilt + dy * 0.005));
+      locked = null;
+    } else {
+      const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)![1];
+      const before = Math.hypot(finger.x - other.x, finger.y - other.y), after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      if (before > 10 && after > 10) camDistance = Math.min(60, Math.max(2.5, camDistance * (before / after)));
+    }
+    finger.x = e.clientX; finger.y = e.clientY;
+    return;
+  }
   if (document.pointerLockElement === canvasEl.value) {
     if (focusHeld && locked) return; // focused on an Eraser: the view stays on it
     azimuth -= e.movementX * 0.0035;
@@ -2707,6 +2870,7 @@ function onPointerMove(e: PointerEvent) {
 }
 const ray = new THREE.Raycaster();
 function onPointerUp(e: PointerEvent) {
+  if (e.pointerType === "touch") { fingers.delete(e.pointerId); return; }
   if (e.button === 2) { lightOn = false; return; }
   const click = down && !dragging;
   down = null;
@@ -2735,7 +2899,7 @@ function focusOn(on: boolean) {
   } else locked = null;
 }
 const focusing = () => focusHeld && !surf && !roll && !mount && !inside.value;
-function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fishHold = false; lightOn = false; chopping.value = false; working.value = false; }
+function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -3289,7 +3453,7 @@ function feedAnimal(which?: Food) {
   if (f.trust >= FEEDS_FOR_PET && !f.pet) {
     f.pet = true;
     pets.value = [...pets.value, f];
-    say(`Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? " Prem R al seu costat per muntar-hi." : ""}`);
+    say(`Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? (touch.value ? " Al seu costat, el botó «Munta» t'hi fa pujar." : " Prem R al seu costat per muntar-hi.") : ""}`);
   } else if (!f.pet) say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()}. Et mira amb curiositat (${f.trust} de ${FEEDS_FOR_PET}).`);
   else say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()} tot content.`);
   saveGame();
@@ -3308,7 +3472,7 @@ function mountOrDismount() {
   if (!f) return;
   mount = f;
   mounted.value = true;
-  say(`Muntes ${nameWithArticle(f)}. Prem R per baixar.`);
+  say(`Muntes ${nameWithArticle(f)}. ${touch.value ? "El botó «Baixa» et torna a terra." : "Prem R per baixar."}`);
 }
 
 const canExit = shallowRef(false);
@@ -3386,7 +3550,7 @@ function fishKey(down: boolean) {
   if (!down) { fishHold = false; return; }
   if (!fishing) { castLine(); return; }
   if (fishing.phase === "wait") { stopFishing("Recull la canya."); return; }
-  if (fishing.phase === "bite") { strike(fishing); say("L'has enganxada! Mantén P per recollir, però deixa anar quan estiri fort."); return; }
+  if (fishing.phase === "bite") { strike(fishing); say(`L'has enganxada! Mantén ${touch.value ? "«Estira»" : "P"} per recollir, però deixa anar quan estiri fort.`); return; }
   if (fishing.phase === "fight") fishHold = true;
 }
 const floatAt = new THREE.Vector3();
@@ -3678,6 +3842,7 @@ let reduced = false;
 const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
 function loop(now: number, manual = false) {
   if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
+  if (loading.value) { prev = now; return; }
   // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
   if (world && house && hearth) {
     const inn = !!inside.value;
@@ -3690,17 +3855,20 @@ function loop(now: number, manual = false) {
       else if (!inn && o.userData.hiddenInside) { o.visible = true; o.userData.hiddenInside = false; }
     }
   }
-  const dt = Math.min(0.05, (now - prev) / 1000);
+  const dt = Math.min(0.066, (now - prev) / 1000);
+  if (!manual && !loading.value) governor?.frame(now, now - prev);
+  // eases that were "so much per frame" at 60 frames per second, whatever the real frame rate
+  const perFrame = (k: number) => 1 - Math.pow(1 - k, dt * 60);
   prev = now;
   time += dt;
   if (Math.floor(time) !== Math.floor(time - dt)) tNow.value = Date.now();
 
   // gamepad (Gamepad API)
-  let gx = 0, gz = 0;
+  let gx = stick.x, gz = stick.y;
   const pad = navigator.getGamepads?.().find((g) => g);
   if (pad) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
-    gx = zone(pad.axes[0] ?? 0); gz = zone(pad.axes[1] ?? 0);
+    gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
     const b = (i: number) => !!pad.buttons[i]?.pressed;
@@ -3730,7 +3898,7 @@ function loop(now: number, manual = false) {
   // choosing a station or getting on the train: the little one doesn't move on its own
   if (ride || choosingStation.value) { keys.clear(); jumpRequested = false; jumpBuffer = 0; player.goal = null; gx = 0; gz = 0; airJump.spin = 0; airJump.used = false; }
   // character movement
-  if (!pad) { player.running = keys.has("shift"); player.crouching = keys.has("c"); }
+  if (!pad) { player.running = keys.has("shift") || stick.run; player.crouching = keys.has("c"); }
   if (bodyEnergy.value < 12) player.running = false; // exhausted: you can't run
   // in the water on foot: where you can't touch the bottom you swim; at the edge you wade
   const wSurf = !surf && !roll && !mount && !inside.value ? waterSurfaceAt(player.x, player.z) : null;
@@ -3788,7 +3956,7 @@ function loop(now: number, manual = false) {
     const ahead = heightAt(player.x + Math.sin(player.dir) * 3, player.z + Math.cos(player.dir) * 3);
     if (heightAt(player.x, player.z) - ahead > 1.2) {
       rollHinted = true;
-      say("Baixada! Prem C mentre camines per fer la bola i lliscar (amb comandament, mantén RB). C un altre cop per aixecar-te.");
+      say(touch.value ? "Baixada! Prem «Bola» mentre camines per lliscar. Un altre cop, per aixecar-te." : "Baixada! Prem C mentre camines per fer la bola i lliscar (amb comandament, mantén RB). C un altre cop per aixecar-te.");
     }
   }
   if (focusing() && (mx || mz)) {
@@ -4355,10 +4523,24 @@ function loop(now: number, manual = false) {
       if (t < 1 || t > dCam) continue;
       if (Math.abs(dx * sz - dz * sx) < 0.9 && !chopped.has(a.key)) dCam = Math.max(2.5, t - 0.8);
     }
+    // the same with a building: never look at the back of a wall
+    if (!inside.value && !roofOf && !ride) {
+      for (let t = 1.2; t < dCam; t += 0.5) {
+        if (1.5 + inc * t > 10) break; // above the roofs already
+        const px = player.x + sx * t, pz = player.z + sz * t, gi = Math.floor(px / CELL), gj = Math.floor(pz / CELL);
+        let wall = false;
+        for (let i = -1; i <= 1 && !wall; i++) for (let j = -1; j <= 1 && !wall; j++) {
+          for (const [ox, oz, rad, hgt] of grid.get(`${gi + i},${gj + j}`) || []) {
+            if (hgt === undefined && rad >= 1 && Math.hypot(px - ox, pz - oz) < rad + 0.3) { wall = true; break; }
+          }
+        }
+        if (wall) { dCam = Math.max(2.5, t - 0.6); break; }
+      }
+    }
   }
   if (inside.value) dCam = Math.min(dCam, 4.6);
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
-  camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), dCam < camDist ? 0.35 : 0.05);
+  camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
   const gaze = forgetting ? 1.6 : 1.6 + (locked ? 3 : 0) + unrest.value * 4; // with an Eraser nearby, the camera drops and looks up
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
@@ -4368,7 +4550,7 @@ function loop(now: number, manual = false) {
         Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
     : new THREE.Vector3(cx, Math.max(player.y + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
-  if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, surf ? 0.16 : 0.08);
+  if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
   // a jolt: an axe blow, a tree hitting the ground
   if (camShake > 0.002 && !reduced) {
     camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
@@ -4378,7 +4560,7 @@ function loop(now: number, manual = false) {
   {
     const v = surf ? surf.v : 0;
     const fov = 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
-    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * 0.06; camera.updateProjectionMatrix(); }
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * perFrame(0.06); camera.updateProjectionMatrix(); }
     if (surf && !reduced) {
       const k = Math.max(0, v - 10) * 0.004;
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
@@ -4394,7 +4576,9 @@ function loop(now: number, manual = false) {
     camera.lookAt(look);
   }
   updateSky();
-  world.sun.position.set(player.x + sky.dir.x * 110, sky.dir.y * 110, player.z + sky.dir.z * 110);
+  // in steps of a metre, so the edges of the shadows don't crawl as you walk
+  const sunX = Math.round(player.x), sunY = Math.round(player.y), sunZ = Math.round(player.z);
+  world.sun.position.set(sunX + sky.dir.x * 110, sunY + sky.dir.y * 110, sunZ + sky.dir.z * 110);
   if (stars) stars.points.position.copy(camera.position);
   if (dome) dome.mesh.position.copy(camera.position);
   if (home && time - lastWeather > 900) void refreshWeather(); // every 15 minutes
@@ -4408,12 +4592,13 @@ function loop(now: number, manual = false) {
     if (time > nextFlash) { flash = 0.18; nextFlash = time + 6 + Math.random() * 16; }
     if (flash > 0) { flash -= dt; scene.backgroundIntensity = flash > 0 ? 1.2 : 0.03 + 0.97 * sky.sun; world.sun.intensity = flash > 0 ? 3 : world.sun.intensity; if (flash <= 0) updateSky(true); }
   }
-  world.sun.target.position.set(player.x, 0, player.z);
+  world.sun.target.position.set(sunX, sunY, sunZ);
 
   if (!forgetting && !ride && (energy.value <= 0 || bodyEnergy.value <= 0)) startForgetting();
   updateForgetting(dt);
   updateTrain(dt);
   updateQuestionMarks();
+  if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
 }
 
@@ -4691,6 +4876,7 @@ function onResize() {
 }
 
 onMounted(() => {
+  touch.value = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
   migrateLegacySave();
   network.resumeLast();
   try {
@@ -4714,7 +4900,8 @@ onMounted(() => {
   // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
   // on a Retina screen, twice the pixels in each direction would make the graphics card do four times the work
   renderer = new THREE.WebGLRenderer({ canvas: canvasEl.value!, antialias: false, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
+  renderer.setPixelRatio(Math.min(touch.value ? 1 : 1.5, window.devicePixelRatio));
+  renderer.debug.checkShaderErrors = import.meta.dev; // asking for errors makes the browser wait for each shader
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -4760,8 +4947,9 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ forgetting: !!forgetting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ forgetting: !!forgetting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
+  void openGame();
 });
 
 watch(placeState, (e) => world?.setStates(e));
@@ -5020,11 +5208,11 @@ onBeforeUnmount(() => {
   padding: 1.1rem 1.2rem; box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px);
 }
 .game__panel h2 { margin: 0; padding-right: 2rem; font-size: 1.25rem; font-weight: 800; }
-.game__close {
-  position: absolute; top: 0.7rem; right: 0.7rem; width: 2rem; height: 2rem; border-radius: 50%;
+.game__x {
+  position: absolute; top: 0.5rem; right: 0.5rem; width: 2.75rem; height: 2.75rem; border-radius: 50%;
   border: 1px solid var(--edge); background: var(--slot); color: var(--text); font-size: 1.2rem; line-height: 1; cursor: pointer;
 }
-.game__close:hover, .game__close:focus-visible { background: var(--glass-strong); }
+.game__x:hover, .game__x:focus-visible { background: var(--glass-strong); }
 .game__placeTab {
   position: absolute; right: 1rem; top: 4.5rem; display: grid; gap: 0.1rem; text-align: left; cursor: pointer;
   padding: 0.6rem 0.95rem; border-radius: 0.9rem; border: 1px solid var(--edge); color: var(--text);
@@ -5072,9 +5260,76 @@ onBeforeUnmount(() => {
 .game__sleep { position: absolute; inset: 0; background: #0b0d12; pointer-events: none; transition: opacity 1.2s; z-index: 15; display: grid; place-items: center; color: #e9e4d8; font-size: 1.1rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* ---------- loading ---------- */
+.game__loading {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-content: center; justify-items: center; gap: 1rem;
+  background: #101914; color: var(--text); font-size: 1.1rem; font-weight: 600;
+}
+.game__loading p { margin: 0; }
+.game__loading .game__bar { display: block; width: 14rem; flex: none; }
+.game__loading .game__bar span { background: var(--accent); }
+.game__loading a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--muted); font-size: 0.95rem; }
+
+/* ---------- touch ---------- */
+.game--touch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.game--touch .game__overlay, .game--touch .game__map, .game--touch .game__panel, .game--touch .game__editor { touch-action: pan-y; overscroll-behavior: contain; }
+.game--touch kbd { display: none; }
+.game__stick {
+  position: absolute; z-index: 5; left: calc(1.25rem + env(safe-area-inset-left)); bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  width: 8rem; height: 8rem; border-radius: 50%; display: grid; place-items: center; touch-action: none;
+  background: rgb(12 19 15 / 0.38); border: 2px solid rgb(255 255 255 / 0.35);
+}
+.game__stick.is-running { border-color: var(--accent); }
+.game__stick-knob { width: 3.4rem; height: 3.4rem; border-radius: 50%; background: rgb(255 255 255 / 0.72); box-shadow: 0 3px 10px rgb(0 0 0 / 0.35); pointer-events: none; }
+.game__stick.is-running .game__stick-knob { background: var(--accent); }
+.game__pads {
+  position: absolute; z-index: 5; right: calc(1rem + env(safe-area-inset-right)); bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(2, auto); gap: 0.6rem; justify-items: end; align-items: end;
+}
+.game__pad {
+  width: 3.75rem; height: 3.75rem; padding: 0; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.35); touch-action: none;
+  background: rgb(12 19 15 / 0.55); color: #fff; font: 700 0.82rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer;
+}
+.game__pad:active, .game__pad[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.game__pad--main { order: 4; width: 4.75rem; height: 4.75rem; font-size: 0.95rem; }
+.game--touch .game__status { top: calc(0.75rem + env(safe-area-inset-top)); left: calc(0.9rem + env(safe-area-inset-left)); width: min(11.5rem, calc(100vw - 12.5rem)); }
+.game--touch .game__energy { display: grid; gap: 0.15rem; font-size: 0.85rem; }
+.game--touch .game__energy > span:first-child { width: auto; }
+.game--touch .game__energy .game__bar { flex: none; width: 100%; }
+.game--touch .game__status .game__line { font-size: 0.85rem; }
+.game--touch .game__tools { top: calc(0.75rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); flex-wrap: nowrap; }
+.game--touch .game__tool { padding: 0 1rem; white-space: nowrap; }
+.game--touch .game__menu-box { width: min(17rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 5.5rem); overflow: auto; background: var(--glass-strong); }
+.game--touch .game__minimap { top: calc(4.25rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); bottom: auto; width: 88px; height: 88px; border-width: 2px; }
+.game--touch .game__placeTab { top: calc(8.5rem + env(safe-area-inset-top)); left: calc(0.9rem + env(safe-area-inset-left)); right: auto; max-width: calc(100vw - 8.5rem); }
+.game--touch .game__hud--actions { bottom: calc(12rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 1.5rem); }
+.game--touch .game__race { top: calc(11.5rem + env(safe-area-inset-top)); }
+.game--touch .game__fish { top: auto; bottom: calc(12rem + env(safe-area-inset-bottom)); width: min(19rem, calc(100vw - 1.5rem)); min-width: 0; }
+.game--touch .game__notice { top: calc(13.5rem + env(safe-area-inset-top)); width: max-content; }
+.game--touch .game__panel { top: 0.75rem; bottom: 0.75rem; right: 0.75rem; width: min(26rem, calc(100vw - 1.5rem)); z-index: 21; }
+.game--touch .game__overlay, .game--touch .game__map { padding: 0.75rem; }
+.game--touch :is(.game__backpack, .game__build, .game__friends, .game__stations) { width: 100%; max-width: 46rem; max-height: calc(100dvh - 1.5rem); overflow: auto; background: var(--glass-strong); }
+.game--touch .game__map-box { max-height: calc(100dvh - 1.5rem); }
+.game--touch .game__map-box canvas { width: 100%; }
+.game--touch .game__goto { white-space: nowrap; }
+.game--touch .game__goto, .game--touch .game__goto select { width: 100%; max-width: none; }
+.game--touch .game__editor { right: 0.75rem; width: calc(100vw - 1.5rem); max-width: 26rem; max-height: calc(100dvh - 1.5rem); }
+.game--touch .game__plans-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.game--touch .game__plan-detail { flex-wrap: wrap; }
+.game--touch .game__plan-detail .game__btn { width: 100%; justify-content: center; }
+.game--touch .game__controls { grid-template-columns: 1fr; gap: 0.1rem; }
+.game--touch .game__controls dd { margin-bottom: 0.6rem; }
+.game--touch :is(.game__field input, .game__goto select) { font-size: 1rem; } /* under 16 px, the iPhone zooms the page in */
+@media (orientation: landscape) and (max-height: 500px) {
+  .game--touch .game__hud--actions, .game--touch .game__fish { bottom: calc(1rem + env(safe-area-inset-bottom)); max-width: calc(100vw - 23rem); }
+  .game--touch .game__notice { top: 4.25rem; max-width: calc(100vw - 25rem); }
+  .game--touch .game__race { top: 0.75rem; }
+  .game__stick { width: 7rem; height: 7rem; }
+  .game__pad { width: 3.4rem; height: 3.4rem; }
+  .game__pad--main { width: 4.2rem; height: 4.2rem; }
+}
 @media (max-width: 760px) {
-  .game__hud--actions { bottom: 7.5rem; max-width: calc(100vw - 2rem); }
-  .game__help { display: none; }
+  .game:not(.game--touch) .game__hud--actions { bottom: 14rem; max-width: calc(100vw - 2rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .game__bar span, .game__sleep, .game__canvas { transition: none; }

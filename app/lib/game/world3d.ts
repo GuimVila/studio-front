@@ -445,13 +445,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const a = (k / 7) * Math.PI * 2 + R();
       const rx = gx + Math.cos(a) * gr * 1.15, rz = gz + Math.sin(a) * gr * 1.15;
       const rr = 0.8 + R() * 1.2;
-      const rock = new THREE.Mesh(lumpyGeometry(rr), new THREE.MeshStandardMaterial({ color: "#9a948c", roughness: 0.92 }));
-      rock.position.set(rx, heightAt(rx, rz) + 0.2, rz);
-      rockPositions.push([rx, rz, rr]);
-      rock.castShadow = true;
-      rock.userData.kind = "rock";
-      rock.userData.release = true;
-      group.add(rock);
+      rockPositions.push([rx, rz, rr]); // realRocks.ts puts a scanned rock there
     }
   }
 
@@ -647,10 +641,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const sun = new THREE.DirectionalLight(P.sun, 2.6);
   sun.position.set(-60, 90, 50);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096); // 2.2 cm per shadow pixel over the 90 m around you: no staircase edges up close
+  sun.shadow.mapSize.set(2048, 2048); // the quality level may lower it (performance.ts)
   sun.shadow.normalBias = 0.02;
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
-  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 10; sc.far = 300;
+  sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 10; sc.far = 300;
+  sc.updateProjectionMatrix(); // without this it kept its default 10 m box and there were no shadows at all
   sun.shadow.bias = -0.0008;
   group.add(sun, sun.target);
   group.add(new THREE.HemisphereLight(P.sky, "#6b6a55", 1.1));
@@ -685,13 +680,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (Math.hypot(x - wcl.x, z - wcl.z) < wcl.r) continue; // the flower clearing stays soft
     if (pathDistance(x, z) < 3.5) continue;
     const rr = 0.4 + R() * (R() > 0.9 ? 2.2 : 0.7);
-    const rock = new THREE.Mesh(lumpyGeometry(rr, rr > 1.2 ? 0.3 : 0.24, rr > 1.2 ? 4 : 3), new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 }));
-    rock.position.set(x, heightAt(x, z) + 0.15, z);
-    rock.castShadow = true;
-    rock.userData.kind = "rock";
-    rock.userData.release = true; // in the realistic style it is replaced by a scanned rock
-    group.add(rock);
-    rockPositions.push([x, z, rr]);
+    rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
   // caves: a big rock mass on the slope with a dark arched mouth, facing downhill
   const caveSolids: [number, number, number][] = [];
@@ -781,6 +770,7 @@ function buildPlace(zone: string, color: string, R: () => number) {
       const shutters = new THREE.MeshStandardMaterial({ color: "#4f5e3b", roughness: 0.8 });
       shutters.userData.realKind = "wood";
       const lightStone = new THREE.MeshStandardMaterial({ color: "#d6cbb6", roughness: 0.9 });
+      lightStone.userData.realKind = "ashlar";
       const AMP = 7, FON = 5.6, HEIGHT_K = 5;
       add(new THREE.BoxGeometry(AMP, HEIGHT_K, FON), stone, 0, HEIGHT_K / 2, 0);
       // plinth and ashlar quoins

@@ -11,7 +11,7 @@ const BLADES = 420000;
 const HEADS = 14000;
 const FLOWERS = 16000;
 
-export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void };
+export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void; density: (k: number) => void };
 
 const SHARED = `
 attribute vec4 aOff;
@@ -103,7 +103,7 @@ export function createGrass(station: Station): Grass {
   // a blade: 3 segments, curving over as it rises
   const blade = new THREE.BufferGeometry();
   const P: number[] = [], UV: number[] = [], I: number[] = [];
-  const segs = 4;
+  const segs = 3;
   for (let k = 0; k <= segs; k++) {
     const t = k / segs, w = 0.017 * (1 - t * 0.85); // thin blades: wide ones looked like strips of paper
     P.push(-w, t * 0.42, t * t * 0.12, w, t * 0.42, t * t * 0.12);
@@ -183,5 +183,10 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     m.receiveShadow = true;
     group.add(m);
   }
-  return { mesh: group, update: (x, z, time) => { u.uCenter.value.set(x, z); u.uTime.value = time; } };
+  return {
+    mesh: group,
+    update: (x, z, time) => { u.uCenter.value.set(x, z); u.uTime.value = time; },
+    // the blades are in random order: drawing only the first ones thins the meadow out evenly
+    density: (k) => { [BLADES, HEADS, winter ? 0 : FLOWERS].forEach((n, i) => { ([blades, heads, flowers][i]!.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(n * k); }); },
+  };
 }

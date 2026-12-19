@@ -107,6 +107,10 @@ export default defineNuxtConfig({
   ssr: true,
   nitro: {
     preset: "vercel",
+    // the game's models and textures: the browser keeps them instead of asking for 28 MB again on every visit
+    routeRules: {
+      "/game/**": { headers: { "cache-control": "public, max-age=604800, stale-while-revalidate=2592000" } },
+    },
     prerender: {
       routes: prerenderRoutes,
     },

@@ -4,6 +4,7 @@
 // Bramble: a low, tangled bush with blackberries made of little drupelets.
 // Wild strawberry: a small rosette of leaves on the ground with small red fruit.
 import * as THREE from "three";
+import { lightPlant, roundCrown } from "./plantLight";
 
 export type FruitKind = "strawberryTree" | "blackberry" | "strawberry";
 type Model = { proto: THREE.Object3D; spots: THREE.Vector3[] };
@@ -29,6 +30,9 @@ export function prepareFruitBushes(): Promise<void> {
       else if (kind === "blackberry") { o.leaves.type = "ash"; o.leaves.tint = 0x86a067; o.leaves.count = Math.round(o.leaves.count * 1.8); o.branch.force.strength = -0.06; }
       o.bark.tint = 0x8a7a6a;
       t.generate();
+      roundCrown(t.leavesMesh.geometry);
+      lightPlant(t.leavesMesh.material as THREE.MeshPhongMaterial, { leaf: true, grey: 0.35 });
+      lightPlant(t.branchesMesh.material as THREE.MeshPhongMaterial, { grey: 0.25 });
       // the wind shader needs a time; a still bush is fine for a pickup
       const box = new THREE.Box3().setFromObject(t);
       const h = box.max.y - box.min.y, w = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
