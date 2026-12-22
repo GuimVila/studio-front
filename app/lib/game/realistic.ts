@@ -50,15 +50,19 @@ export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic>
       Object.assign(sh.uniforms, {
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
         tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
+        uBeechLitter: groundLook.beechLitter, uSnowCover: groundLook.snowCover,
       });
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute float weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying vec3 vWorldPos;")
-        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
 uniform sampler2D tGrass, tLeaf, tRock, tSnow, tRiverbed;
+uniform vec3 uBeechLitter;
+uniform float uSnowCover;
 varying vec4 vWeights;
 varying float vPath;
+varying float vBeech;
 varying vec3 vWorldPos;
 vec3 sampleGrid(sampler2D t, vec2 p) { return mix(texture2D(t, p * 0.16).rgb, texture2D(t, p * 0.041).rgb, 0.45); }`)
         .replace("#include <map_fragment>", `
@@ -68,9 +72,16 @@ c = mix(c, sampleGrid(tLeaf, p) * vec3(0.66, 0.6, 0.5), clamp(vWeights.y * 0.9, 
 c *= 0.72 + 0.56 * texture2D(tLeaf, p * 0.61).g; // fine grain up close, so the ground is not a blur under your feet
 c = mix(c, sampleGrid(tRiverbed, p) * vec3(0.6, 0.56, 0.48), clamp(vWeights.w, 0.0, 1.0)); // wet stones and mud by the water
 c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
+// under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
+float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, texture2D(tLeaf, p * 0.035).r);
+c = mix(c, sampleGrid(tLeaf, p * 1.4) * uBeechLitter * (0.75 + 0.5 * texture2D(tLeaf, p * 0.61).g), clamp(vBeech * drift, 0.0, 0.94));
 vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
 c = mix(c, groundPath, clamp(vPath, 0.0, 1.0));
 c = mix(c, sampleGrid(tSnow, p), clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0));
+// snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
+float patchy = texture2D(tRock, p * 0.027).r * 0.6 + texture2D(tLeaf, p * 0.11).g * 0.25;
+float settled = smoothstep(patchy * 1.8 - 0.25, patchy * 1.8 + 0.1, uSnowCover) * smoothstep(0.0, 0.08, uSnowCover) * (1.0 - vPath * 0.45) * (1.0 - vWeights.y * 0.3) * (1.0 - vWeights.w * 0.85);
+c = mix(c, sampleGrid(tSnow, p) * 1.04, clamp(settled, 0.0, 0.95));
 diffuseColor.rgb *= c;`);
     };
 
@@ -91,6 +102,8 @@ diffuseColor.rgb *= c;`);
   return promise;
 }
 
+/** How the ground looks now: the colour of the leaves under the beeches (by season) and how much snow has settled (0..1). */
+export const groundLook = { beechLitter: { value: new THREE.Color(1.3, 0.74, 0.4) }, snowCover: { value: 0 } };
 /** The picture of the world upside down, for the rivers to show (filled in by waterMirror.ts; `on` 0 turns it off). */
 export const mirror = { tex: { value: null as THREE.Texture | null }, matrix: { value: new THREE.Matrix4() }, y: { value: 0 }, on: { value: 0 } };
 // water: two moving wave layers, sky reflection and transparency

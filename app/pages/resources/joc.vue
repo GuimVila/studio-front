@@ -526,8 +526,8 @@ import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/ga
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, RAMP, GATE_HALF, PEN_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
-import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
@@ -777,6 +777,7 @@ let spinBallGhosts: THREE.Object3D[] = [];
 let spinBall: { group: THREE.Group; ball: THREE.Group; streaks: THREE.Mesh; trail: THREE.Mesh[]; past: THREE.Vector3[] } | null = null;
 // riding a river on a board
 let surf: Surf | null = null;
+let surfDeck = 0; // how high above the water the board is carried by a water ramp
 let board: ReturnType<typeof buildBoard> | null = null;
 let fish: THREE.Group | null = null;
 const fishLeap = { t: -1, side: 1, next: 0, bit: false };
@@ -1118,6 +1119,7 @@ function updateHide() {
     hideView.value = { role: h.found.has(me) ? "T'han trobat" : counting ? "Amaga't" : "Amagat", line: counting ? `${h.seekerName} comença a buscar en ${counting}` : out && !h.found.has(me) ? `Torna a la zona · ${mmss}` : `${h.seekerName} busca · ${mmss}`, counting: 0 };
   }
 }
+let forcedSnow: number | null = null; // development: settled snow set by hand
 const mapOpen = ref(false);
 const miniEl = ref<HTMLCanvasElement>();
 const mapEl = ref<HTMLCanvasElement>();
@@ -1873,6 +1875,7 @@ function startSurf() {
 }
 function stopSurf() {
   if (!surf) return;
+  surfDeck = 0;
   const [bx, bz] = bankBeside(surf);
   player.x = bx; player.z = bz;
   player.vy = 6; player.grounded = false;
@@ -2132,7 +2135,17 @@ function updateSurf(dt: number, forward: number, right: number) {
   surfLean += (right - surfLean) * Math.min(1, dt * 5);
   const bob = Math.sin(time * 4.1) * 0.05 + Math.sin(time * 6.7 + 1) * 0.03;
   // when you jump, the board comes up with you, stuck to your feet
-  board.group.position.set(surf.x, Math.max(surf.y + bob, player.y - 0.14), surf.z);
+  // a water ramp under the board: it climbs the deck and flies off the lip
+  let deck = 0;
+  for (const st of sites) {
+    if (st.bp !== "waterRamp" || Math.abs(surf.x - st.x) > 4 || Math.abs(surf.z - st.z) > 4 || !siteDone(st)) continue;
+    const dx = surf.x - st.x, dz = surf.z - st.z, c = Math.cos(st.rot), sn = Math.sin(st.rot);
+    if (surf.fx * -sn + surf.fz * -c < 0.3) continue; // only when you come at it from its low end
+    deck = Math.max(deck, waterRampTop(dx * c - dz * sn, dx * sn + dz * c));
+  }
+  if (surfDeck > 0.3 && deck === 0 && player.grounded && !crash) { player.vy = 4.5 + Math.min(6.5, surf.v * 0.4); player.grounded = false; airJump.used = false; }
+  surfDeck = deck;
+  board.group.position.set(surf.x, Math.max(surf.y + bob * (deck ? 0 : 1) + deck, player.y - 0.14), surf.z);
   board.group.rotation.set(0, player.dir, 0);
   if (crash && !crash.landed) {
     // the board pops out from under you and cartwheels a little ahead before slapping back on the water
@@ -2307,7 +2320,12 @@ function ownCourses(): OwnCourse[] {
     if (st.bp !== "startGate" || !siteDone(st)) continue;
     let end: Site | null = null, best = 500;
     for (const o of ends) { const d = Math.hypot(o.x - st.x, o.z - st.z); if (d < best) { best = d; end = o; } }
-    if (end) list.push({ id: `own:${st.id}`, name: st.owner ? "Cursa d'un amic" : "Cursa teva", hint: `L'arribada és la porta de quadres, a ${Math.round(best / 10) * 10} m. El camí el tries tu.`, gates: [gateOf(st), gateOf(end)], own: true });
+    if (!end) continue;
+    // the gates in between: those that don't take you much out of the way, from the nearest to the start to the farthest
+    const far = (o: Site) => Math.hypot(o.x - st.x, o.z - st.z);
+    const mids = sites.filter((o) => o.bp === "midGate" && siteDone(o) && far(o) + Math.hypot(o.x - end!.x, o.z - end!.z) < best * 1.6 + 40).sort((a, b) => far(a) - far(b));
+    const through = mids.length ? ` Abans s'ha de passar per ${mids.length === 1 ? "la porta de pas groga" : `les ${mids.length} portes de pas grogues, de la més propera a la sortida a la més llunyana`}.` : "";
+    list.push({ id: `own:${st.id}`, name: st.owner ? "Cursa d'un amic" : "Cursa teva", hint: `L'arribada és la porta de quadres, a ${Math.round(best / 10) * 10} m.${through} El camí el tries tu.`, gates: [gateOf(st), ...mids.map(gateOf), gateOf(end)], own: true });
   }
   return list;
 }
@@ -2599,6 +2617,7 @@ function baseY(bp: BlueprintId, x: number, z: number) {
     if (home && home.s) return home.s.group.position.y + (FLOOR_Y[home.bp] || 0);
   }
   if (bp === "campfire") return heightAt(x, z) - 0.02;
+  if (blueprintById[bp].inWater) { const w = waterSurfaceAt(x, z); if (w !== null) return w - (bp === "waterRamp" ? 0.02 : 0.1); }
   if (blueprintById[bp].overWater) {
     // the deck sits a little above the water it reaches over
     for (const [ox, oz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [3.4, 0], [-3.4, 0], [0, 3.4], [0, -3.4]]) { const w = waterSurfaceAt(x + ox!, z + oz!); if (w !== null) return w + 0.5; }
@@ -2684,10 +2703,35 @@ function refreshSite(st: Site) {
   }
   siteTick.value++;
 }
+// puts a piece in its place: a chute lies along the slope under it; the rest stand upright
+function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
+  g.rotation.order = "YXZ";
+  if (bp === "chute") {
+    const s = Math.sin(rot), c = Math.cos(rot), half = CHUTE.l / 2;
+    const a = heightAt(x + s * half, z + c * half), b = heightAt(x - s * half, z - c * half);
+    g.position.set(x, (a + b) / 2, z);
+    g.rotation.set(-Math.atan2(a - b, CHUTE.l), rot, 0);
+    return;
+  }
+  g.position.set(x, baseY(bp, x, z), z);
+  g.rotation.set(0, rot, 0);
+}
+// pieces that stand in a river line up with it: the ramp faces downstream, a gate goes across
+function riverSeat(bp: BlueprintId, x: number, z: number): { x: number; z: number; rot: number } | null {
+  const how = blueprintById[bp].inWater;
+  if (!how || waterSurfaceAt(x, z) === null) return null;
+  const rv = nearestRiver(x, z, 7);
+  if (!rv) return null;
+  if (bp === "waterRamp") {
+    // all of it in the water: no nearer the bank than its own half width
+    const u = Math.max(-1, Math.min(1, rv.u / Math.max(0.01, Math.abs(rv.u)))) * Math.min(Math.abs(rv.u), Math.max(0, rv.halfW - WATER_RAMP.w / 2 - 0.5)) - rv.u;
+    return { x: rv.x - rv.fz * u, z: rv.z + rv.fx * u, rot: Math.atan2(-rv.fx, -rv.fz) };
+  }
+  return { x: rv.x + rv.fz * rv.u, z: rv.z - rv.fx * rv.u, rot: Math.atan2(rv.fx, rv.fz) }; // a gate: in the middle of the river
+}
 function addSite(st: Site, s?: Structure) {
   st.s = s || buildStructure(st.bp, buildMaterials());
-  st.s.group.position.set(st.x, baseY(st.bp, st.x, st.z), st.z);
-  st.s.group.rotation.y = st.rot;
+  seat(st.s.group, st.bp, st.x, st.z, st.rot);
   if (!st.s.group.parent) scene.add(st.s.group);
   refreshSite(st);
 }
@@ -2723,9 +2767,20 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     const far = [x - Math.sin(placeAt.rot) * (bp.radius - 0.4), z - Math.cos(placeAt.rot) * (bp.radius - 0.4)], near = [x + Math.sin(placeAt.rot) * (bp.radius - 0.4), z + Math.cos(placeAt.rot) * (bp.radius - 0.4)];
     if (waterSurfaceAt(far[0]!, far[1]!) === null) return "L'extrem de la passera ha de quedar sobre l'aigua. Posa't a la riba mirant el riu.";
     if (waterSurfaceAt(near[0]!, near[1]!) !== null) return "L'entrada de la passera ha de tocar la riba.";
+  } else if (bp.inWater && waterSurfaceAt(x, z) !== null) {
+    if (!nearestRiver(x, z, 8)) return "Aquesta peça va dins d'un riu, no en un llac ni en una bassa.";
+  } else if (bp.inWater === "must") {
+    return "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
   } else {
-  if (siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
+  if (bp.id !== "chute" && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
+  if (bp.id === "chute") {
+    // the chute is straight: the ground under it must be about straight too
+    const s = Math.sin(placeAt.rot), c = Math.cos(placeAt.rot), half = CHUTE.l / 2;
+    const a = heightAt(x + s * half, z + c * half), b = heightAt(x - s * half, z - c * half);
+    if (Math.abs(a - b) > 5) return "Aquí fa massa pendent.";
+    for (const k of [-0.5, 0, 0.5]) if (Math.abs(heightAt(x + s * half * k, z + c * half * k) - ((a + b) / 2 + ((a - b) / 2) * k)) > 0.3) return "El terreny fa un bony o un clot aquí: el canal no hi quedaria ben assentat.";
+  }
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
   if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
@@ -2744,10 +2799,10 @@ function updatePlacing(dt = 0.016) {
   const bp = blueprintById[placing.value];
   const d = bp.radius + (bp.furniture ? 0.7 : 1.4);
   const x = player.x + Math.sin(player.dir) * d, z = player.z + Math.cos(player.dir) * d;
-  Object.assign(placeAt, { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
-  placeStruct.group.position.set(x, baseY(placing.value, x, z), z);
-  placeStruct.group.rotation.y = placeAt.rot;
-  const why = placeProblem(bp, x, z);
+  const river = riverSeat(placing.value, x, z);
+  Object.assign(placeAt, river || { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
+  seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
+  const why = placeProblem(bp, placeAt.x, placeAt.z);
   if (why !== placeWhy.value) {
     placeWhy.value = why;
     showPieces(placeStruct, 0, why ? "invalid" : "valid");
@@ -4345,7 +4400,7 @@ function loop(now: number, manual = false) {
   // asleep in a bed: on the mattress, not on the floor
   if (sleeping.value && sleepAt) { player.x = sleepAt.x; player.z = sleepAt.z; player.dir = sleepAt.dir; player.y = sleepAt.y; player.vy = 0; }
   // swimming, you float with your back and head out of the water
-  const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(heightAt(player.x, player.z), floorAt(player.x, player.z));
+  const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 + surfDeck : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(heightAt(player.x, player.z), floorAt(player.x, player.z));
   // you can't jump out of deep water: only a hop where the bank is right in front of you
   const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
   const canJump = !asleep.value && !sleeping.value && bodyEnergy.value > 3 && (!swimming || bankAhead);
@@ -4819,6 +4874,12 @@ function loop(now: number, manual = false) {
   if (stars) stars.points.position.copy(camera.position);
   if (dome) dome.mesh.position.copy(camera.position);
   if (home && time - lastWeather > 900) void refreshWeather(); // every 15 minutes
+  // snow settles while it falls (all white in about two minutes of heavy snow) and melts slowly afterwards
+  {
+    const falling = forcedSnow ?? weather?.snow ?? 0;
+    const cover = groundLook.snowCover;
+    cover.value = forcedSnow !== null ? forcedSnow : Math.max(0, Math.min(1, cover.value + (falling > 0 ? (dt * falling) / 120 : -dt / 300)));
+  }
   if (weather && (weather.rain || weather.snow)) {
     if (!precip) { precip = buildPrecipitation(); scene.add(precip.lines, precip.flakes); }
     const wind = Math.min(1, weather.wind / 40) * 6;
@@ -4980,6 +5041,8 @@ onMounted(() => {
   scene.background = new THREE.Color(P.sky);
   camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
   world = buildWorld(currentSeason(), catLabel);
+  // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
+  { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }
   world.ground.update(player.x, player.z, 9); // the fine land where you start, before anything shows
   scene.add(world.group);
   house = buildInterior();
@@ -5016,7 +5079,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
