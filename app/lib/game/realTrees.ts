@@ -28,11 +28,12 @@ export async function createRealForest(forests: Forests, station: Station, rende
     if (speciesKey === "beech") {
       o.bark.tint = 0xd9d4cc; // beech bark is grey and smooth
       o.leaves.type = "aspen";
-      if (station === "winter") o.leaves.count = 0; // in winter the beech has no leaves
+      if (station === "winter") { o.leaves.count = Math.round(o.leaves.count * 0.55); o.leaves.tint = 0xc98a4a; } // in winter the beech keeps part of its dry, copper leaves
       else o.leaves.tint = station === "autumn" ? 0xe0a050 : 0xb8d890;
     } else if (speciesKey === "holmOak") {
       o.leaves.tint = 0x7f9a66; // small, dark, evergreen leaf
-      o.leaves.count = Math.round(o.leaves.count * 1.4);
+      o.leaves.count = Math.round(o.leaves.count * 2.1); // a full, closed crown
+      o.leaves.size *= 0.85;
     } else {
       o.leaves.tint = station === "winter" ? 0x9fb3a4 : 0xc6d8c0;
     }

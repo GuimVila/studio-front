@@ -511,7 +511,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -762,7 +762,7 @@ let weather: Weather | null = null;
 let lastWeather = -1e9;
 let precip: ReturnType<typeof buildPrecipitation> | null = null;
 let flash = 0, nextFlash = 0;
-const SUN_DAY = new THREE.Color("#fff3d6"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#7f9ce0");
+const SUN_DAY = new THREE.Color("#ffe9c2"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#7f9ce0");
 const FOG_DAY = new THREE.Color("#b8cadd"), FOG_DUSK = new THREE.Color("#d7a98d"), FOG_NIGHT = new THREE.Color("#0c121c");
 const HEMI_DAY = new THREE.Color("#a9cdf0"), HEMI_NIGHT = new THREE.Color("#56709f"), FOG_GREY = new THREE.Color("#9aa1a8");
 function buildSpinBall(color: string) {
@@ -866,6 +866,8 @@ const currentWonder = ref<keyof typeof WONDERS | null>(null);
 // "la fageda de la boira" → "La fageda de la boira" (the key or the name)
 const wonderTitle = (k: string) => { const n = (WONDERS as Record<string, { name: string }>)[k]?.name ?? k; return n.charAt(0).toUpperCase() + n.slice(1); };
 const MIST_COLOR = new THREE.Color("#d9e0dc");
+let woodHaze = 0;
+const HAZE_COLOR = new THREE.Color("#c9c79a"), sunOnScreen = new THREE.Vector3();
 const fogBase = { near: 140, far: 950, color: new THREE.Color("#b8cadd") };
 const helpOpen = ref(false);
 
@@ -4284,6 +4286,16 @@ function loop(now: number, manual = false) {
     const f = scene.fog as THREE.Fog, mist = mistAt(player.x, player.z);
     f.near = THREE.MathUtils.lerp(fogBase.near, 1, mist); f.far = THREE.MathUtils.lerp(fogBase.far, 30, mist);
     f.color.copy(fogBase.color).lerp(MIST_COLOR.clone().multiplyScalar(0.25 + 0.75 * sky.sun), mist * 0.85);
+    // under the trees the air is hazy and the far hills go out of sight; out in the open the long views stay
+    woodHaze += (woodedAt(player.x, player.z) - woodHaze) * Math.min(1, dt * 0.8);
+    const haze = woodHaze * (1 - mist);
+    f.near = THREE.MathUtils.lerp(f.near, 5, haze * 0.9); f.far = THREE.MathUtils.lerp(f.far, 230, haze * 0.9);
+    f.color.lerp(HAZE_COLOR.clone().multiplyScalar(0.12 + 0.88 * sky.sun), haze * 0.7);
+    if (postProcess) {
+      sunOnScreen.set(camera.position.x + sky.dir.x * 400, camera.position.y + sky.dir.y * 400, camera.position.z + sky.dir.z * 400).project(camera);
+      const inView = sunOnScreen.z < 1 ? 1 - Math.min(1, Math.max(0, (Math.max(Math.abs(sunOnScreen.x), Math.abs(sunOnScreen.y)) - 0.9) / 0.7)) : 0;
+      postProcess.rays(sunOnScreen.x * 0.5 + 0.5, sunOnScreen.y * 0.5 + 0.5, inView * sky.sun * (0.25 + 0.5 * haze + 0.5 * mist));
+    }
   }
 
   // camera: it is yours; only rolling, surfing and the focus swing turn it
@@ -4394,7 +4406,28 @@ function loop(now: number, manual = false) {
   updateTrain(dt);
   updateQuestionMarks();
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
+  drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
+}
+// the rivers show the trees and banks upside down: one more small drawing of the world, every other frame,
+// only near a river, outdoors and on the stronger quality levels
+let waterMirror: import("~/lib/game/waterMirror").WaterMirror | null = null, waterMirrorAsked = false;
+const waterMeshes: THREE.Object3D[] = [];
+function drawWaterMirror() {
+  if (!postProcess || quality.pixels < 1 || inside.value) { waterMirror?.off(); return; }
+  const y = riverSurfaceNear(player.x, player.z);
+  if (y === null || camera.position.y < y + 0.1) { waterMirror?.off(); return; }
+  if (!waterMirror) {
+    if (!waterMirrorAsked) { waterMirrorAsked = true; void import("~/lib/game/waterMirror").then((m) => { waterMirror = m.createWaterMirror(touch.value ? 384 : 640); }); }
+    return;
+  }
+  if (frameCount % 2) return;
+  if (!waterMeshes.length) scene.traverse((o) => { if (o.userData.kind === "water") waterMeshes.push(o); });
+  // small plants and the water itself are left out of the picture
+  const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Object3D => !!o && o.visible);
+  for (const o of hidden) o.visible = false;
+  waterMirror.draw(renderer!, scene, camera, y);
+  for (const o of hidden) o.visible = true;
 }
 
 /* ---------- fainting ----------

@@ -328,6 +328,11 @@ export function waterSurfaceAt(x: number, z: number): number | null {
   for (const [gx, gz, gr] of POOLS) if (Math.hypot(x - gx, z - gz) < gr * 1.05) return waterLevel(gx, gz) + 0.3;
   return null;
 }
+/** The height of the river surface near where you stand (within about 45 m of a river), for its reflection. */
+export function riverSurfaceNear(x: number, z: number): number | null {
+  prepareRiver();
+  return sampleGrid(gRiver!, x, z) < 45 ? sampleGrid(gRiverH!, x, z) - 0.4 : null;
+}
 export function waterLevel(x: number, z: number) {
   prepareRiver();
   // in a river, the water follows the bed line, which only ever goes down: the bumps of the ground
@@ -610,7 +615,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const p = rv.points[i]!, a = rv.points[i - 1]!, b = rv.points[i + 1]!;
       const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz) || 1;
       for (let k = 0; k < 2; k++) {
-        const side = RR() < 0.5 ? -1 : 1, off = 5.8 + Math.pow(RR(), 1.4) * 26, sc = 2.1 + RR() * 1.2, turn = RR() * 6.28; // tall: their crowns meet over the water
+        const side = RR() < 0.5 ? -1 : 1, off = 5.8 + Math.pow(RR(), 1.4) * 26, sc = 1.7 + RR() * 0.8, turn = RR() * 6.28; // tall: their crowns meet over the water
         const x = p.x + (-dz / len) * side * off + (RR() - 0.5) * 1.5, z = p.y + (dx / len) * side * off + (RR() - 0.5) * 1.5;
         if (Math.abs(x) > W / 2 - 6 || Math.abs(z) > D / 2 - 6 || !riversideWood(x, z) || !far(x, z, 5.6) || waterSurfaceAt(x, z) !== null || pathDistance(x, z) < 6) continue;
         const h = heightAt(x, z);

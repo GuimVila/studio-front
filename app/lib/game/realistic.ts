@@ -66,7 +66,7 @@ vec2 p = vWorldPos.xz;
 vec3 c = sampleGrid(tGrass, p) * vec3(0.92, 1.0, 0.85);
 c = mix(c, sampleGrid(tLeaf, p) * vec3(0.66, 0.6, 0.5), clamp(vWeights.y * 0.9, 0.0, 1.0)); // the floor of a wood is dark and damp
 c *= 0.72 + 0.56 * texture2D(tLeaf, p * 0.61).g; // fine grain up close, so the ground is not a blur under your feet
-c = mix(c, sampleGrid(tRiverbed, p), clamp(vWeights.w, 0.0, 1.0));
+c = mix(c, sampleGrid(tRiverbed, p) * vec3(0.6, 0.56, 0.48), clamp(vWeights.w, 0.0, 1.0)); // wet stones and mud by the water
 c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
 vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
 c = mix(c, groundPath, clamp(vPath, 0.0, 1.0));
@@ -91,6 +91,8 @@ diffuseColor.rgb *= c;`);
   return promise;
 }
 
+/** The picture of the world upside down, for the rivers to show (filled in by waterMirror.ts; `on` 0 turns it off). */
+export const mirror = { tex: { value: null as THREE.Texture | null }, matrix: { value: new THREE.Matrix4() }, y: { value: 0 }, on: { value: 0 } };
 // water: two moving wave layers, sky reflection and transparency
 const clock = { value: 0 };
 export function animateRealistic(t: number) { clock.value = t; }
@@ -101,11 +103,23 @@ function liveWater(normal: THREE.Texture): THREE.Material {
   });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = clock;
+    Object.assign(sh.uniforms, { tMirror: mirror.tex, uMirrorMatrix: mirror.matrix, uMirrorY: mirror.y, uMirrorOn: mirror.on });
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWaterPos;\nattribute vec2 flow;\nvarying vec2 vFlow;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
+      // trees, banks and sky upside down on the water: only near the height the picture was taken at, since rivers run downhill
+      .replace("#include <opaque_fragment>", `{
+  vec4 mp = uMirrorMatrix * vec4(vWaterPos.x, uMirrorY, vWaterPos.z, 1.0);
+  vec2 muv = mp.xy / mp.w + wave * 0.06;
+  vec3 seen = texture2D(tMirror, clamp(muv, 0.002, 0.998)).rgb;
+  float facing = max(dot(normalize(vViewPosition), normal), 0.0);
+  float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 4.0);
+  float valid = uMirrorOn * (1.0 - smoothstep(0.7, 2.2, abs(vWaterPos.y - uMirrorY)));
+  outgoingLight = mix(outgoingLight, seen * 0.9, valid * clamp(fresnel * 1.25 + 0.12, 0.0, 0.94));
+}
+#include <opaque_fragment>`)
       .replace("#include <normal_fragment_maps>", `
 vec2 pA = vWaterPos.xz * 0.08;
 // rivers carry their waves downstream at the speed of the current; still water (pools) just stirs.
