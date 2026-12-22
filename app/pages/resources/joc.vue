@@ -15,8 +15,13 @@
     <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
       <div class="game__map-box">
         <h2 id="map-title">Mapa del Montseny</h2>
-        <canvas ref="mapEl" width="880" height="680" aria-hidden="true" />
-        <button type="button" class="game__btn" :aria-pressed="mapWide" @click="mapWide = !mapWide">{{ mapWide ? "Veure a prop" : "Veure tot el territori" }}</button>
+        <canvas ref="mapEl" width="880" height="680" aria-hidden="true" @wheel.prevent="zoomMap($event.deltaY < 0 ? 1.2 : 1 / 1.2)" @pointerdown="mapDragStart" @pointermove="mapDragMove" @pointerup="mapDragEnd" @pointercancel="mapDragEnd" />
+        <div class="game__map-tools">
+          <button type="button" class="game__btn" aria-label="Apropa el mapa" :disabled="mapZoom >= MAP_ZOOM_MAX" @click="zoomMap(1.5)">+</button>
+          <button type="button" class="game__btn" aria-label="Allunya el mapa" :disabled="mapZoom <= MAP_ZOOM_MIN" @click="zoomMap(1 / 1.5)">−</button>
+          <button type="button" class="game__btn" @click="mapZoom = MAP_ZOOM_MIN; mapPan = null">Tot el territori</button>
+          <button type="button" class="game__btn" @click="mapZoom = MAP_ZOOM_NEAR; mapPan = null">On soc</button>
+        </div>
         <label class="game__goto">
           <span>Vés a</span>
           <select v-model="destination" @change="goTo(); mapOpen = false">
@@ -24,7 +29,7 @@
             <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
           </select>
         </label>
-        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir.</p>
+        <p class="game__help">Apropa i allunya amb la roda o amb + i −; arrossega per moure el mapa. Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir.</p>
         <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa{{ hint(" (M)") }}</button>
       </div>
     </div>
@@ -50,7 +55,8 @@
       <p class="game__line">
         <template v-if="sleeping">Dormint…</template>
         <template v-else-if="dazed">Estàs desorientat.</template>
-        <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
+        <template v-else-if="bodyEnergy < 12">Estàs esgotat: no pots córrer. Menja o dorm en un llit.</template>
+        <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
         <template v-else>Articles trobats: {{ foundCount }} de {{ findTotal }}</template>
       </p>
       <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
@@ -538,7 +544,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -588,7 +594,22 @@ const branches = ref(0);
 const stones = ref(0);
 const logs = ref(0);
 const menuOpen = ref(false);
-const mapWide = ref(false); // the map shows the land around you, or all of it
+// the big map: how close it looks (screen points per metre) and where it is centred (null: on you)
+const MAP_W = 880, MAP_H = 680, MAP_ZOOM_MIN = Math.min(MAP_W / WORLD.W, MAP_H / WORLD.D), MAP_ZOOM_NEAR = 0.72, MAP_ZOOM_MAX = 3;
+const mapZoom = ref(MAP_ZOOM_NEAR);
+const mapPan = ref<[number, number] | null>(null);
+function zoomMap(by: number) { mapZoom.value = Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, mapZoom.value * by)); }
+let mapDrag: { x: number; y: number; from: [number, number] } | null = null;
+function mapDragStart(e: PointerEvent) {
+  mapDrag = { x: e.clientX, y: e.clientY, from: mapPan.value || [player.x, player.z] };
+  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+function mapDragMove(e: PointerEvent) {
+  if (!mapDrag || !mapEl.value) return;
+  const k = MAP_W / mapEl.value.getBoundingClientRect().width / mapZoom.value; // metres per point on screen
+  mapPan.value = [mapDrag.from[0] - (e.clientX - mapDrag.x) * k, mapDrag.from[1] - (e.clientY - mapDrag.y) * k];
+}
+function mapDragEnd() { mapDrag = null; }
 const backpackOpen = ref(false);
 // articles found in the world (see lib/game/finds.ts)
 const collectionOpen = ref(false);
@@ -1192,11 +1213,14 @@ function prepareMapBackdrop() {
   mapBackdrop = c;
 }
 const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
-function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: number, mode: "mini" | "near" | "all" = "mini") {
+function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: number, mode: "mini" | "near" | "all" = "mini", ratio = 1) {
   const all = mode === "all"; // the whole land at once: no small print, it would pile up
   if (!mapBackdrop) return;
   const x2 = cv.getContext("2d")!;
-  const W = cv.width, H = cv.height;
+  x2.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const W = cv.width / ratio, H = cv.height / ratio;
+  // names are collected and written at the end, the important ones first, so that none sits on another
+  const tags: { t: string; x: number; y: number; font: string; fill: string; first: boolean }[] = [];
   // world → screen conversion
   const ox = centre ? W / 2 - (centre[0] + MW / 2) * scale : (W - MW * scale) / 2;
   const oz = centre ? H / 2 - (centre[1] + MD / 2) * scale : (H - MD * scale) / 2;
@@ -1215,8 +1239,7 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     x2.beginPath();
     for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 3.5 : 8; x2.lineTo(sx + Math.cos(a) * r, sz + Math.sin(a) * r); }
     x2.closePath(); x2.fill(); x2.stroke();
-    x2.font = "italic 600 12px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#3a2f14";
-    if (!all) x2.fillText(wonderTitle(wd.name), sx, sz + 20);
+    if (!all) tags.push({ t: wonderTitle(wd.name), x: sx, y: sz + 20, font: "italic 600 12px system-ui, sans-serif", fill: "#3a2f14", first: false });
   }
   // train stations: a little station building with its platform, and its name
   for (const st of stations) {
@@ -1224,8 +1247,7 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     x2.fillStyle = "#3b3f4a"; x2.fillRect(sx - 9, sz + 3, 18, 3); // platform
     x2.fillStyle = "#c8553d"; x2.beginPath(); x2.moveTo(sx - 7, sz - 2); x2.lineTo(sx, sz - 8); x2.lineTo(sx + 7, sz - 2); x2.fill(); // roof
     x2.fillStyle = "#f3eee4"; x2.fillRect(sx - 5.5, sz - 2, 11, 5); x2.strokeStyle = "#3b3f4a"; x2.lineWidth = 1; x2.strokeRect(sx - 5.5, sz - 2, 11, 5);
-    x2.font = "600 11px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#2b2e36";
-    if (!all) x2.fillText(`Estació ${st.name}`, sx, sz + 17);
+    if (!all) tags.push({ t: `Estació ${st.name}`, x: sx, y: sz + 17, font: "600 11px system-ui, sans-serif", fill: "#2b2e36", first: false });
   }
   for (const [rx, rz] of shelters.value) {
     x2.fillStyle = "#5d7a45"; x2.beginPath(); x2.moveTo(px(rx), pz(rz) - 7); x2.lineTo(px(rx) + 6, pz(rz) + 5); x2.lineTo(px(rx) - 6, pz(rz) + 5); x2.fill();
@@ -1236,16 +1258,8 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     x2.beginPath(); x2.arc(px(l.pos[0]), pz(l.pos[1]), all ? 2.5 : 5, 0, 7); x2.fill(); if (!all) x2.stroke();
   }
   if (mode !== "mini") {
-    x2.textAlign = "center";
-    x2.font = all ? "700 13px system-ui, sans-serif" : "700 20px system-ui, sans-serif";
-    for (const z of ZONES) {
-      const ly = pz(z.centre[1]) - (all ? 16 : 44);
-      x2.lineWidth = all ? 4 : 5; x2.strokeStyle = "rgba(255,253,248,0.9)";
-      x2.strokeText(catLabel(z.slug), px(z.centre[0]), ly);
-      x2.fillStyle = all ? "#1d1d20" : z.color; x2.fillText(catLabel(z.slug), px(z.centre[0]), ly);
-    }
-    x2.font = "600 13px system-ui, sans-serif"; x2.fillStyle = "#1d1d20"; x2.textAlign = "center";
-    if (!all) for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") x2.fillText(l.name, px(l.pos[0]), pz(l.pos[1]) - 10);
+    for (const z of ZONES) tags.push({ t: catLabel(z.slug), x: px(z.centre[0]), y: pz(z.centre[1]) - (all ? 16 : 44), font: all ? "700 13px system-ui, sans-serif" : "700 20px system-ui, sans-serif", fill: all ? "#1d1d20" : z.color, first: true });
+    if (!all) for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") tags.push({ t: l.name, x: px(l.pos[0]), y: pz(l.pos[1]) - 10, font: "600 13px system-ui, sans-serif", fill: "#1d1d20", first: false });
   }
   // race starts: a small red flag; during a race, the next gate
   for (const c of courses()) {
@@ -1263,6 +1277,21 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     if (!v.p.group.visible || (hide && amSeeker() && !hide.found.has(id))) continue;
     x2.fillStyle = "#dcb84c"; x2.strokeStyle = "#16201a"; x2.lineWidth = 2;
     x2.beginPath(); x2.arc(px(v.x), pz(v.z), 6, 0, 7); x2.fill(); x2.stroke();
+  }
+  // the names: a big one that would sit on another moves up or down; a small one with no room is left out
+  const taken: [number, number, number, number][] = [];
+  x2.textAlign = "center";
+  for (const g of tags.sort((a, b) => Number(b.first) - Number(a.first))) {
+    x2.font = g.font;
+    const w = x2.measureText(g.t).width / 2 + 3, h = Number(/(\d+)px/.exec(g.font)![1]);
+    if (g.x + w < 0 || g.x - w > W || g.y < 0 || g.y - h > H) continue;
+    const free = (y: number) => !taken.some(([a, b, c, d]) => g.x - w < c && g.x + w > a && y - h < d && y + 3 > b);
+    const y = (g.first ? [0, -h - 4, h + 4, -2 * h - 8, 2 * h + 8, -3 * h - 12, 3 * h + 12] : [0, h + 3]).map((d) => g.y + d).find(free);
+    if (y === undefined) continue;
+    taken.push([g.x - w, y - h, g.x + w, y + 3]);
+    x2.lineWidth = g.first ? 5 : 3; x2.strokeStyle = "rgba(255,253,248,0.9)"; x2.lineJoin = "round";
+    x2.strokeText(g.t, g.x, y);
+    x2.fillStyle = g.fill; x2.fillText(g.t, g.x, y);
   }
   // you
   x2.save(); x2.translate(px(player.x), pz(player.z)); x2.rotate(-player.dir + Math.PI);
@@ -3345,7 +3374,7 @@ let hearth: Fire | null = null;
 const shelterFires: Fire[] = [];
 const inside = shallowRef<Place | null>(null);
 const canEnter = shallowRef<Place | null>(null);
-const doorOf = (l: Place): [number, number] => [l.pos[0], l.pos[1] + (l.zone === "fonaments" ? 2.8 * PLACE_SCALE + 1.3 : 3.5)];
+const doorOf = (l: Place): [number, number] => [l.pos[0], l.pos[1] + (l.zone === "fonaments" ? MASIA.frontZ + 1.3 : 3.5)];
 let lastHouse: Place | null = null;
 
 /* ---------- train stations between the zones (a joke) ----------
@@ -4757,7 +4786,7 @@ function loop(now: number, manual = false) {
     c.m.rotation.x = (Math.PI / 2 - 0.08) * k * k; // speeds up as it falls
     if (c.t > 25) { scene.remove(c.m); fallen.splice(i, 1); }
   }
-  const message = what === "branch" ? "Una branca a terra." : what === "stone" ? "Una pedra a terra." : what === "trunk" ? "Un tronc a terra." : what ? PICKUP_NAME[what] : nearestTree ? "Un arbre." : "";
+  const message = what === "branch" ? "Una branca a terra." : what === "stone" ? "Una pedra a terra." : what === "trunk" ? "Un tronc a terra." : what ? PICKUP_NAME[what] : canFeed.value ? `${nameWithArticle(canFeed.value.f).replace(/^./, (c) => c.toUpperCase())}.` : nearestTree ? "Un arbre." : "";
   if (nearby.value !== message) nearby.value = message;
 
   // antenna light: points where the camera looks
@@ -4814,9 +4843,12 @@ function loop(now: number, manual = false) {
     lastMap = time;
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) {
-      const cv = mapEl.value, near = 0.72; // near: about 1.2 km across, centred on you but never showing beyond the land
-      if (mapWide.value) drawMap(cv, null, Math.min(cv.width / MW, cv.height / MD), "all");
-      else drawMap(cv, [Math.max(-MW / 2 + cv.width / near / 2, Math.min(MW / 2 - cv.width / near / 2, player.x)), Math.max(-MD / 2 + cv.height / near / 2, Math.min(MD / 2 - cv.height / near / 2, player.z))], near, "near");
+      // as many pixels as the screen has, so names and lines are sharp; centred on you or where you dragged it, never beyond the land
+      const cv = mapEl.value, z = mapZoom.value, k = Math.min(2, window.devicePixelRatio || 1);
+      if (cv.width !== MAP_W * k) { cv.width = MAP_W * k; cv.height = MAP_H * k; }
+      const [cx, cz] = mapPan.value || [player.x, player.z];
+      const hx = Math.max(0, MW / 2 - MAP_W / z / 2), hz = Math.max(0, MD / 2 - MAP_H / z / 2);
+      drawMap(cv, [Math.max(-hx, Math.min(hx, cx)), Math.max(-hz, Math.min(hz, cz))], z, z < 0.5 ? "all" : "near", k);
     }
   }
   world.update(time);
@@ -4961,7 +4993,7 @@ function loop(now: number, manual = false) {
 let waterMirror: import("~/lib/game/waterMirror").WaterMirror | null = null, waterMirrorAsked = false;
 const waterMeshes: THREE.Object3D[] = [];
 function drawWaterMirror() {
-  if (!postProcess || quality.pixels < 1 || inside.value) { waterMirror?.off(); return; }
+  if (!postProcess || quality.trees < 42 || inside.value) { waterMirror?.off(); return; } // the two lowest levels go without the mirror
   const y = riverSurfaceNear(player.x, player.z);
   if (y === null || camera.position.y < y + 0.1) { waterMirror?.off(); return; }
   if (!waterMirror) {
@@ -4988,7 +5020,7 @@ function startFainting() {
   if (fainting || !scene) return;
   player.goal = null;
   fainting = { t: 0, done: false };
-  say("Et cauen els ulls…");
+  say("T'has quedat sense energia. Et desmaies.");
 }
 function updateFainting(dt: number) {
   if (!fainting || !character) return;
@@ -5016,7 +5048,7 @@ function updateFainting(dt: number) {
   if (t >= 5.6) {
     white.value = Math.max(0, 1 - (t - 5.6) / 1.6);
     if (t > 6.2) {
-      say("On sóc? … Ets a casa. T'has adormit dret.");
+      say("T'has desmaiat per falta d'energia i t'has despertat a casa. Menja o dorm abans de quedar-te a zero.");
       fainting = null;
       white.value = 0;
     }
@@ -5079,7 +5111,7 @@ onMounted(() => {
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
-  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 6; player.z = l.pos[1] + 6; }
+  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 2; player.z = l.pos[1] + MASIA.frontZ + 4; } // on the open ground in front of the door
   if (reduced) calm.value = true;
 
   // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
@@ -5138,7 +5170,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, sleep, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5397,7 +5429,11 @@ onBeforeUnmount(() => {
   max-width: calc(100vw - 2rem); max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
 }
 .game__map-box h2 { margin: 0 0 0.7rem; font-size: 1.25rem; font-weight: 800; }
-.game__map-box canvas { display: block; width: min(880px, calc(100vw - 4.5rem)); height: auto; border-radius: 0.7rem; }
+.game__map-box:not(.game__help-box) { width: min(calc(880px + 2.4rem), calc(100vw - 2rem), calc((100dvh - 19rem) * 1.294 + 2.4rem)); min-width: min(22rem, calc(100vw - 2rem)); } /* as wide as the map: the text under it wraps */
+.game__map-box canvas { display: block; width: 100%; height: auto; border-radius: 0.7rem; cursor: grab; touch-action: none; }
+.game__map-box canvas:active { cursor: grabbing; }
+.game__map-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+.game__goto span { white-space: nowrap; }
 .game__help-box { max-width: 32rem; }
 .game__controls { display: grid; grid-template-columns: auto 1fr; gap: 0.45rem 1.1rem; margin: 0.9rem 0; font-size: 0.93rem; }
 .game__controls dt { font-weight: 700; color: var(--accent); }

@@ -119,12 +119,14 @@ export function chunkTerrain(ground: THREE.Mesh, n = 10): void {
 }
 
 export type Quality = { pixels: number; samples: number; bloom: boolean; grass: number; shadow: number; shadowEvery: number; trees: number };
+// The picture never goes below one pixel per point nor loses its antialiasing: a slow device saves on shadows,
+// on how far trees are drawn and on some grass, never on sharpness.
 export const QUALITIES: Quality[] = [
   { pixels: 1.5, samples: 4, bloom: true, grass: 0.7, shadow: 2048, shadowEvery: 2, trees: 70 },
-  { pixels: 1.2, samples: 4, bloom: true, grass: 0.5, shadow: 2048, shadowEvery: 2, trees: 55 },
-  { pixels: 1, samples: 2, bloom: false, grass: 0.33, shadow: 1024, shadowEvery: 3, trees: 42 },
-  { pixels: 0.8, samples: 2, bloom: false, grass: 0.2, shadow: 1024, shadowEvery: 4, trees: 32 },
-  { pixels: 0.62, samples: 0, bloom: false, grass: 0.1, shadow: 1024, shadowEvery: 6, trees: 24 },
+  { pixels: 1.2, samples: 4, bloom: true, grass: 0.55, shadow: 2048, shadowEvery: 2, trees: 55 },
+  { pixels: 1, samples: 4, bloom: false, grass: 0.45, shadow: 1024, shadowEvery: 3, trees: 42 },
+  { pixels: 1, samples: 2, bloom: false, grass: 0.35, shadow: 1024, shadowEvery: 5, trees: 30 },
+  { pixels: 1, samples: 2, bloom: false, grass: 0.28, shadow: 512, shadowEvery: 8, trees: 22 },
 ];
 
 /** Watches the frame time and asks for a lower level when the game doesn't run smoothly. It can go back up once. */
