@@ -1250,6 +1250,7 @@ let lastMap = 0;
 let realistic: Realistic | null = null;
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
+let rocksQueued: Promise<void> | null = null;
 let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
 let grass: import("~/lib/game/grass").Grass | null = null;
 let forestFloor: import("~/lib/game/forestFloor").ForestFloor | null = null;
@@ -1276,11 +1277,21 @@ async function applyStyleNow() {
     scene.add(realForest.group);
     notice.value = "";
   }
-  if (!realRocks && world) {
-    const { createRealRocks } = await import("~/lib/game/realRocks");
-    realRocks = await createRealRocks(world.rocks);
-    scene.add(realRocks.group);
-    realRocks.update(player.x, player.z);
+  // the scanned rocks (the heaviest download) don't hold the game back: they appear when they arrive, with their
+  // shaders already prepared so they don't cause a stutter
+  if (!rocksQueued && world) {
+    rocksQueued = (async () => {
+      const { createRealRocks } = await import("~/lib/game/realRocks");
+      const rocks = await createRealRocks(world!.rocks);
+      if (!scene || !renderer) return; // left meanwhile
+      scene.add(rocks.group);
+      rocks.update(player.x, player.z);
+      rocks.group.visible = false;
+      try { await renderer.compileAsync(rocks.group, camera, scene); } catch { /* they compile on first sight instead */ }
+      if (!scene) return;
+      rocks.group.visible = true;
+      realRocks = rocks;
+    })().catch(() => {});
   }
   if (realRocks) realRocks.group.visible = true;
   if (!postProcess && renderer && canvasEl.value) {
@@ -5048,6 +5059,9 @@ onMounted(() => {
   queueMicrotask(() => buildStations());
   scene.background = new THREE.Color(P.sky);
   camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
+  // every download starts now, all at once, while the land is being built (they used to queue one after another)
+  void loadRealistic(renderer).catch(() => {});
+  for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
   { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }
