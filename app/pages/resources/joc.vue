@@ -11,7 +11,7 @@
     />
 
     <!-- minimap (the full map opens with M) -->
-    <canvas ref="miniEl" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
+    <canvas ref="miniEl" v-show="!inside" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
     <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
       <div class="game__map-box">
         <h2 id="map-title">Mapa del Montseny</h2>
@@ -2783,7 +2783,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     for (const k of [-0.5, 0, 0.5]) if (Math.abs(heightAt(x + s * half * k, z + c * half * k) - ((a + b) / 2 + ((a - b) / 2) * k)) > 0.3) return "El terreny fa un bony o un clot aquí: el canal no hi quedaria ben assentat.";
   }
   }
-  if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
+  if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
   if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
@@ -3740,7 +3740,7 @@ function enter(l: Place) {
   player.x = INTERIOR.x; player.z = INTERIOR.z + INTERIOR.backdrop / 2 - 2.6; player.y = INTERIOR.y;
   player.dir = Math.PI; azimuth = 0; player.goal = null;
   camera.position.set(player.x, player.y + 2.4, player.z + 2.5);
-  say("Ets a dins. Aquí pots aprendre i repassar tranquil·lament.");
+  say(`Ets a dins de «${l.name}». Per sortir, la porta.`);
   lastSafe = "";
 }
 const canSleep = shallowRef(false);
@@ -5476,6 +5476,7 @@ onBeforeUnmount(() => {
   .game--touch .game__hud--actions, .game--touch .game__fish { bottom: calc(1rem + env(safe-area-inset-bottom)); max-width: calc(100vw - 23rem); }
   .game--touch .game__notice { top: 4.25rem; max-width: calc(100vw - 25rem); }
   .game--touch .game__race { top: 0.75rem; }
+  .game--touch .game__fish { top: auto; } /* after the rule above: with both top and bottom the panel stretched over the whole screen */
   .game__stick { width: 7rem; height: 7rem; }
   .game__pad { width: 3.4rem; height: 3.4rem; }
   .game__pad--main { width: 4.2rem; height: 4.2rem; }
