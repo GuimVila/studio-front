@@ -337,12 +337,20 @@ export function heightAt(x: number, z: number) {
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
   h -= (1 - smooth(2.5, 7, dr)) * 2.2;
-  for (const [gx, gz, gr] of POOLS) {
+  for (let k = 0; k < POOLS.length; k++) {
+    const [gx, gz, gr] = POOLS[k]!;
     const d = Math.hypot(x - gx, z - gz);
-    if (d < gr * 1.4) h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3;
+    if (d >= gr * 1.4) continue;
+    if (gr < 20) { h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3; continue; }
+    // a lake: on a slope a dip is not enough, the ground would stick out of the water. A level basin instead,
+    // with a low rim, blended into the land around
+    const level = (lakeLevel[k] ??= baseRelief(gx, gz) - 0.9);
+    const basin = level + 0.35 * smooth(gr * 0.98, gr * 1.06, d) - 2.6 * (1 - smooth(gr * 0.5, gr, d));
+    h = THREE.MathUtils.lerp(basin, h, smooth(gr * 1.06, gr * 1.4, d));
   }
   return h;
 }
+const lakeLevel: number[] = [];
 // the height of the water surface (as drawn) where you stand, or null if there is no water there
 export function waterSurfaceAt(x: number, z: number): number | null {
   prepareRiver();
@@ -1722,7 +1730,7 @@ export function buildShelter(): THREE.Group {
 
 /* ---------- Montseny fauna ---------- */
 // Species documented in the Montseny Natural Park (Diputació de Barcelona; Enciclopèdia Catalana).
-export type Species = "boar" | "roeDeer" | "fox" | "squirrel" | "badger" | "genet" | "newt" | "goshawk";
+export type Species = "boar" | "roeDeer" | "fox" | "squirrel" | "badger" | "genet" | "newt" | "goshawk" | "goat";
 export type Animal = {
   species: Species;
   group: THREE.Group;
@@ -1849,6 +1857,43 @@ export function buildAnimal(species: Species): Animal {
       tail = add(new THREE.CylinderGeometry(0.015, 0.025, 0.28, 6).translate(0, -0.14, 0), mat("#2c241f"), 0, 0.82, -0.72);
       placeLegs("#2e2621", 0.5, 0.055, 0.2, 0.4, -0.42, "#1b1714", 0.04);
       a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5 };
+      break;
+    }
+    case "goat": {
+      // goat: stocky, off-white with a darker back line, short neck, horns swept back, a beard, a short raised tail
+      const paint: Painter = (x, y, z) => (y > 0.2 && Math.abs(x) < 0.09 ? "#8a7a68" : y < -0.14 ? "#d9cfbd" : noise(x, y, z) > 0.6 ? "#e6dece" : "#efe8da");
+      const rig = turnIndex([[0.02, -0.5], [0.2, -0.45], [0.27, -0.25], [0.28, 0.0], [0.26, 0.24], [0.2, 0.42], [0.02, 0.5]], 34, 1.12, paint);
+      bodyGroup = furryBody(rig, "#efe8da", 0.05, [80, 36], 0, 0.66, 0);
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.74, 0.36);
+      neck.rotation.x = -0.6;
+      furryBody(turnIndex([[0.14, 0], [0.12, 0.16], [0.1, 0.3]], 20, 1, () => "#efe8da"), "#efe8da", 0.04, [28, 18], 0, 0, 0, neck);
+      g.add(neck);
+      headY = new THREE.Group();
+      headY.position.set(0, 0.98, 0.54);
+      headY.rotation.x = 0.4;
+      furryBody(turnIndex([[0.1, -0.06], [0.11, 0.04], [0.085, 0.18], [0.055, 0.28], [0.04, 0.31]], 22, 1.1, (x, y, z) => (z > 0.25 ? "#3a302a" : "#efe8da")), "#efe8da", 0.02, [28, 16], 0, 0, 0, headY);
+      // the beard under the chin
+      add(new THREE.ConeGeometry(0.035, 0.16, 8).rotateX(Math.PI), mat("#d9cfbd", 0.95), 0, -0.14, 0.2, headY).castShadow = false;
+      for (const s of [-1, 1]) {
+        eye(s * 0.078, 0.04, 0.1, 0.022, headY);
+        const o = add(new THREE.SphereGeometry(0.07, 14, 10).scale(0.5, 0.3, 1.1), mat("#cfc4b0", 0.9), s * 0.13, 0.06, -0.04, headY);
+        o.rotation.y = s * 1.2;
+        ears.push(o);
+        // horns: two short segments, swept back
+        const horn = new THREE.Group();
+        horn.position.set(s * 0.045, 0.12, 0.0);
+        horn.rotation.set(-0.9, 0, s * -0.2);
+        add(new THREE.CylinderGeometry(0.02, 0.028, 0.14, 8).translate(0, 0.07, 0), mat("#6b5d4e", 0.6), 0, 0, 0, horn);
+        const tip = add(new THREE.ConeGeometry(0.02, 0.13, 8).translate(0, 0.065, 0), mat("#5a4d40", 0.6), 0, 0.135, 0, horn);
+        tip.rotation.x = -0.55;
+        headY.add(horn);
+      }
+      g.add(headY);
+      tail = add(new THREE.ConeGeometry(0.035, 0.13, 8).translate(0, 0.065, 0), mat("#e6dece", 0.95), 0, 0.84, -0.46);
+      tail.rotation.x = -0.7;
+      placeLegs("#d9cfbd", 0.42, 0.034, 0.11, 0.28, -0.28, "#2a2420", 0.03);
+      a = { flies: false, aquatic: false, speed: 1.1, fleeSpeed: 3.4 };
       break;
     }
     case "roeDeer": {

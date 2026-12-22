@@ -297,6 +297,10 @@
       </section>
     </div>
 
+    <section v-if="skipCharge !== null" class="game__hud game__race game__fish" aria-label="Saltirons de pedra">
+      <p>Deixa anar quan la barra sigui a dalt de tot.</p>
+      <div class="game__fish-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
+    </section>
     <!-- race clock -->
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
@@ -319,7 +323,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="canPen || canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="canSkip || canPen || canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
       <div v-if="placing" class="game__row">
@@ -365,12 +369,13 @@
           <span class="game__chop-text">Tala{{ hint(" (mantén E)") }}</span>
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
-        <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
+        <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
         <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hinted(hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)") }}</button>
+        <button v-if="canSkip" type="button" class="game__btn" @pointerdown.prevent="skipStart" @pointerup="skipRelease" @pointercancel="skipCharge = null" @keydown.enter.prevent="skipStart" @keyup.enter="skipRelease">Fes saltirons: mantén{{ hint(" T") }} i deixa anar</button>
         <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa{{ hint(" (R)") }}</button>
         <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta{{ hint(" (R)") }}</button>
       </div>
@@ -417,6 +422,9 @@
           <dt>E</dt><dd>Agafar un article, recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
           <dt>G o clic dret</dt><dd>Llum de l'antena</dd>
           <dt>T</dt><dd>Llençar una pedra</dd>
+          <dt>T mantinguda, davant de l'aigua</dt><dd>Fer saltirons amb una pedra: deixa anar quan la barra sigui a dalt</dd>
+          <dt>Saltar a l'aigua des d'un lloc alt</dt><dd>Compta els metres de caiguda i les voltes del segon salt</dd>
+          <dt>Caminar cap a les cabres</dt><dd>S'aparten: així les portes fins a un tancat teu</dd>
           <dt>F</dt><dd>Menjar el que més alimenta</dd>
           <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts i la pluja forta l'apaga</dd>
           <dt>P</dt><dd>A la vora d'un riu, pescar (la primera vegada et fas una canya amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
@@ -733,8 +741,8 @@ function saveGame() {
   localStorage.setItem(KEY, JSON.stringify({
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
-    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: pets.value.filter((m) => m.pen).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
-    calm: calm.value, raceBest: raceBest.value, rod: hasRod.value, found: [...found.value],
+    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    calm: calm.value, raceBest: raceBest.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   }));
 }
 
@@ -748,7 +756,7 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean; pen?: string; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
 const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
@@ -776,7 +784,7 @@ let race: Race | null = null;
 const racing = ref(false);
 const raceView = ref<{ name: string; time: string; gate: string; best: string } | null>(null);
 const canRace = shallowRef<Course | null>(null);
-const canPen = shallowRef<null | { st: Site; leave: boolean }>(null);
+const canPen = shallowRef<null | { st: Site; leave: boolean; goats?: boolean }>(null);
 const raceBest = ref<Record<string, number>>({});
 const roomBest = ref<Record<string, { name: string; time: number }>>({});
 const startGates: THREE.Group[] = [];
@@ -865,7 +873,7 @@ let jumpBuffer = 0, coyote = 0;
 let lightOn = false; // G, right click or right trigger
 let beamLight: THREE.Mesh | null = null;
 let focusLight: THREE.SpotLight | null = null;
-const flyingStones: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
+const flyingStones: { m: THREE.Mesh; v: THREE.Vector3; life: number; skips?: number }[] = [];
 function prepareLight() {
   const geo = new THREE.ConeGeometry(4.5, 20, 24, 1, true).translate(0, -10, 0).rotateX(-Math.PI / 2);
   beamLight = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: "#ffe2a0", transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -873,6 +881,51 @@ function prepareLight() {
   scene.add(beamLight);
   focusLight = new THREE.SpotLight("#ffd590", 0, 26, 0.42, 0.5, 1.2);
   scene.add(focusLight, focusLight.target);
+}
+/* ---------- stone skipping: by water, hold T and let go ----------
+   The bar swings up and down while you hold; the higher it is when you let go, the faster and flatter the stone
+   leaves, and the more times it skips. Five skips or more pay in stones. */
+const canSkip = ref(false);
+const skipCharge = ref<number | null>(null); // 0 to 1 while you hold
+const skipBest = ref(0);
+let skipSince = 0, skipLast = 0;
+// is there water a few metres ahead, the way you look?
+function waterAhead() {
+  const dx = -Math.sin(azimuth), dz = -Math.cos(azimuth);
+  for (let d = 3; d <= 14; d += 2.75) if (waterSurfaceAt(player.x + dx * d, player.z + dz * d) !== null) return true;
+  return false;
+}
+function skipStart() {
+  if (skipCharge.value !== null || !canSkip.value) return;
+  if (stones.value <= 0) { say("No tens pedres. En trobaràs prop dels rius i els camins."); return; }
+  skipSince = time; skipCharge.value = 0;
+}
+const skipPower = () => { const u = ((time - skipSince) / 0.9) % 2; return u < 1 ? u : 2 - u; };
+function skipRelease() {
+  if (skipCharge.value === null) return;
+  const power = skipPower();
+  skipLast = power;
+  skipCharge.value = null;
+  if (stones.value <= 0) return;
+  stones.value--;
+  const dir = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
+  const m = new THREE.Mesh(lumpyGeometry(0.2, 0.2, 2), realistic?.materials.rock || stoneMat);
+  m.scale.set(1, 0.35, 1); // a flat one
+  m.position.set(player.x + dir.x * 0.6, player.y + 1.1, player.z + dir.z * 0.6);
+  m.castShadow = true;
+  scene.add(m);
+  flyingStones.push({ m, v: dir.multiplyScalar(13 + 15 * power * power).setY(1.6), life: 8, skips: 0 });
+  player.dir = Math.atan2(-Math.sin(azimuth), -Math.cos(azimuth));
+  saveGame();
+}
+function skipDone(n: number) {
+  if (n <= 0) { say("La pedra s'ha enfonsat. Deixa anar quan la barra sigui més amunt."); return; }
+  const record = n > skipBest.value;
+  if (record) skipBest.value = n;
+  const prize = n >= 5 ? n : 0;
+  stones.value += prize;
+  say(`${n} ${n === 1 ? "saltiró" : "saltirons"}.${record ? " És el teu rècord." : ` El teu rècord és ${skipBest.value}.`}${prize ? ` +${prize} pedres.` : ""}`);
+  saveGame();
 }
 function throwStone() {
   if (stones.value <= 0) { say("No tens pedres. En trobaràs prop dels rius i els camins."); return; }
@@ -1051,13 +1104,12 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   }
   // train stations: a little station building with its platform, and its name
   for (const st of stations) {
-    if (all) break;
     const sx = px(st.x), sz = pz(st.z);
     x2.fillStyle = "#3b3f4a"; x2.fillRect(sx - 9, sz + 3, 18, 3); // platform
     x2.fillStyle = "#c8553d"; x2.beginPath(); x2.moveTo(sx - 7, sz - 2); x2.lineTo(sx, sz - 8); x2.lineTo(sx + 7, sz - 2); x2.fill(); // roof
     x2.fillStyle = "#f3eee4"; x2.fillRect(sx - 5.5, sz - 2, 11, 5); x2.strokeStyle = "#3b3f4a"; x2.lineWidth = 1; x2.strokeRect(sx - 5.5, sz - 2, 11, 5);
     x2.font = "600 11px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#2b2e36";
-    x2.fillText(`Estació ${st.name}`, sx, sz + 17);
+    if (!all) x2.fillText(`Estació ${st.name}`, sx, sz + 17);
   }
   for (const [rx, rz] of shelters.value) {
     x2.fillStyle = "#5d7a45"; x2.beginPath(); x2.moveTo(px(rx), pz(rz) - 7); x2.lineTo(px(rx) + 6, pz(rz) + 5); x2.lineTo(px(rx) - 6, pz(rz) + 5); x2.fill();
@@ -1847,11 +1899,29 @@ function ring(x: number, y: number, z: number) {
   r.t = 0;
   r.m.position.set(x, y + 0.02, z);
 }
+/* ---------- jumping into deep water from a height ----------
+   Counted when you go into water you can swim in from 3 m up or more: the height of the drop and the turns of
+   the second jump's spin. It pays in branches. */
+const diveBest = ref(0);
+let airPeak = 0; // the highest you have been since you last stood on something
+function waterJump(drop: number, wSurf: number) {
+  const turns = Math.floor(airJump.spin / (Math.PI * 2));
+  const points = Math.round(drop + turns);
+  const record = points > diveBest.value;
+  if (record) diveBest.value = points;
+  const prize = Math.min(6, Math.floor(points / 8));
+  branches.value += prize;
+  splash(player.x, wSurf, player.z, 60, 2.2); ring(player.x, wSurf, player.z);
+  const metres = drop.toFixed(1).replace(".", ",");
+  say(`Salt a l'aigua: ${metres} m${turns ? ` i ${turns} ${turns === 1 ? "volta" : "voltes"}` : ""}. ${points} punts.${record ? " És el teu rècord." : ` El teu rècord és ${diveBest.value}.`}${prize ? ` +${prize} ${prize === 1 ? "branca" : "branques"}.` : ""}`);
+  saveGame();
+}
 function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading: boolean, walking: boolean) {
   const now = swimming ? "swim" : wading ? "wade" : "dry";
   if (character) { character.swim.on = swimming; character.swim.moving = swimming && walking; }
   if (wSurf !== null) {
     // going in: a splash, bigger if you jump in
+    if (now === "swim" && waterWas === "dry" && airPeak - wSurf >= 3) waterJump(airPeak - wSurf, wSurf);
     if (now !== "dry" && waterWas === "dry") { splash(player.x, wSurf, player.z, Math.min(60, 18 + Math.abs(player.vy) * 5), 1 + Math.min(1.2, Math.abs(player.vy) * 0.08)); ring(player.x, wSurf, player.z); }
     if (swimming) {
       if (time > nextRing) { nextRing = time + (walking ? 0.45 : 1.1); ring(player.x, wSurf, player.z); }
@@ -2680,6 +2750,39 @@ const buildLine = computed(() => {
   return `${blueprintById[st.bp].name}: ${visibleBuilt(st)} de ${st.s.pieces.length} peces. Ara ${p.qty === 1 ? "cal" : "calen"} ${matText(p.needs, p.qty)}${have < p.qty ? ` i en tens ${have}` : ""}.`;
 });
 
+/* ---------- goats: flocks on the open meadows; walk up to them and they step away, so you can drive them
+   into a pen of yours. Each one that goes in pays in branches. They never run from you and nothing hurts them. */
+const FLOCKS: [number, number][] = [[150, 380], [860, 120], [-560, 640], [-820, -200], [380, -700]];
+const GOATS_EACH = 5;
+function spawnGoats() {
+  FLOCKS.forEach(([fx, fz], k) => {
+    // the nearest open, dry, fairly level spot to where the flock is meant to be
+    let hx = fx, hz = fz, best = Infinity;
+    for (let ring = 0; ring < 9 && best > 1; ring++) for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, x = fx + Math.cos(a) * ring * 14, z = fz + Math.sin(a) * ring * 14;
+      const slope = Math.abs(heightAt(x + 5, z) - heightAt(x - 5, z)) + Math.abs(heightAt(x, z + 5) - heightAt(x, z - 5));
+      const cost = slope + (woodedAt(x, z) ? 6 : 0) + (waterSurfaceAt(x, z) !== null || riverDistance(x, z) < 14 ? 30 : 0) + (pathDistance(x, z) < 6 ? 4 : 0) + ring * 0.2;
+      if (cost < best) { best = cost; hx = x; hz = z; }
+    }
+    for (let i = 0; i < GOATS_EACH; i++) {
+      const a = buildAnimal("goat"), ang = (i / GOATS_EACH) * Math.PI * 2;
+      const x = hx + Math.cos(ang) * 4, z = hz + Math.sin(ang) * 4;
+      a.group.position.set(x, heightAt(x, z), z);
+      scene.add(a.group);
+      fauna.push({ a, x, z, obj: [x, z], house: [hx, hz], radius: 9, fleeing: false, angle: 0, flock: k });
+    }
+  });
+}
+// a goat that is inside a finished pen of yours stays there
+function goatInPen(f: Beast) {
+  const st = sites.find((o) => o.bp === "pen" && !o.owner && Math.hypot(f.x - o.x, f.z - o.z) < PEN_R - 0.9 && siteDone(o));
+  if (!st) return;
+  putInPen(f, st);
+  const n = fauna.filter((o) => o.flock !== undefined && o.pen === st.id).length;
+  if (!f.paid) { f.paid = true; branches.value += 3; }
+  say(`Una cabra ha entrat al tancat. N'hi ha ${n}. +3 branques.`);
+  saveGame();
+}
 function spawnFauna() {
   for (const [speciesKey, n0] of POPULATION) {
     const n = speciesKey === "newt" ? n0 : Math.round(n0 * 3); // the land is four times bigger: three times the animals keeps them easy to come across
@@ -2707,6 +2810,7 @@ function spawnFauna() {
       fauna.push({ a, x, z, obj: [x, z], house: [x, z], radius, fleeing: false, angle: Math.random() * 6.28 });
     }
   }
+  spawnGoats();
 }
 
 function moveFauna(dt: number) {
@@ -2730,6 +2834,19 @@ function moveFauna(dt: number) {
       else if (dj > 40) { f.x = behind[0]; f.z = behind[1]; f.obj = behind; }
       else if (dj > 2.6) f.obj = behind;
       f.fleeing = dj > 9; // if it falls behind, it runs
+    } else if (f.flock !== undefined && !f.pen) {
+      // a goat steps away when you walk up to it, and grazes wherever you have driven it
+      const dj = Math.hypot(f.x - player.x, f.z - player.z);
+      if (dj < 7 && dj > 0.01 && !inside.value && !fainting) {
+        const away = 7.5 - dj;
+        f.obj = [f.x + ((f.x - player.x) / dj) * away, f.z + ((f.z - player.z) / dj) * away];
+        f.house = [f.obj[0], f.obj[1]]; f.radius = 5;
+        f.fleeing = true; // their brisk walk, not a run
+      } else if (Math.hypot(f.obj[0] - f.x, f.obj[1] - f.z) < 0.4) {
+        f.fleeing = false;
+        if (Math.random() < dt * 0.3) { const ang = Math.random() * Math.PI * 2, r = Math.random() * f.radius; f.obj = [f.house[0] + Math.cos(ang) * r, f.house[1] + Math.sin(ang) * r]; }
+      }
+      if (sites.length) goatInPen(f);
     } else {
     // they never flee from you: the game is kind to animals
     const dPlayer = Math.hypot(f.x - player.x, f.z - player.z);
@@ -2948,7 +3065,7 @@ function onKey(e: KeyboardEvent) {
     if (k === " ") { if (!e.repeat) jumpRequested = true; // holding space must not keep bouncing
       e.preventDefault(); }
     if (k === "g") lightOn = true;
-    if (k === "t" && !e.repeat) throwStone();
+    if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
     if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
@@ -2970,6 +3087,7 @@ function onKey(e: KeyboardEvent) {
     keys.delete(k);
     if (k === "g") lightOn = false;
     if (k === "p") fishKey(false);
+    if (k === "t") skipRelease();
     if (k === "e") { chopping.value = false; working.value = false; }
     if (k === "q") focusOn(false);
   }
@@ -3022,14 +3140,19 @@ function buildStations() {
   const iron = new THREE.MeshStandardMaterial({ color: "#5b5550", roughness: 0.5, metalness: 0.6 });
   const wood = new THREE.MeshStandardMaterial({ color: "#6a4a32", roughness: 0.85 });
   const roof = new THREE.MeshStandardMaterial({ color: "#8a3f2c", roughness: 0.7 });
-  for (const zone of ZONES) {
+  // one by each village, and four out in the far land (named by compass point), so the train is a shortcut across it
+  const OUTER: { slug: string; name: string; centre: [number, number] }[] = [
+    { slug: "outer-east", name: "Est", centre: [1000, 330] }, { slug: "outer-south", name: "Sud", centre: [-300, 660] },
+    { slug: "outer-west", name: "Oest", centre: [-1010, 60] }, { slug: "outer-north", name: "Nord", centre: [220, -760] },
+  ];
+  for (const zone of [...ZONES.map((o) => ({ slug: o.slug, name: catLabel(o.slug), centre: o.centre, far: false })), ...OUTER.map((o) => ({ ...o, far: true }))]) {
     // looks for a flat, dry spot away from the path, about 50 m from the centre
     let x = zone.centre[0], z = zone.centre[1], bestOne = Infinity;
     for (let k = 0; k < 24; k++) {
       const a = (k / 24) * Math.PI * 2, cx = zone.centre[0] + Math.cos(a) * 52, cz = zone.centre[1] + Math.sin(a) * 52;
-      if (Math.abs(cx) > 430 || Math.abs(cz) > 330) continue;
+      if (!zone.far && (Math.abs(cx) > 430 || Math.abs(cz) > 330)) continue;
       const slope = Math.abs(heightAt(cx + 6, cz) - heightAt(cx - 6, cz)) + Math.abs(heightAt(cx, cz + 6) - heightAt(cx, cz - 6));
-      const cost = slope + (riverDistance(cx, cz) < 12 ? 50 : 0) + (pathDistance(cx, cz) < 8 ? 20 : 0) + (PLACES.some((l) => Math.hypot(l.pos[0] - cx, l.pos[1] - cz) < 22) ? 40 : 0);
+      const cost = slope + (riverDistance(cx, cz) < 12 ? 50 : 0) + (POOLS.some(([gx, gz, gr]) => Math.hypot(gx - cx, gz - cz) < gr + 45) ? 80 : 0) + (pathDistance(cx, cz) < 8 ? 20 : 0) + (PLACES.some((l) => Math.hypot(l.pos[0] - cx, l.pos[1] - cz) < 22) ? 40 : 0);
       if (cost < bestOne) { bestOne = cost; x = cx; z = cz; }
     }
     const dir = Math.atan2(x - zone.centre[0], z - zone.centre[1]) + Math.PI / 2;
@@ -3050,7 +3173,7 @@ function buildStations() {
     ceiling.position.set(-2.2, 3.15, 0); ceiling.rotation.z = 0.08; ceiling.castShadow = true; g.add(ceiling);
     const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 2.2), wood);
     bench.position.set(-3, 0.95, 0); g.add(bench);
-    const name = catLabel(zone.slug);
+    const name = zone.name;
     // the name board reads right from both sides (two faces back to back, not one mirrored)
     const signMat = new THREE.MeshBasicMaterial({ map: sign(name) });
     for (const side of [1, -1]) {
@@ -3433,8 +3556,8 @@ const LIKES: Partial<Record<Species, Food[]>> = {
   badger: ["mushroom", "blackberry", "strawberry"],
   genet: ["strawberryTree", "blackberry"],
 };
-const ANIMAL_NAME: Partial<Record<Species, string>> = { boar: "senglar", roeDeer: "cabirol", fox: "guineu", squirrel: "esquirol", badger: "teixó", genet: "geneta" };
-const ARTICLE: Partial<Record<Species, string>> = { boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
+const ANIMAL_NAME: Partial<Record<Species, string>> = { goat: "cabra", boar: "senglar", roeDeer: "cabirol", fox: "guineu", squirrel: "esquirol", badger: "teixó", genet: "geneta" };
+const ARTICLE: Partial<Record<Species, string>> = { goat: "la", boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
 const FEEDS_FOR_PET = 3;
 const RIDEABLE: Species[] = ["boar", "roeDeer"];
 const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
@@ -3452,11 +3575,12 @@ function restorePenned(tries = 0) {
   if (!fauna.length) { if (tries < 30) setTimeout(() => restorePenned(tries + 1), 1000); return; }
   for (const [species, penId] of savedPenned) {
     const st = sites.find((o) => o.id === penId && o.bp === "pen");
-    const f = fauna.find((o) => o.a.species === species && !o.pet);
+    const f = fauna.find((o) => o.a.species === species && !o.pet && !o.pen);
     if (!st || !f) continue;
-    f.pet = true; f.trust = 99;
     putInPen(f, st);
     f.x = st.x + (Math.random() - 0.5) * 2; f.z = st.z + (Math.random() - 0.5) * 2;
+    if (f.flock !== undefined) { f.paid = true; continue; } // a goat is not a pet: it just lives there
+    f.pet = true; f.trust = 99;
     pets.value = [...pets.value, f];
   }
   savedPenned = [];
@@ -3469,9 +3593,11 @@ function usePen() {
     for (const f of going) putInPen(f, p.st);
     say(going.length === 1 ? `${nameWithArticle(going[0]!).replace(/^./, (c) => c.toUpperCase())} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
   } else {
-    const back = fauna.filter((f) => f.pen === p.st.id);
+    const everyone = fauna.filter((f) => f.pen === p.st.id), goats = everyone.filter((f) => f.flock !== undefined), back = everyone.filter((f) => f.flock === undefined);
     for (const f of back) { f.pen = undefined; if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; } }
-    say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `${back.length} mascotes tornen a seguir-te.`);
+    goats.forEach((f, i) => { f.pen = undefined; const a = (i / goats.length) * Math.PI * 2; f.house = [p.st.x + Math.cos(a) * (PEN_R + 9), p.st.z + Math.sin(a) * (PEN_R + 9)]; f.radius = 5; f.obj = [f.house[0], f.house[1]]; });
+    if (!back.length) say(goats.length === 1 ? "La cabra surt del tancat." : `${goats.length} cabres surten del tancat.`);
+    else say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `${back.length} mascotes tornen a seguir-te.`);
   }
   pets.value = [...pets.value];
   canPen.value = null;
@@ -4082,6 +4208,7 @@ function loop(now: number, manual = false) {
   // you can't jump out of deep water: only a hop where the bank is right in front of you
   const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
   const canJump = !asleep.value && !sleeping.value && bodyEnergy.value > 3 && (!swimming || bankAhead);
+  airPeak = player.grounded ? player.y : Math.max(airPeak, player.y);
   updateWater(dt, wSurf, swimming, wading, walking);
   if (jumpRequested) jumpBuffer = 0.15;
   coyote = player.grounded ? 0.15 : Math.max(0, coyote - dt);
@@ -4277,6 +4404,8 @@ function loop(now: number, manual = false) {
     if (canExit.value !== ps) canExit.value = ps;
     const fc = !fishing && !torch && !surf && !roll && !mount && !inside.value && riverDistance(player.x, player.z) < 9;
     if (canFish.value !== fc) canFish.value = fc;
+    const sk = !fishing && !surf && !roll && !mount && !inside.value && stones.value > 0 && waterAhead();
+    if (canSkip.value !== sk) { canSkip.value = sk; if (!sk) skipCharge.value = null; }
     const tc = !torch && !fishing && !inside.value && fireNearby();
     if (canTorch.value !== tc) canTorch.value = tc;
     const cu = fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
@@ -4363,6 +4492,7 @@ function loop(now: number, manual = false) {
   updateTorch(dt);
   if (fishing && fishing.phase !== "landed" && (keys.has("w") || keys.has("a") || keys.has("s") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") || Math.hypot(gx, gz) > 0.3)) stopFishing("Recull la canya.");
   updateFishing(dt);
+  if (skipCharge.value !== null) skipCharge.value = skipPower();
   updateCooking(dt);
   // falling trees
   updateShiver(dt);
@@ -4399,9 +4529,24 @@ function loop(now: number, manual = false) {
     const pv = flyingStones[i]!;
     pv.v.y -= 22 * dt;
     pv.m.position.addScaledVector(pv.v, dt);
-    pv.m.rotation.x += dt * 8;
+    if (pv.skips === undefined) pv.m.rotation.x += dt * 8; else pv.m.rotation.y += dt * 22;
     pv.life -= dt;
+    const wy = waterSurfaceAt(pv.m.position.x, pv.m.position.z);
+    if (wy !== null && pv.m.position.y < wy && pv.v.y < 0) {
+      const speed = Math.hypot(pv.v.x, pv.v.z);
+      splash(pv.m.position.x, wy, pv.m.position.z, pv.skips === undefined ? 14 : 8, pv.skips === undefined ? 3 : 1.6);
+      // fast enough: it bounces off the water and loses some speed; otherwise it goes under
+      if (pv.skips !== undefined && speed > (pv.skips ? 9 : 14)) {
+        pv.skips++;
+        pv.m.position.y = wy + 0.02;
+        pv.v.y = Math.max(2.1, -pv.v.y * 0.5);
+        pv.v.x *= 0.84; pv.v.z *= 0.84;
+        continue;
+      }
+      pv.life = 0;
+    }
     if (pv.life <= 0 || pv.m.position.y < heightAt(pv.m.position.x, pv.m.position.z)) {
+      if (pv.skips !== undefined) skipDone(pv.skips);
       scene.remove(pv.m);
       flyingStones.splice(i, 1);
     }
@@ -4412,7 +4557,7 @@ function loop(now: number, manual = false) {
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     // a pen of yours close by: leave the pets that follow you, or take back the ones inside
     const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
-    const penNow = !pen ? null : pets.value.some((m) => !m.pen && m !== mount) ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false } : null;
+    const penNow = !pen ? null : pets.value.some((m) => !m.pen && m !== mount) ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
     if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
@@ -4671,7 +4816,7 @@ onMounted(() => {
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       if (Array.isArray(d.penned)) savedPenned = (d.penned as [string, string][]).filter((p) => Array.isArray(p) && p.length === 2);
-      lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
+      lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; skipBest.value = Number(d.skipBest) || 0; diveBest.value = Number(d.diveBest) || 0; hasRod.value = !!d.rod;
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
@@ -4729,7 +4874,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
