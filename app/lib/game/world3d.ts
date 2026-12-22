@@ -173,7 +173,10 @@ function stamp(g: Grid, x: number, z: number, radius: number, h?: { arr: Grid; v
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
     const gx = cx + i, gz = cz + j;
     if (gx < 0 || gz < 0 || gx >= GW || gz >= GD) continue;
-    const d = Math.hypot(gx - WORLD.W / 2 - x, gz - WORLD.D / 2 - z), k = gz * GW + gx;
+    const dx = gx - WORLD.W / 2 - x, dz = gz - WORLD.D / 2 - z, k = gz * GW + gx, cur = g.a[k]!;
+    const d2 = dx * dx + dz * dz;
+    if (d2 * g.k * g.k >= cur * cur) continue; // farther than what the cell already has: no square root needed (most cells)
+    const d = Math.sqrt(d2);
     const q = Math.min(65535, Math.round(d * g.k));
     if (q < g.a[k]!) { g.a[k] = q; if (h) h.arr.a[k] = Math.round(h.v * h.arr.k); }
   }
@@ -2175,8 +2178,24 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   // beams
   for (let k = -3; k <= 3; k++) add(new THREE.BoxGeometry(0.22, 0.26, F), dark, k * 1.3, H - 0.13, 0, "wood");
   // window with daylight on the left wall
-  const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial({ color: "#dfeaf3" }), -A / 2 + 0.01, 1.7, -0.8);
+  // the pane shows a hazy view (sky, far hills, a meadow), in a wooden frame with a cross and a stone sill
+  const view = document.createElement("canvas");
+  view.width = 64; view.height = 128;
+  const vx = view.getContext("2d")!;
+  const sky = vx.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, "#a9cdea"); sky.addColorStop(0.55, "#e6eef2"); sky.addColorStop(0.62, "#9fb59a"); sky.addColorStop(0.8, "#86a56a"); sky.addColorStop(1, "#6f9455");
+  vx.fillStyle = sky; vx.fillRect(0, 0, 64, 128);
+  vx.fillStyle = "rgb(120 150 140 / 0.55)"; vx.beginPath(); vx.moveTo(0, 80); vx.quadraticCurveTo(18, 58, 34, 72); vx.quadraticCurveTo(50, 62, 64, 76); vx.lineTo(64, 84); vx.lineTo(0, 84); vx.fill();
+  const viewTex = new THREE.CanvasTexture(view);
+  viewTex.colorSpace = THREE.SRGBColorSpace;
+  const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial({ map: viewTex }), -A / 2 + 0.01, 1.7, -0.8);
   fin.rotation.y = Math.PI / 2;
+  fin.castShadow = fin.receiveShadow = false;
+  for (const dz of [-0.49, 0.49]) add(new THREE.BoxGeometry(0.1, 1.26, 0.09), dark, -A / 2 + 0.05, 1.7, -0.8 + dz, "wood");
+  for (const dy of [-0.59, 0.59]) add(new THREE.BoxGeometry(0.1, 0.09, 1.07), dark, -A / 2 + 0.05, 1.7 + dy, -0.8, "wood");
+  add(new THREE.BoxGeometry(0.05, 1.1, 0.045), dark, -A / 2 + 0.035, 1.7, -0.8, "wood");
+  add(new THREE.BoxGeometry(0.05, 0.045, 0.9), dark, -A / 2 + 0.035, 1.7, -0.8, "wood");
+  add(new THREE.BoxGeometry(0.22, 0.07, 1.2), stone, -A / 2 + 0.11, 1.08, -0.8, "wall");
   // fireplace on the back wall
   add(new THREE.BoxGeometry(2.2, 0.25, 1.0), stone, 2.2, 0.12, -F / 2 + 0.5, "wall");
   add(new THREE.BoxGeometry(0.35, 1.4, 0.9), stone, 1.25, 0.7, -F / 2 + 0.45, "wall");

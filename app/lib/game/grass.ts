@@ -4,7 +4,7 @@
 // Instances in a 90 m square that follows the character; ground height and where grass may grow (not on paths,
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
-import { WORLD, heightAt, pathDistance, riverDistance, type Station } from "./world3d";
+import { heightAt, pathDistance, riverDistance, type Station } from "./world3d";
 
 const SIDE = 90;
 const BLADES = 420000;
@@ -15,7 +15,8 @@ export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: nu
 
 const SHARED = `
 attribute vec4 aOff;
-uniform vec2 uCenter, uWorld;
+uniform vec2 uCenter, uOrigin;
+uniform float uSpan;
 uniform float uTime;
 uniform sampler2D uMap;
 uniform vec3 uBox[6]; // built floors lying on the ground (x, z, turn): no grass grows through them
@@ -73,7 +74,7 @@ function instanced(base: THREE.BufferGeometry, n: number) {
 const PLACE = (pull: string) => `
 vec2 wxz0 = uCenter + mod(aOff.xy - uCenter + ${(SIDE / 2).toFixed(1)}, ${SIDE.toFixed(1)}) - ${(SIDE / 2).toFixed(1)};
 vec2 wxz = placeIn(wxz0, ${pull});
-vec2 tuv = (wxz + uWorld * 0.5) / uWorld;
+vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
 vec4 m = texture2D(uMap, tuv);
 float dist = distance(wxz, uCenter);
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
@@ -89,19 +90,40 @@ float wide = max(1.0, dist / 16.0);
 float wind = sin(uTime * 1.7 + wxz.x * 0.35 + wxz.y * 0.21) * 0.5 + sin(uTime * 3.1 + wxz.x * 0.9) * 0.2;`;
 
 export function createGrass(station: Station): Grass {
-  const W = Math.ceil(WORLD.W / 2), D = Math.ceil(WORLD.D / 2);
-  const data = new Float32Array(W * D * 4);
-  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
-    const x = i * 2 - WORLD.W / 2, z = j * 2 - WORLD.D / 2;
+  // The map of ground height and of where grass may grow covers only a window around the character (320 m; the
+  // grass itself reaches 45 m), not the whole land: filling it for the whole land took seconds at the start.
+  // When the character nears the edge of the window, the next one is filled a few rows per frame and swapped in.
+  const N = 160, CELL = 2, HALF = (N * CELL) / 2;
+  const cell = (x: number, z: number, out: Float32Array, k: number) => {
     const h = heightAt(x, z);
-    const free = THREE.MathUtils.smoothstep(pathDistance(x, z), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
-    const k = (j * W + i) * 4;
-    data[k] = h; data[k + 1] = free;
-  }
-  const tex = new THREE.DataTexture(data, W, D, THREE.RGBAFormat, THREE.FloatType);
+    out[k] = h;
+    out[k + 1] = THREE.MathUtils.smoothstep(pathDistance(x, z), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
+  };
+  const data = new Float32Array(N * N * 4);
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.FloatType);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uWorld: { value: new THREE.Vector2(WORLD.W, WORLD.D) }, uBox: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e6, 1e6, 0)) } };
+  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: new THREE.Vector2(1e9, 1e9) }, uSpan: { value: N * CELL }, uBox: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e6, 1e6, 0)) } };
+  const snap = (v: number) => Math.round(v / CELL) * CELL - HALF; // world position of the first cell
+  let next: { ox: number; oz: number; rows: number; buf: Float32Array } | null = null;
+  const spare = new Float32Array(N * N * 4);
+  const show = (ox: number, oz: number, buf: Float32Array) => { data.set(buf); u.uOrigin.value.set(ox, oz); tex.needsUpdate = true; };
+  const fillRows = (w: { ox: number; oz: number; rows: number; buf: Float32Array }, ms: number) => {
+    const t0 = performance.now();
+    while (w.rows < N && (ms === Infinity || performance.now() - t0 < ms)) {
+      const j = w.rows++;
+      for (let i = 0; i < N; i++) cell(w.ox + i * CELL, w.oz + j * CELL, w.buf, (j * N + i) * 4);
+    }
+    return w.rows >= N;
+  };
+  const follow = (x: number, z: number) => {
+    const o = u.uOrigin.value, away = Math.max(Math.abs(x - (o.x + HALF)), Math.abs(z - (o.y + HALF)));
+    if (away > HALF - 60) { // the grass would reach past the window (first frame, a train ride): fill it at once
+      const w = { ox: snap(x), oz: snap(z), rows: 0, buf: spare };
+      fillRows(w, Infinity); show(w.ox, w.oz, w.buf); next = null;
+    } else if (next) {
+      if (fillRows(next, 1.5)) { show(next.ox, next.oz, next.buf); next = null; }
+    } else if (away > 50) next = { ox: snap(x), oz: snap(z), rows: 0, buf: spare };
+  };
   const winter = station === "winter", autumn = station === "autumn";
   const group = new THREE.Group();
 
@@ -190,7 +212,7 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
   }
   return {
     mesh: group,
-    update: (x, z, time) => { u.uCenter.value.set(x, z); u.uTime.value = time; },
+    update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
     clear: (boxes) => { u.uBox.value.forEach((v, i) => { const b = boxes[i]; if (b) v.set(b[0], b[1], b[2]); else v.set(1e6, 1e6, 0); }); },
     density: (k) => { [BLADES, HEADS, winter ? 0 : FLOWERS].forEach((n, i) => { ([blades, heads, flowers][i]!.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(n * k); }); },

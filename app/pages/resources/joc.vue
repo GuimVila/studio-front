@@ -11,7 +11,7 @@
     />
 
     <!-- minimap (the full map opens with M) -->
-    <canvas ref="miniEl" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
+    <canvas ref="miniEl" v-show="!inside" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
     <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
       <div class="game__map-box">
         <h2 id="map-title">Mapa del Montseny</h2>
@@ -1250,6 +1250,7 @@ let lastMap = 0;
 let realistic: Realistic | null = null;
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
+let rocksQueued: Promise<void> | null = null;
 let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
 let grass: import("~/lib/game/grass").Grass | null = null;
 let forestFloor: import("~/lib/game/forestFloor").ForestFloor | null = null;
@@ -1276,11 +1277,21 @@ async function applyStyleNow() {
     scene.add(realForest.group);
     notice.value = "";
   }
-  if (!realRocks && world) {
-    const { createRealRocks } = await import("~/lib/game/realRocks");
-    realRocks = await createRealRocks(world.rocks);
-    scene.add(realRocks.group);
-    realRocks.update(player.x, player.z);
+  // the scanned rocks (the heaviest download) don't hold the game back: they appear when they arrive, with their
+  // shaders already prepared so they don't cause a stutter
+  if (!rocksQueued && world) {
+    rocksQueued = (async () => {
+      const { createRealRocks } = await import("~/lib/game/realRocks");
+      const rocks = await createRealRocks(world!.rocks);
+      if (!scene || !renderer) return; // left meanwhile
+      scene.add(rocks.group);
+      rocks.update(player.x, player.z);
+      rocks.group.visible = false;
+      try { await renderer.compileAsync(rocks.group, camera, scene); } catch { /* they compile on first sight instead */ }
+      if (!scene) return;
+      rocks.group.visible = true;
+      realRocks = rocks;
+    })().catch(() => {});
   }
   if (realRocks) realRocks.group.visible = true;
   if (!postProcess && renderer && canvasEl.value) {
@@ -2783,7 +2794,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     for (const k of [-0.5, 0, 0.5]) if (Math.abs(heightAt(x + s * half * k, z + c * half * k) - ((a + b) / 2 + ((a - b) / 2) * k)) > 0.3) return "El terreny fa un bony o un clot aquí: el canal no hi quedaria ben assentat.";
   }
   }
-  if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
+  if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
   if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
@@ -3740,7 +3751,7 @@ function enter(l: Place) {
   player.x = INTERIOR.x; player.z = INTERIOR.z + INTERIOR.backdrop / 2 - 2.6; player.y = INTERIOR.y;
   player.dir = Math.PI; azimuth = 0; player.goal = null;
   camera.position.set(player.x, player.y + 2.4, player.z + 2.5);
-  say("Ets a dins. Aquí pots aprendre i repassar tranquil·lament.");
+  say(`Ets a dins de «${l.name}». Per sortir, la porta.`);
   lastSafe = "";
 }
 const canSleep = shallowRef(false);
@@ -5048,6 +5059,9 @@ onMounted(() => {
   queueMicrotask(() => buildStations());
   scene.background = new THREE.Color(P.sky);
   camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
+  // every download starts now, all at once, while the land is being built (they used to queue one after another)
+  void loadRealistic(renderer).catch(() => {});
+  for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
   { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }
@@ -5087,7 +5101,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5476,6 +5490,7 @@ onBeforeUnmount(() => {
   .game--touch .game__hud--actions, .game--touch .game__fish { bottom: calc(1rem + env(safe-area-inset-bottom)); max-width: calc(100vw - 23rem); }
   .game--touch .game__notice { top: 4.25rem; max-width: calc(100vw - 25rem); }
   .game--touch .game__race { top: 0.75rem; }
+  .game--touch .game__fish { top: auto; } /* after the rule above: with both top and bottom the panel stretched over the whole screen */
   .game__stick { width: 7rem; height: 7rem; }
   .game__pad { width: 3.4rem; height: 3.4rem; }
   .game__pad--main { width: 4.2rem; height: 4.2rem; }
