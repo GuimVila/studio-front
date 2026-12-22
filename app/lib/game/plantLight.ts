@@ -2,6 +2,9 @@
 // everything else in the scene gets: without this, whatever is in the shade is black.
 import * as THREE from "three";
 
+const sunView = { value: new THREE.Vector3(0, 1, 0) }, through = { value: 0 }; // where the sun is, seen from the camera, and how strongly it shines through a leaf
+/** Leaves between you and the sun light up. Called every frame with the sun direction in camera space. */
+export function backlightPlants(dirInView: THREE.Vector3, strength: number) { sunView.value.copy(dirInView); through.value = strength; }
 const lift = { value: 3 }; // how much sky reaches the shade; follows the time of day
 const picture = new THREE.Color("#e6e6e6"), PICTURE_NIGHT = new THREE.Color("#2c3a56"), PICTURE_DUSK = new THREE.Color("#b98a78"), PICTURE_DAY = new THREE.Color("#e6e6e6");
 
@@ -9,7 +12,7 @@ const picture = new THREE.Color("#e6e6e6"), PICTURE_NIGHT = new THREE.Color("#2c
 export const farTreeColor = picture;
 
 export function lightPlants(day: number, dusk: number) {
-  lift.value = 2.4 - 0.6 * day;
+  lift.value = 2.4 - 1.0 * day; // by day the shade under the leaves stays dark: that is what gives a wood its depth
   picture.copy(PICTURE_NIGHT).lerp(PICTURE_DAY, Math.max(day, dusk * 0.4)).lerp(PICTURE_DUSK, dusk * 0.45);
 }
 
@@ -29,7 +32,10 @@ export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, gr
   material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
     before(shader, renderer);
     shader.uniforms.skyLift = lift;
-    let f = "uniform float skyLift;\n" + shader.fragmentShader;
+    shader.uniforms.sunView = sunView;
+    shader.uniforms.sunThrough = through;
+    let f = "uniform float skyLift;\nuniform vec3 sunView;\nuniform float sunThrough;\n" + shader.fragmentShader;
+    if (leaf) f = f.replace("#include <opaque_fragment>", "outgoingLight += diffuseColor.rgb * vec3(1.9, 1.5, 0.4) * pow(max(dot(-normalize(vViewPosition), sunView), 0.0), 2.5) * sunThrough;\n#include <opaque_fragment>");
     // both faces of a leaf take the light of the crown
     if (leaf) f = f.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
     f = f.replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.72), ${grey.toFixed(2)});`);

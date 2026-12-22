@@ -64,7 +64,8 @@ vec3 sampleGrid(sampler2D t, vec2 p) { return mix(texture2D(t, p * 0.16).rgb, te
         .replace("#include <map_fragment>", `
 vec2 p = vWorldPos.xz;
 vec3 c = sampleGrid(tGrass, p) * vec3(0.92, 1.0, 0.85);
-c = mix(c, sampleGrid(tLeaf, p), clamp(vWeights.y * 0.85, 0.0, 1.0));
+c = mix(c, sampleGrid(tLeaf, p) * vec3(0.66, 0.6, 0.5), clamp(vWeights.y * 0.9, 0.0, 1.0)); // the floor of a wood is dark and damp
+c *= 0.72 + 0.56 * texture2D(tLeaf, p * 0.61).g; // fine grain up close, so the ground is not a blur under your feet
 c = mix(c, sampleGrid(tRiverbed, p), clamp(vWeights.w, 0.0, 1.0));
 c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
 vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
@@ -95,7 +96,7 @@ const clock = { value: 0 };
 export function animateRealistic(t: number) { clock.value = t; }
 function liveWater(normal: THREE.Texture): THREE.Material {
   const m = new THREE.MeshPhysicalMaterial({
-    color: "#1f5566", roughness: 0.06, metalness: 0, transparent: true, opacity: 0.82,
+    color: "#27382a", roughness: 0.06, metalness: 0, transparent: true, opacity: 0.9, // dark, tea-coloured river water: the sky and the trees show on it
     envMapIntensity: 1.4, clearcoat: 1, clearcoatRoughness: 0.05, normalMap: normal, normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide,
   });
   m.onBeforeCompile = (sh) => {

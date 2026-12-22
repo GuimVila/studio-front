@@ -3,7 +3,6 @@
     <canvas
       ref="canvasEl"
       class="game__canvas"
-      :style="{ filter: filterNode }"
       aria-hidden="true"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
@@ -24,7 +23,7 @@
             <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
           </select>
         </label>
-        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir. Les ombres fosques són Erasers que tens a prop.</p>
+        <p class="game__help">Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir.</p>
         <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa{{ hint(" (M)") }}</button>
       </div>
     </div>
@@ -62,7 +61,7 @@
         </div>
       </div>
       <p class="game__line">
-        <template v-if="asleep">Se t'esborra la memòria…</template>
+        <template v-if="asleep">Et cauen els ulls…</template>
         <template v-else-if="sleeping">Dormint…</template>
         <template v-else-if="dazed">Estàs desorientat.</template>
         <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
@@ -394,19 +393,19 @@
           <dt>WASD o fletxes</dt><dd>Caminar</dd>
           <dt>Majúscules</dt><dd>Córrer</dd>
           <dt>Espai</dt><dd>Saltar</dd>
-          <dt>C</dt><dd>Quiet: ajupir-se mentre la mantens (els Erasers no et veuen fins que són més a prop). Caminant o corrent: fer la bola i rodolar; W A S D la dirigeixen, S frena i C un altre cop t'aixeca. Amb comandament, mantén RB</dd>
+          <dt>C</dt><dd>Quiet: ajupir-se mentre la mantens. Caminant o corrent: fer la bola i rodolar; W A S D la dirigeixen, S frena i C un altre cop t'aixeca. Amb comandament, mantén RB</dd>
           <dt>E</dt><dd>Recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
           <dt>G o clic dret</dt><dd>Llum de l'antena</dd>
           <dt>T</dt><dd>Llençar una pedra</dd>
           <dt>F</dt><dd>Menjar el que més alimenta</dd>
-          <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts, els Erasers no s'hi acosten i la pluja forta l'apaga</dd>
+          <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts i la pluja forta l'apaga</dd>
           <dt>P</dt><dd>A la vora d'un riu, pescar (la primera vegada et fas una canya amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
           <dt>I</dt><dd>Motxilla</dd>
           <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, mantenint E al costat de l'obra, posa-hi les peces. Dins de casa teva, també mobles</dd>
           <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
           <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
           <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una taula de surf: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
-          <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant (o a l'Eraser més proper), S camina enrere i A i D de costat</dd>
+          <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant, S camina enrere i A i D de costat</dd>
           <dt>M</dt><dd>Mapa</dd>
           <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
           <dt>Roda</dt><dd>Apropar o allunyar la càmera</dd>
@@ -445,12 +444,12 @@
       <h3>Repassa el que ja saps</h3>
       <p v-if="!learned.length" class="game__line">Encara no has après res. Busca un destí obert.</p>
       <ul v-else class="game__levels">
-        <li v-for="n in learned" :key="n.id" :class="{ erased: erased.has(n.id) }">
+        <li v-for="n in learned" :key="n.id">
           <span class="game__level-title">{{ n.title }}</span>
-          <span class="game__level-state">{{ erased.has(n.id) ? "Ho has oblidat. Repassa-ho per recuperar-ho" : catLabel(n.categorySlug) }}</span>
+          <span class="game__level-state">{{ catLabel(n.categorySlug) }}</span>
           <span class="game__row">
             <NuxtLink v-if="published.has(n.id)" class="game__btn" :to="localePath(n.path)">Rellegeix</NuxtLink>
-            <button type="button" class="game__btn" @click="review(n.id)">{{ erased.has(n.id) ? "Ho he repassat" : "Repassat" }}</button>
+            <button type="button" class="game__btn" @click="review(n.id)">Repassat</button>
           </span>
         </li>
       </ul>
@@ -461,7 +460,7 @@
     <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
       <h2 id="editor-title">{{ created ? "El teu personatge" : "Ets un viatger curiós" }}</h2>
       <p v-if="!created" class="game__sub">
-        Has caigut en un món on la música s'ha apagat. T'alimentes d'entendre coses. Els Erasers també: per això et persegueixen.
+        T'alimentes d'entendre coses.
       </p>
       <label class="game__field">
         <span>Nom</span>
@@ -486,7 +485,7 @@
 
     <p class="sr-only" aria-live="polite">{{ notice }}</p>
     <p v-if="notice" class="game__notice" aria-hidden="true">{{ notice }}</p>
-    <div class="game__forgetting" :style="{ opacity: white }" aria-hidden="true" />
+    <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
     <div class="game__sleep" :style="{ opacity: sleeping ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping">Zzz…</span></div>
   </div>
 </template>
@@ -504,7 +503,7 @@ import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL
 import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, chunkTerrain, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
-import { lightPlants } from "~/lib/game/plantLight";
+import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, buildGate, through, clock, type Course } from "~/lib/game/race";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
@@ -512,7 +511,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal, buildEraser, buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type Eraser, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -619,7 +618,6 @@ const bodyEnergy = ref(100); // body energy: spent by doing things, recovered by
 const sleeping = ref(false);
 const chopped = new Map<string, number>(); // chopped tree → when; they grow back after three days
 const shelters = ref<[number, number][]>([]);
-const erased = ref(new Set<string>());
 const dazedUntil = ref(0);
 const tNow = ref(Date.now());
 const dazed = computed(() => tNow.value < dazedUntil.value);
@@ -702,7 +700,7 @@ function saveGame() {
   localStorage.setItem(KEY, JSON.stringify({
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
-    erased: [...erased.value], lastReview: lastReview.value, lastHouse: lastHouse?.id || null, lightOff: lightOff.value, pets: pets.value.map((m) => m.a.species), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, rod: hasRod.value,
   }));
 }
@@ -716,7 +714,6 @@ const canvasEl = ref<HTMLCanvasElement>();
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
-const erasers: { e: Eraser; x: number; z: number; obj: [number, number]; wait: number; yawn: number; light?: number; chasing?: boolean; alert?: number }[] = [];
 const shelterObjs: THREE.Group[] = [];
 type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean };
 const fauna: Beast[] = [];
@@ -804,7 +801,6 @@ function buildSpinBall(color: string) {
   group.visible = false;
   return { group, ball, streaks, trail, past: [] as THREE.Vector3[] };
 }
-let locked: { x: number; z: number } | null = null;
 // obstacle grid to quickly find the ones near you
 const CELL = 4;
 const grid = new Map<string, Solid[]>();
@@ -827,7 +823,7 @@ function resolveCollision(x: number, z: number, lift = 0): [number, number] {
     }
   }
   return [x, z];
-} // target locked with Q
+}
 let jumpRequested = false;
 // forgiving jumps, as in platform games: a press just before landing still counts (buffer), and so does one just
 // after leaving the ground, e.g. when the ball flies off a bump on a descent (coyote time)
@@ -836,7 +832,6 @@ let lightOn = false; // G, right click or right trigger
 let beamLight: THREE.Mesh | null = null;
 let focusLight: THREE.SpotLight | null = null;
 const flyingStones: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
-const bursts: { m: THREE.Mesh; life: number }[] = [];
 function prepareLight() {
   const geo = new THREE.ConeGeometry(4.5, 20, 24, 1, true).translate(0, -10, 0).rotateX(-Math.PI / 2);
   beamLight = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: "#ffe2a0", transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -856,12 +851,6 @@ function throwStone() {
   flyingStones.push({ m, v: dir.multiplyScalar(26).setY(7), life: 3 });
   player.dir = Math.atan2(-Math.sin(azimuth), -Math.cos(azimuth));
   saveGame();
-}
-function burst(x: number, y: number, z: number) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: "#fff3d0", transparent: true, opacity: 0.9 }));
-  m.position.set(x, y, z);
-  scene.add(m);
-  bursts.push({ m, life: 1 });
 }
 const keys = new Set<string>();
 let moveX = 0, moveZ = 0; // the step actually being taken, eased towards what you ask for
@@ -1054,11 +1043,6 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     const g = race.c.gates[race.next];
     if (g) { x2.strokeStyle = "#ff8a3d"; x2.lineWidth = 3; x2.beginPath(); x2.arc(px(g.x), pz(g.z), 7 + Math.sin(time * 6) * 2, 0, 7); x2.stroke(); }
   }
-  // Erasers: only the ones near you
-  for (const er of erasers) {
-    if (Math.hypot(er.x - player.x, er.z - player.z) > 70) continue;
-    x2.fillStyle = "rgba(40, 20, 30, 0.75)"; x2.beginPath(); x2.arc(px(er.x), pz(er.z), 6, 0, 7); x2.fill();
-  }
   // friends
   for (const v of visibleFriends.values()) {
     if (!v.p.group.visible) continue;
@@ -1078,6 +1062,8 @@ let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
 let grass: import("~/lib/game/grass").Grass | null = null;
+let forestFloor: import("~/lib/game/forestFloor").ForestFloor | null = null;
+const sunInView = new THREE.Vector3();
 let animateRealistic: ((t: number) => void) | null = null;
 // applied through a queue: if it is requested twice in a row, textures and forest are not loaded twice
 let styleQueued: Promise<void> = Promise.resolve();
@@ -1114,6 +1100,12 @@ async function applyStyleNow() {
     grass = createGrass(currentSeason());
     scene.add(grass.mesh);
   }
+  if (!forestFloor && world) {
+    const { createForestFloor } = await import("~/lib/game/forestFloor");
+    forestFloor = await createForestFloor(currentSeason());
+    scene.add(forestFloor.group);
+  }
+  if (forestFloor) forestFloor.group.visible = true;
   if (grass) grass.mesh.visible = true;
   if (realForest) realForest.group.visible = true;
   world?.group.traverse((o) => { if (o.userData.forest) o.visible = false; });
@@ -1669,8 +1661,6 @@ function refillPickups(initial = false) {
 }
 
 const P = palette(currentSeason());
-const unrest = ref(0);
-const filterNode = computed(() => (unrest.value > 0.02 ? `saturate(${1 - unrest.value * 0.75}) sepia(${unrest.value * 0.35})` : "none"));
 
 function pick(key: string, value: string) {
   (look as Record<string, string>)[key] = value;
@@ -1926,7 +1916,7 @@ function updateObstacles() {
 }
 function updateSurf(dt: number, forward: number, right: number) {
   if (!surf || !board) return;
-  if (sleeping.value || asleep.value || forgetting) { stopSurf(); return; }
+  if (sleeping.value || asleep.value || fainting) { stopSurf(); return; }
   if (!rideRiver(surf, dt, forward, right)) { say("S'ha acabat el riu."); stopSurf(); return; }
   player.x = surf.x; player.z = surf.z;
   player.dir = Math.atan2(surf.fx, surf.fz);
@@ -1980,7 +1970,7 @@ function updateSurf(dt: number, forward: number, right: number) {
   }
 }
 function startRoll() {
-  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || forgetting || !player.grounded) return;
+  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || fainting || !player.grounded) return;
   // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
   const speed = Math.hypot(moveX, moveZ) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
   roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0 };
@@ -2004,7 +1994,7 @@ function stopRoll() {
 const ROLL_R = 0.62;
 function updateRoll(dt: number, forward: number, right: number) {
   if (!roll) return;
-  if (sleeping.value || asleep.value || forgetting || mount || inside.value) { stopRoll(); return; }
+  if (sleeping.value || asleep.value || fainting || mount || inside.value) { stopRoll(); return; }
   // into deep water: it uncurls and swims (a ball doesn't roll along a river bed)
   const wTop = waterSurfaceAt(player.x, player.z);
   // (only once it touches the water: a ball jumping over a river carries on flying)
@@ -2209,7 +2199,7 @@ function updateSky(force = false) {
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
   const sun = world.sun;
   if (sky.sun > 0.02) {
-    sun.intensity = 2.35 * sky.sun * (1 - 0.82 * overcast);
+    sun.intensity = 3.5 * sky.sun * (1 - 0.82 * overcast); // strong sun against a dim sky: clear light and shade
     sun.color.copy(SUN_DAY).lerp(SUN_DUSK, sky.dusk);
   } else {
     sun.intensity = 1.3 * sky.night; // moonlight
@@ -2217,10 +2207,10 @@ function updateSky(force = false) {
   }
   const hemi = world.group.children.find((o) => (o as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight | undefined;
   // before sunrise and after sunset neither the sun nor the moon light anything: the sky does
-  if (hemi) { hemi.intensity = (1.9 - 0.83 * sky.sun - 0.5 * sky.night) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
+  if (hemi) { hemi.intensity = (1.9 - 1.1 * sky.sun - 0.5 * sky.night) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
   lightPlants(sky.sun * (1 - 0.35 * overcast), sky.dusk);
   scene.backgroundIntensity = 0.03 + 0.97 * sky.sun;
-  scene.environmentIntensity = (0.3 + 0.65 * sky.sun) * (1 - 0.45 * overcast);
+  scene.environmentIntensity = (0.3 + 0.42 * sky.sun) * (1 - 0.45 * overcast);
   if (scene.fog) {
     const f = scene.fog as THREE.Fog;
     f.color.copy(FOG_NIGHT).lerp(FOG_DAY, sky.sun).lerp(FOG_DUSK, sky.dusk * 0.6 * (1 - overcast)).lerp(FOG_GREY, overcast * sky.sun * 0.8);
@@ -2302,12 +2292,11 @@ function buildMaterials() {
 }
 const haveOf = (m: BuildMaterial) => (m === "branch" ? branches : m === "stone" ? stones : logs);
 const matText = (m: BuildMaterial, n: number) => `${n} ${MATERIAL_NAME[m][n === 1 ? 0 : 1]}`;
-// what you still remember of a knowledge block
-const learnedHere = (zone: string) => learned.value.filter((n) => n.categorySlug === zone && !erased.value.has(n.id)).length;
-// what stands of a building: the Erasers leave buildings alone
+// what you have learned of a knowledge block
+const learnedHere = (zone: string) => learned.value.filter((n) => n.categorySlug === zone ).length;
 const visibleBuilt = (st: Site) => st.built;
 const siteDone = (st: Site) => !!st.s && visibleBuilt(st) >= st.s.pieces.length;
-// shelters, old and new: places with a roof where you can sleep and the Erasers can't reach you
+// shelters, old and new: places with a roof where you can sleep
 function shelterSpots(): [number, number][] {
   return [...shelters.value, ...sites.filter((st) => st.bp === "shelter" && siteDone(st)).map((st) => [st.x, st.z] as [number, number])];
 }
@@ -2641,20 +2630,9 @@ function moveFauna(dt: number) {
       else if (dj > 2.6) f.obj = behind;
       f.fleeing = dj > 9; // if it falls behind, it runs
     } else {
-    // they flee from you and, above all, from the Erasers: if they run, something is coming
-    let danger: [number, number] | null = null;
-    let dDanger = Infinity;
+    // they never flee from you: the game is kind to animals
     const dPlayer = Math.hypot(f.x - player.x, f.z - player.z);
-    // they never flee from you: the game is kind to animals. Only the Erasers scare them.
-    for (const er of erasers) {
-      const d = Math.hypot(f.x - er.x, f.z - er.z);
-      if (d < f.a.fear * 2.2 && d < dDanger) { danger = [er.x, er.z]; dDanger = d; }
-    }
-    if (danger && !calm.value) {
-      const dx = f.x - danger[0], dz = f.z - danger[1], n = Math.hypot(dx, dz) || 1;
-      f.obj = [f.x + (dx / n) * 10, f.z + (dz / n) * 10];
-      f.fleeing = true;
-    } else if (!f.a.flies && dPlayer < 14 && dPlayer > 1.9 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
+    if (!f.a.flies && dPlayer < 14 && dPlayer > 1.9 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
       // they smell what you carry and come closer, curious
       f.obj = [player.x + ((f.x - player.x) / dPlayer) * 1.7, player.z + ((f.z - player.z) / dPlayer) * 1.7];
       f.fleeing = false;
@@ -2683,44 +2661,8 @@ function moveFauna(dt: number) {
   }
 }
 
-function spawnErasers() {
-  for (const er of erasers) scene.remove(er.e.group);
-  erasers.length = 0;
-  const n = Math.min(4, 1 + Math.floor(completed.value.size / 10)); // you start with one and more appear little by little
-  for (let i = 0; i < n; i++) {
-    const e = buildEraser(11 + i * 7);
-    let x = 0, z = 0;
-    for (let k = 0; k < 30; k++) {
-      x = (Math.random() - 0.5) * (WORLD.W - 100); z = (Math.random() - 0.5) * (WORLD.D - 100);
-      if (Math.hypot(x - player.x, z - player.z) > 140) break;
-    }
-    e.group.position.set(x, heightAt(x, z), z);
-    scene.add(e.group);
-    erasers.push({ e, x, z, obj: [x, z], wait: 0, yawn: 0 });
-  }
-}
-
-// fires the Erasers are afraid of: the torch you carry and the lit fires of campfires, hearths and shelters
-const FEAR_TORCH = 14, FEAR_FIRE = 18;
-let lastFearNotice = -99, lastSpotted = -99;
-type FearSource = { x: number; z: number; r: number; torch: boolean };
-function fearSources(): FearSource[] {
-  const out: FearSource[] = [];
-  if (torch && torch.group.visible) out.push({ x: player.x, z: player.z, r: FEAR_TORCH, torch: true });
-  for (const st of sites) if (st.fire && st.fire.group.visible) out.push({ x: st.x, z: st.z, r: FEAR_FIRE, torch: false });
-  return out;
-}
-function fearAt(list: FearSource[], x: number, z: number): (FearSource & { d: number }) | null {
-  let best: (FearSource & { d: number }) | null = null;
-  for (const f of list) {
-    const d = Math.hypot(x - f.x, z - f.z);
-    if (d < f.r && (!best || d - f.r < best.d - best.r)) best = { ...f, d };
-  }
-  return best;
-}
-
 const SAFE_PLACE = 13;
-// the villages (one per knowledge zone): the circle around all its places, with a margin. Erasers never go in
+// the villages (one per knowledge zone): the circle around all its places, with a margin
 const VILLAGES = ZONES.map((zn) => {
   const ps = PLACES.filter((p) => p.zone === zn.slug);
   const [cx, cz] = zn.centre;
@@ -2749,8 +2691,8 @@ function updateSafety() {
   lastSafe = key;
   safeOpen.value = false; // each new place starts folded
   if (!s) { safe.value = null; return; }
-  if (s.kind === "destination") safe.value = { heading: s.place.name, sub: `${catLabel(s.place.zone)}. Aquí els Erasers no hi entren.`, place: s.place };
-  else safe.value = { heading: "Al refugi", sub: "Aquí els Erasers no t'atrapen. Espera que marxin per seguir fins al proper destí.", place: null };
+  if (s.kind === "destination") safe.value = { heading: s.place.name, sub: catLabel(s.place.zone), place: s.place };
+  else safe.value = { heading: "Al refugi", sub: "Aquí pots dormir.", place: null };
 }
 
 function leave() {
@@ -2763,25 +2705,19 @@ function leave() {
 
 /* ---------- actions ---------- */
 function learn(id: string) {
-  turnOnLight();
   setCompleted(id, true);
-  erased.value.delete(id);
   feed(20);
   say("Has après alguna cosa nova. Energia +20.");
   void bellSound();
 }
 // Reviewing what you learned is what gives you knowledge back. Reviewing the same thing many times
 // in a row helps little: spaced (once a day) you remember more. That is why each topic gives knowledge
-// once every 20 hours; what you forgot gives more, because you recover it.
+// once every 20 hours.
 const lastReview = ref<Record<string, number>>({});
 const REVIEW_HOURS = 20;
 function review(id: string) {
-  turnOnLight();
-  const wasForgotten = erased.value.delete(id);
-  erased.value = new Set(erased.value);
   const fa = (Date.now() - (lastReview.value[id] || 0)) / 3_600_000;
-  if (wasForgotten) { feed(18); say("Ho has recuperat. Coneixement +18."); }
-  else if (fa >= REVIEW_HOURS) { feed(10); say("Repassat. Coneixement +10."); }
+  if (fa >= REVIEW_HOURS) { feed(10); say("Repassat. Coneixement +10."); }
   else { feed(1); say("Ja ho has repassat avui. Torna-hi demà: repassar espaiat fa que ho recordis millor."); }
   lastReview.value = { ...lastReview.value, [id]: Date.now() };
   saveGame();
@@ -2844,7 +2780,6 @@ function onPointerMove(e: PointerEvent) {
     if (fingers.size === 1) {
       azimuth -= dx * 0.007;
       tilt = Math.min(1.2, Math.max(-0.9, tilt + dy * 0.005));
-      locked = null;
     } else {
       const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)![1];
       const before = Math.hypot(finger.x - other.x, finger.y - other.y), after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
@@ -2854,10 +2789,8 @@ function onPointerMove(e: PointerEvent) {
     return;
   }
   if (document.pointerLockElement === canvasEl.value) {
-    if (focusHeld && locked) return; // focused on an Eraser: the view stays on it
     azimuth -= e.movementX * 0.0035;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.0025));
-    locked = null;
     return;
   }
   if (!down || !(e.buttons & 1)) return;
@@ -2883,7 +2816,7 @@ function onWheel(e: WheelEvent) {
   if (placing.value) { placeTurnGoal += Math.sign(e.deltaY) * (Math.PI / 12); return; } // turns what you are placing
   camDistance = Math.min(60, Math.max(2.5, camDistance - e.deltaY * 0.02)); // up zooms in, down zooms out
 }
-// focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead (or the nearest Eraser), so
+// focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead, so
 // back steps backwards and left/right side-step, instead of turning round
 let focusHeld = false, focusFace = 0, focusSwing = 0;
 let rollHinted = false;
@@ -2891,12 +2824,9 @@ function focusOn(on: boolean) {
   if (on === focusHeld) return;
   focusHeld = on;
   if (on) {
-    let bestOne: (typeof erasers)[number] | null = null, dMin = 30;
-    for (const er of erasers) { const d = Math.hypot(er.x - player.x, er.z - player.z); if (d < dMin) { dMin = d; bestOne = er; } }
-    locked = bestOne;
     focusFace = player.dir;
     focusSwing = 0.35; // the camera swings round behind you
-  } else locked = null;
+  }
 }
 const focusing = () => focusHeld && !surf && !roll && !mount && !inside.value;
 function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
@@ -3905,7 +3835,7 @@ function loop(now: number, manual = false) {
   const wDepth = wSurf === null ? 0 : wSurf - heightAt(player.x, player.z);
   const swimming = wSurf !== null && wDepth > 0.9 && player.y < wSurf + 0.3;
   const wading = wSurf !== null && !swimming && wDepth > 0.15 && player.y < wSurf + 0.3;
-  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : forgetting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : bodyEnergy.value < 12 ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
+  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : fainting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : bodyEnergy.value < 12 ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
   const vel = base * dt * (placing.value ? 0.55 : 1) * (wading ? 0.55 : 1); // slower while placing, to aim precisely, and in water
   let mx = 0, mz = 0;
   if (!editor.value) {
@@ -3930,13 +3860,10 @@ function loop(now: number, manual = false) {
   moveX += (mx - moveX) * ease; moveZ += (mz - moveZ) * ease;
   if (Math.hypot(moveX, moveZ) < 0.03 && !mx && !mz) { moveX = 0; moveZ = 0; }
   if (focusing()) {
-    // focused: the body keeps facing ahead (or the Eraser) and steps in any direction without turning
-    if (!locked) {
-      if (focusSwing > 0) focusSwing -= dt;
-      else focusFace = azimuth - Math.PI; // then it faces wherever you turn the view
-    }
-    const face = locked ? Math.atan2(locked.x - player.x, locked.z - player.z) : focusFace;
-    let turn = face - player.dir;
+    // focused: the body keeps facing ahead and steps in any direction without turning
+    if (focusSwing > 0) focusSwing -= dt;
+    else focusFace = azimuth - Math.PI; // then it faces wherever you turn the view
+    let turn = focusFace - player.dir;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     player.dir += reduced ? turn : Math.max(-9 * dt, Math.min(9 * dt, turn));
   } else if (mx || mz) {
@@ -4009,7 +3936,7 @@ function loop(now: number, manual = false) {
   }
   // lying on the floor (worn out, or asleep where there is no bed): the body stretches out sideways from where you
   // stood, so it turns to the side where it fits instead of lying through a table or a wall
-  const onFloor = (asleep.value || sleeping.value) && !sleepAt && !mount && !forgetting;
+  const onFloor = (asleep.value || sleeping.value) && !sleepAt && !mount && !fainting;
   if (onFloor && lieDir === null) lieDir = freeLyingDir();
   else if (!onFloor) lieDir = null;
   if (lieDir !== null) player.dir = lieDir;
@@ -4070,10 +3997,10 @@ function loop(now: number, manual = false) {
       mount.a.group.rotation.y = character.group.rotation.y;
       mount.a.animate(time, move, player.running, true);
       character.group.position.set(player.x, player.y + (mount.a.species === "roeDeer" ? 0.95 : 0.9), player.z);
-    } else if (!forgetting) character.group.position.set(player.x, player.y, player.z);
+    } else if (!fainting) character.group.position.set(player.x, player.y, player.z);
     // the second jump: the character becomes a ball of fur spinning very fast, with a short ghost trail
     if (spinBall) {
-      const spinning = (airJump.spin > 0 || !!roll) && !mount && !forgetting;
+      const spinning = (airJump.spin > 0 || !!roll) && !mount && !fainting;
       // it is your own character that curls and spins, with its fur and its clothes; only the streaks are extra
       spinBall.group.visible = spinning;
       spinBall.ball.visible = true;
@@ -4148,7 +4075,7 @@ function loop(now: number, manual = false) {
     let dTurn = player.dir - character.group.rotation.y;
     dTurn = Math.atan2(Math.sin(dTurn), Math.cos(dTurn));
     character.group.rotation.y += reduced ? dTurn : dTurn * Math.min(1, dt * 12);
-    if (!forgetting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
+    if (!fainting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
     if (crash && surf) {
       if (!crash.landed) {
         // a full backwards somersault while in the air, arms and fur flailing with a wobble
@@ -4167,8 +4094,6 @@ function loop(now: number, manual = false) {
     // getting on the train: the ride moves and turns the character itself
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
     character.animate(time * (player.running && !character.run.on ? 1.6 : 1), ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, energy.value, ride ? "normal" : asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
-    updateDeadLight();
-    if (lightOff.value) turnOffLight();
   }
   updateFriends(dt, time);
   updateSafety();
@@ -4176,6 +4101,7 @@ function loop(now: number, manual = false) {
     if (realForest?.group.visible) realForest.update(player.x, player.z, time);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) grass.update(player.x, player.z, time);
+    if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
   }
   // fires: the hearth (only while you're there) and those of nearby shelters
   if (hearth && inside.value) hearth.update(dt, time);
@@ -4316,8 +4242,8 @@ function loop(now: number, manual = false) {
 
   // antenna light: points where the camera looks
   const fwd = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
-  const canLight = lightOn && !asleep.value && !lightOff.value && energy.value > 3;
-  if (lightOn && energy.value <= 3 && time - lastLightNotice > 3) { lastLightNotice = time; say("No et queda energia per a la llum. Aprèn alguna cosa en un lloc segur."); }
+  const canLight = lightOn && !asleep.value && energy.value > 3;
+  if (lightOn && energy.value <= 3 && time - lastLightNotice > 3) { lastLightNotice = time; say("No et queda energia per a la llum. Aprèn alguna cosa."); }
   if (beamLight && focusLight) {
     beamLight.visible = canLight;
     focusLight.intensity = canLight ? 60 : 0;
@@ -4331,8 +4257,6 @@ function loop(now: number, manual = false) {
       spend(dt * 4);
     }
   }
-  // the more you know, the stronger the light
-  const force = 0.6 + Math.min(2.4, completed.value.size * 0.2);
   // stones in flight
   for (let i = flyingStones.length - 1; i >= 0; i--) {
     const pv = flyingStones[i]!;
@@ -4340,132 +4264,14 @@ function loop(now: number, manual = false) {
     pv.m.position.addScaledVector(pv.v, dt);
     pv.m.rotation.x += dt * 8;
     pv.life -= dt;
-    let touch = false;
-    for (const er of erasers) {
-      const dx = pv.m.position.x - er.x, dz = pv.m.position.z - er.z;
-      if (Math.hypot(dx, dz) < 1.8 && pv.m.position.y < er.e.group.position.y + 13) {
-        touch = true;
-        er.wait = Math.max(er.wait, 5); // it staggers and stops chasing you for a while
-        er.yawn = 1;
-        er.x += (er.x - player.x) * 0.06; er.z += (er.z - player.z) * 0.06;
-        say("L'has fet trontollar.");
-      }
-    }
-    for (const f of fauna) {
-      // stones never hit animals: they dodge them
-      if (touch || f.a.flies) continue;
-    }
-    if (touch || pv.life <= 0 || pv.m.position.y < heightAt(pv.m.position.x, pv.m.position.z)) {
+    if (pv.life <= 0 || pv.m.position.y < heightAt(pv.m.position.x, pv.m.position.z)) {
       scene.remove(pv.m);
       flyingStones.splice(i, 1);
     }
   }
-  for (let i = bursts.length - 1; i >= 0; i--) {
-    const e = bursts[i]!;
-    e.life -= dt * 1.5;
-    e.m.scale.setScalar(1 + (1 - e.life) * 9);
-    (e.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, e.life * 0.9);
-    if (e.life <= 0) { scene.remove(e.m); bursts.splice(i, 1); }
-  }
-
-  // Erasers
-  // in a village, the Erasers can't reach you either
-  // choosing a station or on the train you're out of their reach, like in a village
-  const safeNow = !!safePlace(player.x, player.z) || !!villageAt(player.x, player.z) || !!ride || choosingStation.value || trainStopped.value;
-  const fires = fearSources();
-  let closest = Infinity;
-  for (const er of erasers) {
-    const d = Math.hypot(er.x - player.x, er.z - player.z);
-    if (d < closest) closest = d;
-    let moving = false;
-    // lit up: it freezes, backs off and, if you hold it long enough, bursts
-    if (canLight && d < 22) {
-      const bodyEnergy = ((er.x - player.x) * fwd.x + (er.z - player.z) * fwd.z) / (d || 1);
-      if (bodyEnergy > 0.88) {
-        er.light = (er.light || 0) + dt * force;
-        er.wait = Math.max(er.wait, 1.5);
-        er.x += ((er.x - player.x) / (d || 1)) * dt * 2.5;
-        er.z += ((er.z - player.z) / (d || 1)) * dt * 2.5;
-        er.yawn = Math.max(0, er.yawn - dt);
-        er.e.group.scale.setScalar(Math.max(0.35, 1 - er.light * 0.18));
-        if (er.light > 3.5) {
-          burst(er.x, er.e.group.position.y + 9, er.z);
-          say("L'Eraser ha esclatat. N'apareixerà un altre lluny d'aquí.");
-          feed(6);
-          er.light = 0;
-          er.e.group.scale.setScalar(1);
-          const a = Math.random() * Math.PI * 2;
-          er.x = player.x + Math.cos(a) * 260; er.z = player.z + Math.sin(a) * 260;
-          er.x = Math.max(-WORLD.W / 2 + 20, Math.min(WORLD.W / 2 - 20, er.x)); er.z = Math.max(-WORLD.D / 2 + 20, Math.min(WORLD.D / 2 - 20, er.z));
-          er.wait = 40;
-          continue;
-        }
-      }
-    } else if (er.light) {
-      er.light = Math.max(0, er.light - dt * 0.5);
-      er.e.group.scale.setScalar(Math.max(0.35, 1 - er.light * 0.18));
-    }
-    if (!calm.value && !reduced) {
-      if (er.wait > 0) er.wait -= dt;
-      // it sees you only as far as you could see it: in the mist of the beech wood, much closer
-      const sight = Math.min(player.crouching ? 22 : 48, ((scene.fog as THREE.Fog | null)?.far ?? 950) * 0.85);
-      const poop = !safeNow && d < sight && er.wait <= 0;
-      if (poop && !er.chasing) {
-        // spotted: it stops, rears up with its mouth open and only then comes for you, so you have time to run or get ready
-        er.chasing = true; er.alert = 1.4; er.yawn = 1;
-        if (time - lastSpotted > 12) {
-          lastSpotted = time;
-          const rel = Math.atan2(er.x - player.x, er.z - player.z) - (azimuth + Math.PI);
-          const a = Math.atan2(Math.sin(rel), Math.cos(rel));
-          const where = Math.abs(a) < 0.8 ? "al davant" : Math.abs(a) > 2.35 ? "per darrere" : a > 0 ? "per l'esquerra" : "per la dreta";
-          say(`Un Eraser t'ha vist i ve ${where}! Corre, amaga't en un poble o encén la torxa.`);
-        }
-      } else if (!poop) er.chasing = false;
-      if (er.alert && er.alert > 0) { er.alert -= dt; er.yawn = 1; }
-      if (poop) er.obj = [player.x, player.z];
-      else if (Math.hypot(er.obj[0] - er.x, er.obj[1] - er.z) < 1) er.obj = [(Math.random() - 0.5) * (WORLD.W - 100), (Math.random() - 0.5) * (WORLD.D - 100)];
-      const dx = er.obj[0] - er.x, dz = er.obj[1] - er.z;
-      const dd = Math.hypot(dx, dz) || 1;
-      // walks slowly; when it is close, it takes quick strides
-      const v = (er.alert && er.alert > 0 ? 0 : poop ? (d < 12 ? (Math.sin(time * 2.2) > 0.3 ? 7.5 : 0.8) : 3.4) : 1.6) * dt;
-      let nx = er.x + (dx / dd) * v, nz = er.z + (dz / dd) * v;
-      // it doesn't enter safe places nor villages
-      if (safePlace(nx, nz) || villageAt(nx, nz)) { nx = er.x; nz = er.z; er.obj = [(Math.random() - 0.5) * (WORLD.W - 100), (Math.random() - 0.5) * (WORLD.D - 100)]; }
-      // if it ever finds itself inside a village (it appeared there), it walks straight out
-      const vin = villageAt(er.x, er.z);
-      if (vin) {
-        const ox = er.x - vin.x, oz = er.z - vin.z, od = Math.hypot(ox, oz) || 1;
-        nx = er.x + (ox / od) * 6 * dt; nz = er.z + (oz / od) * 6 * dt;
-        er.obj = [vin.x + (ox / od) * (vin.r + 40), vin.z + (oz / od) * (vin.r + 40)];
-      }
-      // it is afraid of fire: inside a fire's reach it backs away; at the edge it stops and waits
-      const scared = fearAt(fires, er.x, er.z);
-      if (scared) {
-        const ax = (er.x - scared.x) / (scared.d || 1), az = (er.z - scared.z) / (scared.d || 1);
-        nx = er.x + ax * 4.5 * dt; nz = er.z + az * 4.5 * dt;
-        er.obj = [er.x + ax * 80, er.z + az * 80];
-        er.yawn = Math.min(1, er.yawn + dt * 2); // it shrinks back, mouth wide
-        if (d < 30 && time - lastFearNotice > 25) { lastFearNotice = time; say(scared.torch ? "L'Eraser té por de la torxa i s'aparta." : "L'Eraser té por del foc i no s'hi acosta."); }
-      } else if (fearAt(fires, nx, nz)) { nx = er.x; nz = er.z; }
-      moving = Math.hypot(nx - er.x, nz - er.z) > 0.0001;
-      er.x = nx; er.z = nz;
-      er.e.group.rotation.y = scared ? Math.atan2(scared.x - er.x, scared.z - er.z) : Math.atan2(dx, dz);
-      // it caught you
-      if (poop && !scared && d < 2.4 && er.wait <= 0) trapped(er);
-    }
-    er.yawn = Math.max(0, er.yawn - dt * 0.5);
-    er.e.group.position.set(er.x, heightAt(er.x, er.z), er.z);
-    er.e.animate(time, dt, moving, er.yawn);
-  }
-  const unrestLevel = safeNow || calm.value ? 0 : Math.max(0, Math.min(1, (42 - closest) / 32));
-  if (Math.abs(unrestLevel - unrest.value) > 0.02) {
-    unrest.value = unrestLevel;
-    soundModule?.setUnrest(unrestLevel);
-  }
-
   moveFauna(dt);
   if (time - lastMap > 0.1) {
-    canSurf.value = !surf && !mount && !inside.value && !forgetting && riverDistance(player.x, player.z) < 5;
+    canSurf.value = !surf && !mount && !inside.value && !fainting && riverDistance(player.x, player.z) < 5;
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || null;
     lastMap = time;
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
@@ -4480,28 +4286,21 @@ function loop(now: number, manual = false) {
     f.color.copy(fogBase.color).lerp(MIST_COLOR.clone().multiplyScalar(0.25 + 0.75 * sky.sun), mist * 0.85);
   }
 
-  // camera: it is yours. An Eraser nearby never turns it: you walk where the camera faces, so turning it towards
-  // the Eraser made running away take you straight to it. Only holding the focus (Q) keeps the view on one.
-  if (roll && !locked && Math.hypot(roll.vx, roll.vz) > 4) {
+  // camera: it is yours; only rolling, surfing and the focus swing turn it
+  if (roll && Math.hypot(roll.vx, roll.vz) > 4) {
     let diff = Math.atan2(-roll.vx, -roll.vz) - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     azimuth += reduced ? diff : diff * Math.min(1, dt * 2);
   }
-  if (surf && !locked) {
+  if (surf) {
     let diff = Math.atan2(-surf.fx, -surf.fz) - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     azimuth += reduced ? diff : diff * Math.min(1, dt * 2.5);
   }
-  if (focusHeld && !locked && focusSwing > 0) {
+  if (focusHeld && focusSwing > 0) {
     let diff = focusFace + Math.PI - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     azimuth += reduced ? diff : diff * Math.min(1, dt * 12);
-  }
-  if (locked) {
-    const goal = Math.atan2(player.x - locked.x, player.z - locked.z);
-    let diff = goal - azimuth;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    azimuth += reduced ? diff : diff * Math.min(1, dt * 6);
   }
   // surfing: low and close behind you, so the water rushes past (closer still the faster you go)
   const inc = surf ? 0.16 : Math.max(0.06, tilt);
@@ -4537,7 +4336,7 @@ function loop(now: number, manual = false) {
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
-  const gaze = 1.6 + (locked && !forgetting ? 3 : 0);
+  const gaze = 1.6;
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
   const camTarget = inside.value
     ? new THREE.Vector3(
@@ -4574,6 +4373,7 @@ function loop(now: number, manual = false) {
   // in steps of a metre, so the edges of the shadows don't crawl as you walk
   const sunX = Math.round(player.x), sunY = Math.round(player.y), sunZ = Math.round(player.z);
   world.sun.position.set(sunX + sky.dir.x * 110, sunY + sky.dir.y * 110, sunZ + sky.dir.z * 110);
+  backlightPlants(sunInView.set(sky.dir.x, sky.dir.y, sky.dir.z).transformDirection(camera.matrixWorldInverse), 1.2 * sky.sun);
   if (stars) stars.points.position.copy(camera.position);
   if (dome) dome.mesh.position.copy(camera.position);
   if (home && time - lastWeather > 900) void refreshWeather(); // every 15 minutes
@@ -4589,223 +4389,44 @@ function loop(now: number, manual = false) {
   }
   world.sun.target.position.set(sunX, sunY, sunZ);
 
-  if (!forgetting && !ride && (energy.value <= 0 || bodyEnergy.value <= 0)) startForgetting();
-  updateForgetting(dt);
+  if (!fainting && !ride && (energy.value <= 0 || bodyEnergy.value <= 0)) startFainting();
+  updateFainting(dt);
   updateTrain(dt);
   updateQuestionMarks();
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
 }
 
-/* ---------- forgetting ----------
-   If knowledge or energy reach zero, an Eraser grabs you: a tentacle comes out of its mouth,
-   sticks to your head and takes your memories (little lights rising up) while the knowledge bar
-   empties. Everything turns white and you wake up at home, dazed. You've forgotten some topics (only inside
-   the game: your real progress in Resources is untouched) and you get them back by reviewing them. */
-type Forgetting = {
-  t: number; er: (typeof erasers)[number] | null; tube: THREE.Mesh; suckerCup: THREE.Mesh;
-  records: THREE.Mesh[]; start: number; done: boolean; forgotten: string[]; ball: THREE.Mesh; camPos?: THREE.Vector3;
-  view: { tilt: number; distance: number }; // your camera, given back when you wake up
-};
-let forgetting: Forgetting | null = null;
-// after the Eraser spits you out, the head light stays off until you review or learn again
-const lightOff = ref(false);
-function turnOffLight() {
-  if (!character) return;
-  for (const b of character.bulbs) {
-    const m = b.material as THREE.MeshStandardMaterial;
-    m.emissiveIntensity = 0;
-    m.color.set("#5b564f");
-  }
-}
-// while an Eraser has taken your light: a faint halo breathes around the dead bulb,
-// and now and then the bulb tries to light up and fails (a short flicker)
-let deadHalo: THREE.Sprite | null = null;
-let nextFlicker = 0, flickerUntil = 0;
-function updateDeadLight() {
-  if (!character) return;
-  const off = lightOff.value;
-  const bulb = character.bulbs[0];
-  if (!bulb) return;
-  if (!deadHalo && off) {
-    const cv = document.createElement("canvas");
-    cv.width = cv.height = 64;
-    const cx = cv.getContext("2d")!;
-    const gr = cx.createRadialGradient(32, 32, 6, 32, 32, 32);
-    gr.addColorStop(0, "rgba(200,215,235,0.9)"); gr.addColorStop(0.5, "rgba(170,190,220,0.35)"); gr.addColorStop(1, "rgba(170,190,220,0)");
-    cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
-    deadHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, opacity: 0 }));
-    deadHalo.scale.setScalar(0.9);
-    deadHalo.userData.noAO = true;
-    bulb.add(deadHalo);
-  }
-  if (!deadHalo) return;
-  deadHalo.visible = off && bulb.visible;
-  if (!off) return;
-  // the halo breathes slowly
-  (deadHalo.material as THREE.SpriteMaterial).opacity = 0.18 + (Math.sin(time * 1.8) * 0.5 + 0.5) * 0.22;
-  deadHalo.scale.setScalar(0.8 + Math.sin(time * 1.8) * 0.12);
-  // a failed attempt to light up: two quick blinks every few seconds
-  if (time > nextFlicker) { flickerUntil = time + 0.28; nextFlicker = time + 3 + Math.random() * 4; }
-  const blink = time < flickerUntil && Math.sin((flickerUntil - time) * 70) > 0;
-  for (const b of character.bulbs) {
-    const m = b.material as THREE.MeshStandardMaterial;
-    m.emissiveIntensity = blink ? 0.9 : 0;
-    m.color.set(blink ? "#c9b48a" : "#5b564f");
-  }
-}
-function turnOnLight() {
-  if (!lightOff.value) return;
-  lightOff.value = false;
-  if (character) for (const b of character.bulbs) (b.material as THREE.MeshStandardMaterial).color.set("#ffd38a");
-  say("La llum del cap torna a brillar.");
-}
+/* ---------- fainting ----------
+   If knowledge or energy reach zero you shrink, fall asleep, everything turns white and you wake up at home
+   with a little of both. Nothing you learned is lost. */
+type Fainting = { t: number; done: boolean };
+let fainting: Fainting | null = null;
 const white = ref(0);
 const questionMarks = new THREE.Group();
-const tentacleMat = new THREE.MeshPhysicalMaterial({ color: "#e4d6c3", roughness: 0.45, emissive: "#ffcf8a", emissiveIntensity: 0, transmission: 0.55, thickness: 0.3, transparent: true, opacity: 0.85 });
-const memoryMat = new THREE.MeshBasicMaterial({ color: "#ffe3a3" });
-function startForgetting() {
-  if (forgetting || !scene) return;
-  // the nearest Eraser plants itself in front of you (forgetting gives no warning)
-  let er: (typeof erasers)[number] | null = null;
-  if (!inside.value) {
-    let dMin = Infinity;
-    for (const e of erasers) { const d = Math.hypot(e.x - player.x, e.z - player.z); if (d < dMin) { dMin = d; er = e; } }
-    if (er) {
-      const a = player.dir + Math.PI * 0.8;
-      er.x = player.x + Math.sin(a) * 5; er.z = player.z + Math.cos(a) * 5;
-      er.obj = [er.x, er.z]; er.wait = 60;
-    }
-  }
-  const tube = new THREE.Mesh(new THREE.BufferGeometry(), tentacleMat);
-  tube.castShadow = true;
-  const suckerCup = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), tentacleMat);
-  suckerCup.visible = false;
-  scene.add(tube, suckerCup);
-  const records = Array.from({ length: 14 }, () => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), memoryMat);
-    m.visible = false;
-    scene.add(m);
-    return m;
-  });
-  // the little light ball the trunk will swallow
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.13 * PLAYER_SCALE, 14, 10), new THREE.MeshBasicMaterial({ color: "#ffd38a" }));
-  ball.visible = false;
-  scene.add(ball);
+function startFainting() {
+  if (fainting || !scene) return;
   player.goal = null;
-  forgetting = { t: 0, er, tube, suckerCup, records, start: energy.value, done: false, forgotten: [], ball, view: { tilt, distance: camDistance } };
-  say(er ? "Un Eraser t'ha agafat…" : "Et cauen els ulls…");
+  fainting = { t: 0, done: false };
+  say("Et cauen els ulls…");
 }
-function updateForgetting(dt: number) {
-  if (!forgetting || !character) return;
-  const o = forgetting;
+function updateFainting(dt: number) {
+  if (!fainting || !character) return;
+  const o = fainting;
   o.t += dt;
   const t = o.t;
-  const er = o.er;
-  locked = null;
-  if (er && t < 5.4) {
-    // side camera: you see the Eraser, the tentacle and you
-    azimuth = Math.atan2(er.x - player.x, er.z - player.z) + Math.PI / 2;
-    tilt = 0.3; // slightly from above, so trees don't hide it
-    camDistance = 15;
-  }
-  const suck = THREE.MathUtils.clamp((t - 1.2) / 3.0, 0, 1); // 0 → 1 while it takes your memories
-  if (er && t >= 4.2 && t < 4.8) {
-    // it spits you out: the trunk pulls back and you fall to the ground with the light off
-    const k = (t - 4.2) / 0.6;
-    o.tube.visible = o.suckerCup.visible = false;
-    o.records.forEach((r) => (r.visible = false));
-    o.ball.visible = false;
-    for (const b of character.bulbs) b.visible = true;
-    lightOff.value = true;
-    turnOffLight();
-    const alt = 0.6 * (1 - k * k) + Math.abs(Math.sin(k * Math.PI * 2)) * 0.25 * (1 - k);
-    character.group.position.set(player.x, player.y + alt, player.z);
-    character.group.rotation.z = Math.sin(k * 9) * 0.3 * (1 - k);
-    er.yawn = Math.max(0, 1.3 - k * 1.3);
-  } else if (er && t < 4.2) {
-    er.e.group.rotation.y = Math.atan2(player.x - er.x, player.z - er.z);
-    er.yawn = 1.3;
-    const mouth = new THREE.Vector3(er.x, er.e.group.position.y + er.e.mouth.position.y, er.z)
-      .add(new THREE.Vector3(player.x - er.x, 0, player.z - er.z).normalize().multiplyScalar(1.3));
-    // it lifts you a little and sways you
-    const raise = Math.min(1, t / 1.2) * 0.6;
-    character.group.position.y = player.y + raise + Math.sin(t * 5) * 0.05;
-    character.group.rotation.z = Math.sin(t * 3.1) * 0.15 * Math.min(1, t);
-    // the trunk goes for the antenna's light ball (or the head, if there is none)
-    character.group.updateMatrixWorld(true);
-    const bulb = character.bulbs[0];
-    const headY = bulb && !o.ball.visible && suck === 0 ? bulb.getWorldPosition(new THREE.Vector3()) : (o.suckerCup.userData.headY as THREE.Vector3 | undefined) || new THREE.Vector3(player.x, player.y + raise + 1.95, player.z);
-    if (suck === 0) o.suckerCup.userData.headY = headY.clone();
-    // the tentacle comes out of the mouth and curves down to the head
-    const k = Math.min(1, t / 1.0);
-    const fi = mouth.clone().lerp(headY, k * k * (3 - 2 * k));
-    const mid = mouth.clone().lerp(fi, 0.5).add(new THREE.Vector3(0, 2.2 * (1 - suck * 0.3) + Math.sin(t * 4) * 0.25, 0));
-    const curve = new THREE.CatmullRomCurve3([mouth, mouth.clone().lerp(mid, 0.6).add(new THREE.Vector3(0, 0.6, 0)), mid, fi]);
-    o.tube.geometry.dispose();
-    o.tube.geometry = new THREE.TubeGeometry(curve, 48, 0.13 + Math.sin(t * 9) * 0.015, 10, false);
-    o.suckerCup.visible = k >= 1;
-    o.suckerCup.position.copy(headY).add(new THREE.Vector3(0, 0.02, 0));
-    // the ball goes into the trunk and up to the mouth
-    if (suck > 0 && bulb) {
-      for (const b of character.bulbs) b.visible = false;
-      o.ball.visible = suck < 0.95;
-      const p = Math.min(1, suck * 1.25);
-      o.ball.position.copy(curve.getPointAt(1 - p));
-      o.ball.scale.setScalar(1 + Math.sin(t * 14) * 0.12);
-    }
-    // it glows brighter the more memories it takes
-    tentacleMat.emissiveIntensity = suck > 0 ? 0.4 + Math.sin(t * 12) * 0.25 : 0;
-    // memories: little lights rising from the head to the mouth
-    o.records.forEach((r, i) => {
-      const phase = ((t * 0.9 + i / o.records.length) % 1);
-      r.visible = suck > 0 && suck < 1;
-      r.position.copy(curve.getPointAt(1 - phase));
-      r.scale.setScalar(0.6 + Math.sin(phase * Math.PI) * 0.8);
-    });
-    // the knowledge bar empties
-    if (suck > 0) {
-      const goal = o.start * (1 - suck);
-      if (energy.value > goal) spend(energy.value - goal);
-    }
-  } else if (!er && t < 4.8) {
+  if (t < 4.8) {
     character.group.scale.y = PLAYER_SCALE * Math.max(0.4, 1 - t / 3.4);
     if (energy.value > 0) spend(Math.min(energy.value, dt * 30));
-  }
-  // wide shot: the whole Eraser (about 13 m tall), the trunk and you, seen from the side and from afar
-  if (er && t < 5.6) {
-    const mid = new THREE.Vector3((player.x + er.x) / 2, 0, (player.z + er.z) / 2);
-    mid.y = heightAt(mid.x, mid.z) + 6;
-    const dx = er.x - player.x, dz = er.z - player.z, n = Math.hypot(dx, dz) || 1;
-    const sideSign = new THREE.Vector3(-dz / n, 0, dx / n);
-    // far and a bit high: the whole animation is seen with perspective
-    const goal = mid.clone().addScaledVector(sideSign, 38).add(new THREE.Vector3(0, 4, 0));
-    goal.y = Math.max(goal.y, heightAt(goal.x, goal.z) + 3);
-    const cp = (o.camPos ||= camera.position.clone());
-    cp.lerp(goal, Math.min(1, dt * 2.5));
-    camera.position.copy(cp);
-    camera.lookAt(mid.x, mid.y - 1, mid.z);
   }
   // everything turns white
   if (t > 4.8 && t < 5.6) white.value = Math.min(1, (t - 4.8) / 0.7);
   if (t >= 5.6 && !o.done) {
     o.done = true;
-    tilt = o.view.tilt; camDistance = o.view.distance;
-    scene.remove(o.tube, o.suckerCup, o.ball, ...o.records);
-    for (const b of character.bulbs) b.visible = true;
-    lightOff.value = true;
-    turnOffLight();
-    o.tube.geometry.dispose();
-    tentacleMat.emissiveIntensity = 0;
-    if (er) { er.wait = 40; const a = Math.random() * Math.PI * 2; er.x = player.x + Math.cos(a) * 200; er.z = player.z + Math.sin(a) * 200; er.obj = [er.x, er.z]; }
     const house_ = lastHouse || PLACES.reduce((m, l) => (Math.hypot(l.pos[0] - player.x, l.pos[1] - player.z) < Math.hypot(m.pos[0] - player.x, m.pos[1] - player.z) ? l : m), PLACES[0]!);
     enter(house_);
     character.group.scale.setScalar(PLAYER_SCALE);
     character.group.rotation.z = 0;
-    // you forget up to three topics (only in the game)
-    const candidates = learned.value.filter((n) => !erased.value.has(n.id)).sort(() => Math.random() - 0.5).slice(0, 3);
-    o.forgotten = candidates.map((n) => n.title);
-    erased.value = new Set([...erased.value, ...candidates.map((n) => n.id)]);
     setEnergy(25);
     bodyEnergy.value = Math.max(bodyEnergy.value, 60);
     dazedUntil.value = Date.now() + 12_000; // dazed
@@ -4815,9 +4436,8 @@ function updateForgetting(dt: number) {
   if (t >= 5.6) {
     white.value = Math.max(0, 1 - (t - 5.6) / 1.6);
     if (t > 6.2) {
-      if (!o.forgotten.length) say("On sóc? … Ets a casa. Un Eraser t'ha esborrat la memòria.");
-      else say(`On sóc? … Un Eraser t'ha esborrat la memòria. Has oblidat ${o.forgotten.length === 1 ? "un tema" : o.forgotten.length + " temes"}: repassa'ls aquí per recuperar-los. El que has après de veritat no es perd.`);
-      forgetting = null;
+      say("On sóc? … Ets a casa. T'has adormit dret.");
+      fainting = null;
       white.value = 0;
     }
   }
@@ -4839,7 +4459,7 @@ function prepareQuestionMarks() {
   }
 }
 function updateQuestionMarks() {
-  const on = dazed.value && !forgetting;
+  const on = dazed.value && !fainting;
   questionMarks.visible = on;
   if (!on) return;
   questionMarks.position.set(player.x, player.y + 2.1, player.z);
@@ -4847,20 +4467,6 @@ function updateQuestionMarks() {
     const a = time * 2.2 + (i * Math.PI * 2) / 3;
     sp.position.set(Math.cos(a) * 0.65, Math.sin(time * 3 + i) * 0.15, Math.sin(a) * 0.8);
   });
-}
-
-function trapped(er: (typeof erasers)[number]) {
-  er.yawn = 1;
-  er.wait = 25; // then it goes away for a while
-  er.obj = [er.x + (er.x - player.x) * 6, er.z + (er.z - player.z) * 6];
-  dazedUntil.value = Date.now() + 25_000;
-  const candidates = learned.value.filter((n) => !erased.value.has(n.id));
-  if (candidates.length) {
-    const n = candidates[Math.floor(Math.random() * candidates.length)]!;
-    erased.value = new Set([...erased.value, n.id]);
-    say(`Un Eraser t'ha fet oblidar "${n.title}". Repassa-ho en un lloc segur per recuperar-ho. El que has après de veritat no es perd.`);
-  } else say("Un Eraser t'ha atrapat. Estàs embambat una estona.");
-  saveGame();
 }
 
 function onResize() {
@@ -4887,7 +4493,7 @@ onMounted(() => {
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = d.bodyEnergy ?? 100; if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
-      erased.value = new Set(d.erased || []); lastReview.value = d.lastReview || {}; lightOff.value = !!d.lightOff; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
+      lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
@@ -4931,7 +4537,6 @@ onMounted(() => {
   for (const [x, z] of shelters.value) addShelter(x, z);
   rebuildCharacter();
   styleQueued.then(() => { restoreSites(); setupRaces(); }); // with the realistic textures already loaded
-  spawnErasers();
   spawnFauna();
   applyStyle();
   onResize();
@@ -4944,7 +4549,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ forgetting: !!forgetting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, erasers, fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, forgetting: () => { bodyEnergy.value = 0; }, lightOff: () => { lightOff.value = true; turnOffLight(); }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, erased, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -4952,8 +4557,7 @@ onMounted(() => {
 watch(placeState, (e) => world?.setStates(e));
 watch(zonePlaying, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
-// the Erasers wear buildings down as you forget; reviewing brings the pieces back
-watch([erased, completed], () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
+watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
 
 onBeforeUnmount(() => {
   network.leave();
@@ -5223,7 +4827,6 @@ onBeforeUnmount(() => {
 .game__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .game__levels li { padding: 0.65rem 0.8rem; border-radius: 0.8rem; background: var(--slot); border: 1px solid transparent; }
 .game__levels li.st-near, .game__levels li.st-fog { opacity: 0.6; }
-.game__levels li.erased { border: 1px dashed rgb(236 230 210 / 0.35); }
 .game__level-title { display: block; font-weight: 700; font-size: 0.93rem; }
 .game__level-state { display: block; font-size: 0.82rem; color: var(--muted); margin-top: 0.1rem; }
 
@@ -5253,7 +4856,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--edge); padding: 0.65rem 1.1rem; border-radius: 0.9rem; font-size: 0.93rem; font-weight: 500;
   max-width: min(34rem, calc(100vw - 2rem)); text-align: center; pointer-events: none; box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
 }
-.game__forgetting { position: absolute; inset: 0; background: #fbfaf6; pointer-events: none; z-index: 16; }
+.game__whiteout { position: absolute; inset: 0; background: #fbfaf6; pointer-events: none; z-index: 16; }
 .game__sleep { position: absolute; inset: 0; background: #0b0d12; pointer-events: none; transition: opacity 1.2s; z-index: 15; display: grid; place-items: center; color: #e9e4d8; font-size: 1.1rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 

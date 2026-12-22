@@ -72,7 +72,7 @@ export function useCharacter() {
     tNow.value = Date.now();
     save();
   }
-  // after an Eraser wipes your memory, knowledge returns to a low value
+  // after fainting, knowledge returns to a low value
   function setEnergy(v: number) {
     savedEnergy.value = Math.max(0, Math.min(MAX, v));
     lastMeal.value = Date.now();

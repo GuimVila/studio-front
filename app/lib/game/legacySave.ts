@@ -39,8 +39,8 @@ export function migrateLegacySave() {
 
   move("joc-supervivencia-v1", "game-survival-v1", (d) => ({
     branches: d.branques, stones: d.pedres, logs: d.troncs, bodyEnergy: d.cos,
-    pantry: mapKeys(d.menjar, FOOD), chopped: d.talats, shelters: d.refugis, erased: d.esborrats,
-    lastReview: d.ultimRepas, lastHouse: d.ultimaCasa, lightOff: d.llumApagada,
+    pantry: mapKeys(d.menjar, FOOD), chopped: d.talats, shelters: d.refugis,
+    lastReview: d.ultimRepas, lastHouse: d.ultimaCasa,
     pets: ((d.mascotes as string[]) || []).map((s) => SPECIES[s] ?? s), pos: d.pos, calm: d.calma,
   }));
 

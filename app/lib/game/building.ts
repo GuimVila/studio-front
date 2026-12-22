@@ -11,18 +11,18 @@ export type Blueprint = {
   name: string; // visible to the player
   what: string; // visible to the player: what it is for
   radius: number; // footprint, for placement and collisions
-  shelters: boolean; // when complete, the Erasers can't reach you inside
+  shelters: boolean; // when complete, you can sleep inside
   furniture?: boolean; // goes inside a finished cabin or house
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
 };
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
-  { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret. Els Erasers no hi entren.", radius: 2.8, shelters: true },
+  { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 2.8, shelters: true },
   { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false },
   { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 3.2, shelters: false },
-  { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 5 per 6 metres per viure-hi. Els Erasers no hi entren.", radius: 4.1, shelters: true, home: { w: 5, d: 6 } },
-  { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 7 per 8 metres, amb finestres i terra de fusta. Els Erasers no hi entren.", radius: 5.5, shelters: true, home: { w: 7, d: 8 } },
+  { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 5 per 6 metres per viure-hi.", radius: 4.1, shelters: true, home: { w: 5, d: 6 } },
+  { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 7 per 8 metres, amb finestres i terra de fusta.", radius: 5.5, shelters: true, home: { w: 7, d: 8 } },
   { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.1, shelters: false, furniture: true },
   { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 0.9, shelters: false, furniture: true },
   { id: "bench", name: "Banc", what: "Per seure.", radius: 0.8, shelters: false, furniture: true },
@@ -397,7 +397,6 @@ const ghostMats = {
 };
 export function showPieces(s: Structure, built: number, look: "site" | "valid" | "invalid", visibleBuilt = built) {
   s.pieces.forEach((p, i) => {
-    // pieces the Erasers took show as a ghost again until you review what you learned
     const isBuilt = i < Math.min(built, visibleBuilt);
     const mat = look === "invalid" ? ghostMats.bad : isBuilt ? null : i === built && look === "site" ? ghostMats.next : ghostMats.ok;
     p.obj.traverse((o) => {

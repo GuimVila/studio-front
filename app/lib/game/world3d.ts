@@ -251,6 +251,19 @@ export function caves(): Cave[] {
 export const PLACE_SCALE = 1.15;
 
 /* ---------- relief ---------- */
+// the riverside wood opens into glades here and there
+const riversideWood = (x: number, z: number) => Math.sin(x * 0.06 + Math.sin(z * 0.05) * 2) <= 0.4;
+/** How wooded the ground is where you stand (0..1): riverside woods, the beech wood and the forest slopes. */
+export function woodedAt(x: number, z: number) {
+  const dr = riverDistance(x, z);
+  if (dr < 2.4 || pathDistance(x, z) < 2.6) return 0;
+  if (dr < 34 && riversideWood(x, z)) return 1 - smooth(26, 34, dr);
+  const w = WONDERS.beechFog;
+  if (Math.hypot(x - w.x, z - w.z) < w.r) return 1;
+  const h = heightAt(x, z);
+  if (h < 34 || h > 76) return 0;
+  return (1 - smooth(0.1, 0.55, meadowsA(x, z))) * 0.8;
+}
 const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
 // height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
 function mountainMetres(x: number, z: number) {
@@ -394,7 +407,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
     // weights for the realistic style: rock, leaf litter, snow, riverbed
     weights[i * 4] = rocky;
-    weights[i * 4 + 1] = 1 - smooth(0.1, 0.55, meadows);
+    weights[i * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z)); // leaf litter also under the riverside woods
     weights[i * 4 + 2] = snow;
     weights[i * 4 + 3] = 1 - smooth(3, 6, dr);
     weightsB[i] = 1 - smooth(1.2, 3.2, dc);
@@ -536,8 +549,8 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // forests: beeches, holm oaks and firs (instanced)
-  const far = (x: number, z: number) => {
-    if (riverDistance(x, z) < 7) return false;
+  const far = (x: number, z: number, fromRiver = 7) => {
+    if (riverDistance(x, z) < fromRiver) return false;
     if (pathDistance(x, z) < 4.5) return false;
     for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < 14) return false;
     for (const f of MARKERS) if (Math.hypot(x - f.x, z - f.z) < 16) return false;
@@ -588,6 +601,28 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (h > 78 || (h > 64 && Math.hypot(x + 70, z + 110) < 90 && R() > 0.35)) firs.push(m.clone());
     else if (h > 48 || (h > 34 && R() > 0.5)) beeches.push(m.clone());
     else holmOaks.push(m.clone());
+  }
+  // riverside woods: a band of tall trees along every river, with glades. They are added after all the others
+  // and with their own random numbers, so the trees that already existed keep their place and their number.
+  {
+    const RR = rng(53), taken = new Set<string>();
+    for (const rv of RIVERS) for (let i = 4; i < rv.points.length - 4; i++) {
+      const p = rv.points[i]!, a = rv.points[i - 1]!, b = rv.points[i + 1]!;
+      const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz) || 1;
+      for (let k = 0; k < 2; k++) {
+        const side = RR() < 0.5 ? -1 : 1, off = 5.8 + Math.pow(RR(), 1.4) * 26, sc = 2.1 + RR() * 1.2, turn = RR() * 6.28; // tall: their crowns meet over the water
+        const x = p.x + (-dz / len) * side * off + (RR() - 0.5) * 1.5, z = p.y + (dx / len) * side * off + (RR() - 0.5) * 1.5;
+        if (Math.abs(x) > W / 2 - 6 || Math.abs(z) > D / 2 - 6 || !riversideWood(x, z) || !far(x, z, 5.6) || waterSurfaceAt(x, z) !== null || pathDistance(x, z) < 6) continue;
+        const h = heightAt(x, z);
+        if (h > 78) continue;
+        const cell = `${Math.round(x / 3.2)}:${Math.round(z / 3.2)}`;
+        if (taken.has(cell)) continue;
+        taken.add(cell);
+        treePositions.push([x, z]);
+        m.compose(new THREE.Vector3(x, h, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), s.set(sc, sc, sc));
+        (h > 48 ? beeches : holmOaks).push(m.clone());
+      }
+    }
   }
   const trunk = new THREE.MeshStandardMaterial({ color: "#6b5444", flatShading: true });
   function trees(list: THREE.Matrix4[], crown: THREE.BufferGeometry, color: string, height: number, speciesKey: string) {
@@ -1061,7 +1096,7 @@ function spiralTexture() {
 }
 
 export function buildCharacter(a: Look): Character3D {
-  // the body is always round and there is always one antenna with the light ball (the one the Erasers swallow),
+  // the body is always round and there is always one antenna with the light ball,
   // also for friends with old data
   a = { ...a, shape: "round", antenna: "one" };
   const group = new THREE.Group();
@@ -1488,8 +1523,6 @@ export function buildCharacter(a: Look): Character3D {
   return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, run, wave, animate: animateAll };
 }
 
-/* ---------- The Erasers: see eraser.ts ---------- */
-export { buildEraser, type Eraser } from "./eraser";
 
 /* ---------- branch shelter ---------- */
 // leafy boughs seen from outside: overlapping sprays of leaves in many greens, some dry, with gaps of see-through
@@ -1593,7 +1626,6 @@ export type Animal = {
   aquatic: boolean;
   speed: number; // wandering
   fleeSpeed: number; // fleeing
-  fear: number; // distance at which it flees
   animate: (t: number, moving: boolean, fast: boolean, nearby?: boolean) => void;
 };
 
@@ -1688,7 +1720,7 @@ export function buildAnimal(species: Species): Animal {
   let ears: THREE.Object3D[] = [];
   let wings: THREE.Object3D[] = [];
   let bodyGroup: THREE.Object3D | null = null;
-  let a: Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed" | "fear"> = { flies: false, aquatic: false, speed: 1, fleeSpeed: 5, fear: 8 };
+  let a: Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed"> = { flies: false, aquatic: false, speed: 1, fleeSpeed: 5 };
 
   switch (species) {
     case "boar": {
@@ -1712,7 +1744,7 @@ export function buildAnimal(species: Species): Animal {
       g.add(headY);
       tail = add(new THREE.CylinderGeometry(0.015, 0.025, 0.28, 6).translate(0, -0.14, 0), mat("#2c241f"), 0, 0.82, -0.72);
       placeLegs("#2e2621", 0.5, 0.055, 0.2, 0.4, -0.42, "#1b1714", 0.04);
-      a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5, fear: 9 };
+      a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5 };
       break;
     }
     case "roeDeer": {
@@ -1739,7 +1771,7 @@ export function buildAnimal(species: Species): Animal {
       }
       g.add(headY);
       placeLegs("#8c5f3c", 0.72, 0.032, 0.11, 0.4, -0.38, "#1d1815");
-      a = { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9, fear: 14 };
+      a = { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9 };
       break;
     }
     case "fox": {
@@ -1763,7 +1795,7 @@ export function buildAnimal(species: Species): Animal {
       furryBody(turnIndex([[0.02, -0.56], [0.07, -0.5], [0.1, -0.35], [0.09, -0.15], [0.03, 0]], 20, 1, (x, y, z) => (z < -0.44 ? "#f6f1e8" : "#c4632a")), "#c4632a", 0.09, [24, 26], 0, 0, 0, tail);
       g.add(tail);
       placeLegs("#2f2620", 0.34, 0.028, 0.08, 0.28, -0.28, "#1d1815", 0.03);
-      a = { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7, fear: 10 };
+      a = { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7 };
       break;
     }
     case "squirrel": {
@@ -1784,7 +1816,7 @@ export function buildAnimal(species: Species): Animal {
       furryBody(turnIndex([[0.02, 0], [0.06, 0.1], [0.07, 0.22], [0.05, 0.32], [0.01, 0.36]], 16, 1, () => "#8e3f1f").rotateX(-1.9).translate(0, 0.06, 0), "#8e3f1f", 0.07, [16, 20], 0, 0, 0, tail);
       g.add(tail);
       placeLegs("#7a3519", 0.12, 0.015, 0.05, 0.08, -0.06, "#3a1e12");
-      a = { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8, fear: 6 };
+      a = { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8 };
       break;
     }
     case "badger": {
@@ -1800,7 +1832,7 @@ export function buildAnimal(species: Species): Animal {
       }
       g.add(headY);
       placeLegs("#1f1f1f", 0.2, 0.04, 0.16, 0.24, -0.24, "#111", 0.03);
-      a = { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5, fear: 6 };
+      a = { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5 };
       break;
     }
     case "genet": {
@@ -1822,7 +1854,7 @@ export function buildAnimal(species: Species): Animal {
       furryBody(turnIndex([[0.01, -0.62], [0.04, -0.55], [0.05, -0.25], [0.04, 0]], 14, 1, (x, y, z) => (Math.floor((z + 1) * 14) % 2 ? "#25211d" : "#c9bda6")), "#c9bda6", 0.035, [16, 30], 0, 0, 0, tail);
       g.add(tail);
       placeLegs("#3a332c", 0.2, 0.02, 0.07, 0.26, -0.24, "#2b2622", 0.015);
-      a = { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6, fear: 9 };
+      a = { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6 };
       break;
     }
     case "newt": {
@@ -1830,7 +1862,7 @@ export function buildAnimal(species: Species): Animal {
       const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.2 });
       const rig = turnIndex([[0.005, -0.3], [0.025, -0.2], [0.045, -0.02], [0.05, 0.1], [0.04, 0.18], [0.005, 0.22]], 18, 0.7, (x, y, z) => (y < -0.015 ? "#c96a2a" : noise(Math.round(x * 60), 1, Math.round(z * 30)) > 0.8 ? "#c9b48a" : "#4a3a2a"));
       bodyGroup = add(rig, skin, 0, 0.04, 0);
-      a = { flies: false, aquatic: true, speed: 0.25, fleeSpeed: 0.6, fear: 2 };
+      a = { flies: false, aquatic: true, speed: 0.25, fleeSpeed: 0.6 };
       g.scale.setScalar(1.6);
       break;
     }
@@ -1852,7 +1884,7 @@ export function buildAnimal(species: Species): Animal {
       });
       const tailA = add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.08, -0.3), new THREE.Vector2(-0.08, -0.3)])).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#4a4b4e", side: THREE.DoubleSide }), 0, 0, -0.28);
       tail = tailA;
-      a = { flies: true, aquatic: false, speed: 6, fleeSpeed: 6, fear: 0 };
+      a = { flies: true, aquatic: false, speed: 6, fleeSpeed: 6 };
       break;
     }
   }

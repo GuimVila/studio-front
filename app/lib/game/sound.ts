@@ -5,7 +5,6 @@ import * as Tone from "tone";
 let started = false;
 let reverb: Tone.Reverb;
 let bus: Tone.Volume;
-let detune: Tone.PitchShift;
 const layers: Record<string, { start: () => void; stop: () => void; on: boolean }> = {};
 
 export async function startSound() {
@@ -14,8 +13,7 @@ export async function startSound() {
   started = true;
   Tone.getDestination().volume.value = -10;
   bus = new Tone.Volume(-6).toDestination();
-  detune = new Tone.PitchShift(0).connect(bus);
-  reverb = new Tone.Reverb({ decay: 5, wet: 0.35 }).connect(detune);
+  reverb = new Tone.Reverb({ decay: 5, wet: 0.35 }).connect(bus);
   Tone.getTransport().bpm.value = 72;
 
   // Foundations: a soft drone, like the air of the valley
@@ -98,10 +96,3 @@ export async function noise(db = -22, duration = 0.8) {
   setTimeout(() => { n.stop(); n.dispose(); env.dispose(); }, (duration + 0.3) * 1000);
 }
 
-// When an Eraser comes close, the music slows down and drops in pitch (0 = nothing, 1 = on top of you)
-export function setUnrest(x: number) {
-  if (!started) return;
-  const k = Math.max(0, Math.min(1, x));
-  detune.pitch = -k * 5;
-  Tone.getTransport().bpm.rampTo(72 - k * 30, 0.5);
-}

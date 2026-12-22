@@ -194,6 +194,8 @@ export default defineNuxtConfig({
       "/**/verify-email",
     ],
   },
+  // graphics test pages: only while developing, never on the public site
+  ignore: process.env.NODE_ENV === "production" ? ["pages/mockups/**"] : [],
   i18n: {
     strategy: "prefix_except_default",
     defaultLocale: "ca",
