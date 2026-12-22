@@ -173,7 +173,10 @@ function stamp(g: Grid, x: number, z: number, radius: number, h?: { arr: Grid; v
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
     const gx = cx + i, gz = cz + j;
     if (gx < 0 || gz < 0 || gx >= GW || gz >= GD) continue;
-    const d = Math.hypot(gx - WORLD.W / 2 - x, gz - WORLD.D / 2 - z), k = gz * GW + gx;
+    const dx = gx - WORLD.W / 2 - x, dz = gz - WORLD.D / 2 - z, k = gz * GW + gx, cur = g.a[k]!;
+    const d2 = dx * dx + dz * dz;
+    if (d2 * g.k * g.k >= cur * cur) continue; // farther than what the cell already has: no square root needed (most cells)
+    const d = Math.sqrt(d2);
     const q = Math.min(65535, Math.round(d * g.k));
     if (q < g.a[k]!) { g.a[k] = q; if (h) h.arr.a[k] = Math.round(h.v * h.arr.k); }
   }
