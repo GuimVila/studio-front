@@ -98,6 +98,7 @@ diffuseColor.rgb *= c;`);
       roof: triplanar(tile, 0.6, "#ffffff", 0, true),
       wood: triplanar(wood, 0.7),
       ashlar: triplanar(rock, 0.55, "#c9b795", 0.55, true), // dressed stone: quoins, window frames, voussoirs
+      render: triplanar(wall, 0.2, "#ecdfc4", 0.7, true), // lime render: a pale wall, faintly mottled by the stone under it
     };
     return { materials, sky: hdr, surroundings };
   })();
