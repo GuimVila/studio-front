@@ -2154,7 +2154,9 @@ function woolCheckTexture() {
 }
 export const INTERIOR = { x: 2000, y: 0, z: 2000, wide: 9, backdrop: 7, alt: 3.2 };
 export const HEARTH_FIRE = { x: INTERIOR.x + 2.2, y: INTERIOR.y + 0.3, z: INTERIOR.z - INTERIOR.backdrop / 2 + 0.5 };
-export function buildInterior(): { group: THREE.Group; solids: [number, number, number][] } {
+// the furniture as rectangles (x from, x to, z from, z to), so the body stops at its edges instead of sinking into the corners
+export type Box = [number, number, number, number];
+export function buildInterior(): { group: THREE.Group; solids: [number, number, number][]; boxes: Box[] } {
   const g = new THREE.Group();
   g.position.set(INTERIOR.x, INTERIOR.y, INTERIOR.z);
   const { wide: A, backdrop: F, alt: H } = INTERIOR;
@@ -2303,9 +2305,12 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   add(new THREE.BoxGeometry(1.0, 0.14, 1.9), new THREE.MeshStandardMaterial({ color: "#d9cfbd", roughness: 1 }), A / 2 - 0.7, 0.5, 1.6);
   add(new RoundedBoxGeometry(1.12, 0.07, 1.45, 4, 0.03), new THREE.MeshStandardMaterial({ map: woolCheckTexture(), roughness: 1 }), A / 2 - 0.7, 0.585, 1.85);
   add(new RoundedBoxGeometry(0.78, 0.15, 0.4, 5, 0.07), new THREE.MeshStandardMaterial({ color: "#ece4d4", roughness: 1 }), A / 2 - 0.7, 0.64, 0.86);
-  const solids: [number, number, number][] = [
-    [INTERIOR.x - 1.3, INTERIOR.z + 0.2, 1.1], [INTERIOR.x + 2.2, INTERIOR.z - F / 2 + 0.5, 1.2],
-    [INTERIOR.x + A / 2 - 0.7, INTERIOR.z + 1.6, 1.0], [INTERIOR.x + A / 2 - 0.7, INTERIOR.z + 2.2, 0.7],
+  const at = (x0: number, x1: number, z0: number, z1: number): Box => [INTERIOR.x + x0, INTERIOR.x + x1, INTERIOR.z + z0, INTERIOR.z + z1];
+  const boxes: Box[] = [
+    at(-2.4, -0.2, -0.71, 1.11), // table and its two benches
+    at(1.07, 3.33, -F / 2, -F / 2 + 1.0), // fireplace
+    at(-3.5, -1.7, -F / 2, -F / 2 + 0.36), // bookshelves
+    at(A / 2 - 1.26, A / 2, 0.6, 2.6), // bed
   ];
-  return { group: g, solids };
+  return { group: g, solids: [], boxes };
 }
