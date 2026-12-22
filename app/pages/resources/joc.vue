@@ -46,28 +46,11 @@
           <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ low: bodyEnergy < 20 }" />
         </div>
       </div>
-      <div class="game__energy">
-        <span id="energy-label">Coneixement</span>
-        <div
-          class="game__bar"
-          role="meter"
-          aria-labelledby="energy-label"
-          :aria-valuenow="energy"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuetext="`${energy} de 100${asleep ? ', adormit' : ''}`"
-        >
-          <span :style="{ width: energy + '%' }" :class="{ low: energy < 35 }" />
-        </div>
-      </div>
       <p class="game__line">
-        <template v-if="asleep">Et cauen els ulls…</template>
-        <template v-else-if="sleeping">Dormint…</template>
+        <template v-if="sleeping">Dormint…</template>
         <template v-else-if="dazed">Estàs desorientat.</template>
         <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
-        <template v-else-if="hunger === 'lots'">Tens molta gana d'aprendre.</template>
-        <template v-else-if="hunger === 'una mica'">Comences a tenir gana.</template>
-        <template v-else>Estàs ben alimentat.</template>
+        <template v-else>Articles trobats: {{ found.size }} de {{ findTotal }}</template>
       </p>
       <p v-if="pets.length" class="game__line">{{ petsText }}</p>
     </section>
@@ -78,12 +61,14 @@
         Motxilla <kbd>I</kbd>
       </button>
       <button v-if="!touch" type="button" class="game__tool" :aria-expanded="buildOpen" aria-controls="game-build" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="collectionOpen" aria-controls="game-collection" @click="collectionOpen = !collectionOpen">Col·lecció <kbd>L</kbd></button>
       <button v-if="!touch" type="button" class="game__tool" @click="mapOpen = true">Mapa <kbd>M</kbd></button>
       <button type="button" class="game__tool" :aria-expanded="menuOpen" aria-controls="game-menu" @click="menuOpen = !menuOpen">Menú</button>
       <div v-show="menuOpen" id="game-menu" class="game__window game__menu-box" @click="($event.target as HTMLElement).closest('button,a') && (menuOpen = false)">
         <template v-if="touch">
           <button type="button" class="game__menu-row" @click="toggleBackpack"><span>Motxilla</span></button>
           <button type="button" class="game__menu-row" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)"><span>Construeix</span></button>
+          <button type="button" class="game__menu-row" @click="collectionOpen = true"><span>Col·lecció</span></button>
           <button type="button" class="game__menu-row" @click="mapOpen = true"><span>Mapa</span></button>
         </template>
         <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
@@ -279,6 +264,37 @@
       </section>
     </div>
 
+    <!-- collection: the articles you have found, by topic -->
+    <div v-if="collectionOpen" class="game__overlay game__overlay--side" @click.self="collectionOpen = false">
+      <section id="game-collection" class="game__window game__backpack" role="dialog" aria-modal="true" aria-labelledby="collection-title">
+        <header class="game__window-head">
+          <h2 id="collection-title">Col·lecció</h2>
+          <button type="button" class="game__close" @click="collectionOpen = false">Tanca <kbd>L</kbd></button>
+        </header>
+        <p class="game__note">Cada article és un objecte que hi ha en algun lloc del món. Brillen del color del seu tema. Has trobat {{ found.size }} de {{ findTotal }}.</p>
+        <details v-for="c in collection" :key="c.zone" class="game__topic">
+          <summary>
+            <span class="game__topic-dot" :style="{ background: c.color }" />
+            <span class="game__topic-name">{{ catLabel(c.zone) }}</span>
+            <span class="game__value">{{ c.found.length }} de {{ c.total }}</span>
+            <span class="game__bar"><span :style="{ width: (c.total ? (c.found.length / c.total) * 100 : 0) + '%', background: c.color }" /></span>
+          </summary>
+          <p v-if="!c.found.length" class="game__note">Encara no n'has trobat cap d'aquest tema.</p>
+          <ul v-else class="game__levels">
+            <li v-for="n in c.found" :key="n.id">
+              <span class="game__level-title">{{ n.title }}</span>
+              <span class="game__level-state">{{ n.module }}{{ completed.has(n.id) ? " · Après" : "" }}</span>
+              <span class="game__row">
+                <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
+                <span v-else class="game__level-state">Encara no està escrit</span>
+                <button v-if="!completed.has(n.id)" type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
+              </span>
+            </li>
+          </ul>
+        </details>
+      </section>
+    </div>
+
     <!-- race clock -->
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
@@ -301,7 +317,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
       <div v-if="placing" class="game__row">
@@ -326,6 +342,7 @@
       </div>
       <div v-else class="game__row">
         <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull{{ hint(` (${pickKey})`) }}</button>
+        <button v-else-if="canFind" type="button" class="game__btn game__btn--primary" @click="takeFind">Agafa-ho{{ hint(" (E)") }}</button>
         <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
         <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }}{{ hint(" (E)") }}</button>
         <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
@@ -386,7 +403,7 @@
           <dt>Bola</dt><dd>Fer la bola i rodolar; la palanca la dirigeix. Un altre cop, aixecar-se</dd>
           <dt>Llum</dt><dd>Encendre o apagar la llum de l'antena</dd>
           <dt>Menja</dt><dd>Menjar el que més alimenta</dd>
-          <dt>Botó del centre</dt><dd>El que pots fer on ets: recollir, entrar, talar, pescar, surfejar, muntar…</dd>
+          <dt>Botó del centre</dt><dd>El que pots fer on ets: agafar un article, recollir, entrar, talar, pescar, surfejar, muntar…</dd>
           <dt>Minimapa</dt><dd>Obrir el mapa</dd>
         </dl>
         <dl v-else class="game__controls">
@@ -394,7 +411,7 @@
           <dt>Majúscules</dt><dd>Córrer</dd>
           <dt>Espai</dt><dd>Saltar</dd>
           <dt>C</dt><dd>Quiet: ajupir-se mentre la mantens. Caminant o corrent: fer la bola i rodolar; W A S D la dirigeixen, S frena i C un altre cop t'aixeca. Amb comandament, mantén RB</dd>
-          <dt>E</dt><dd>Recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
+          <dt>E</dt><dd>Agafar un article, recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
           <dt>G o clic dret</dt><dd>Llum de l'antena</dd>
           <dt>T</dt><dd>Llençar una pedra</dd>
           <dt>F</dt><dd>Menjar el que més alimenta</dd>
@@ -409,7 +426,8 @@
           <dt>M</dt><dd>Mapa</dd>
           <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
           <dt>Roda</dt><dd>Apropar o allunyar la càmera</dd>
-          <dt>O</dt><dd>En un lloc o un refugi: obrir o tancar el que hi pots aprendre i repassar</dd>
+          <dt>O</dt><dd>En un lloc: obrir o tancar la llista dels articles que hi has trobat</dd>
+          <dt>L</dt><dd>Col·lecció: els articles que has trobat, per temes</dd>
           <dt>H</dt><dd>Obrir o tancar aquesta ajuda</dd>
         </dl>
         <p v-if="!touch" class="game__help">El que costa cada obra i cada moble ho veus a la finestra de construir (B). També funciona amb comandament.</p>
@@ -420,7 +438,7 @@
     <!-- safe place: a small tab you open when you want, not a panel in your face -->
     <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
       <span class="game__placeTab-name">{{ safe.heading }}</span>
-      <span class="game__placeTab-hint">{{ safe.place ? "Què pots aprendre aquí" : "Ets a recer" }}{{ hint(" · O") }}</span>
+      <span class="game__placeTab-hint">{{ safe.place ? "Articles d'aquest lloc" : "Ets a recer" }}{{ hint(" · O") }}</span>
     </button>
     <aside v-if="safe && safeOpen" class="game__panel" aria-labelledby="safe-title">
       <button type="button" class="game__x" aria-label="Tanca" @click="safeOpen = false">×</button>
@@ -428,31 +446,19 @@
       <p class="game__sub">{{ safe.sub }}</p>
 
       <template v-if="safe.place">
-        <h3>Per aprendre aquí</h3>
-        <ul class="game__levels">
-          <li v-for="n in safe.place.levels" :key="n.id" :class="'st-' + states[n.id]">
+        <h3>Articles d'aquest lloc</h3>
+        <p class="game__line">N'has trobat {{ foundAt(safe.place).length }} de {{ safe.place.levels.length }}. Els que falten són a fora, al voltant: com més avançats, més lluny.</p>
+        <ul v-if="foundAt(safe.place).length" class="game__levels">
+          <li v-for="n in foundAt(safe.place)" :key="n.id">
             <span class="game__level-title">{{ n.title }}</span>
-            <span class="game__level-state">{{ STATE[states[n.id]!] }}</span>
-            <span v-if="states[n.id] === 'ready'" class="game__row">
+            <span class="game__level-state">{{ completed.has(n.id) ? "Après" : "Trobat" }}</span>
+            <span class="game__row">
               <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
-              <button type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
+              <button v-if="!completed.has(n.id)" type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
             </span>
           </li>
         </ul>
       </template>
-
-      <h3>Repassa el que ja saps</h3>
-      <p v-if="!learned.length" class="game__line">Encara no has après res. Busca un destí obert.</p>
-      <ul v-else class="game__levels">
-        <li v-for="n in learned" :key="n.id">
-          <span class="game__level-title">{{ n.title }}</span>
-          <span class="game__level-state">{{ catLabel(n.categorySlug) }}</span>
-          <span class="game__row">
-            <NuxtLink v-if="published.has(n.id)" class="game__btn" :to="localePath(n.path)">Rellegeix</NuxtLink>
-            <button type="button" class="game__btn" @click="review(n.id)">Repassat</button>
-          </span>
-        </li>
-      </ul>
       <button type="button" class="game__btn" @click="leave">Surt a fora</button>
     </aside>
 
@@ -460,7 +466,7 @@
     <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
       <h2 id="editor-title">{{ created ? "El teu personatge" : "Ets un viatger curiós" }}</h2>
       <p v-if="!created" class="game__sub">
-        T'alimentes d'entendre coses.
+        Culls materials, construeixes i trobes articles pel món.
       </p>
       <label class="game__field">
         <span>Nom</span>
@@ -552,6 +558,27 @@ const stones = ref(0);
 const logs = ref(0);
 const menuOpen = ref(false);
 const backpackOpen = ref(false);
+// articles found in the world (see lib/game/finds.ts)
+const collectionOpen = ref(false);
+const found = ref(new Set<string>());
+const canFind = shallowRef<null | import("~/lib/game/finds").Find>(null);
+let finds: import("~/lib/game/finds").Finds | null = null;
+const findTotal = ref(0);
+const collection = computed(() => ZONES.map((z) => ({ zone: z.slug, color: z.color, total: nodes.filter((n) => n.categorySlug === z.slug).length, found: nodes.filter((n) => n.categorySlug === z.slug && found.value.has(n.id)) })));
+const foundAt = (place: Place) => place.levels.filter((n) => found.value.has(n.id));
+const FIND_REWARD = { branch: 2, stone: 2, log: 1 };
+function takeFind() {
+  const f = canFind.value;
+  if (!f || found.value.has(f.id)) return;
+  found.value = new Set(found.value).add(f.id);
+  finds?.take(f.id);
+  canFind.value = null;
+  branches.value += FIND_REWARD.branch; stones.value += FIND_REWARD.stone; logs.value += FIND_REWARD.log;
+  crouchKey = 0.45;
+  say(`Has trobat «${f.node.title}». És a la col·lecció${touch.value ? "" : " (L)"}. +${FIND_REWARD.branch} branques, +${FIND_REWARD.stone} pedres, +${FIND_REWARD.log} tronc.`);
+  void bellSound();
+  saveGame();
+}
 type Item = "branch" | "stone" | "trunk" | Dish;
 const selected = ref<Item | null>(null);
 const icons = ref<Record<string, string>>({});
@@ -701,7 +728,7 @@ function saveGame() {
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
-    calm: calm.value, raceBest: raceBest.value, rod: hasRod.value,
+    calm: calm.value, raceBest: raceBest.value, rod: hasRod.value, found: [...found.value],
   }));
 }
 
@@ -2708,22 +2735,11 @@ function leave() {
 /* ---------- actions ---------- */
 function learn(id: string) {
   setCompleted(id, true);
-  feed(20);
-  say("Has après alguna cosa nova. Energia +20.");
+  say("Apuntat com a après.");
   void bellSound();
 }
-// Reviewing what you learned is what gives you knowledge back. Reviewing the same thing many times
-// in a row helps little: spaced (once a day) you remember more. That is why each topic gives knowledge
-// once every 20 hours.
+// (reviewing used to give knowledge back; with the knowledge bar gone there is nothing to give)
 const lastReview = ref<Record<string, number>>({});
-const REVIEW_HOURS = 20;
-function review(id: string) {
-  const fa = (Date.now() - (lastReview.value[id] || 0)) / 3_600_000;
-  if (fa >= REVIEW_HOURS) { feed(10); say("Repassat. Coneixement +10."); }
-  else { feed(1); say("Ja ho has repassat avui. Torna-hi demà: repassar espaiat fa que ho recordis millor."); }
-  lastReview.value = { ...lastReview.value, [id]: Date.now() };
-  saveGame();
-}
 function cull() {
   if (!canPick.value) return;
   const c = nearestPickup;
@@ -2864,18 +2880,19 @@ function onKey(e: KeyboardEvent) {
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
     if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
-    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (nearestPickup) cull(); else if (canFeed.value) feedAnimal(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
+    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canFeed.value) feedAnimal(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
     if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
     if (k === "i" && !e.repeat) toggleBackpack();
+    if (k === "l" && !e.repeat) collectionOpen.value = !collectionOpen.value;
     if (k === "b" && !e.repeat) { if (placing.value) cancelPlace(); else buildOpen.value = !buildOpen.value; }
     if (k === "m" && !e.repeat) mapOpen.value = !mapOpen.value;
     if (k === "h" && !e.repeat) helpOpen.value = !helpOpen.value;
     if (k === "o" && !e.repeat && safe.value) safeOpen.value = !safeOpen.value;
 
     if (k === "f" && !e.repeat) eat();
-    if (k === "escape") { if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
+    if (k === "escape") { if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (collectionOpen.value) collectionOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
   } else {
     keys.delete(k);
     if (k === "g") lightOn = false;
@@ -2923,7 +2940,9 @@ function sign(text: string) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+let fixedSolids: { x: number; z: number; r: number }[] = [];
 function buildStations() {
+  const before = new Set(world.solids);
   // one station right next to each zone
   const used: [number, number][] = [];
   const stone = new THREE.MeshStandardMaterial({ color: "#a59c8f", roughness: 0.9 });
@@ -2995,6 +3014,9 @@ function buildStations() {
     stations.push({ name, zone: zone.slug, x, z, dir, g });
   }
   indexSolids();
+  // articles: laid out clear of trees, rocks, walls and rails (never of the player's own works, so they stay put)
+  for (const o of world.solids) if (!before.has(o)) fixedSolids.push({ x: o[0], z: o[1], r: o[2] });
+  void import("~/lib/game/finds").then((m) => { finds = m.createFinds({ has: (id) => found.value.has(id) }, fixedSolids); findTotal.value = finds.all.length; scene.add(finds.group); });
 }
 // a small regional train: three smooth cars. Each car is its side profile (rounded corners; the end cars with a
 // sloping nose) extruded across its width with rounded edges, cream with a green band, big windows, sliding doors
@@ -4104,6 +4126,7 @@ function loop(now: number, manual = false) {
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) grass.update(player.x, player.z, time);
     if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
+    if (finds) { const f = finds.update(player.x, player.z, time); if (f !== canFind.value) canFind.value = f; }
   }
   // fires: the hearth (only while you're there) and those of nearby shelters
   if (hearth && inside.value) hearth.update(dt, time);
@@ -4245,7 +4268,6 @@ function loop(now: number, manual = false) {
   // antenna light: points where the camera looks
   const fwd = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
   const canLight = lightOn && !asleep.value && energy.value > 3;
-  if (lightOn && energy.value <= 3 && time - lastLightNotice > 3) { lastLightNotice = time; say("No et queda energia per a la llum. Aprèn alguna cosa."); }
   if (beamLight && focusLight) {
     beamLight.visible = canLight;
     focusLight.intensity = canLight ? 60 : 0;
@@ -4526,6 +4548,7 @@ onMounted(() => {
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = d.bodyEnergy ?? 100; if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
+      if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
@@ -4559,6 +4582,7 @@ onMounted(() => {
   world.solids.push(...house.solids);
   wonders = buildWonders();
   scene.add(wonders.group);
+  fixedSolids = world.solids.map((o) => ({ x: o[0], z: o[1], r: o[2] })); // the land's own obstacles; the stations add theirs, and then the articles are laid out
   world.solids.push(...wonders.solids);
   world.setStates(placeState.value);
   indexSolids();
@@ -4582,7 +4606,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { finds: () => finds, found, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -4766,6 +4790,15 @@ onBeforeUnmount(() => {
 .game__detail-name span { margin-left: 0.3rem; color: var(--accent); }
 .game__detail-line { margin: 0.15rem 0 0; font-size: 0.88rem; color: var(--muted); line-height: 1.4; }
 .game__pets { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.game__topic { border-radius: 0.8rem; background: var(--slot); margin-top: 0.45rem; }
+.game__topic > summary { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.35rem 0.6rem; min-height: 2.75rem; padding: 0.55rem 0.8rem; cursor: pointer; list-style: none; font-weight: 600; font-size: 0.92rem; }
+.game__topic > summary::-webkit-details-marker { display: none; }
+.game__topic > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 0.8rem; }
+.game__topic > summary .game__bar { grid-column: 1 / -1; height: 0.35rem; }
+.game__topic-dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; }
+.game__topic[open] { padding-bottom: 0.6rem; }
+.game__topic > .game__levels, .game__topic > .game__note { margin: 0.2rem 0.6rem 0; }
+.game__topic > .game__levels li { background: color-mix(in srgb, var(--slot) 55%, transparent); border-color: color-mix(in srgb, currentColor 14%, transparent); }
 .game__pets li { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; padding: 0 0.8rem; border-radius: 0.7rem; background: var(--slot); font-weight: 600; font-size: 0.92rem; }
 
 /* ---------- buttons ---------- */

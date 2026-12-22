@@ -17,8 +17,6 @@ export const COLORS = ["#e8a25c", "#7fb6e0", "#8fd18f", "#e58bb0", "#b9a2e8", "#
 
 const LOOK_KEY = "game-character-v1";
 const ENERGY_KEY = "game-energy-v1";
-const LOSS_PER_DAY = 12; // points lost each day without learning (out of 100)
-const GRACE_HOURS = 24; // nothing is lost on the first day
 const MAX = 100;
 
 const look = reactive<Look>({ name: "", shape: "round", color: COLORS[0]!, eyes: "round", antenna: "one", complement: "scarf" });
@@ -50,35 +48,15 @@ function save() {
 export function useCharacter() {
   load();
 
-  const energy = computed(() => {
-    if (rest.value) return savedEnergy.value;
-    const hours = (tNow.value - lastMeal.value) / 3_600_000;
-    const loss = Math.max(0, hours - GRACE_HOURS) / 24 * LOSS_PER_DAY;
-    return Math.max(0, Math.round(savedEnergy.value - loss));
-  });
-  const asleep = computed(() => energy.value <= 0);
-  const hunger = computed(() => (energy.value < 35 ? "lots" : energy.value < 65 ? "una mica" : "none"));
-
-  function feed(points: number) {
-    savedEnergy.value = Math.min(MAX, energy.value + points);
-    lastMeal.value = Date.now();
-    tNow.value = Date.now();
-    save();
-  }
-  // the antenna light spends energy, without restarting the hunger clock
-  function spend(points: number) {
-    const now0 = energy.value;
-    savedEnergy.value = Math.max(0, savedEnergy.value - (now0 - Math.max(0, now0 - points)));
-    tNow.value = Date.now();
-    save();
-  }
-  // after fainting, knowledge returns to a low value
-  function setEnergy(v: number) {
-    savedEnergy.value = Math.max(0, Math.min(MAX, v));
-    lastMeal.value = Date.now();
-    tNow.value = Date.now();
-    save();
-  }
+  // There used to be a "knowledge" bar that dropped with the days and put you to sleep at zero. It is gone
+  // (owner's decision, 22-12-2026): nothing is lost by not playing. The names stay so the rest of the game
+  // needs no change: the value is always full and the three actions do nothing.
+  const energy = computed(() => MAX);
+  const asleep = computed(() => false);
+  const hunger = computed(() => "none" as "none" | "lots" | "una mica");
+  function feed(_points: number) {}
+  function spend(_points: number) {}
+  function setEnergy(_v: number) {}
   function setRest(v: boolean) {
     // when entering or leaving rest, energy freezes at its current value
     savedEnergy.value = energy.value;
