@@ -52,7 +52,7 @@
         <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
         <template v-else>Articles trobats: {{ found.size }} de {{ findTotal }}</template>
       </p>
-      <p v-if="pets.length" class="game__line">{{ petsText }}</p>
+      <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
     </section>
 
     <!-- tools: backpack, map and menu -->
@@ -173,6 +173,7 @@
         <div class="game__build-bar">
           <div class="game__tabs" role="tablist" aria-label="Què vols fer">
             <button type="button" role="tab" :aria-selected="buildTab === 'works'" @click="pickTab('works')">Obres</button>
+            <button type="button" role="tab" :aria-selected="buildTab === 'move'" @click="pickTab('move')">Moviment</button>
             <button type="button" role="tab" :aria-selected="buildTab === 'furniture'" @click="pickTab('furniture')">Mobles</button>
           </div>
           <p class="game__carry">Portes:
@@ -258,7 +259,7 @@
         <ul v-else class="game__pets">
           <li v-for="(m, i) in pets" :key="i">
             <span>{{ nameWithArticle(m).replace(/^./, (c) => c.toUpperCase()) }}</span>
-            <span class="game__value">{{ RIDEABLE.includes(m.a.species) ? (mount === m ? "La muntes" : "La pots muntar") : "Et segueix" }}</span>
+            <span class="game__value">{{ m.pen ? "Al tancat" : RIDEABLE.includes(m.a.species) ? (mount === m ? "La muntes" : "La pots muntar") : "Et segueix" }}</span>
           </li>
         </ul>
       </section>
@@ -317,7 +318,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="canPen || canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
       <div v-if="placing" class="game__row">
@@ -363,6 +364,7 @@
           <span class="game__chop-text">Tala{{ hint(" (mantén E)") }}</span>
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
+        <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
@@ -420,6 +422,7 @@
           <dt>I</dt><dd>Motxilla</dd>
           <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, mantenint E al costat de l'obra, posa-hi les peces. Dins de casa teva, també mobles</dd>
           <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
+          <dt>K</dt><dd>Al costat d'un tancat teu: deixar-hi les mascotes o tornar-les a agafar</dd>
           <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
           <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una taula de surf: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
           <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant, S camina enrere i A i D de costat</dd>
@@ -505,7 +508,7 @@ import { PLACES, ZONES, placeById, useWorldData, type Place } from "~/composable
 import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/game/useCharacter";
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, RAMP, GATE_HALF, PEN_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, chunkTerrain, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
@@ -727,7 +730,7 @@ function saveGame() {
   localStorage.setItem(KEY, JSON.stringify({
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
-    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: pets.value.filter((m) => m.pen).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, rod: hasRod.value, found: [...found.value],
   }));
 }
@@ -742,7 +745,7 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean };
+type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean; pen?: string; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
 const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
@@ -770,6 +773,7 @@ let race: Race | null = null;
 const racing = ref(false);
 const raceView = ref<{ name: string; time: string; gate: string; best: string } | null>(null);
 const canRace = shallowRef<Course | null>(null);
+const canPen = shallowRef<null | { st: Site; leave: boolean }>(null);
 const raceBest = ref<Record<string, number>>({});
 const roomBest = ref<Record<string, { name: string; time: number }>>({});
 const startGates: THREE.Group[] = [];
@@ -2038,8 +2042,8 @@ function updateRoll(dt: number, forward: number, right: number) {
   const r = roll;
   // the slope of the real ground pulls the ball downhill (a rolling ball takes about 5/7 of gravity)
   const e = 0.6;
-  const gx = (heightAt(player.x + e, player.z) - heightAt(player.x - e, player.z)) / (2 * e);
-  const gz = (heightAt(player.x, player.z + e) - heightAt(player.x, player.z - e)) / (2 * e);
+  const gx = (rollGround(player.x + e, player.z) - rollGround(player.x - e, player.z)) / (2 * e);
+  const gz = (rollGround(player.x, player.z + e) - rollGround(player.x, player.z - e)) / (2 * e);
   let speed = Math.hypot(r.vx, r.vz);
   const dx = speed > 0.1 ? r.vx / speed : Math.sin(player.dir), dz = speed > 0.1 ? r.vz / speed : Math.cos(player.dir);
   if (player.grounded) {
@@ -2082,7 +2086,8 @@ function updateRoll(dt: number, forward: number, right: number) {
   const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + r.vx * dt));
   const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + r.vz * dt));
   const low = player.y - heightAt(nx, nz) < 1;
-  const [cx, cz] = low ? resolveCollision(nx, nz) : [nx, nz];
+  // up on a built deck the ball is above the low walls beside it; on the land nothing changes
+  const [cx, cz] = low ? resolveCollision(nx, nz, floorAt(player.x, player.z) > -Infinity ? Math.max(0, player.y - heightAt(nx, nz)) : 0) : [nx, nz];
   const pushX = cx - nx, pushZ = cz - nz, push = Math.hypot(pushX, pushZ);
   if (push > 1e-4) {
     const ux = pushX / push, uz = pushZ / push;
@@ -2092,9 +2097,9 @@ function updateRoll(dt: number, forward: number, right: number) {
       if (-vn > 3) { r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; } }
     }
   }
-  const before = heightAt(player.x, player.z);
+  const before = rollGround(player.x, player.z);
   player.x = cx; player.z = cz;
-  const after = heightAt(player.x, player.z);
+  const after = rollGround(player.x, player.z);
   // over a crest the ground falls away faster than the ball: it flies
   if (player.grounded) {
     if (player.y + r.groundVy * dt - 16 * dt * dt > after + 0.06 && r.groundVy > -40) { player.grounded = false; player.vy = r.groundVy; }
@@ -2117,11 +2122,26 @@ function setupRaces() {
     scene.add(g.group);
   }
 }
+// your own courses: every finished start gate runs to the nearest finished finish gate (yours or a friend's) within 500 m
+type OwnCourse = Course & { own: true };
+function ownCourses(): OwnCourse[] {
+  const ends = sites.filter((st) => st.bp === "finishGate" && siteDone(st));
+  const gateOf = (st: Site) => ({ x: st.x, z: st.z, y: st.s!.group.position.y, dir: st.rot, half: GATE_HALF });
+  const list: OwnCourse[] = [];
+  for (const st of sites) {
+    if (st.bp !== "startGate" || !siteDone(st)) continue;
+    let end: Site | null = null, best = 500;
+    for (const o of ends) { const d = Math.hypot(o.x - st.x, o.z - st.z); if (d < best) { best = d; end = o; } }
+    if (end) list.push({ id: `own:${st.id}`, name: st.owner ? "Cursa d'un amic" : "Cursa teva", hint: `L'arribada és la porta de quadres, a ${Math.round(best / 10) * 10} m. El camí el tries tu.`, gates: [gateOf(st), gateOf(end)], own: true });
+  }
+  return list;
+}
+const anyCourse = (id: string) => courses().find((o) => o.id === id) || ownCourses().find((o) => o.id === id);
 function armRace(c: Course) {
   if (race) endRace();
   const wood = buildMaterials().wood;
   const gates = c.gates.map((g, i) => buildGate(g, wood, i === c.gates.length - 1));
-  for (const g of gates.slice(1)) scene.add(g.group);
+  if (!(c as OwnCourse).own) for (const g of gates.slice(1)) scene.add(g.group); // in your own courses the gates are the ones you built
   race = { c, next: 0, t0: 0, gates };
   racing.value = true;
   canRace.value = null;
@@ -2161,7 +2181,7 @@ function updateRace() {
       endRace();
       return;
     }
-  } else if (Math.hypot(player.x - g.x, player.z - g.z) > 160) {
+  } else if (!(c as OwnCourse).own && Math.hypot(player.x - g.x, player.z - g.z) > 160) {
     say("Massa lluny de la porta: cursa abandonada.");
     endRace();
     return;
@@ -2177,12 +2197,12 @@ function updateRace() {
 }
 network.on("raceStart", (d) => {
   const { name, id } = d as { name: string; id: string };
-  const c = courses().find((o) => o.id === id);
+  const c = anyCourse(id);
   if (c) say(`${name} ha sortit a la cursa «${c.name}». Si vols competir, ves a la sortida.`);
 });
 network.on("race", (d) => {
   const { name, id, time: t } = d as { name: string; id: string; time: number };
-  const c = courses().find((o) => o.id === id);
+  const c = anyCourse(id);
   if (!c || !(t > 0)) return;
   const room = roomBest.value[id];
   if (!room || t < room.time) roomBest.value = { ...roomBest.value, [id]: { name, time: t } };
@@ -2287,12 +2307,12 @@ type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; bu
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
 const sites: Site[] = [];
 const buildOpen = ref(false);
-const buildTab = ref<"works" | "furniture">("works");
+const buildTab = ref<"works" | "move" | "furniture">("works");
 const buildPick = ref<BlueprintId>("campfire");
 watch(buildOpen, (open) => { if (open) makePlanPictures(); });
-const buildShown = computed(() => buildList.value.filter((b) => (buildTab.value === "furniture") === !!b.furniture));
+const buildShown = computed(() => buildList.value.filter((b) => (b.furniture ? "furniture" : b.move ? "move" : "works") === buildTab.value));
 const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPick.value) || buildShown.value[0]);
-function pickTab(t: "works" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
+function pickTab(t: "works" | "move" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
 const placing = ref<BlueprintId | null>(null);
 const placeWhy = ref("");
 let placeStruct: Structure | null = null;
@@ -2350,15 +2370,32 @@ function baseY(bp: BlueprintId, x: number, z: number) {
     const home = homeAt(x, z, 0);
     if (home && home.s) return home.s.group.position.y + (FLOOR_Y[home.bp] || 0);
   }
-  if (bp === "campfire") return heightAt(x, z) - 0.02; // small and low: it sits on the ground where the fire is
+  if (bp === "campfire") return heightAt(x, z) - 0.02;
+  if (blueprintById[bp].overWater) {
+    // the deck sits a little above the water it reaches over
+    for (const [ox, oz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [3.4, 0], [-3.4, 0], [0, 3.4], [0, -3.4]]) { const w = waterSurfaceAt(x + ox!, z + oz!); if (w !== null) return w + 0.5; }
+    return heightAt(x, z) + 0.2;
+  } // small and low: it sits on the ground where the fire is
   const gr = siteGround(x, z, blueprintById[bp].radius);
   return blueprintById[bp].plinth ? gr.top : gr.y;
 }
 // where you stand inside a home with a wooden floor
 function floorAt(x: number, z: number): number {
   const home = homeAt(x, z, -0.2);
-  return home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : -Infinity;
+  let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : -Infinity;
+  // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
+  // slope or landed on top); from the ground beside a tall part, it is a wall
+  for (const st of sites) {
+    const surface = SURFACES[st.bp];
+    if (!surface || !st.s || Math.abs(x - st.x) > 5 || Math.abs(z - st.z) > 5 || !siteDone(st)) continue;
+    const dx = x - st.x, dz = z - st.z, c = Math.cos(st.rot), sn = Math.sin(st.rot);
+    const top = st.s.group.position.y + surface(dx * c - dz * sn, dx * sn + dz * c);
+    if (top > y && player.y > top - 0.7) y = top;
+  }
+  return y;
 }
+// the ground the ball rolls on: the land, or a built deck over it
+const rollGround = (x: number, z: number) => Math.max(heightAt(x, z), floorAt(x, z));
 // inside your home the roof hides, so you can see what you are doing
 let roofOf: Site | null = null;
 function updateRoofs() {
@@ -2391,6 +2428,18 @@ function refreshSite(st: Site) {
       }
     }
   });
+  // a finished ramp is a wall from the ground beside it: its sides and back block you up to their own height
+  if (st.bp === "ramp" && shown >= st.s.pieces.length) {
+    const hw = RAMP.w / 2, hl = RAMP.l / 2, edge: [number, number, number][] = []; // x, z, how far below the deck its wall stops
+    for (let lz = -hl; lz <= hl + 0.01; lz += 0.4) edge.push([-hw, lz, 0.25], [hw, lz, 0.25]);
+    for (let lx = -hw + 0.4; lx <= hw - 0.39; lx += 0.4) edge.push([lx, -hl, 0.8]); // the lip: the ball arrives a little lower than its edge
+    for (const [lx, lz, margin] of edge) {
+      // measured from the land under each point, which is what a jump is measured from
+      const wx = st.x + lx * c + lz * sn, wz = st.z - lx * sn + lz * c;
+      const high = st.s.group.position.y + SURFACES.ramp!(lx * 0.98, Math.max(-hl + 0.02, Math.min(hl - 0.02, lz))) - margin - heightAt(wx, wz);
+      if (high > 0.3) st.solids.push([wx, wz, 0.2, high]);
+    }
+  }
   world.solids.push(...st.solids);
   indexSolids();
   // a finished branch shelter lights its fire
@@ -2442,15 +2491,21 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     return "";
   }
   if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) return "Massa a la vora del mapa.";
+  if (bp.overWater) {
+    const far = [x - Math.sin(placeAt.rot) * (bp.radius - 0.4), z - Math.cos(placeAt.rot) * (bp.radius - 0.4)], near = [x + Math.sin(placeAt.rot) * (bp.radius - 0.4), z + Math.cos(placeAt.rot) * (bp.radius - 0.4)];
+    if (waterSurfaceAt(far[0]!, far[1]!) === null) return "L'extrem de la passera ha de quedar sobre l'aigua. Posa't a la riba mirant el riu.";
+    if (waterSurfaceAt(near[0]!, near[1]!) !== null) return "L'entrada de la passera ha de tocar la riba.";
+  } else {
   if (siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
+  }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un lloc d'aprenentatge.";
   if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
     for (const [ox, oz, r] of grid.get(`${cx + i},${cz + j}`) || []) {
-      if (Math.hypot(x - ox, z - oz) < r + bp.radius + (r > 2 ? 2 : 0)) return r > 2 ? "Massa a prop d'un edifici." : "Hi ha arbres o roques al mig.";
+      if (Math.hypot(x - ox, z - oz) < r + (bp.overWater ? 1.3 : bp.radius) + (r > 2 ? 2 : 0)) return r > 2 ? "Massa a prop d'un edifici." : "Hi ha arbres o roques al mig.";
     }
   }
   return "";
@@ -2650,7 +2705,7 @@ function moveFauna(dt: number) {
       continue;
     }
     if (f === mount) continue; // your movement moves it
-    if (f.pet) {
+    if (f.pet && !f.pen) {
       // the pet follows you and stops one step away
       const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
       const dj = Math.hypot(f.x - player.x, f.z - player.z);
@@ -2886,6 +2941,7 @@ function onKey(e: KeyboardEvent) {
     if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
     if (k === "i" && !e.repeat) toggleBackpack();
     if (k === "l" && !e.repeat) collectionOpen.value = !collectionOpen.value;
+    if (k === "k" && !e.repeat && canPen.value) usePen();
     if (k === "b" && !e.repeat) { if (placing.value) cancelPlace(); else buildOpen.value = !buildOpen.value; }
     if (k === "m" && !e.repeat) mapOpen.value = !mapOpen.value;
     if (k === "h" && !e.repeat) helpOpen.value = !helpOpen.value;
@@ -3360,16 +3416,54 @@ const LIKES: Partial<Record<Species, Food[]>> = {
   badger: ["mushroom", "blackberry", "strawberry"],
   genet: ["strawberryTree", "blackberry"],
 };
-const ANIMAL_NAME: Partial<Record<Species, string>> = { boar: "boar", roeDeer: "roeDeer", fox: "fox", squirrel: "squirrel", badger: "teixó", genet: "genet" };
+const ANIMAL_NAME: Partial<Record<Species, string>> = { boar: "senglar", roeDeer: "cabirol", fox: "guineu", squirrel: "esquirol", badger: "teixó", genet: "geneta" };
 const ARTICLE: Partial<Record<Species, string>> = { boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
 const FEEDS_FOR_PET = 3;
 const RIDEABLE: Species[] = ["boar", "roeDeer"];
 const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
 const canMount = shallowRef<Beast | null>(null);
+// the pen: pets left there stay inside (they wander within the fence) until you take them back
+function putInPen(f: Beast, st: Site) {
+  f.wild = f.wild || { house: f.house, radius: f.radius };
+  f.pen = st.id; f.house = [st.x, st.z]; f.radius = PEN_R - 1.2; f.fleeing = false;
+  f.obj = [st.x, st.z];
+}
+// the pets you left in a pen are still there when you come back to the game
+let savedPenned: [string, string][] = [];
+function restorePenned(tries = 0) {
+  if (!savedPenned.length) return;
+  if (!fauna.length) { if (tries < 30) setTimeout(() => restorePenned(tries + 1), 1000); return; }
+  for (const [species, penId] of savedPenned) {
+    const st = sites.find((o) => o.id === penId && o.bp === "pen");
+    const f = fauna.find((o) => o.a.species === species && !o.pet);
+    if (!st || !f) continue;
+    f.pet = true; f.trust = 99;
+    putInPen(f, st);
+    f.x = st.x + (Math.random() - 0.5) * 2; f.z = st.z + (Math.random() - 0.5) * 2;
+    pets.value = [...pets.value, f];
+  }
+  savedPenned = [];
+}
+function usePen() {
+  const p = canPen.value;
+  if (!p) return;
+  if (p.leave) {
+    const going = pets.value.filter((m) => !m.pen && m !== mount);
+    for (const f of going) putInPen(f, p.st);
+    say(going.length === 1 ? `${nameWithArticle(going[0]!).replace(/^./, (c) => c.toUpperCase())} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
+  } else {
+    const back = fauna.filter((f) => f.pen === p.st.id);
+    for (const f of back) { f.pen = undefined; if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; } }
+    say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `${back.length} mascotes tornen a seguir-te.`);
+  }
+  pets.value = [...pets.value];
+  canPen.value = null;
+  saveGame();
+}
 const pets = shallowRef<Beast[]>([]);
 let mount: Beast | null = null;
 const mounted = ref(false);
-const petsText = computed(() => pets.value.map((m) => `${(ARTICLE[m.a.species] || "")}${ARTICLE[m.a.species] === "l'" ? "" : " "}${ANIMAL_NAME[m.a.species]}`).join(", ").replace(/^./, (c) => c.toUpperCase()) + (pets.value.length === 1 ? " et segueix." : " et segueixen."));
+const petsText = computed(() => pets.value.filter((m) => !m.pen).map((m) => `${(ARTICLE[m.a.species] || "")}${ARTICLE[m.a.species] === "l'" ? "" : " "}${ANIMAL_NAME[m.a.species]}`).join(", ").replace(/^./, (c) => c.toUpperCase()) + (pets.value.filter((m) => !m.pen).length === 1 ? " et segueix." : " et segueixen."));
 const materials = computed(() => [
   { k: "branch" as const, name: "Branques", n: branches.value },
   { k: "stone" as const, name: "Pedres", n: stones.value },
@@ -3937,7 +4031,7 @@ function loop(now: number, manual = false) {
     const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + (mz / n) * vel));
     if (heightAt(nx, nz) - heightAt(player.x, player.z) < vel * 1.6 || heightAt(nx, nz) < 100) {
       // jumping on a rock, you don't collide
-      [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz, player.grounded ? 0 : player.y - heightAt(nx, nz)) : [nx, nz];
+      [player.x, player.z] = player.grounded || player.y - heightAt(nx, nz) < 1 ? resolveCollision(nx, nz, player.grounded ? Math.max(0, player.y - heightAt(player.x, player.z)) : player.y - heightAt(nx, nz)) : [nx, nz];
     }
     }
   }
@@ -4154,7 +4248,7 @@ function loop(now: number, manual = false) {
         if (dd > dMin || f.a.flies) continue;
         const flight = (LIKES[f.a.species] || []).find((m) => pantry[m] > 0);
         if (flight) { pa = { f, pantry: flight }; dMin = dd; }
-        if (f.pet && RIDEABLE.includes(f.a.species)) pm = f;
+        if (f.pet && !f.pen && RIDEABLE.includes(f.a.species)) pm = f;
       }
     }
     if (canFeed.value?.f !== pa?.f || canFeed.value?.pantry !== pa?.pantry) canFeed.value = pa;
@@ -4296,7 +4390,11 @@ function loop(now: number, manual = false) {
   moveFauna(dt);
   if (time - lastMap > 0.1) {
     canSurf.value = !surf && !mount && !inside.value && !fainting && riverDistance(player.x, player.z) < 5;
-    canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || null;
+    canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
+    // a pen of yours close by: leave the pets that follow you, or take back the ones inside
+    const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
+    const penNow = !pen ? null : pets.value.some((m) => !m.pen && m !== mount) ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false } : null;
+    if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) drawMap(mapEl.value, null, 0.96);
@@ -4549,6 +4647,7 @@ onMounted(() => {
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
+      if (Array.isArray(d.penned)) savedPenned = (d.penned as [string, string][]).filter((p) => Array.isArray(p) && p.length === 2);
       lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; hasRod.value = !!d.rod;
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
@@ -4593,7 +4692,7 @@ onMounted(() => {
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
   rebuildCharacter();
-  styleQueued.then(() => { restoreSites(); setupRaces(); }); // with the realistic textures already loaded
+  styleQueued.then(() => { restoreSites(); setupRaces(); restorePenned(); }); // with the realistic textures already loaded
   spawnFauna();
   applyStyle();
   onResize();
@@ -4606,7 +4705,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { finds: () => finds, found, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });

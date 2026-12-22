@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "bed" | "table" | "bench" | "shelf" | "hearth";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "bed" | "table" | "bench" | "shelf" | "hearth";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -13,6 +13,8 @@ export type Blueprint = {
   radius: number; // footprint, for placement and collisions
   shelters: boolean; // when complete, you can sleep inside
   furniture?: boolean; // goes inside a finished cabin or house
+  move?: boolean; // a piece to move around with: ramps, gates, jetties
+  overWater?: boolean; // reaches out over a river: it must be placed on the bank
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
 };
@@ -23,6 +25,11 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 3.2, shelters: false },
   { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 5 per 6 metres per viure-hi.", radius: 4.1, shelters: true, home: { w: 5, d: 6 } },
   { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 7 per 8 metres, amb finestres i terra de fusta.", radius: 5.5, shelters: true, home: { w: 7, d: 8 } },
+  { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
+  { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
+  { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
+  { id: "startGate", move: true, name: "Porta de sortida", what: "La sortida d'una cursa teva. Amb una porta d'arribada a menys de 500 metres, el rellotge compta el temps entre l'una i l'altra. Els amics de la partida també la poden córrer.", radius: 2.4, shelters: false },
+  { id: "finishGate", move: true, name: "Porta d'arribada", what: "L'arribada d'una cursa teva. Va amb la porta de sortida més propera.", radius: 2.4, shelters: false },
   { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.1, shelters: false, furniture: true },
   { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 0.9, shelters: false, furniture: true },
   { id: "bench", name: "Banc", what: "Per seure.", radius: 0.8, shelters: false, furniture: true },
@@ -102,10 +109,114 @@ function gableStone(mat: THREE.Material, half: number, h: number, base: number, 
   return new THREE.Mesh(geo, mat);
 }
 
+// ---------- pieces to move around with ----------
+// The jump ramp: low end towards +Z (where you stand when you place it), lip at −Z. The deck curves up, so the
+// lip throws you into the air instead of just dropping you.
+export const RAMP = { w: 3, l: 7, h: 2.4 };
+export const JETTY = { w: 2, l: 7, top: 0.14 };
+export const GATE_HALF = 2;
+export const PEN_R = 3.6;
+/** How high you stand on a finished piece at this point of its own floor plan, or −Infinity off it. */
+export const SURFACES: Partial<Record<BlueprintId, (lx: number, lz: number) => number>> = {
+  ramp: (lx, lz) => {
+    if (Math.abs(lx) > RAMP.w / 2 || Math.abs(lz) > RAMP.l / 2) return -Infinity;
+    const t = (RAMP.l / 2 - lz) / RAMP.l;
+    return 0.06 + RAMP.h * t * t;
+  },
+  jetty: (lx, lz) => (Math.abs(lx) > JETTY.w / 2 || Math.abs(lz) > JETTY.l / 2 ? -Infinity : JETTY.top),
+};
+function chequer() {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 16;
+  const x = c.getContext("2d")!;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { x.fillStyle = (i + j) % 2 ? "#111" : "#f4f4f4"; x.fillRect(i * 8, j * 8, 8, 8); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
   const add = (obj: THREE.Object3D, needs: Material, qty = 1, solid?: Piece["solid"]) => { g.add(obj); pieces.push({ obj, needs, qty, solid }); };
+
+  if (id === "ramp") {
+    const { w, l, h } = RAMP, y = (t: number) => h * t * t;
+    // three pairs of legs, taller towards the lip, each with its crossbar
+    for (const t of [0.55, 0.78, 1]) {
+      const legs = new THREE.Group(), z = l / 2 - l * t + (t === 1 ? 0.12 : 0), top = y(t);
+      for (const s of [-1, 1]) legs.add(post(m, top + 0.3, 0.09, s * (w / 2 - 0.12), z).translateY(-0.3));
+      legs.add(log(m, w, 0.07, 0, top - 0.12, z));
+      add(legs, "log");
+    }
+    // the deck: eight boards across, laid along the curve, in four pieces
+    for (let k = 0; k < 4; k++) {
+      const part = new THREE.Group();
+      for (let j = 0; j < 2; j++) {
+        const t0 = (k * 2 + j) / 8, t1 = (k * 2 + j + 1) / 8, dy = y(t1) - y(t0), dz = l / 8;
+        const board = box(m.planks, w, 0.09, Math.hypot(dy, dz) + 0.02, 0, (y(t0) + y(t1)) / 2, l / 2 - l * (t0 + t1) / 2);
+        board.rotation.x = Math.atan2(dy, dz);
+        part.add(board);
+      }
+      add(part, "branch", 3);
+    }
+  }
+  else if (id === "jetty") {
+    const { w, l, top } = JETTY;
+    // four pairs of piles driven into the bed, then the boards
+    for (const z of [l / 2 - 0.4, l / 6, -l / 6, -l / 2 + 0.3]) {
+      const piles = new THREE.Group();
+      for (const s of [-1, 1]) {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.6, 8), m.wood);
+        pile.position.set(s * (w / 2 - 0.1), top + 0.25 - 1.8, z);
+        piles.add(pile);
+      }
+      piles.add(log(m, w, 0.07, 0, top - 0.14, z));
+      add(piles, "log");
+    }
+    for (let k = 0; k < 3; k++) {
+      const part = new THREE.Group();
+      for (let j = 0; j < 5; j++) {
+        const z = l / 2 - (k * 5 + j + 0.5) * (l / 15);
+        part.add(box(m.planks, w, 0.08, l / 15 - 0.03, 0, top - 0.04, z));
+      }
+      add(part, "branch", 3);
+    }
+  }
+  else if (id === "startGate" || id === "finishGate") {
+    for (const s of [-1, 1]) {
+      const p = new THREE.Group();
+      p.add(post(m, 3.4, 0.12, s * GATE_HALF, 0).translateY(-0.4));
+      add(p, "log", 1, [s * GATE_HALF, 0, s * GATE_HALF, 0]);
+    }
+    const finish = id === "finishGate";
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(GATE_HALF * 2, 0.5), new THREE.MeshStandardMaterial({ color: finish ? "#ffffff" : "#b8322c", map: finish ? chequer() : null, roughness: 0.9, side: THREE.DoubleSide }));
+    band.position.y = 2.75;
+    add(band, "branch", 2);
+  }
+  else if (id === "pen") {
+    // a ring of posts with two rails, in four quarters; the gateway (1.8 m) faces +Z
+    const N = 16, gap = 0.26;
+    const at = (k: number) => Math.PI / 2 + gap + (k / N) * (Math.PI * 2 - gap * 2);
+    for (let q = 0; q < 4; q++) {
+      const part = new THREE.Group(), segs: Segment[] = [];
+      for (let k = q * 4; k <= q * 4 + 4; k++) {
+        const a = at(k), x = Math.cos(a) * PEN_R, z = Math.sin(a) * PEN_R;
+        if (k < q * 4 + 4 || q === 3) part.add(post(m, 1.25, 0.07, x, z));
+        if (k === q * 4 + 4) break;
+        const b = at(k + 1), x2 = Math.cos(b) * PEN_R, z2 = Math.sin(b) * PEN_R, len = Math.hypot(x2 - x, z2 - z);
+        for (const yy of [0.5, 0.95]) {
+          const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, len + 0.1, 6), m.wood);
+          rail.position.set((x + x2) / 2, yy, (z + z2) / 2);
+          rail.rotation.z = Math.PI / 2;
+          rail.rotation.y = -Math.atan2(z2 - z, x2 - x);
+          part.add(rail);
+        }
+        segs.push([x, z, x2, z2]);
+      }
+      add(part, "branch", 4, segs);
+    }
+  }
 
   if (id === "shelter") {
     // tall enough to stand in (4 m at the top, 5 m across), open at the front; fire ring outside the door

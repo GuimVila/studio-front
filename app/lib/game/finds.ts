@@ -105,7 +105,7 @@ function glintTexture() {
 function beamTexture() {
   const c = document.createElement("canvas"); c.width = 4; c.height = 128;
   const g = c.getContext("2d")!, gr = g.createLinearGradient(0, 128, 0, 0);
-  gr.addColorStop(0, "rgba(255,255,255,0.85)"); gr.addColorStop(0.35, "rgba(255,255,255,0.3)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  gr.addColorStop(0, "rgba(255,255,255,0.7)"); gr.addColorStop(0.3, "rgba(255,255,255,0.22)"); gr.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
   return new THREE.CanvasTexture(c);
 }
@@ -122,7 +122,7 @@ export function createFinds(found: { has: (id: string) => boolean }, solids: { x
   const stone = new THREE.MeshStandardMaterial({ color: "#5d5a50", roughness: 1 });
   const plinthGeo = new THREE.CylinderGeometry(0.2, 0.27, 0.16, 9).translate(0, 0.06, 0); // a low dark stone, so the object is what you see
   const glint = glintTexture();
-  const beamGeo = new THREE.CylinderGeometry(0.16, 0.16, 16, 8, 1, true).translate(0, 8.6, 0);
+  const beamGeo = new THREE.CylinderGeometry(0.07, 0.11, 12, 8, 1, true).translate(0, 6.6, 0);
   const beamMap = beamTexture();
   const kinds: Record<string, { parts: [THREE.BufferGeometry, THREE.Material][]; glintMat: THREE.SpriteMaterial; beamMat: THREE.MeshBasicMaterial }> = {};
   for (const z of ZONES) {
@@ -130,7 +130,7 @@ export function createFinds(found: { has: (id: string) => boolean }, solids: { x
     kinds[z.slug] = {
       parts: (SHAPES[z.slug] || SHAPES.fonaments!)().map(([geo, m]) => [geo, m === "colour" ? colour : shared[m]]),
       glintMat: new THREE.SpriteMaterial({ map: glint, color: colourOf[z.slug], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
-      beamMat: new THREE.MeshBasicMaterial({ map: beamMap, color: colourOf[z.slug], transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }),
+      beamMat: new THREE.MeshBasicMaterial({ map: beamMap, color: colourOf[z.slug], transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }),
     };
   }
   type Item = { find: Find; g: THREE.Group; thing: THREE.Group; glint: THREE.Sprite; beam: THREE.Mesh; taken: number };
@@ -155,8 +155,11 @@ export function createFinds(found: { has: (id: string) => boolean }, solids: { x
   });
   const byId = new Map(items.map((it) => [it.find.id, it]));
 
+  const BEAMS = 5; // only the nearest few get a column of light: a wood full of them reads as poles, not as a hint
+  const closest: { it: Item; d: number }[] = [];
   function update(x: number, z: number, time: number) {
     let near: Find | null = null, best = REACH;
+    closest.length = 0;
     for (const it of items) {
       const d = Math.hypot(it.find.x - x, it.find.z - z);
       const seen = d < SEEN_FROM;
@@ -176,10 +179,17 @@ export function createFinds(found: { has: (id: string) => boolean }, solids: { x
       const s = Math.min(3.2, Math.max(0.7, d * 0.022)) * (0.85 + 0.15 * Math.sin(time * 3 + it.find.x));
       it.glint.scale.set(s, s, 1);
       it.glint.position.y = 1.55 + Math.min(1.6, d * 0.012);
-      const wide = Math.min(4, Math.max(0.3, d * 0.05)); // the column widens with distance so it never thins to nothing
+      const wide = Math.min(5, Math.max(0.5, d * 0.06)); // the column widens with distance so it never thins to nothing
       it.beam.scale.set(wide, 1, wide);
+      it.beam.visible = false;
+      if (d > 6) { // right next to it the object itself is enough
+        let k = closest.length;
+        while (k > 0 && closest[k - 1]!.d > d) k--;
+        if (k < BEAMS) { closest.splice(k, 0, { it, d }); if (closest.length > BEAMS) closest.pop(); }
+      }
       if (d < best) { best = d; near = it.find; }
     }
+    for (const c of closest) c.it.beam.visible = true;
     return near;
   }
   function take(id: string) { const it = byId.get(id); if (it && it.taken === 0) it.taken = 0.01; }
