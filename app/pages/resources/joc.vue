@@ -10,6 +10,8 @@
       @contextmenu.prevent
     />
 
+    <p v-if="mouseHeld" class="game__mouse" aria-live="polite"><kbd>Esc</kbd> deixa anar el ratolí</p>
+
     <!-- minimap (the full map opens with M) -->
     <canvas ref="miniEl" v-show="!inside" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
     <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
@@ -922,6 +924,20 @@ function resolveCollision(x: number, z: number, lift = 0): [number, number] {
   }
   return [x, z];
 }
+// indoors the body is a circle as wide as it looks, and the furniture is rectangles: it stops at their edges
+const BODY_RADIUS = 0.63, ROOM_EDGE = 0.66;
+function outOfFurniture(x: number, z: number): [number, number] {
+  for (const [x0, x1, z0, z1] of house?.boxes || []) {
+    const qx = Math.max(x0, Math.min(x1, x)), qz = Math.max(z0, Math.min(z1, z));
+    const dx = x - qx, dz = z - qz, d = Math.hypot(dx, dz);
+    if (d >= BODY_RADIUS) continue;
+    if (d > 1e-4) { x = qx + (dx / d) * BODY_RADIUS; z = qz + (dz / d) * BODY_RADIUS; continue; }
+    // the centre is inside the rectangle: out through the nearest side
+    const left = x - x0, right = x1 - x, back = z - z0, front = z1 - z, least = Math.min(left, right, back, front);
+    if (least === left) x = x0 - BODY_RADIUS; else if (least === right) x = x1 + BODY_RADIUS; else if (least === back) z = z0 - BODY_RADIUS; else z = z1 + BODY_RADIUS;
+  }
+  return [x, z];
+}
 let jumpRequested = false;
 // forgiving jumps, as in platform games: a press just before landing still counts (buffer), and so does one just
 // after leaving the ground, e.g. when the ball flies off a bump on a descent (coyote time)
@@ -1193,23 +1209,6 @@ function prepareMapBackdrop() {
   }
   x2.imageSmoothingEnabled = true; x2.imageSmoothingQuality = "high";
   x2.drawImage(small, -STEP / 2, -STEP / 2, small.width * STEP, small.height * STEP);
-  // river and pools
-  x2.strokeStyle = "#4d97c0"; x2.lineCap = "round";
-  rivers().forEach((r, k) => {
-    x2.lineWidth = k === 0 ? 7 : 4; x2.beginPath();
-    r.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, p.x + MW / 2, p.y + MD / 2));
-    x2.stroke();
-  });
-  x2.fillStyle = "#3f8fb8";
-  for (const [gx, gz, gr] of POOLS) { x2.beginPath(); x2.arc(gx + MW / 2, gz + MD / 2, gr * 1.1, 0, 7); x2.fill(); }
-  // paths: wider tracks, thinner footpaths
-  for (const cm of worldPaths()) {
-    x2.strokeStyle = cm.track ? "#7a5c3a" : "#8f7350"; x2.lineWidth = cm.track ? 4 : 2.2; x2.setLineDash(cm.track ? [] : [5, 3]);
-    x2.beginPath();
-    cm.points.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, p.x + MW / 2, p.y + MD / 2));
-    x2.stroke();
-  }
-  x2.setLineDash([]);
   mapBackdrop = c;
 }
 const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
@@ -1227,6 +1226,22 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   const px = (x: number) => ox + (x + MW / 2) * scale, pz = (z: number) => oz + (z + MD / 2) * scale;
   x2.fillStyle = "#cfd8c4"; x2.fillRect(0, 0, W, H);
   x2.drawImage(mapBackdrop, ox, oz, MW * scale, MD * scale);
+  // rivers, pools and paths are drawn as lines every time, so they stay sharp however close the map is
+  x2.strokeStyle = "#4d97c0"; x2.lineCap = "round"; x2.lineJoin = "round";
+  rivers().forEach((r, k) => {
+    x2.lineWidth = Math.max(1.2, (k === 0 ? 7 : 4) * scale); x2.beginPath();
+    r.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, px(p.x), pz(p.y)));
+    x2.stroke();
+  });
+  x2.fillStyle = "#3f8fb8";
+  for (const [gx, gz, gr] of POOLS) { x2.beginPath(); x2.arc(px(gx), pz(gz), gr * 1.1 * scale, 0, 7); x2.fill(); }
+  for (const cm of worldPaths()) {
+    x2.strokeStyle = cm.track ? "#7a5c3a" : "#8f7350"; x2.lineWidth = Math.max(0.8, (cm.track ? 4 : 2.2) * scale); x2.setLineDash(cm.track ? [] : [Math.max(3, 5 * scale), Math.max(2, 3 * scale)]);
+    x2.beginPath();
+    cm.points.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, px(p.x), pz(p.y)));
+    x2.stroke();
+  }
+  x2.setLineDash([]);
   // caves: dark mouth in a half-circle of rock
   for (const c of caves()) {
     x2.fillStyle = "#6f6a62"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 7, 0, Math.PI, true); x2.closePath(); x2.fill();
@@ -3279,6 +3294,10 @@ function onPointerMove(e: PointerEvent) {
     tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.004));
   }
 }
+// the mouse is held to turn the camera: say so on screen, and let it go whenever a window opens
+const mouseHeld = ref(false);
+function onLockChange() { mouseHeld.value = !!canvasEl.value && document.pointerLockElement === canvasEl.value; }
+function releaseMouse() { if (canvasEl.value && document.pointerLockElement === canvasEl.value) document.exitPointerLock?.(); }
 const ray = new THREE.Raycaster();
 function onPointerUp(e: PointerEvent) {
   if (e.pointerType === "touch") { fingers.delete(e.pointerId); return; }
@@ -4431,7 +4450,7 @@ function loop(now: number, manual = false) {
     if (inside.value) {
       // inside the house: between the walls; if you go out through the door, you're back outside
       const vI = Math.min(vel, 4.5 * dt);
-      const nx = Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.45, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.45, player.x + (mx / n) * vI));
+      const nx = Math.max(INTERIOR.x - INTERIOR.wide / 2 + ROOM_EDGE, Math.min(INTERIOR.x + INTERIOR.wide / 2 - ROOM_EDGE, player.x + (mx / n) * vI));
       const nzFree = player.z + (mz / n) * vI;
       const atDoor = INTERIOR.z + INTERIOR.backdrop / 2 - nzFree;
       if (atDoor < 0.6 && Math.abs(nx - INTERIOR.x) < 1.1) leaveHouse();
@@ -4441,7 +4460,7 @@ function loop(now: number, manual = false) {
         player.z = Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree);
         if (atDoor < 0.9) leaveHouse();
       }
-      else [player.x, player.z] = resolveCollision(nx, Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.45, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree)));
+      else [player.x, player.z] = outOfFurniture(nx, Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + ROOM_EDGE, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.45, nzFree)));
     } else {
     const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + (mx / n) * vel));
     const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + (mz / n) * vel));
@@ -5167,6 +5186,7 @@ onMounted(() => {
   window.addEventListener("keyup", onKey);
   window.addEventListener("blur", releaseKeys); // a key held when the window loses focus never sends its release
   document.addEventListener("visibilitychange", releaseKeys);
+  document.addEventListener("pointerlockchange", onLockChange);
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
@@ -5176,6 +5196,7 @@ onMounted(() => {
 });
 
 watch(placeState, (e) => world?.setStates(e));
+watch(() => mapOpen.value || friendsOpen.value || buildOpen.value || backpackOpen.value || collectionOpen.value || choosingStation.value || helpOpen.value || safeOpen.value || menuOpen.value || editor.value, (open) => { if (open) releaseMouse(); });
 watch(zonePlaying, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
 watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
@@ -5188,6 +5209,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("keyup", onKey);
   window.removeEventListener("blur", releaseKeys);
   document.removeEventListener("visibilitychange", releaseKeys);
+  document.removeEventListener("pointerlockchange", onLockChange);
+  releaseMouse();
   window.removeEventListener("pointermove", onPointerMove);
   soundModule?.mute(true);
   renderer?.dispose();
@@ -5381,6 +5404,8 @@ onBeforeUnmount(() => {
 .game__chip input:focus-visible + span, .game__color input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
 .game__row { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.55rem; }
 .game__line { margin: 0.45rem 0 0; font-size: 0.9rem; }
+.game__mouse { position: absolute; left: 50%; bottom: 0.9rem; transform: translateX(-50%); margin: 0; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(12, 14, 12, 0.72); color: #f1ede2; font-size: 0.8rem; pointer-events: none; z-index: 4; }
+.game__mouse kbd { font: inherit; font-weight: 700; padding: 0 0.3rem; border: 1px solid rgba(241, 237, 226, 0.5); border-radius: 4px; }
 .game__help { margin: 0.6rem 0 0; font-size: 0.84rem; color: var(--muted); line-height: 1.45; }
 
 /* ---------- actions (bottom centre) ---------- */
