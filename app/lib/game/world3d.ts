@@ -125,6 +125,12 @@ export const POOLS: [number, number, number][] = [
 ];
 
 /* ---------- paths: tracks between zones and footpaths to each place ---------- */
+// where the far stations stand (east, south, west, north), and the tracks that reach them and the lakes
+export const OUTER_STATIONS: [number, number][] = [[1000, 330], [-300, 660], [-1010, 60], [220, -760]];
+const OUTER_TRACKS: [string | [number, number], number, number][] = [
+  ["edicio", 1000, 330], ["llenguatge-musical", -300, 660], ["disseny-de-so", -1010, 60], ["mescla", 220, -760],
+  [[1000, 330], 1010, -372], [[-300, 660], -852, 540], // to the shore of each lake
+];
 export type Path = { points: THREE.Vector2[]; wide: number; track: boolean };
 // tracks between zones: they roughly follow the real roads between the villages
 const TRACKS: [string, string][] = [
@@ -149,6 +155,8 @@ const WORLD_PATHS: Path[] = (() => {
   for (const [a, b] of TRACKS) items.push({ points: meander(hub[a]!, hub[b]!, R, 28), wide: 2.6, track: true });
   for (const l of PLACES) items.push({ points: meander(hub[l.zone]!, new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false });
   for (const w of Object.values(WONDERS)) items.push({ points: meander(hub[w.from]!, new THREE.Vector2(w.end[0], w.end[1]), R, 30), wide: 2.2, track: true });
+  // the outer land: a track from the nearest village out to each far station, and on to the two lakes
+  for (const [from, x, z] of OUTER_TRACKS) items.push({ points: meander(typeof from === "string" ? hub[from]! : new THREE.Vector2(from[0], from[1]), new THREE.Vector2(x, z), R, 34), wide: 2.2, track: true });
   return items;
 })();
 export const worldPaths = () => WORLD_PATHS;

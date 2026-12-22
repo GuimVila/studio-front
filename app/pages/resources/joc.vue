@@ -527,7 +527,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -3139,8 +3139,7 @@ function buildStations() {
   const roof = new THREE.MeshStandardMaterial({ color: "#8a3f2c", roughness: 0.7 });
   // one by each village, and four out in the far land (named by compass point), so the train is a shortcut across it
   const OUTER: { slug: string; name: string; centre: [number, number] }[] = [
-    { slug: "outer-east", name: "Est", centre: [1000, 330] }, { slug: "outer-south", name: "Sud", centre: [-300, 660] },
-    { slug: "outer-west", name: "Oest", centre: [-1010, 60] }, { slug: "outer-north", name: "Nord", centre: [220, -760] },
+    ...(["Est", "Sud", "Oest", "Nord"] as const).map((name, i) => ({ slug: `outer-${i}`, name, centre: OUTER_STATIONS[i]! })),
   ];
   for (const zone of [...ZONES.map((o) => ({ slug: o.slug, name: catLabel(o.slug), centre: o.centre, far: false })), ...OUTER.map((o) => ({ ...o, far: true }))]) {
     // looks for a flat, dry spot away from the path, about 50 m from the centre
