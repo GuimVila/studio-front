@@ -77,18 +77,6 @@
         <figure v-for="n in videos.length ? 0 : 3" v-else :key="n" class="video is-pending"><span>{{ t("musicPage.pending.video") }}</span></figure>
       </div>
     </section>
-
-    <!-- working together -->
-    <section class="row" aria-labelledby="music-foot-title">
-      <h2 id="music-foot-title" class="row__title">{{ t("musicPage.footerTitle") }}</h2>
-      <div>
-        <p class="row__text">{{ t("musicPage.footerText") }}</p>
-        <div class="row__actions">
-          <LocaleLink to="/contact" class="button button--primary">{{ t("musicPage.contact") }}</LocaleLink>
-          <LocaleLink to="/studio" class="link link--standalone">{{ t("nav.studio") }}</LocaleLink>
-        </div>
-      </div>
-    </section>
   </div>
 </template>
 
