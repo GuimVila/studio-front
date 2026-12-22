@@ -297,10 +297,6 @@
       </section>
     </div>
 
-    <section v-if="skipCharge !== null" class="game__hud game__race game__fish" aria-label="Saltirons de pedra">
-      <p>Deixa anar quan la barra sigui a dalt de tot.</p>
-      <div class="game__fish-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
-    </section>
     <!-- race clock -->
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
@@ -375,6 +371,7 @@
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
         <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hinted(hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)") }}</button>
+        <div v-if="skipCharge !== null" class="game__fish-bar game__skip-bar" role="progressbar" aria-label="Força del llançament" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força: deixa anar a dalt de tot</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
         <button v-if="canSkip" type="button" class="game__btn" @pointerdown.prevent="skipStart" @pointerup="skipRelease" @pointercancel="skipCharge = null" @keydown.enter.prevent="skipStart" @keyup.enter="skipRelease">Fes saltirons: mantén{{ hint(" T") }} i deixa anar</button>
         <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa{{ hint(" (R)") }}</button>
         <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta{{ hint(" (R)") }}</button>
@@ -5109,6 +5106,7 @@ onBeforeUnmount(() => {
 .game__fish-bar { position: relative; margin-top: 0.45rem; height: 1.35rem; border-radius: 0.5rem; background: rgb(255 255 255 / 0.1); overflow: hidden; text-align: left; }
 .game__fish-bar i { position: absolute; inset: 0 auto 0 0; background: #8fbf6a; transition: width 0.1s linear; }
 .game__fish-bar--danger i { background: #e0563a; }
+.game__skip-bar { flex: 1 0 100%; min-width: 14rem; margin: 0 0 0.4rem; }
 .game__fish-bar--near i { background: var(--accent); }
 .game__fish-bar span { position: relative; z-index: 1; padding: 0 0.55rem; font-size: 0.78rem; font-weight: 700; line-height: 1.35rem; color: var(--text); text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
 .game__race-name { font-size: 0.85rem; color: var(--muted); }
