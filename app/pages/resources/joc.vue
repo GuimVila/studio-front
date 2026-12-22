@@ -777,6 +777,7 @@ let spinBallGhosts: THREE.Object3D[] = [];
 let spinBall: { group: THREE.Group; ball: THREE.Group; streaks: THREE.Mesh; trail: THREE.Mesh[]; past: THREE.Vector3[] } | null = null;
 // riding a river on a board
 let surf: Surf | null = null;
+let grassCleared = -9;
 let surfDeck = 0; // how high above the water the board is carried by a water ramp
 let board: ReturnType<typeof buildBoard> | null = null;
 let fish: THREE.Group | null = null;
@@ -4558,7 +4559,14 @@ function loop(now: number, manual = false) {
   if (!inside.value) {
     if (realForest?.group.visible) realForest.update(player.x, player.z, time);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
-    if (grass?.mesh.visible) grass.update(player.x, player.z, time);
+    if (grass?.mesh.visible) {
+      grass.update(player.x, player.z, time);
+      // no grass through the chutes near you (the six nearest)
+      if (time - grassCleared > 1) {
+        grassCleared = time;
+        grass.clear(sites.filter((st) => st.bp === "chute" && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 6).map((st) => [st.x, st.z, st.rot]));
+      }
+    }
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
     if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
     if (finds) { const f = finds.update(player.x, player.z, time); if (f !== canFind.value) canFind.value = f; }

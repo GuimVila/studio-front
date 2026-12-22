@@ -11,13 +11,14 @@ const BLADES = 420000;
 const HEADS = 14000;
 const FLOWERS = 16000;
 
-export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void; density: (k: number) => void };
+export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number][]) => void };
 
 const SHARED = `
 attribute vec4 aOff;
 uniform vec2 uCenter, uWorld;
 uniform float uTime;
 uniform sampler2D uMap;
+uniform vec3 uBox[6]; // built floors lying on the ground (x, z, turn): no grass grows through them
 varying float vHeight;
 varying float vVar;
 varying float vDry;
@@ -79,6 +80,10 @@ float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           //
 vDamp = smoothstep(0.45, 0.75, patchy);
 float bare = smoothstep(0.18, 0.32, noise(wxz * 0.19 + 3.1));                 // clearings of bare earth
 float size = m.g * bare * (1.0 - smoothstep(${(SIDE * 0.32).toFixed(1)}, ${(SIDE * 0.5).toFixed(1)}, dist));
+for (int b = 0; b < 6; b++) {
+  vec2 bd = wxz - uBox[b].xy; float bc = cos(uBox[b].z), bs = sin(uBox[b].z);
+  if (abs(bd.x * bc - bd.y * bs) < 1.42 && abs(bd.x * bs + bd.y * bc) < 4.1) size = 0.0;
+}
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
 float wind = sin(uTime * 1.7 + wxz.x * 0.35 + wxz.y * 0.21) * 0.5 + sin(uTime * 3.1 + wxz.x * 0.9) * 0.2;`;
@@ -96,7 +101,7 @@ export function createGrass(station: Station): Grass {
   const tex = new THREE.DataTexture(data, W, D, THREE.RGBAFormat, THREE.FloatType);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uWorld: { value: new THREE.Vector2(WORLD.W, WORLD.D) } };
+  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uWorld: { value: new THREE.Vector2(WORLD.W, WORLD.D) }, uBox: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e6, 1e6, 0)) } };
   const winter = station === "winter", autumn = station === "autumn";
   const group = new THREE.Group();
 
@@ -187,6 +192,7 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     mesh: group,
     update: (x, z, time) => { u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
+    clear: (boxes) => { u.uBox.value.forEach((v, i) => { const b = boxes[i]; if (b) v.set(b[0], b[1], b[2]); else v.set(1e6, 1e6, 0); }); },
     density: (k) => { [BLADES, HEADS, winter ? 0 : FLOWERS].forEach((n, i) => { ([blades, heads, flowers][i]!.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(n * k); }); },
   };
 }

@@ -1,4 +1,6 @@
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
+import { groundLook } from "./groundLook";
+export { groundLook };
 import * as THREE from "three";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
@@ -102,8 +104,6 @@ diffuseColor.rgb *= c;`);
   return promise;
 }
 
-/** How the ground looks now: the colour of the leaves under the beeches (by season) and how much snow has settled (0..1). */
-export const groundLook = { beechLitter: { value: new THREE.Color(1.3, 0.74, 0.4) }, snowCover: { value: 0 } };
 /** The picture of the world upside down, for the rivers to show (filled in by waterMirror.ts; `on` 0 turns it off). */
 export const mirror = { tex: { value: null as THREE.Texture | null }, matrix: { value: new THREE.Matrix4() }, y: { value: 0 }, on: { value: 0 } };
 // water: two moving wave layers, sky reflection and transparency
@@ -159,18 +159,21 @@ function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0): THREE.Ma
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
+    sh.uniforms.uSnowCover = groundLook.snowCover;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
 vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
 w /= (w.x + w.y + w.z);
 vec3 p3 = vPosTri * ${scale.toFixed(3)};
 vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
-diffuseColor.rgb *= cTri;`);
+diffuseColor.rgb *= cTri;
+// settled snow: on whatever faces up (roofs, the top of rocks and walls)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94);`);
   };
   m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even;
   return m;
