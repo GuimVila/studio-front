@@ -777,7 +777,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
   for (const l of PLACES) {
     const g = buildPlace(l.zone, zoneColor[l.zone]!, R);
-    g.scale.setScalar(PLACE_SCALE); // real size: 2 m doors, 3 m floors
+    g.scale.setScalar(g.userData.realSize ? 1 : PLACE_SCALE); // real size: 2 m doors, 3 m floors
     g.position.set(l.pos[0], heightAt(l.pos[0], l.pos[1]), l.pos[1]);
     g.userData.placeId = l.id;
     const target = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 5, 10), new THREE.MeshBasicMaterial({ visible: false }));
@@ -792,7 +792,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // landmarks of each region, big so they're visible from afar
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
-    fg.scale.setScalar(f.zone === "fonaments" ? 1.4 : 3.2);
+    fg.scale.setScalar(fg.userData.realSize ? 1 : f.zone === "fonaments" ? 1.4 : 3.2);
     fg.position.set(f.x, heightAt(f.x, f.z) - 0.3, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
@@ -926,6 +926,86 @@ function buildPlace(zone: string, color: string, R: () => number) {
     return me;
   };
   stone.userData.realKind = "wall"; tile.userData.realKind = "roof"; wood.userData.realKind = "wood";
+  // PROTOTYPE (not published): a masia at its real size and shape, to compare with the current house
+  if (zone === "fonaments" && (globalThis as { __masia?: boolean }).__masia) {
+    g.userData.realSize = true;
+    const render = new THREE.MeshStandardMaterial({ color: "#e6d8bc", roughness: 1 });
+    render.userData.realKind = "render";
+    const ashlar = new THREE.MeshStandardMaterial({ color: "#cfc3ab", roughness: 0.9 });
+    ashlar.userData.realKind = "ashlar";
+    const glass = new THREE.MeshPhysicalMaterial({ color: "#161f26", roughness: 0.08, metalness: 0.2, clearcoat: 1 });
+    const dark = new THREE.MeshStandardMaterial({ color: "#17130f", roughness: 1 });
+    const iron = new THREE.MeshStandardMaterial({ color: "#2a2826", roughness: 0.6, metalness: 0.6 });
+    // the main front is the gable: the ridge runs from front to back and the two slopes drain to the sides
+    const W = 13, L = 11, EAVES = 6.4, RISE = 2.35, WALL = 0.5, FRONT = L / 2;
+    const outline = () => { const s = new THREE.Shape(); s.moveTo(-W / 2, 0); s.lineTo(-W / 2, EAVES); s.lineTo(0, EAVES + RISE); s.lineTo(W / 2, EAVES); s.lineTo(W / 2, 0); s.lineTo(-W / 2, 0); return s; };
+    // openings of the front: [centre x, sill height, width, height, round top]
+    const PORTAL = { w: 2.5, spring: 2.3 };
+    const OPEN: [number, number, number, number][] = [[-4.2, 1.5, 0.8, 1.0], [4.2, 1.5, 0.8, 1.0], [-4.2, 4.75, 1.1, 1.4], [0, 4.75, 1.1, 1.4], [4.2, 4.75, 1.1, 1.4], [0, 7.3, 0.65, 0.75]];
+    const front = outline();
+    { const h = new THREE.Path(); h.moveTo(-PORTAL.w / 2, 0); h.lineTo(-PORTAL.w / 2, PORTAL.spring); h.absarc(0, PORTAL.spring, PORTAL.w / 2, Math.PI, 0, true); h.lineTo(PORTAL.w / 2, 0); h.lineTo(-PORTAL.w / 2, 0); front.holes.push(h); }
+    for (const [x, y, w, h] of OPEN) { const o = new THREE.Path(); o.moveTo(x - w / 2, y); o.lineTo(x - w / 2, y + h); o.lineTo(x + w / 2, y + h); o.lineTo(x + w / 2, y); o.lineTo(x - w / 2, y); front.holes.push(o); }
+    add(new THREE.ExtrudeGeometry(front, { depth: WALL, bevelEnabled: false, curveSegments: 20 }), render, 0, 0, FRONT - WALL); // the front wall, with real openings a wall thick
+    add(new THREE.ExtrudeGeometry(outline(), { depth: L - WALL - 0.02, bevelEnabled: false }), render, 0, 0, -L / 2); // the rest of the house
+    add(new THREE.BoxGeometry(W - 0.4, EAVES, 0.05), dark, 0, EAVES / 2, FRONT - WALL - 0.03); // the dark indoors seen through the openings
+    // stone left bare at the foot of the walls, and dressed stone at the corners, flush with the wall
+    add(new THREE.BoxGeometry(W + 0.05, 1.1, L - 0.1), stone, 0, 0.55, -0.1); // sides and back
+    { const side = W / 2 - (PORTAL.w / 2 + 0.85); for (const sx of [-1, 1]) add(new THREE.BoxGeometry(side, 1.1, 0.06), stone, sx * (W / 2 - side / 2), 0.55, FRONT); } // the front, either side of the doorway
+    for (const cx of [-1, 1]) for (const cz of [-1, 1]) for (let k = 0; k * 0.52 < EAVES - 0.4; k++) {
+      const long = k % 2 === 0;
+      add(new THREE.BoxGeometry(long ? 1.05 : 0.6, 0.5, long ? 0.6 : 1.05), ashlar, cx * (W / 2 - (long ? 0.5 : 0.275) + 0.035), 0.25 + k * 0.52, cz * (L / 2 - (long ? 0.275 : 0.5) + 0.035));
+    }
+    // roof: two slopes with their rows of tiles (channels you can see), eaves that overhang, a ridge
+    const OVER = 0.65, run = W / 2 + OVER, drop = RISE * run / (W / 2), slope = Math.hypot(run, drop), tilt = Math.atan2(drop, run);
+    for (const sx of [-1, 1]) {
+      const slab = add(new THREE.BoxGeometry(slope, 0.12, L + OVER * 2), tile, sx * run / 2, EAVES + RISE - drop / 2 + 0.03, 0);
+      slab.rotation.z = -sx * tilt;
+      for (let z = -L / 2 - OVER + 0.15; z < L / 2 + OVER; z += 0.3) {
+        const row = add(new THREE.CylinderGeometry(0.1, 0.12, slope + 0.1, 7, 1, false).rotateZ(Math.PI / 2), tile, sx * run / 2, EAVES + RISE - drop / 2 + 0.1, z);
+        row.rotation.z = -sx * tilt;
+      }
+      add(new THREE.BoxGeometry(0.2, 0.16, L + OVER * 2), ashlar, sx * (W / 2 + 0.12), EAVES - 0.05, 0); // the course under the eaves
+    }
+    add(new THREE.CylinderGeometry(0.17, 0.17, L + OVER * 2 + 0.1, 9).rotateX(Math.PI / 2), tile, 0, EAVES + RISE + 0.12, 0);
+    for (const sx of [-1, 1]) { const verge = add(new THREE.BoxGeometry(slope, 0.2, 0.28), tile, sx * run / 2, EAVES + RISE - drop / 2 + 0.06, FRONT + OVER - 0.1); verge.rotation.z = -sx * tilt; }
+    // doorway: nine big voussoirs cut as wedges, tall jamb stones, and a two-leaf plank door set back in the wall
+    const R0 = PORTAL.w / 2, R1 = R0 + 0.85, N = 9;
+    for (let k = 0; k < N; k++) {
+      const a0 = Math.PI * (k / N) + 0.012, a1 = Math.PI * ((k + 1) / N) - 0.012, v = new THREE.Shape();
+      v.moveTo(Math.cos(a0) * R0, Math.sin(a0) * R0); v.absarc(0, 0, R0, a0, a1, false); v.lineTo(Math.cos(a1) * R1, Math.sin(a1) * R1); v.absarc(0, 0, R1, a1, a0, true); v.lineTo(Math.cos(a0) * R0, Math.sin(a0) * R0);
+      add(new THREE.ExtrudeGeometry(v, { depth: WALL + 0.04, bevelEnabled: false, curveSegments: 6 }), ashlar, 0, PORTAL.spring, FRONT - WALL);
+    }
+    for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(k % 2 ? 0.6 : 0.85, PORTAL.spring / 4 - 0.02, WALL + 0.04), ashlar, sx * (R0 + (k % 2 ? 0.3 : 0.425)), PORTAL.spring / 8 + k * PORTAL.spring / 4, FRONT - WALL / 2 + 0.02);
+    { const leaf = new THREE.Shape(); leaf.moveTo(-R0, 0); leaf.lineTo(-R0, PORTAL.spring); leaf.absarc(0, PORTAL.spring, R0, Math.PI, 0, true); leaf.lineTo(R0, 0); leaf.lineTo(-R0, 0);
+      add(new THREE.ExtrudeGeometry(leaf, { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), wood, 0, 0, FRONT - 0.36);
+      for (let x = -R0 + 0.25; x < R0; x += 0.25) add(new THREE.BoxGeometry(0.02, PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x)) - 0.05, 0.02), dark, x, (PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x))) / 2, FRONT - 0.27); // the joints between planks
+      add(new THREE.BoxGeometry(0.05, PORTAL.spring + R0 - 0.05, 0.03), dark, 0, (PORTAL.spring + R0) / 2, FRONT - 0.265);
+      for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.09, 0.018, 6, 14), iron, sx * 0.22, 1.25, FRONT - 0.26); }
+    add(new THREE.BoxGeometry(PORTAL.w + 1.9, 0.18, 0.9), ashlar, 0, 0.09, FRONT + 0.4); // the doorstep
+    // windows: glass set back a wall's depth, dressed stone lintel, jambs and a sill that sticks out, a wooden frame
+    for (const [x, y, w, h] of OPEN) {
+      add(new THREE.BoxGeometry(w, h, 0.04), glass, x, y + h / 2, FRONT - 0.36);
+      add(new THREE.BoxGeometry(0.06, h, 0.06), wood, x, y + h / 2, FRONT - 0.33);
+      if (h > 1.2) add(new THREE.BoxGeometry(w, 0.06, 0.06), wood, x, y + h * 0.62, FRONT - 0.33);
+      add(new THREE.BoxGeometry(w + 0.7, 0.34, WALL + 0.04), ashlar, x, y + h + 0.17, FRONT - WALL / 2 + 0.02);
+      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.26, h, WALL + 0.04), ashlar, x + sx * (w / 2 + 0.13), y + h / 2, FRONT - WALL / 2 + 0.02);
+      add(new THREE.BoxGeometry(w + 0.7, 0.16, WALL + 0.16), ashlar, x, y - 0.08, FRONT - WALL / 2 + 0.08);
+      if (y < 2) for (let b = -w / 2 + 0.16; b < w / 2; b += 0.16) add(new THREE.CylinderGeometry(0.014, 0.014, h, 5), iron, x + b, y + h / 2, FRONT - 0.12); // bars on the ground floor
+    }
+    // sundial over the middle window
+    add(new THREE.BoxGeometry(0.9, 0.9, 0.04), new THREE.MeshStandardMaterial({ color: "#f3ecdc", roughness: 0.9 }), 2.1, 5.45, FRONT + 0.02);
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 5).rotateX(1.05), iron, 2.1, 5.57, FRONT + 0.2);
+    // chimney, the stone bench by the door, firewood, and a lower shed against the side
+    add(new THREE.BoxGeometry(0.9, 1.9, 0.9), render, 3.4, EAVES + 1.9, -2.2);
+    add(new THREE.BoxGeometry(1.1, 0.1, 1.1), tile, 3.4, EAVES + 2.9, -2.2);
+    add(new THREE.BoxGeometry(2.8, 0.45, 0.5), ashlar, 3.6, 0.23, FRONT + 0.27);
+    const SW = 4.6, SL = 7, SH = 3.3;
+    add(new THREE.BoxGeometry(SW, SH, SL), stone, -W / 2 - SW / 2, SH / 2, -1);
+    { const sr = add(new THREE.BoxGeometry(SW + 0.9, 0.14, SL + 0.9), tile, -W / 2 - SW / 2 - 0.1, SH + 0.75, -1); sr.rotation.z = 0.3;
+      for (let z = -1 - SL / 2 - 0.3; z < -1 + SL / 2 + 0.4; z += 0.3) { const row = add(new THREE.CylinderGeometry(0.1, 0.12, SW + 1, 7).rotateZ(Math.PI / 2), tile, -W / 2 - SW / 2 - 0.1, SH + 0.82, z); row.rotation.z = 0.3; } }
+    add(new THREE.BoxGeometry(2.2, 2.4, 0.08), wood, -W / 2 - SW / 2, 1.2, -1 + SL / 2 + 0.03);
+    for (let k = 0; k < 15; k++) { const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, W / 2 + 0.45, 0.15 + Math.floor(k / 5) * 0.26, -2 + (k % 5) * 0.28); ll.userData.kind = "trunk"; }
+  } else
   switch (zone) {
     case "fonaments": { // Catalan farmhouse: stone, quoins, framed windows with shutters, voussoir doorway, eaves and tiles
       const glass = new THREE.MeshPhysicalMaterial({ color: "#1c2830", roughness: 0.05, metalness: 0.2, clearcoat: 1 });
@@ -1038,7 +1118,7 @@ function buildPlace(zone: string, color: string, R: () => number) {
   // orb: the place has something to learn right now
   const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: "#e2a35c", emissive: "#e2a35c", emissiveIntensity: 1.6, flatShading: true }));
   orb.name = "orb";
-  orb.position.y = 4.4;
+  orb.position.y = g.userData.realSize ? 10.4 : 4.4;
   g.add(orb);
   // note: the place sounds again
   const note = new THREE.Group();
