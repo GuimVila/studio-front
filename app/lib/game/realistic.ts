@@ -66,24 +66,40 @@ varying vec4 vWeights;
 varying float vPath;
 varying float vBeech;
 varying vec3 vWorldPos;
-vec3 sampleGrid(sampler2D t, vec2 p) { return mix(texture2D(t, p * 0.16).rgb, texture2D(t, p * 0.041).rgb, 0.45); }`)
+// every texture is read with the slopes of the ground position worked out once (gDx, gDy), so a layer can be skipped
+// where its weight is zero (most of a meadow needs 3 readings, not 23) without seams where the skipping starts
+vec2 gDx, gDy;
+vec4 readAt(sampler2D t, vec2 p, float s) { return textureGrad(t, p * s, gDx * s, gDy * s); }
+vec3 sampleGrid(sampler2D t, vec2 p, float s) { return mix(readAt(t, p, 0.16 * s).rgb, readAt(t, p, 0.041 * s).rgb, 0.45); }`)
         .replace("#include <map_fragment>", `
 vec2 p = vWorldPos.xz;
-vec3 c = sampleGrid(tGrass, p) * vec3(0.92, 1.0, 0.85);
-c = mix(c, sampleGrid(tLeaf, p) * vec3(0.66, 0.6, 0.5), clamp(vWeights.y * 0.9, 0.0, 1.0)); // the floor of a wood is dark and damp
-c *= 0.72 + 0.56 * texture2D(tLeaf, p * 0.61).g; // fine grain up close, so the ground is not a blur under your feet
-c = mix(c, sampleGrid(tRiverbed, p) * vec3(0.6, 0.56, 0.48), clamp(vWeights.w, 0.0, 1.0)); // wet stones and mud by the water
-c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
+gDx = dFdx(p); gDy = dFdy(p);
+float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
+float wPath = clamp(vPath, 0.0, 1.0), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
+float grain = readAt(tLeaf, p, 0.61).g; // fine grain up close, so the ground is not a blur under your feet
+vec3 c = sampleGrid(tGrass, p, 1.0) * vec3(0.92, 1.0, 0.85);
+vec3 litter = vec3(0.0);
+if (wWood > 0.0 || wPath > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
+if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
+c *= 0.72 + 0.56 * grain;
+if (wWet > 0.0) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
+if (wRock > 0.0) c = mix(c, sampleGrid(tRock, p, 0.7), wRock);
 // under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
-float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, texture2D(tLeaf, p * 0.035).r);
-c = mix(c, sampleGrid(tLeaf, p * 1.4) * uBeechLitter * (0.75 + 0.5 * texture2D(tLeaf, p * 0.61).g), clamp(vBeech * drift, 0.0, 0.94));
-vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
-c = mix(c, groundPath, clamp(vPath, 0.0, 1.0));
-c = mix(c, sampleGrid(tSnow, p), clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0));
-// snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
-float patchy = texture2D(tRock, p * 0.027).r * 0.6 + texture2D(tLeaf, p * 0.11).g * 0.25;
-float settled = smoothstep(patchy * 1.8 - 0.25, patchy * 1.8 + 0.1, uSnowCover) * smoothstep(0.0, 0.08, uSnowCover) * (1.0 - vPath * 0.45) * (1.0 - vWeights.y * 0.3) * (1.0 - vWeights.w * 0.85);
-c = mix(c, sampleGrid(tSnow, p) * 1.04, clamp(settled, 0.0, 0.95));
+if (vBeech > 0.0) {
+  float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
+  c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
+}
+if (wPath > 0.0) c = mix(c, mix(sampleGrid(tRiverbed, p, 1.6), litter, 0.35) * vec3(0.95, 0.85, 0.72), wPath);
+if (wSnow > 0.0 || uSnowCover > 0.0) {
+  vec3 snow = sampleGrid(tSnow, p, 1.0);
+  c = mix(c, snow, wSnow);
+  // snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
+  if (uSnowCover > 0.0) {
+    float patchy = readAt(tRock, p, 0.027).r * 0.6 + readAt(tLeaf, p, 0.11).g * 0.25;
+    float settled = smoothstep(patchy * 1.8 - 0.25, patchy * 1.8 + 0.1, uSnowCover) * smoothstep(0.0, 0.08, uSnowCover) * (1.0 - vPath * 0.45) * (1.0 - vWeights.y * 0.3) * (1.0 - vWeights.w * 0.85);
+    c = mix(c, snow * 1.04, clamp(settled, 0.0, 0.95));
+  }
+}
 diffuseColor.rgb *= c;`);
     };
 
