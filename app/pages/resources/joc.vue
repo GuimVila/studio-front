@@ -16,6 +16,7 @@
       <div class="game__map-box">
         <h2 id="map-title">Mapa del Montseny</h2>
         <canvas ref="mapEl" width="880" height="680" aria-hidden="true" />
+        <button type="button" class="game__btn" :aria-pressed="mapWide" @click="mapWide = !mapWide">{{ mapWide ? "Veure a prop" : "Veure tot el territori" }}</button>
         <label class="game__goto">
           <span>Vés a</span>
           <select v-model="destination" @change="goTo(); mapOpen = false">
@@ -450,7 +451,7 @@
 
       <template v-if="safe.place">
         <h3>Articles d'aquest lloc</h3>
-        <p class="game__line">N'has trobat {{ foundAt(safe.place).length }} de {{ safe.place.levels.length }}. Els que falten són a fora, al voltant: com més avançats, més lluny.</p>
+        <p class="game__line">D'aquest lloc n'has trobat {{ foundAt(safe.place).length }} de {{ safe.place.levels.length }}. Els articles de {{ catLabel(safe.place.zone) }} són repartits pel seu territori: els primers a prop del poble, els avançats lluny.</p>
         <ul v-if="foundAt(safe.place).length" class="game__levels">
           <li v-for="n in foundAt(safe.place)" :key="n.id">
             <span class="game__level-title">{{ n.title }}</span>
@@ -508,10 +509,11 @@ import { PLACES, ZONES, placeById, useWorldData, type Place } from "~/composable
 import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/game/useCharacter";
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
+import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, RAMP, GATE_HALF, PEN_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
-import { QUALITIES, chunkTerrain, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
+import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, buildGate, through, clock, type Course } from "~/lib/game/race";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
@@ -560,6 +562,7 @@ const branches = ref(0);
 const stones = ref(0);
 const logs = ref(0);
 const menuOpen = ref(false);
+const mapWide = ref(false); // the map shows the land around you, or all of it
 const backpackOpen = ref(false);
 // articles found in the world (see lib/game/finds.ts)
 const collectionOpen = ref(false);
@@ -982,17 +985,24 @@ const MW = WORLD.W, MD = WORLD.D; // world size
 function prepareMapBackdrop() {
   // a relief image painted with the terrain colours, one pixel per unit
   const c = document.createElement("canvas");
-  c.width = MW; c.height = MD;
+  c.width = MW / 2; c.height = MD / 2; // half size: a quarter of the memory, and it is never shown bigger than this
   const x2 = c.getContext("2d")!;
-  const ground = world.group.children[0] as THREE.Mesh;
-  const pos = ground.geometry.attributes.position as THREE.BufferAttribute;
-  const col = ground.geometry.attributes.color as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
-    const shadow = 1.12 + Math.min(0.3, h * 0.006);
-    x2.fillStyle = `rgb(${col.getX(i) * 255 * shadow | 0},${col.getY(i) * 255 * shadow | 0},${col.getZ(i) * 255 * shadow | 0})`;
-    x2.fillRect(x + MW / 2 - 1, z + MD / 2 - 1, 3, 3);
+  x2.scale(0.5, 0.5);
+  // the coarse tiles carry a colour every 10 m: painted small and stretched smooth, they make the relief picture
+  const STEP = 10, small = document.createElement("canvas");
+  small.width = Math.ceil(MW / STEP) + 1; small.height = Math.ceil(MD / STEP) + 1;
+  const xs = small.getContext("2d")!;
+  for (const tile of world.ground.coarse()) {
+    const pos = tile.geometry.attributes.position as THREE.BufferAttribute, col = tile.geometry.attributes.color as THREE.BufferAttribute;
+    for (let i = 0; i < (tile.geometry.userData.surface as number); i++) {
+      const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
+      const shadow = 1.12 + Math.min(0.3, h * 0.006);
+      xs.fillStyle = `rgb(${col.getX(i) * 255 * shadow | 0},${col.getY(i) * 255 * shadow | 0},${col.getZ(i) * 255 * shadow | 0})`;
+      xs.fillRect(Math.round((x + MW / 2) / STEP), Math.round((z + MD / 2) / STEP), 1, 1);
+    }
   }
+  x2.imageSmoothingEnabled = true; x2.imageSmoothingQuality = "high";
+  x2.drawImage(small, -STEP / 2, -STEP / 2, small.width * STEP, small.height * STEP);
   // river and pools
   x2.strokeStyle = "#4d97c0"; x2.lineCap = "round";
   rivers().forEach((r, k) => {
@@ -1013,7 +1023,8 @@ function prepareMapBackdrop() {
   mapBackdrop = c;
 }
 const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
-function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: number) {
+function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: number, mode: "mini" | "near" | "all" = "mini") {
+  const all = mode === "all"; // the whole land at once: no small print, it would pile up
   if (!mapBackdrop) return;
   const x2 = cv.getContext("2d")!;
   const W = cv.width, H = cv.height;
@@ -1036,10 +1047,11 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 3.5 : 8; x2.lineTo(sx + Math.cos(a) * r, sz + Math.sin(a) * r); }
     x2.closePath(); x2.fill(); x2.stroke();
     x2.font = "italic 600 12px system-ui, sans-serif"; x2.textAlign = "center"; x2.fillStyle = "#3a2f14";
-    x2.fillText(wonderTitle(wd.name), sx, sz + 20);
+    if (!all) x2.fillText(wonderTitle(wd.name), sx, sz + 20);
   }
   // train stations: a little station building with its platform, and its name
   for (const st of stations) {
+    if (all) break;
     const sx = px(st.x), sz = pz(st.z);
     x2.fillStyle = "#3b3f4a"; x2.fillRect(sx - 9, sz + 3, 18, 3); // platform
     x2.fillStyle = "#c8553d"; x2.beginPath(); x2.moveTo(sx - 7, sz - 2); x2.lineTo(sx, sz - 8); x2.lineTo(sx + 7, sz - 2); x2.fill(); // roof
@@ -1053,18 +1065,19 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   for (const l of PLACES) {
     x2.fillStyle = PLACE_COLOR[placeState.value[l.id]!]!;
     x2.strokeStyle = "#fff"; x2.lineWidth = 2;
-    x2.beginPath(); x2.arc(px(l.pos[0]), pz(l.pos[1]), 5, 0, 7); x2.fill(); x2.stroke();
+    x2.beginPath(); x2.arc(px(l.pos[0]), pz(l.pos[1]), all ? 2.5 : 5, 0, 7); x2.fill(); if (!all) x2.stroke();
   }
-  if (!centre) {
+  if (mode !== "mini") {
     x2.textAlign = "center";
-    x2.font = "700 20px system-ui, sans-serif";
+    x2.font = all ? "700 13px system-ui, sans-serif" : "700 20px system-ui, sans-serif";
     for (const z of ZONES) {
-      x2.lineWidth = 5; x2.strokeStyle = "rgba(255,253,248,0.9)";
-      x2.strokeText(catLabel(z.slug), px(z.centre[0]), pz(z.centre[1]) - 44);
-      x2.fillStyle = z.color; x2.fillText(catLabel(z.slug), px(z.centre[0]), pz(z.centre[1]) - 44);
+      const ly = pz(z.centre[1]) - (all ? 16 : 44);
+      x2.lineWidth = all ? 4 : 5; x2.strokeStyle = "rgba(255,253,248,0.9)";
+      x2.strokeText(catLabel(z.slug), px(z.centre[0]), ly);
+      x2.fillStyle = all ? "#1d1d20" : z.color; x2.fillText(catLabel(z.slug), px(z.centre[0]), ly);
     }
     x2.font = "600 13px system-ui, sans-serif"; x2.fillStyle = "#1d1d20"; x2.textAlign = "center";
-    for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") x2.fillText(l.name, px(l.pos[0]), pz(l.pos[1]) - 10);
+    if (!all) for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") x2.fillText(l.name, px(l.pos[0]), pz(l.pos[1]) - 10);
   }
   // race starts: a small red flag; during a race, the next gate
   for (const c of courses()) {
@@ -1159,7 +1172,6 @@ async function applyStyleNow() {
   updateSky(true); // the time of day on top
   if (!merged) {
     merged = true;
-    chunkTerrain(world.group.children[0] as THREE.Mesh);
     mergeStatic(world.group);
   }
   governor ||= createGovernor(startLevel(), setQuality);
@@ -1246,8 +1258,12 @@ function prepareTrees() {
       worldTrees.push({ key: `${speciesKey}:${i}`, speciesKey, i, x: v.x, z: v.z });
     });
   }
+  treeIndex = spatialIndex(worldTrees.length, (i) => worldTrees[i]!.x, (i) => worldTrees[i]!.z, 16);
+  branchIndex = spatialIndex(world.trees.length, (i) => world.trees[i]![0], (i) => world.trees[i]![1], 16);
+  rockIndex = spatialIndex(world.rocks.length, (i) => world.rocks[i]![0], (i) => world.rocks[i]![1], 16);
   for (const k of chopped.keys()) hideTree(k, false);
 }
+let treeIndex: SpatialIndex | null = null, branchIndex: SpatialIndex | null = null, rockIndex: SpatialIndex | null = null;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 function hideTree(key: string, animated: boolean) {
   const [speciesKey, iS] = key.split(":");
@@ -1680,7 +1696,7 @@ function refillPickups(initial = false) {
     // branches under trees, stones near rocks, rivers and paths
     const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
-    const underTree = prop(world!.trees, 5);
+    const underTree = branchIndex ? branchIndex.any(x, z, 5) : prop(world!.trees, 5);
     let food: Food | null = null;
     for (const [f, p] of SEASON[estimate]!) {
       // mushrooms, chestnuts and hazelnuts under trees; blackberries, strawberry tree and strawberries on edges and meadows
@@ -1688,7 +1704,7 @@ function refillPickups(initial = false) {
       if (goodSpot && Math.random() < p * 1.6) { food = f; break; }
     }
     if (food) { newPickup(food, x, z); continue; }
-    const kind: PickupType = underTree ? "branch" : riverDistance(x, z) < 14 || pathDistance(x, z) < 6 || prop(world!.rocks, 6) ? "stone" : Math.random() < 0.5 ? "branch" : "stone";
+    const kind: PickupType = underTree ? "branch" : riverDistance(x, z) < 14 || pathDistance(x, z) < 6 || (rockIndex ? rockIndex.any(x, z, 6) : prop(world!.rocks, 6)) ? "stone" : Math.random() < 0.5 ? "branch" : "stone";
     newPickup(kind, x, z);
   }
 }
@@ -2665,7 +2681,8 @@ const buildLine = computed(() => {
 });
 
 function spawnFauna() {
-  for (const [speciesKey, n] of POPULATION) {
+  for (const [speciesKey, n0] of POPULATION) {
+    const n = speciesKey === "newt" ? n0 : Math.round(n0 * 3); // the land is four times bigger: three times the animals keeps them easy to come across
     for (let i = 0; i < n; i++) {
       const a = buildAnimal(speciesKey);
       let x: number, z: number, radius = 45;
@@ -4219,6 +4236,7 @@ function loop(now: number, manual = false) {
     if (realForest?.group.visible) realForest.update(player.x, player.z, time);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) grass.update(player.x, player.z, time);
+    world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
     if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
     if (finds) { const f = finds.update(player.x, player.z, time); if (f !== canFind.value) canFind.value = f; }
   }
@@ -4309,13 +4327,14 @@ function loop(now: number, manual = false) {
   // tree to chop
   {
     let bd = 2.6, b: WorldTree | null = null;
-    for (const a of worldTrees) {
-      const dx = a.x - player.x; if (dx > 3 || dx < -3) continue;
-      const dz = a.z - player.z; if (dz > 3 || dz < -3) continue;
-      if (chopped.has(a.key)) continue;
+    treeIndex?.near(player.x, player.z, 3, (i) => {
+      const a = worldTrees[i]!;
+      const dx = a.x - player.x; if (dx > 3 || dx < -3) return;
+      const dz = a.z - player.z; if (dz > 3 || dz < -3) return;
+      if (chopped.has(a.key)) return;
       const d = Math.hypot(dx, dz);
       if (d < bd) { bd = d; b = a; }
-    }
+    });
     if (b !== nearestTree) { nearestTree = b; chopProgress.value = 0; removeNotch(); }
     if (canChop.value !== !!b) canChop.value = !!b;
     if (chopping.value && b && !asleep.value && !surf && !mount) {
@@ -4397,7 +4416,11 @@ function loop(now: number, manual = false) {
     if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
-    if (mapOpen.value && mapEl.value) drawMap(mapEl.value, null, 0.96);
+    if (mapOpen.value && mapEl.value) {
+      const cv = mapEl.value, near = 0.72; // near: about 1.2 km across, centred on you but never showing beyond the land
+      if (mapWide.value) drawMap(cv, null, Math.min(cv.width / MW, cv.height / MD), "all");
+      else drawMap(cv, [Math.max(-MW / 2 + cv.width / near / 2, Math.min(MW / 2 - cv.width / near / 2, player.x)), Math.max(-MD / 2 + cv.height / near / 2, Math.min(MD / 2 - cv.height / near / 2, player.z))], near, "near");
+    }
   }
   world.update(time);
   wonders?.update(time, dt, camera.position, sky.night, sky.sun);
@@ -4670,6 +4693,7 @@ onMounted(() => {
   scene.background = new THREE.Color(P.sky);
   camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
   world = buildWorld(currentSeason(), catLabel);
+  world.ground.update(player.x, player.z, 9); // the fine land where you start, before anything shows
   scene.add(world.group);
   house = buildInterior();
   scene.add(house.group);

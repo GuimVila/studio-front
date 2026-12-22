@@ -18,7 +18,10 @@ const smooth = (a: number, b: number, x: number) => {
 };
 
 /* ---------- world size ---------- */
-export const WORLD = { W: 1300, D: 1000 }; // was 900 × 700: the land around the massif, with its wonders, grew (owner, 17-12-2026)
+// 2.6 × 2 km. It was 900 × 700, then 1300 × 1000 (owner, 17-12-2026); the free-world proposal asked for about 5 km²
+// (owner, 22-12-2026). Everything that existed stays where it was, in the middle: the new land is all around it.
+export const WORLD = { W: 2600, D: 2000 };
+export const GROUND_TILE = 200; // metres
 const AREA_GROWTH = (WORLD.W * WORLD.D) / (900 * 700); // scatter counts keep the same density
 // the wonders: four places made only to be beautiful, out in the new land, each with a track from the nearest village
 export const WONDERS = {
@@ -66,6 +69,13 @@ const PEAKS: [number, number, number, number][] = [
   [610, 150, 620, 140], // low hills in the new land, east and west, so it isn't flat
   [-560, -330, 1050, 160],
   [-640, 40, 700, 120],
+  // the outer land (22-12-2026): ranges and lone hills between the new rivers, none as high as the massif
+  [950, -620, 980, 200], [1150, -300, 640, 150], // north-east
+  [900, 430, 560, 170], [1180, 560, 480, 150], // east
+  [620, 760, 520, 180], [-150, 560, 400, 130], // south
+  [-750, 620, 520, 170], [-1100, 650, 430, 140], // south-west
+  [-1000, -380, 820, 190], [-1150, 340, 560, 160], // west
+  [-900, -760, 760, 180], [120, -640, 620, 160], [560, -640, 560, 150], // north
 ];
 type River = { points: THREE.Vector2[]; alt: number[] };
 function river(ctrl: [number, number, number][]): River {
@@ -82,13 +92,17 @@ function river(ctrl: [number, number, number][]): River {
 }
 const RIVERS: River[] = [
   // the big river: rises below the north-west pass, runs down through the mountain village and the valley, and turns east
-  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95], [560, 108, 82], [660, 96, 70]]),
+  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95], [560, 108, 82], [660, 96, 70], [780, 120, 62], [900, 190, 54], [1020, 230, 46], [1150, 210, 40], [1310, 220, 34]]),
   // stream coming down from the reservoir through the village on the eastern slope
   river([[-110, -95, 1330], [-62, -102, 1120], [-5, -45, 800], [55, 35, 420], [94, 95, 195], [140, 150, 150], [214, 186, 126]]),
   // north-east stream
-  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130], [560, -112, 112], [660, -104, 96]]),
+  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130], [560, -112, 112], [660, -104, 96], [780, -60, 84], [900, 20, 72], [990, 120, 58], [1020, 228, 47]]), // it now joins the big river in the east
   // stream coming down through the village on the north-eastern slope to the valley
   river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 128, 112]]),
+  // the outer land: a river along the south, running west; one down from the western plateau; one across the north, running east
+  river([[200, 480, 330], [120, 600, 250], [-20, 700, 200], [-200, 760, 170], [-420, 800, 150], [-700, 840, 130], [-1000, 880, 110], [-1310, 900, 95]]),
+  river([[-700, -40, 560], [-820, -120, 420], [-950, -140, 330], [-1080, -60, 260], [-1180, 80, 200], [-1310, 140, 170]]),
+  river([[-520, -420, 800], [-480, -560, 520], [-380, -700, 380], [-200, -800, 300], [0, -860, 260], [250, -900, 230], [520, -880, 200], [800, -930, 170], [1050, -960, 150], [1310, -940, 135]]),
 ];
 const RIVER_POINTS = RIVERS.flatMap((r) => r.points);
 export const riverPoints = () => RIVER_POINTS;
@@ -105,6 +119,9 @@ export const POOLS: [number, number, number][] = [
   [70, -300, 6],
   [-300, -110, 6],
   WATERFALL_POOL,
+  // the outer land: two lakes of still water
+  [1010, -430, 46],
+  [-900, 520, 38],
 ];
 
 /* ---------- paths: tracks between zones and footpaths to each place ---------- */
@@ -139,28 +156,32 @@ export const POLES = ZONES.map((z) => z.centre); // signposts at the crossroads
 
 /* ---------- precomputed grids (1 unit per cell) ---------- */
 const GW = WORLD.W + 1, GD = WORLD.D + 1;
-let gRiver: Float32Array | null = null, gRiverH: Float32Array | null = null, gPath: Float32Array | null = null, gPathH: Float32Array | null = null;
-function stamp(g: Float32Array, x: number, z: number, radius: number, h?: { arr: Float32Array; v: number }) {
+// whole numbers in two bytes instead of four-byte decimals: half the memory, and the land is big. k: steps per unit
+// (distances to 1/64, heights to 1/128)
+type Grid = { a: Uint16Array | Int16Array; k: number };
+let gRiver: Grid | null = null, gRiverH: Grid | null = null, gPath: Grid | null = null, gPathH: Grid | null = null;
+function stamp(g: Grid, x: number, z: number, radius: number, h?: { arr: Grid; v: number }) {
   const cx = Math.round(x + WORLD.W / 2), cz = Math.round(z + WORLD.D / 2), r = Math.ceil(radius);
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
     const gx = cx + i, gz = cz + j;
     if (gx < 0 || gz < 0 || gx >= GW || gz >= GD) continue;
     const d = Math.hypot(gx - WORLD.W / 2 - x, gz - WORLD.D / 2 - z), k = gz * GW + gx;
-    if (d < g[k]!) { g[k] = d; if (h) h.arr[k] = h.v; }
+    const q = Math.min(65535, Math.round(d * g.k));
+    if (q < g.a[k]!) { g.a[k] = q; if (h) h.arr.a[k] = Math.round(h.v * h.arr.k); }
   }
 }
 function prepareRiver() {
   if (gRiver) return;
-  gRiver = new Float32Array(GW * GD).fill(999);
-  gRiverH = new Float32Array(GW * GD);
+  gRiver = { a: new Uint16Array(GW * GD).fill(999 * 64), k: 64 };
+  gRiverH = { a: new Int16Array(GW * GD), k: 128 };
   // each river valley is up to 70 units (about 1.5 km) wide
   for (const r of RIVERS) r.points.forEach((p, i) => { if (i % 2 === 0) stamp(gRiver!, p.x, p.y, 70, { arr: gRiverH!, v: r.alt[i]! }); });
 }
 function prepare() {
   if (gPath) return;
   prepareRiver();
-  gPath = new Float32Array(GW * GD).fill(99);
-  gPathH = new Float32Array(GW * GD);
+  gPath = { a: new Uint16Array(GW * GD).fill(99 * 64), k: 64 };
+  gPathH = { a: new Int16Array(GW * GD), k: 128 };
   for (const c of WORLD_PATHS) {
     // the path's height is the smoothed relief: cut and fill, like a real track
     const hs = c.points.map((p) => baseRelief(p.x, p.y));
@@ -168,11 +189,12 @@ function prepare() {
     c.points.forEach((p, i) => stamp(gPath!, p.x, p.y, c.wide + 4, { arr: gPathH!, v: smoothed[i]! }));
   }
 }
-function sampleGrid(g: Float32Array, x: number, z: number) {
+function sampleGrid(grid: Grid, x: number, z: number) {
+  const g = grid.a;
   const fx = Math.min(GW - 1.001, Math.max(0, x + WORLD.W / 2)), fz = Math.min(GD - 1.001, Math.max(0, z + WORLD.D / 2));
   const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
   const a = g[iz * GW + ix]!, b = g[iz * GW + ix + 1]!, c = g[(iz + 1) * GW + ix]!, d = g[(iz + 1) * GW + ix + 1]!;
-  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  return ((a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz) / grid.k;
 }
 export function riverDistance(x: number, z: number) { prepare(); return Math.min(99, sampleGrid(gRiver!, x, z)); }
 export function pathDistance(x: number, z: number) { prepare(); return sampleGrid(gPath!, x, z); }
@@ -365,6 +387,7 @@ export type World = {
   trees: [number, number][]; // where branches can be picked
   rocks: [number, number, number][]; // where stones can be picked (x, z, radius)
   solids: Solid[]; // obstacles: x, z, radius (and, for low ones you can jump over, their height)
+  ground: { update: (x: number, z: number, most?: number, ms?: number) => number; coarse: () => THREE.Mesh[] }; // the land's tiles: fine ones follow you
   forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
   setStates: (e: Record<string, PlaceState>) => void;
   sun: THREE.DirectionalLight;
@@ -377,54 +400,130 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const treePositions: [number, number][] = [];
   const rockPositions: [number, number, number][] = [];
 
-  // terrain
-  const W = WORLD.W, D = WORLD.D, SX = WORLD.W / 2, SZ = WORLD.D / 2;
-  const geo = new THREE.PlaneGeometry(W, D, SX, SZ);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const cols = new Float32Array(pos.count * 3);
-  const weights = new Float32Array(pos.count * 4);
-  const weightsB = new Float32Array(pos.count);
+  // terrain, in square tiles: a coarse one for every part of the land, and a fine one (a vertex every 2 m, as the
+  // whole land used to be) only for the tiles around you. A land four times bigger then costs about the same.
+  const W = WORLD.W, D = WORLD.D;
   const cPath = new THREE.Color("#8f7350"), cEdge = new THREE.Color("#a79a6a");
   const cMeadow = new THREE.Color(P.meadow), cMeadow2 = new THREE.Color(P.meadow2), cRock = new THREE.Color(P.rock), cSnow = new THREE.Color("#f4f6f8"), cSand = new THREE.Color("#c9b48a");
   const tmp = new THREE.Color();
-  // heights first, so the steepness can be read from the neighbours: sheer faces are bare rock, whatever their height
-  const hs = new Float32Array(pos.count), row = SX + 1, step = W / SX;
-  for (let i = 0; i < pos.count; i++) hs[i] = heightAt(pos.getX(i), pos.getZ(i));
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const h = hs[i]!;
-    pos.setY(i, h);
-    const ix = i % row, iz = (i - ix) / row;
-    const gx = (hs[ix < row - 1 ? i + 1 : i]! - hs[ix > 0 ? i - 1 : i]!) / (2 * step);
-    const gz = (hs[iz < SZ ? i + row : i]! - hs[iz > 0 ? i - row : i]!) / (2 * step);
-    const rocky = Math.max(smooth(24, 40, h), smooth(0.8, 1.4, Math.hypot(gx, gz)));
-    const meadows = meadowsA(x, z);
-    const dc = pathDistance(x, z), dr = riverDistance(x, z);
-    const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
-    tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
-    tmp.lerp(cRock, rocky * 0.85);
-    if (dr < 5) tmp.lerp(cSand, 0.55);
-    tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
-    tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
-    tmp.lerp(ZONE_COLOR[zoneOf(x, z)]!, 0.13 * (1 - smooth(24, 40, h))); // each region has its own soil tone
-    tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
-    cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
-    // weights for the realistic style: rock, leaf litter, snow, riverbed
-    weights[i * 4] = rocky;
-    weights[i * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z)); // leaf litter also under the riverside woods
-    weights[i * 4 + 2] = snow;
-    weights[i * 4 + 3] = 1 - smooth(3, 6, dr);
-    weightsB[i] = 1 - smooth(1.2, 3.2, dc);
+  // (a generator: it stops after every row of vertices, so a fine tile can be made a little each frame)
+  function* tileRows(x0: number, z0: number, step: number): Generator<undefined, THREE.BufferGeometry, undefined> {
+    const n = Math.round(GROUND_TILE / step), row = n + 1, wide = n + 3; // one more ring of heights all round, for the slopes
+    const hs = new Float32Array(wide * wide);
+    for (let j = 0; j < wide; j++) { for (let i = 0; i < wide; i++) hs[j * wide + i] = heightAt(x0 + (i - 1) * step, z0 + (j - 1) * step); yield; }
+    const edge = n * 4, count = row * row + edge;
+    const posA = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    const cols = new Float32Array(count * 3), weights = new Float32Array(count * 4), weightsB = new Float32Array(count);
+    for (let j = 0; j < row; j++) { if (j) yield; for (let i = 0; i < row; i++) {
+      const k = j * row + i, c = (j + 1) * wide + i + 1, x = x0 + i * step, z = z0 + j * step, h = hs[c]!;
+      // heights first, so the steepness can be read from the neighbours: sheer faces are bare rock, whatever their height
+      const gx = (hs[c + 1]! - hs[c - 1]!) / (2 * step), gz = (hs[c + wide]! - hs[c - wide]!) / (2 * step);
+      posA[k * 3] = x; posA[k * 3 + 1] = h; posA[k * 3 + 2] = z;
+      const l = Math.hypot(gx, 1, gz);
+      nor[k * 3] = -gx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -gz / l; // from the slope itself, so tiles meet without a seam in the light
+      uv[k * 2] = (x + W / 2) / W; uv[k * 2 + 1] = 1 - (z + D / 2) / D;
+      const rocky = Math.max(smooth(24, 40, h), smooth(0.8, 1.4, Math.hypot(gx, gz)));
+      const meadows = meadowsA(x, z);
+      const dc = pathDistance(x, z), dr = riverDistance(x, z);
+      const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
+      tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
+      tmp.lerp(cRock, rocky * 0.85);
+      if (dr < 5) tmp.lerp(cSand, 0.55);
+      tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
+      tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
+      tmp.lerp(ZONE_COLOR[zoneOf(x, z)]!, 0.13 * (1 - smooth(24, 40, h))); // each region has its own soil tone
+      tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
+      cols[k * 3] = tmp.r; cols[k * 3 + 1] = tmp.g; cols[k * 3 + 2] = tmp.b;
+      // weights for the realistic style: rock, leaf litter, snow, riverbed
+      weights[k * 4] = rocky;
+      weights[k * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z)); // leaf litter also under the riverside woods
+      weights[k * 4 + 2] = snow;
+      weights[k * 4 + 3] = 1 - smooth(3, 6, dr);
+      weightsB[k] = 1 - smooth(1.2, 3.2, dc);
+    } }
+    const idx: number[] = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1; idx.push(a, c, b, b, c, d); }
+    // a skirt all round, hanging below the edge: where a fine tile meets a coarse one their edges don't match exactly,
+    // and the skirt closes the slit
+    const ring: number[] = [];
+    for (let i = 0; i < n; i++) ring.push(i);
+    for (let j = 0; j < n; j++) ring.push(j * row + n);
+    for (let i = n; i > 0; i--) ring.push(n * row + i);
+    for (let j = n; j > 0; j--) ring.push(j * row);
+    const drop = step * 1.2 + 1;
+    ring.forEach((v, r) => {
+      const k = row * row + r;
+      posA[k * 3] = posA[v * 3]!; posA[k * 3 + 1] = posA[v * 3 + 1]! - drop; posA[k * 3 + 2] = posA[v * 3 + 2]!;
+      for (let c = 0; c < 3; c++) { nor[k * 3 + c] = nor[v * 3 + c]!; cols[k * 3 + c] = cols[v * 3 + c]!; }
+      for (let c = 0; c < 4; c++) weights[k * 4 + c] = weights[v * 4 + c]!;
+      uv[k * 2] = uv[v * 2]!; uv[k * 2 + 1] = uv[v * 2 + 1]!; weightsB[k] = weightsB[v]!;
+      const v2 = ring[(r + 1) % edge]!, k2 = row * row + ((r + 1) % edge);
+      idx.push(v, v2, k, v2, k2, k, v, k, v2, v2, k, k2); // both faces: it is seen from either side
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(posA, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+    geo.setAttribute("weights", new THREE.BufferAttribute(weights, 4));
+    geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 1));
+    geo.setIndex(count > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
+    geo.computeBoundingSphere();
+    geo.userData.surface = row * row; // the vertices after these are the skirt
+    return geo;
   }
-  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-  geo.setAttribute("weights", new THREE.BufferAttribute(weights, 4));
-  geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 1));
-  geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
-  ground.receiveShadow = true;
-  ground.userData.kind = "ground";
-  group.add(ground);
+  const tileGeometry = (x0: number, z0: number, step: number) => { const rows = tileRows(x0, z0, step); for (;;) { const s = rows.next(); if (s.done) return s.value; } };
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+  const groundGroup = new THREE.Group();
+  groundGroup.name = "ground";
+  type Tile = { x0: number; z0: number; cx: number; cz: number; coarse: THREE.Mesh; fine: THREE.Mesh | null };
+  const tiles: Tile[] = [];
+  const tileMesh = (geo: THREE.BufferGeometry, like?: THREE.Mesh) => {
+    const m = new THREE.Mesh(geo, like ? like.material : groundMat);
+    m.receiveShadow = true;
+    m.userData.kind = "ground";
+    if (like) m.userData.originalMat = like.userData.originalMat; // it wears whatever the land wears now
+    m.matrixAutoUpdate = false;
+    return m;
+  };
+  for (let z0 = -D / 2; z0 < D / 2 - 0.5; z0 += GROUND_TILE) for (let x0 = -W / 2; x0 < W / 2 - 0.5; x0 += GROUND_TILE) {
+    const coarse = tileMesh(tileGeometry(x0, z0, 10));
+    coarse.userData.coarse = true;
+    groundGroup.add(coarse);
+    tiles.push({ x0, z0, cx: x0 + GROUND_TILE / 2, cz: z0 + GROUND_TILE / 2, coarse, fine: null });
+  }
+  group.add(groundGroup);
+  // The tiles around (x, z) get their fine version; the ones left far behind give theirs back. Making one takes a
+  // few hundredths of a second, so it is done a little each call (`ms` of work); `most` whole tiles are made at
+  // once instead when asked (at the start), and so is the tile you stand on if it is still coarse (after a train ride).
+  const FINE_IN = GROUND_TILE * 1.75, FINE_OUT = GROUND_TILE * 2.6;
+  let job: { tile: Tile; rows: Generator<undefined, THREE.BufferGeometry, undefined> } | null = null;
+  const finish = (tl: Tile, geo: THREE.BufferGeometry) => { tl.fine = tileMesh(geo, tl.coarse); groundGroup.add(tl.fine); tl.coarse.visible = false; };
+  function updateGround(x: number, z: number, most = 0, ms = 3) {
+    let made = 0;
+    for (;;) {
+      if (!job) {
+        let next: Tile | null = null, nextD = Infinity;
+        for (const tl of tiles) {
+          const d = Math.max(Math.abs(tl.cx - x), Math.abs(tl.cz - z));
+          if (tl.fine && d > FINE_OUT) { groundGroup.remove(tl.fine); tl.fine.geometry.dispose(); tl.fine = null; tl.coarse.visible = true; }
+          else if (!tl.fine && d < FINE_IN && d < nextD) { next = tl; nextD = d; }
+        }
+        if (!next) return made;
+        job = { tile: next, rows: tileRows(next.x0, next.z0, 2) };
+      }
+      const here = Math.max(Math.abs(job.tile.cx - x), Math.abs(job.tile.cz - z)) <= GROUND_TILE / 2;
+      const whole = made < most || here, until = performance.now() + ms;
+      let done: THREE.BufferGeometry | null = null;
+      while (whole || performance.now() < until) { const s = job.rows.next(); if (s.done) { done = s.value; break; } }
+      if (!done) return made;
+      finish(job.tile, done);
+      job = null;
+      made++;
+      if (made >= most && !whole) return made;
+      if (made >= most) most = 0;
+    }
+  }
 
   // water: river and pools
   const waterMat = new THREE.MeshStandardMaterial({ color: "#5aa3c8", roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
@@ -785,7 +884,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     ...MARKERS.map((f) => [f.x, f.z, 6] as [number, number, number]),
     ...caveSolids,
   ];
-  return { group, places, targets, paths, update, setStates, sun, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse) }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */

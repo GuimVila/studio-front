@@ -18,31 +18,75 @@ export type Finds = {
 const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 let spots: Find[] | null = null;
-/** Where every article stands. It depends only on the syllabus and the land, so it is the same for everybody. */
+/**
+ * Where every article stands: all over the land, each topic in the country around its own village, about one
+ * every 110 m. The first articles of a topic are near the village and the advanced ones far out. It depends only
+ * on the syllabus and the land, so it is the same for everybody.
+ */
 export function findSpots(solids: { x: number; z: number; r: number }[] = []): Find[] {
   if (spots) return spots;
-  const list: Find[] = [];
+  // obstacles by cell, so each candidate looks at the few around it
+  const CELL = 16, cells = new Map<number, { x: number; z: number; r: number }[]>();
+  const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
+  for (const s of solids) { const k = key(Math.floor(s.x / CELL), Math.floor(s.z / CELL)); const l = cells.get(k); if (l) l.push(s); else cells.set(k, [s]); }
   const free = (x: number, z: number) => {
-    if (Math.abs(x) > WORLD.W / 2 - 12 || Math.abs(z) > WORLD.D / 2 - 12) return false;
     if (riverDistance(x, z) < 6.5 || pathDistance(x, z) < 3.5 || waterSurfaceAt(x, z) !== null) return false;
-    if (heightAt(x, z) > 90) return false;
+    if (heightAt(x, z) > 84) return false; // not up on the snow
     for (const p of PLACES) if (Math.hypot(x - p.pos[0], z - p.pos[1]) < 15) return false;
-    for (const f of list) if (Math.hypot(x - f.x, z - f.z) < 7) return false;
-    for (const s of solids) if (Math.hypot(x - s.x, z - s.z) < s.r + 2.2) return false; // clear of trees, rocks, rails and walls
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const s of cells.get(key(cx + i, cz + j)) || []) if (Math.hypot(x - s.x, z - s.z) < s.r + 2.2) return false; // clear of trees, rocks, rails and walls
     return true;
   };
-  for (const place of PLACES) {
-    const turn = hash(place.index, 3) * 6.2832;
-    place.levels.forEach((node, i) => {
-      // the first articles of a module are close to its place; the later ones, further out
-      let a = turn + i * 2.39996, r = 24 + Math.min(i, 9) * 12 + hash(place.index, i) * 9, x = 0, z = 0, ok = false;
-      for (let t = 0; t < 40 && !ok; t++) {
-        x = place.pos[0] + Math.cos(a) * r; z = place.pos[1] + Math.sin(a) * r;
-        ok = free(x, z);
-        if (!ok) { a += 0.55; r += 3.5; }
-      }
-      if (ok) list.push({ id: node.id, zone: node.categorySlug, x, z, y: heightAt(x, z), node });
+  // candidates: a grid over the whole land, each point nudged, sorted by topic country
+  const STEP = 30, byZone: Record<string, { x: number; z: number; d: number; used?: boolean }[]> = Object.fromEntries(ZONES.map((z) => [z.slug, []]));
+  const slugs = ZONES.map((z) => z.slug), all: { x: number; z: number; d: number }[] = [];
+  for (let gz = -WORLD.D / 2 + 30; gz < WORLD.D / 2 - 30; gz += STEP) for (let gx = -WORLD.W / 2 + 30; gx < WORLD.W / 2 - 30; gx += STEP) {
+    const x = gx + (hash(gx, gz) - 0.5) * 16, z = gz + (hash(gz, gx + 7) - 0.5) * 16;
+    if (!free(x, z)) continue;
+    all.push({ x, z, d: 0 });
+  }
+  // Each topic gets the land around its village, but sized to how many articles it has: by plain nearness the
+  // villages in the middle would get a tiny country and their articles would not fit. Every village pulls with a
+  // weight, tuned until the shares match (a few rounds are enough).
+  const total = PLACES.reduce((n, p) => n + p.levels.length, 0);
+  const want = ZONES.map((z) => PLACES.filter((p) => p.zone === z.slug).reduce((n, p) => n + p.levels.length, 0) / total);
+  const pull = ZONES.map(() => 0), owner = new Int8Array(all.length);
+  for (let round = 0; round < 120; round++) {
+    const got = ZONES.map(() => 0);
+    all.forEach((c, i) => {
+      let best = 0, bd = Infinity;
+      ZONES.forEach((z, k) => { const d = Math.hypot(c.x - z.centre[0], c.z - z.centre[1]) - pull[k]!; if (d < bd) { bd = d; best = k; } });
+      owner[i] = best; got[best]!++;
     });
+    // gentle steps, smaller each round, so the shares settle instead of swinging
+    ZONES.forEach((_, k) => { pull[k]! += (900 / (1 + round * 0.15)) * (want[k]! - got[k]! / all.length); });
+    if (import.meta.dev && round === 119) console.info("[finds] shares", JSON.stringify(ZONES.map((z, k) => [z.slug, got[k], Math.round(want[k]! * all.length)])));
+  }
+  all.forEach((c, i) => { const z = ZONES[owner[i]!]!; byZone[z.slug]!.push({ x: c.x, z: c.z, d: Math.hypot(c.x - z.centre[0], c.z - z.centre[1]) }); });
+  const list: Find[] = [];
+  for (const slug of slugs) {
+    const articles = PLACES.filter((p) => p.zone === slug).flatMap((p) => p.levels).sort((a, b) => a.seq - b.seq);
+    const places = byZone[slug]!.filter((c) => c.d > 20).sort((a, b) => a.d - b.d);
+    if (!places.length) continue;
+    // Evenly through the sorted list: from the village outwards to the far end of the country. Never two in the
+    // same spot, and as far apart as the country allows (a small country with many articles packs them closer).
+    const mine: Find[] = [];
+    let apart = 95;
+    const clear = (c: { x: number; z: number }) => mine.every((f) => Math.hypot(f.x - c.x, f.z - c.z) >= apart);
+    articles.forEach((node, i) => {
+      const from = Math.min(places.length - 1, Math.floor(((i + 0.5) / articles.length) * places.length));
+      let pick: (typeof places)[number] | null = null;
+      while (!pick && apart >= 10) {
+        // the nearest free candidate to the place it should have, looking a little further each time
+        for (let o = 0; o < places.length && !pick; o++) for (const k of [from + o, from - o]) { const c = places[k]; if (c && !c.used && clear(c)) { pick = c; break; } }
+        if (!pick) apart *= 0.8;
+      }
+      if (!pick) return;
+      pick.used = true;
+      mine.push({ id: node.id, zone: slug, x: pick.x, z: pick.z, y: heightAt(pick.x, pick.z), node });
+    });
+    if (import.meta.dev) console.info("[finds]", slug, "candidates", places.length, "articles", mine.length, "of", articles.length, "apart", Math.round(apart));
+    list.push(...mine);
   }
   spots = list;
   return list;

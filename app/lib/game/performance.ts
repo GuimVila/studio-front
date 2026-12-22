@@ -143,6 +143,7 @@ export function createGovernor(start: number, apply: (level: number) => void) {
       if (median > 24) { slow++; smoothSince = 0; } else { slow = 0; smoothSince ||= now; }
       // very slow: go straight down; a little slow: make sure first
       if ((slow >= 2 || median > 45) && level < QUALITIES.length - 1) {
+        if (import.meta.dev) console.info("[governor] down from", level, "median", Math.round(median), "ms at", Math.round(now / 1000), "s");
         level += median > 60 && level < QUALITIES.length - 2 ? 2 : 1;
         slow = 0; quiet = now + 2500; apply(level);
       } else if (smoothSince && now - smoothSince > 40000 && level > 0 && retries > 0) {

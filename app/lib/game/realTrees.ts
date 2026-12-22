@@ -1,6 +1,7 @@
 // Realistic trees for the realistic style: EZ-Tree (MIT, Daniel Greenheck) generates beeches, holm oaks and firs
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
+import { spatialIndex } from "./spatial";
 import * as THREE from "three";
 import type { Station } from "./world3d";
 import { farTreeColor, inDaylight, lightPlant, roundCrown } from "./plantLight";
@@ -9,13 +10,14 @@ type Species = "beech" | "holmOak" | "fir";
 export type Forests = Record<Species, THREE.Matrix4[]>;
 
 const NEARBY = 260; // maximum number of full trees per species
+const FAR_R = 720; // beyond this a tree is not drawn at all: the distance haze has nearly swallowed it
 const NEAR_R = 70; // full trees up to this distance (metres); beyond it, the picture of the tree is enough
 const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 
 export type ForestSystem = { speciesKey: Species; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
 export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number) => void; refresh: () => void; reach: (metres: number) => void; systems: ForestSystem[] };
 
-export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean }): Promise<RealForest> {
+export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }): Promise<RealForest> {
   const { Tree } = await import("@dgreenheck/ez-tree");
   const group = new THREE.Group();
   const models: Partial<Record<Species, InstanceType<typeof Tree>>> = {};
@@ -172,10 +174,13 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
     group.add(far);
 
     const pos = items.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
-    return { speciesKey, t, base, items, pos, branches, leaves, far };
+    const keys = items.map((_, i) => `${speciesKey}:${i}`);
+    const index = spatialIndex(pos.length, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
+    return { speciesKey, t, base, items, pos, keys, index, branches, leaves, far };
   });
 
   const tmp = new THREE.Matrix4();
+  const close: [number, number][] = [];
   let last = -10;
   let lastX = Infinity, lastZ = Infinity;
   let nearR = NEAR_R;
@@ -183,25 +188,32 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
     for (const s of systems) s.t.update(time); // wind in the leaves
     if (time - last < 0.5 && Math.hypot(x - lastX, z - lastZ) < 6) return;
     last = time; lastX = x; lastZ = z;
+    const anyChopped = chopped.size > 0, near2 = nearR * nearR, far2 = FAR_R * FAR_R;
     for (const s of systems) {
-      // the nearest ones as full models; the rest, impostors
-      const order = s.pos.map((p, i) => [(p.x - x) ** 2 + (p.z - z) ** 2, i] as [number, number]);
-      order.sort((a, b) => a[0] - b[0]);
-      let n = 0, f = 0;
-      for (const [d2, i] of order) {
-        if (chopped.has(`${s.speciesKey}:${i}`)) continue;
-        if (n < NEARBY && d2 < nearR * nearR) {
+      // only the trees around you are looked at: the nearest as full models, the rest as their picture
+      close.length = 0;
+      let f = 0;
+      s.index.near(x, z, FAR_R, (i) => {
+        const p = s.pos[i]!, d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+        if (d2 > far2 || (anyChopped && chopped.has(s.keys[i]!))) return;
+        if (d2 < near2) close.push([d2, i]);
+        else s.far.setMatrixAt(f++, s.items[i]!);
+      });
+      close.sort((a, b) => a[0] - b[0]);
+      let n = 0;
+      for (const [, i] of close) {
+        if (n < NEARBY) {
           tmp.multiplyMatrices(s.items[i]!, s.base);
           s.branches.setMatrixAt(n, tmp);
           s.leaves.setMatrixAt(n, tmp);
           n++;
-        } else {
-          s.far.setMatrixAt(f++, s.items[i]!);
-        }
+        } else s.far.setMatrixAt(f++, s.items[i]!);
       }
       s.branches.count = s.leaves.count = n;
       s.far.count = f;
-      s.branches.instanceMatrix.needsUpdate = s.leaves.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true;
+      for (const [a, c] of [[s.branches.instanceMatrix, n], [s.leaves.instanceMatrix, n], [s.far.instanceMatrix, f]] as [THREE.InstancedBufferAttribute, number][]) {
+        a.clearUpdateRanges(); a.addUpdateRange(0, c * 16); a.needsUpdate = true; // send only what is in use
+      }
     }
   }
   return { group, update, systems, refresh: () => { last = -10; lastX = Infinity; }, reach: (r: number) => { nearR = r; last = -10; lastX = Infinity; } } as RealForest;
