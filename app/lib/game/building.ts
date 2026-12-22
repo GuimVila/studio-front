@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "bed" | "table" | "bench" | "shelf" | "hearth";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -15,6 +15,7 @@ export type Blueprint = {
   furniture?: boolean; // goes inside a finished cabin or house
   move?: boolean; // a piece to move around with: ramps, gates, jetties
   overWater?: boolean; // reaches out over a river: it must be placed on the bank
+  inWater?: "must" | "may"; // stands in a river, lined up with its flow
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
 };
@@ -30,6 +31,9 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
   { id: "startGate", move: true, name: "Porta de sortida", what: "La sortida d'una cursa teva. Amb una porta d'arribada a menys de 500 metres, el rellotge compta el temps entre l'una i l'altra. Els amics de la partida també la poden córrer.", radius: 2.4, shelters: false },
   { id: "finishGate", move: true, name: "Porta d'arribada", what: "L'arribada d'una cursa teva. Va amb la porta de sortida més propera.", radius: 2.4, shelters: false },
+  { id: "midGate", move: true, inWater: "may", name: "Porta de pas", what: "Una porta intermèdia per a una cursa teva: si és entre la sortida i l'arribada, s'hi ha de passar. També es pot plantar dins d'un riu, per passar-hi amb la taula.", radius: 2.4, shelters: false },
+  { id: "chute", move: true, name: "Canal per a la bola", what: "Un canal de fusta de 2 per 8 metres amb baranes als costats, estès sobre el pendent. La bola hi baixa sense sortir-se'n. Se'n poden posar uns quants de seguits.", radius: 4.4, shelters: false },
+  { id: "waterRamp", move: true, inWater: "must", name: "Rampa d'aigua", what: "Una rampa de fusta que flota dins del riu, encarada riu avall. Passa-hi per sobre amb la taula i surts volant.", radius: 3, shelters: false },
   { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.1, shelters: false, furniture: true },
   { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 0.9, shelters: false, furniture: true },
   { id: "bench", name: "Banc", what: "Per seure.", radius: 0.8, shelters: false, furniture: true },
@@ -115,6 +119,14 @@ function gableStone(mat: THREE.Material, half: number, h: number, base: number, 
 export const RAMP = { w: 3, l: 7, h: 2.4 };
 export const JETTY = { w: 2, l: 7, top: 0.14 };
 export const GATE_HALF = 2;
+export const CHUTE = { w: 2.4, l: 8 };
+export const WATER_RAMP = { w: 2.4, l: 5, h: 1.1 };
+/** How high the deck of a water ramp is above the water at this point of its floor plan (0 off it). */
+export function waterRampTop(lx: number, lz: number) {
+  if (Math.abs(lx) > WATER_RAMP.w / 2 || Math.abs(lz) > WATER_RAMP.l / 2) return 0;
+  const t = (WATER_RAMP.l / 2 - lz) / WATER_RAMP.l;
+  return 0.1 + WATER_RAMP.h * t * t;
+}
 export const PEN_R = 3.6;
 /** How high you stand on a finished piece at this point of its own floor plan, or −Infinity off it. */
 export const SURFACES: Partial<Record<BlueprintId, (lx: number, lz: number) => number>> = {
@@ -182,6 +194,53 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       }
       add(part, "branch", 3);
     }
+  }
+  else if (id === "chute") {
+    const { w, l } = CHUTE;
+    // sleepers on the ground, the boards on top, and a rail of two logs on each side, held by stakes
+    for (let k = 0; k < 4; k++) {
+      const part = new THREE.Group(), z0 = l / 2 - (k + 0.5) * (l / 4);
+      part.add(log(m, w + 0.5, 0.06, 0, 0.0, z0));
+      for (let j = 0; j < 6; j++) part.add(box(m.planks, w / 6 - 0.02, 0.05, l / 4 - 0.02, -w / 2 + (j + 0.5) * (w / 6), 0.08, z0));
+      add(part, "branch", 3);
+    }
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Group(), x = s * (w / 2 + 0.12);
+      rail.add(log(m, l, 0.1, x, 0.2, 0, true), log(m, l, 0.09, x, 0.4, 0, true));
+      for (const z of [-l / 2 + 0.5, -l / 6, l / 6, l / 2 - 0.5]) rail.add(post(m, 0.9, 0.05, x + s * 0.13, z).translateY(-0.3));
+      add(rail, "log", 2, [x, -l / 2, x, l / 2]);
+    }
+  }
+  else if (id === "waterRamp") {
+    const { w, l, h } = WATER_RAMP, y = (t: number) => 0.1 + h * t * t;
+    // two floats along the sides, half under water, with the cross logs that hold the deck
+    for (const s of [-1, 1]) {
+      const float = new THREE.Group();
+      float.add(log(m, l + 0.3, 0.2, s * (w / 2 - 0.1), -0.02, 0, true));
+      for (const t of [0.6, 0.82, 1]) float.add(post(m, y(t) + 0.1, 0.07, s * (w / 2 - 0.14), l / 2 - l * t + (t === 1 ? 0.1 : 0)));
+      add(float, "log", 2);
+    }
+    for (let k = 0; k < 3; k++) {
+      const part = new THREE.Group();
+      for (let j = 0; j < 2; j++) {
+        const t0 = (k * 2 + j) / 6, t1 = (k * 2 + j + 1) / 6, dy = y(t1) - y(t0), dz = l / 6;
+        const board = box(m.planks, w, 0.08, Math.hypot(dy, dz) + 0.02, 0, (y(t0) + y(t1)) / 2 - 0.04, l / 2 - l * (t0 + t1) / 2);
+        board.rotation.x = Math.atan2(dy, dz);
+        part.add(board);
+      }
+      add(part, "branch", 3);
+    }
+  }
+  else if (id === "midGate") {
+    // taller posts than the other gates: in a river they stand on the bed
+    for (const s of [-1, 1]) {
+      const p = new THREE.Group();
+      p.add(post(m, 5, 0.11, s * GATE_HALF, 0).translateY(-2));
+      add(p, "log", 1, [s * GATE_HALF, 0, s * GATE_HALF, 0]);
+    }
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(GATE_HALF * 2, 0.4), new THREE.MeshStandardMaterial({ color: "#dcb84c", roughness: 0.9, side: THREE.DoubleSide }));
+    band.position.y = 2.75;
+    add(band, "branch", 2);
   }
   else if (id === "startGate" || id === "finishGate") {
     for (const s of [-1, 1]) {

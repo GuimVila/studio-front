@@ -429,7 +429,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     for (let j = 0; j < wide; j++) { for (let i = 0; i < wide; i++) hs[j * wide + i] = heightAt(x0 + (i - 1) * step, z0 + (j - 1) * step); yield; }
     const edge = n * 4, count = row * row + edge;
     const posA = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2);
-    const cols = new Float32Array(count * 3), weights = new Float32Array(count * 4), weightsB = new Float32Array(count);
+    const cols = new Float32Array(count * 3), weights = new Float32Array(count * 4), weightsB = new Float32Array(count * 2);
     for (let j = 0; j < row; j++) { if (j) yield; for (let i = 0; i < row; i++) {
       const k = j * row + i, c = (j + 1) * wide + i + 1, x = x0 + i * step, z = z0 + j * step, h = hs[c]!;
       // heights first, so the steepness can be read from the neighbours: sheer faces are bare rock, whatever their height
@@ -438,8 +438,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const l = Math.hypot(gx, 1, gz);
       nor[k * 3] = -gx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -gz / l; // from the slope itself, so tiles meet without a seam in the light
       uv[k * 2] = (x + W / 2) / W; uv[k * 2 + 1] = 1 - (z + D / 2) / D;
-      const rocky = Math.max(smooth(24, 40, h), smooth(0.8, 1.4, Math.hypot(gx, gz)));
       const meadows = meadowsA(x, z);
+      // under beeches the ground is a carpet of their fallen leaves, not the bare rock of the heights
+      const dFog = Math.hypot(x - WONDERS.beechFog.x, z - WONDERS.beechFog.z);
+      const beech = Math.max(1 - smooth(WONDERS.beechFog.r * 0.86, WONDERS.beechFog.r * 1.04, dFog), smooth(36, 48, h) * (1 - smooth(70, 78, h)) * (1 - smooth(0.1, 0.55, meadows)) * 0.85);
+      const rocky = Math.max(smooth(24, 40, h) * (1 - beech * 0.92), smooth(0.8, 1.4, Math.hypot(gx, gz)));
       const dc = pathDistance(x, z), dr = riverDistance(x, z);
       const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
       tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
@@ -455,7 +458,8 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       weights[k * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z)); // leaf litter also under the riverside woods
       weights[k * 4 + 2] = snow;
       weights[k * 4 + 3] = 1 - smooth(3, 6, dr);
-      weightsB[k] = 1 - smooth(1.2, 3.2, dc);
+      weightsB[k * 2] = 1 - smooth(1.2, 3.2, dc);
+      weightsB[k * 2 + 1] = beech * smooth(2.4, 5, dc) * smooth(2.4, 6, dr);
     } }
     const idx: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1; idx.push(a, c, b, b, c, d); }
@@ -482,7 +486,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
     geo.setAttribute("weights", new THREE.BufferAttribute(weights, 4));
-    geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 1));
+    geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 2));
     geo.setIndex(count > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
     geo.computeBoundingSphere();
     geo.userData.surface = row * row; // the vertices after these are the skirt
@@ -1125,14 +1129,19 @@ transformed.xz += uWind * layer * layer;`);
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform vec2 uDens;\nvarying float vLayer;\nvarying vec2 vFurUv;")
       .replace("#include <color_fragment>", `#include <color_fragment>
-vec2 gp = vFurUv * uDens;
-vec2 sky = floor(gp);
-float h = fract(sin(dot(sky, vec2(12.9898, 78.233))) * 43758.5453);
-vec2 f = fract(gp) - 0.5 + (vec2(fract(h * 7.1), fract(h * 3.7)) - 0.5) * 0.3;
+// Two sets of hairs, the second on a slanted grid of another spacing: with a single grid the hairs line up in
+// rows along the shape's parallels and, seen from above, the rows read as rings.
+float h, a = 0.0;
 float thick = 0.62 * (1.0 - vLayer) + 0.04;
-if (h < vLayer * 0.55) discard;
-float r = length(f), aa = max(fwidth(r), 0.02);
-float a = 1.0 - smoothstep(thick - aa, thick + aa, r);
+for (int k = 0; k < 2; k++) {
+  vec2 gp = k == 0 ? vFurUv * uDens : vec2(vFurUv.x * uDens.x * 1.31 + vFurUv.y * uDens.y * 0.73, vFurUv.y * uDens.y * 0.87 - vFurUv.x * uDens.x * 0.21) + 17.3;
+  vec2 cell = floor(gp);
+  float hk = fract(sin(dot(cell + float(k) * 31.7, vec2(12.9898, 78.233))) * 43758.5453);
+  vec2 f = fract(gp) - 0.5 + (vec2(fract(hk * 7.1), fract(hk * 3.7)) - 0.5) * 0.62;
+  float r = length(f), aa = max(fwidth(r), 0.02);
+  float ak = hk < vLayer * 0.55 ? 0.0 : 1.0 - smoothstep(thick - aa, thick + aa, r);
+  if (ak > a || k == 0) { if (ak >= a) h = hk; a = max(a, ak); }
+}
 if (a < 0.03) discard;
 diffuseColor.a *= a;
 diffuseColor.rgb *= mix(0.62, 1.0, vLayer) * (0.92 + h * 0.16); // darker at the root, never brighter than the fur itself`);

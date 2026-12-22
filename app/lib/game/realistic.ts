@@ -1,4 +1,6 @@
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
+import { groundLook } from "./groundLook";
+export { groundLook };
 import * as THREE from "three";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
@@ -50,15 +52,19 @@ export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic>
       Object.assign(sh.uniforms, {
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
         tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
+        uBeechLitter: groundLook.beechLitter, uSnowCover: groundLook.snowCover,
       });
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute float weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying vec3 vWorldPos;")
-        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
 uniform sampler2D tGrass, tLeaf, tRock, tSnow, tRiverbed;
+uniform vec3 uBeechLitter;
+uniform float uSnowCover;
 varying vec4 vWeights;
 varying float vPath;
+varying float vBeech;
 varying vec3 vWorldPos;
 vec3 sampleGrid(sampler2D t, vec2 p) { return mix(texture2D(t, p * 0.16).rgb, texture2D(t, p * 0.041).rgb, 0.45); }`)
         .replace("#include <map_fragment>", `
@@ -68,9 +74,16 @@ c = mix(c, sampleGrid(tLeaf, p) * vec3(0.66, 0.6, 0.5), clamp(vWeights.y * 0.9, 
 c *= 0.72 + 0.56 * texture2D(tLeaf, p * 0.61).g; // fine grain up close, so the ground is not a blur under your feet
 c = mix(c, sampleGrid(tRiverbed, p) * vec3(0.6, 0.56, 0.48), clamp(vWeights.w, 0.0, 1.0)); // wet stones and mud by the water
 c = mix(c, sampleGrid(tRock, p * 0.7), clamp(vWeights.x, 0.0, 1.0));
+// under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
+float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, texture2D(tLeaf, p * 0.035).r);
+c = mix(c, sampleGrid(tLeaf, p * 1.4) * uBeechLitter * (0.75 + 0.5 * texture2D(tLeaf, p * 0.61).g), clamp(vBeech * drift, 0.0, 0.94));
 vec3 groundPath = mix(sampleGrid(tRiverbed, p * 1.6), sampleGrid(tLeaf, p), 0.35) * vec3(0.95, 0.85, 0.72);
 c = mix(c, groundPath, clamp(vPath, 0.0, 1.0));
 c = mix(c, sampleGrid(tSnow, p), clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0));
+// snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
+float patchy = texture2D(tRock, p * 0.027).r * 0.6 + texture2D(tLeaf, p * 0.11).g * 0.25;
+float settled = smoothstep(patchy * 1.8 - 0.25, patchy * 1.8 + 0.1, uSnowCover) * smoothstep(0.0, 0.08, uSnowCover) * (1.0 - vPath * 0.45) * (1.0 - vWeights.y * 0.3) * (1.0 - vWeights.w * 0.85);
+c = mix(c, sampleGrid(tSnow, p) * 1.04, clamp(settled, 0.0, 0.95));
 diffuseColor.rgb *= c;`);
     };
 
@@ -81,10 +94,10 @@ diffuseColor.rgb *= c;`);
       path: new THREE.MeshStandardMaterial({ map: leaf.color, normalMap: leaf.normal, roughness: 1, color: "#c9a77c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       water: liveWater(waterNormal),
       // buildings: texture projected by world position, so stones and tiles have a real size
-      wall: triplanar(wall, 0.45),
-      roof: triplanar(tile, 0.6),
+      wall: triplanar(wall, 0.45, "#ffffff", 0, true),
+      roof: triplanar(tile, 0.6, "#ffffff", 0, true),
       wood: triplanar(wood, 0.7),
-      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55), // dressed stone: quoins, window frames, voussoirs
+      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55, true), // dressed stone: quoins, window frames, voussoirs
     };
     return { materials, sky: hdr, surroundings };
   })();
@@ -142,24 +155,28 @@ normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)
 }
 // triplanar texture: doesn't depend on the geometry's UVs
 // `even` > 0 tones the texture down towards a plain colour: smooth stone with just its grain
-function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0): THREE.Material {
+// `snow`: settled snow whitens the faces that look up (stone and roofs out of doors; not wood, which is mostly floors and furniture)
+function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
+    sh.uniforms.uSnowCover = groundLook.snowCover;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
 vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
 w /= (w.x + w.y + w.z);
 vec3 p3 = vPosTri * ${scale.toFixed(3)};
 vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
-diffuseColor.rgb *= cTri;`);
+diffuseColor.rgb *= cTri;
+${snow ? `// settled snow on whatever faces up (roofs, the top of walls); never in the room indoors, which is kept far to the east of the land
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`);
   };
-  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even;
+  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow;
   return m;
 }
 

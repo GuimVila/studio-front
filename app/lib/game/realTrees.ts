@@ -1,6 +1,7 @@
 // Realistic trees for the realistic style: EZ-Tree (MIT, Daniel Greenheck) generates beeches, holm oaks and firs
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
+import { groundLook } from "./groundLook";
 import { spatialIndex } from "./spatial";
 import * as THREE from "three";
 import type { Station } from "./world3d";
@@ -100,6 +101,11 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
     const original = leavesMat.onBeforeCompile.bind(leavesMat);
     leavesMat.onBeforeCompile = (sh, r) => {
       original(sh, r);
+      // settled snow on the leaves that face up
+      sh.uniforms.uSnowCover = groundLook.snowCover;
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float uSnowCover;")
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  { vec3 leafUp = inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * 0.85 * smoothstep(0.4, 0.8, abs(leafUp.y))); }");
       sh.vertexShader = sh.vertexShader.replace(
         "mvPosition = modelViewMatrix * mvPosition;",
         "#ifdef USE_INSTANCING\n        mvPosition = instanceMatrix * mvPosition;\n        #endif\n        mvPosition = modelViewMatrix * mvPosition;",
@@ -163,6 +169,10 @@ const speciesList: Species[] = ["beech", "holmOak", "fir"];
     // alpha to coverage: the edge of the picture fades over the 4 samples of each pixel instead of being cut
     const impostorMat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide });
     impostorMat.onBeforeCompile = (sh) => {
+      // settled snow on the upper side of the crown
+      sh.uniforms.uSnowCover = groundLook.snowCover;
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uSnowCover;")
+        .replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(0.9, 0.92, 0.95) * max(outgoingLight.g * 1.6, 0.55), uSnowCover * 0.8 * smoothstep(0.25, 0.9, vMapUv.y));\n#include <opaque_fragment>");
       // from afar most pixels are half leaf, half background: without this, far trees were almost black
       sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb /= clamp(sampledDiffuseColor.a, 0.3, 1.0);");
     };
