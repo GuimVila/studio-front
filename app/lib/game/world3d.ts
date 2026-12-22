@@ -241,7 +241,8 @@ export function zoneOf(x: number, z: number): string {
 }
 const ZONE_COLOR: Record<string, THREE.Color> = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Color(z.color)]));
 // landmark of each region: visible from afar (right next to the central signpost)
-export const MARKERS = ZONES.map((z) => ({ zone: z.slug, x: z.centre[0] - 10, z: z.centre[1] - 10 }));
+// Fonaments has no landmark: its masies are real size and already seen from afar
+export const MARKERS = ZONES.filter((z) => z.slug !== "fonaments").map((z) => ({ zone: z.slug, x: z.centre[0] - 10, z: z.centre[1] - 10 }));
 // no building stands in a river: the places of each village and the big landmarks are pushed out of the water
 // (it runs once, before anything is built or placed)
 function keepOffRivers(p: { x: number; z: number }, clear: number) {
@@ -282,6 +283,15 @@ export function caves(): Cave[] {
 }
 
 export const PLACE_SCALE = 1.15;
+/** The masia of Fonaments: half its depth (the door is on the +z front), and the circles that make it solid (house and side shed). */
+export const MASIA = { frontZ: 5.5 };
+// small circles along the walls, so the outline is straight to within a few centimetres
+const MASIA_SOLIDS: [number, number, number][] = [
+  ...Array.from({ length: 11 }, (_, k) => k - 5).flatMap((x) => [-4, 4].map((z) => [x, z, 1.5] as [number, number, number])),
+  ...Array.from({ length: 7 }, (_, k) => k - 3).flatMap((z) => [-5, 5].map((x) => [x, z, 1.5] as [number, number, number])),
+  ...[-3, -2, -1, 0, 1].map((z) => [-9.6, z, 1.5] as [number, number, number]), // the shed
+  ...[-8.6, -7.6].flatMap((x) => [-3, 1].map((z) => [x, z, 1.5] as [number, number, number])),
+];
 
 /* ---------- relief ---------- */
 // the riverside wood opens into glades here and there
@@ -679,7 +689,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const far = (x: number, z: number, fromRiver = 7) => {
     if (riverDistance(x, z) < fromRiver) return false;
     if (pathDistance(x, z) < 4.5) return false;
-    for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < 14) return false;
+    for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < 18) return false; // room for a masia and the open ground in front of it
     for (const f of MARKERS) if (Math.hypot(x - f.x, z - f.z) < 16) return false;
     for (const c of caves()) if (Math.hypot(x - c.x, z - c.z) < 13) return false;
     for (const zz of ZONES) if (Math.hypot(x - zz.centre[0] - 4, z - zz.centre[1] - 4) < 12) return false; // clearing around the signpost
@@ -792,7 +802,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // landmarks of each region, big so they're visible from afar
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
-    fg.scale.setScalar(fg.userData.realSize ? 1 : f.zone === "fonaments" ? 1.4 : 3.2);
+    fg.scale.setScalar(3.2);
     fg.position.set(f.x, heightAt(f.x, f.z) - 0.3, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
@@ -903,7 +913,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     ...treePositions.map(([x, z]) => [x, z, 0.35] as [number, number, number]),
     ...firs.map((mm) => { const v = new THREE.Vector3().setFromMatrixPosition(mm); return [v.x, v.z, 0.3] as [number, number, number]; }),
     ...rockPositions.map(([x, z, r]) => [x, z, r * 0.85] as [number, number, number]),
-    ...PLACES.map((l) => [l.pos[0], l.pos[1], l.zone === "fonaments" ? 4.8 : 2.2] as [number, number, number]),
+    ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS.map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number]) : [[l.pos[0], l.pos[1], 2.2] as [number, number, number]])),
     ...MARKERS.map((f) => [f.x, f.z, 6] as [number, number, number]),
     ...caveSolids,
   ];
@@ -926,8 +936,8 @@ function buildPlace(zone: string, color: string, R: () => number) {
     return me;
   };
   stone.userData.realKind = "wall"; tile.userData.realKind = "roof"; wood.userData.realKind = "wood";
-  // PROTOTYPE (not published): a masia at its real size and shape, to compare with the current house
-  if (zone === "fonaments" && (globalThis as { __masia?: boolean }).__masia) {
+  // Fonaments: a masia at its real size (13 by 11 m, three bays), which sets its own scale
+  if (zone === "fonaments") {
     g.userData.realSize = true;
     const render = new THREE.MeshStandardMaterial({ color: "#e6d8bc", roughness: 1 });
     render.userData.realKind = "render";
@@ -1007,79 +1017,6 @@ function buildPlace(zone: string, color: string, R: () => number) {
     for (let k = 0; k < 15; k++) { const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, W / 2 + 0.45, 0.15 + Math.floor(k / 5) * 0.26, -2 + (k % 5) * 0.28); ll.userData.kind = "trunk"; }
   } else
   switch (zone) {
-    case "fonaments": { // Catalan farmhouse: stone, quoins, framed windows with shutters, voussoir doorway, eaves and tiles
-      const glass = new THREE.MeshPhysicalMaterial({ color: "#1c2830", roughness: 0.05, metalness: 0.2, clearcoat: 1 });
-      const shutters = new THREE.MeshStandardMaterial({ color: "#4f5e3b", roughness: 0.8 });
-      shutters.userData.realKind = "wood";
-      const lightStone = new THREE.MeshStandardMaterial({ color: "#d6cbb6", roughness: 0.9 });
-      lightStone.userData.realKind = "ashlar";
-      const AMP = 7, FON = 5.6, HEIGHT_K = 5;
-      add(new THREE.BoxGeometry(AMP, HEIGHT_K, FON), stone, 0, HEIGHT_K / 2, 0);
-      // plinth and ashlar quoins
-      add(new THREE.BoxGeometry(AMP + 0.12, 0.5, FON + 0.12), lightStone, 0, 0.25, 0);
-      for (const cx of [-1, 1]) for (const cz of [-1, 1]) for (let k = 0; k < 6; k++) {
-        const len = k % 2 ? 0.9 : 0.6;
-        add(new THREE.BoxGeometry(len, 0.42, 0.62), lightStone, cx * (AMP / 2 - len / 2 + 0.04), 0.7 + k * 0.72, cz * (FON / 2 - 0.27));
-      }
-      // gable roof with overhanging eaves, and ridge
-      const SLOPE = 1.9, VOL = 0.55;
-      const slopeSide = (sgn: number) => {
-        const len = Math.hypot(FON / 2 + VOL, SLOPE);
-        const t = add(new THREE.BoxGeometry(AMP + VOL * 2, 0.16, len), tile, 0, HEIGHT_K + SLOPE / 2 - 0.05, sgn * (FON / 2 + VOL) / 2);
-        t.rotation.x = sgn * Math.atan2(SLOPE, FON / 2 + VOL);
-        // row of tiles along the eaves
-        for (let k = -AMP / 2 - VOL + 0.2; k < AMP / 2 + VOL; k += 0.32) {
-          const te = add(new THREE.CylinderGeometry(0.13, 0.15, 0.5, 8, 1, true, 0, Math.PI).rotateX(Math.PI / 2), tile, k, HEIGHT_K - 0.1, sgn * (FON / 2 + VOL - 0.15));
-          te.rotation.z = Math.PI;
-        }
-      };
-      slopeSide(1); slopeSide(-1);
-      add(new THREE.CylinderGeometry(0.16, 0.16, AMP + VOL * 2, 10).rotateZ(Math.PI / 2), tile, 0, HEIGHT_K + SLOPE + 0.02, 0); // ridge
-      // triangular stone gables
-      const front = new THREE.Shape();
-      front.moveTo(-FON / 2, 0); front.lineTo(0, SLOPE); front.lineTo(FON / 2, 0); front.lineTo(-FON / 2, 0);
-      for (const sx of [-1, 1]) {
-        const f = add(new THREE.ExtrudeGeometry(front, { depth: 0.3, bevelEnabled: false }), stone, sx * (AMP / 2 - 0.3) + (sx > 0 ? 0 : 0), HEIGHT_K, 0);
-        f.rotation.y = Math.PI / 2;
-        f.position.x = sx > 0 ? AMP / 2 - 0.3 : -AMP / 2;
-      }
-      // window: stone frame, sill, glass and open shutters
-      const popup = (x: number, y: number, w: number, h: number) => {
-        const z = FON / 2;
-        add(new THREE.BoxGeometry(w + 0.3, 0.16, 0.16), lightStone, x, y + h / 2 + 0.08, z + 0.05);
-        add(new THREE.BoxGeometry(w + 0.45, 0.12, 0.3), lightStone, x, y - h / 2 - 0.06, z + 0.12); // sill
-        for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.15, h + 0.1, 0.16), lightStone, x + sx * (w / 2 + 0.07), y, z + 0.05);
-        add(new THREE.BoxGeometry(w, h, 0.05), glass, x, y, z - 0.02);
-        add(new THREE.BoxGeometry(0.05, h, 0.06), wood, x, y, z + 0.01); // transom
-        add(new THREE.BoxGeometry(w, 0.05, 0.06), wood, x, y, z + 0.01);
-        for (const sx of [-1, 1]) {
-          const p2 = add(new THREE.BoxGeometry(w / 2, h, 0.06), shutters, x + sx * (w / 2 + 0.15 + w / 4), y, z + 0.1);
-          p2.rotation.y = sx * 0.15;
-        }
-      };
-      for (const fx of [-2.3, 2.3]) popup(fx, 1.9, 0.75, 1.0);
-      for (const fx of [-2.3, 0, 2.3]) popup(fx, 3.75, 0.7, 0.9);
-      // voussoir doorway: arch of voussoirs, plank door
-      const R0 = 0.9;
-      for (let k = 0; k <= 8; k++) {
-        const a2 = Math.PI * (k / 8);
-        const dov = add(new THREE.BoxGeometry(0.28, 0.5, 0.25), lightStone, Math.cos(a2) * (R0 + 0.22), 1.4 + Math.sin(a2) * (R0 + 0.22), FON / 2 + 0.08);
-        dov.rotation.z = a2 - Math.PI / 2;
-      }
-      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.3, 1.4, 0.25), lightStone, sx * (R0 + 0.15), 0.7, FON / 2 + 0.08);
-      const arcP = new THREE.Shape();
-      arcP.moveTo(-R0, 0); arcP.lineTo(-R0, 1.4); arcP.absarc(0, 1.4, R0, Math.PI, 0, true); arcP.lineTo(R0, 0); arcP.lineTo(-R0, 0);
-      add(new THREE.ExtrudeGeometry(arcP, { depth: 0.08, bevelEnabled: false, curveSegments: 16 }), wood, 0, 0, FON / 2 - 0.05);
-      // fireplace, stone bench and firewood
-      add(new THREE.BoxGeometry(0.8, 1.8, 0.8), stone, 2.2, HEIGHT_K + 1.4, -0.9);
-      add(new THREE.BoxGeometry(0.95, 0.12, 0.95), lightStone, 2.2, HEIGHT_K + 2.35, -0.9);
-      add(new THREE.BoxGeometry(2.2, 0.45, 0.5), lightStone, -2.4, 0.23, FON / 2 + 0.45);
-      for (let k = 0; k < 9; k++) {
-        const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, AMP / 2 + 0.4, 0.15 + Math.floor(k / 3) * 0.26, -1 + (k % 3) * 0.28);
-        ll.userData.kind = "trunk";
-      }
-      break;
-    }
     case "llenguatge-musical": // bell tower
       add(new THREE.BoxGeometry(1.6, 4, 1.6), stone, 0, 2, 0);
       add(new THREE.ConeGeometry(1.25, 1.6, 4).rotateY(Math.PI / 4), tile, 0, 4.8, 0);

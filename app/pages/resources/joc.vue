@@ -544,7 +544,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -3374,7 +3374,7 @@ let hearth: Fire | null = null;
 const shelterFires: Fire[] = [];
 const inside = shallowRef<Place | null>(null);
 const canEnter = shallowRef<Place | null>(null);
-const doorOf = (l: Place): [number, number] => [l.pos[0], l.pos[1] + (l.zone === "fonaments" ? 2.8 * PLACE_SCALE + 1.3 : 3.5)];
+const doorOf = (l: Place): [number, number] => [l.pos[0], l.pos[1] + (l.zone === "fonaments" ? MASIA.frontZ + 1.3 : 3.5)];
 let lastHouse: Place | null = null;
 
 /* ---------- train stations between the zones (a joke) ----------
@@ -5111,7 +5111,7 @@ onMounted(() => {
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
-  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 6; player.z = l.pos[1] + 6; }
+  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 2; player.z = l.pos[1] + MASIA.frontZ + 4; } // on the open ground in front of the door
   if (reduced) calm.value = true;
 
   // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
