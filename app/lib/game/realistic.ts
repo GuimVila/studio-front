@@ -94,10 +94,10 @@ diffuseColor.rgb *= c;`);
       path: new THREE.MeshStandardMaterial({ map: leaf.color, normalMap: leaf.normal, roughness: 1, color: "#c9a77c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       water: liveWater(waterNormal),
       // buildings: texture projected by world position, so stones and tiles have a real size
-      wall: triplanar(wall, 0.45),
-      roof: triplanar(tile, 0.6),
+      wall: triplanar(wall, 0.45, "#ffffff", 0, true),
+      roof: triplanar(tile, 0.6, "#ffffff", 0, true),
       wood: triplanar(wood, 0.7),
-      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55), // dressed stone: quoins, window frames, voussoirs
+      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55, true), // dressed stone: quoins, window frames, voussoirs
     };
     return { materials, sky: hdr, surroundings };
   })();
@@ -155,7 +155,8 @@ normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)
 }
 // triplanar texture: doesn't depend on the geometry's UVs
 // `even` > 0 tones the texture down towards a plain colour: smooth stone with just its grain
-function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0): THREE.Material {
+// `snow`: settled snow whitens the faces that look up (stone and roofs out of doors; not wood, which is mostly floors and furniture)
+function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
@@ -172,10 +173,10 @@ vec3 p3 = vPosTri * ${scale.toFixed(3)};
 vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
 diffuseColor.rgb *= cTri;
-// settled snow: on whatever faces up (roofs, the top of rocks and walls)
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94);`);
+${snow ? `// settled snow on whatever faces up (roofs, the top of walls); never in the room indoors, which is kept far to the east of the land
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`);
   };
-  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even;
+  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow;
   return m;
 }
 
