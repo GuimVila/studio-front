@@ -535,7 +535,7 @@ import { courses, buildGate, through, clock, type Course } from "~/lib/game/race
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
-import { daylight, buildStars, buildDome, paintDome, type Daylight } from "~/lib/game/sky";
+import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
@@ -802,6 +802,17 @@ const startGates: THREE.Group[] = [];
 let sky: Daylight = daylight(new Date());
 let skyHour: number | undefined; // only to look at other hours while developing
 let lastSky = -1e9;
+// The game's own day: it starts at the real hour and then runs at its own pace, a whole day every 30 minutes
+// (21 of light, 9 of night, the split with the best-documented precedent), so that nobody plays a whole session in the dark. Date, season and weather stay real.
+const DAY_MINUTES = 21, NIGHT_MINUTES = 9;
+let gameHour: number | null = null, lastSkyHour = -1;
+let night = { from: 24, to: 0, span: 0 };
+function advanceDay(dt: number) {
+  if (gameHour === null) { const now = new Date(); gameHour = solarHourNow(now, home); night = nightBounds(now, home); }
+  const dark = gameHour >= night.from || gameHour < night.to;
+  const rate = night.span < 0.5 ? 24 / ((DAY_MINUTES + NIGHT_MINUTES) * 60) : dark ? night.span / (NIGHT_MINUTES * 60) : (24 - night.span) / (DAY_MINUTES * 60);
+  gameHour = (gameHour + dt * rate) % 24; // hours per second
+}
 let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
 let dome: ReturnType<typeof buildDome> | null = null;
@@ -2499,9 +2510,13 @@ async function toggleWeather() {
 }
 function updateSky(force = false) {
   if (!scene || !world) return;
-  if (!force && time - lastSky < 15) return;
+  const hour = skyHour ?? gameHour ?? undefined;
+  // again when the hour has moved enough to see it (the sun a third of a degree), or every 15 s for the weather
+  const moved = hour === undefined ? 0 : Math.abs(hour - lastSkyHour);
+  if (!force && time - lastSky < 15 && Math.min(moved, 24 - moved) < 0.02) return;
   lastSky = time;
-  sky = daylight(new Date(), skyHour, home);
+  lastSkyHour = hour ?? -1;
+  sky = daylight(new Date(), hour, home);
   const w = weather;
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
   const sun = world.sun;
@@ -4213,13 +4228,16 @@ function sleep() {
   sleeping.value = true;
   player.goal = null;
   sleepAt = bedSpot();
-  say("Dorms una estona.");
+  // asleep after dark (from half an hour before the last light): you wake up at dawn, the night is skipped
+  const tillDawn = gameHour !== null && night.span > 0.5 && (gameHour >= night.from - 0.5 || gameHour < night.to);
+  say(tillDawn ? "Dorms fins que es fa de dia." : "Dorms una estona.");
   setTimeout(() => {
     bodyEnergy.value = 100;
     sleeping.value = false;
+    if (tillDawn) { gameHour = night.to + 0.4; updateSky(true); }
     // you get up beside the bed
     if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1; player.z = sleepAt.z - sleepAt.hx * 1.1; player.y = sleepAt.y - 0.6; sleepAt = null; }
-    say("T'has despertat amb energia.");
+    say(tillDawn ? "S'ha fet de dia. T'has despertat amb energia." : "T'has despertat amb energia.");
     saveGame();
   }, 5000);
 }
@@ -4885,6 +4903,7 @@ function loop(now: number, manual = false) {
     const look = ride.phase === "go" && train ? train.g.localToWorld(new THREE.Vector3(-TRAIN.W / 2, TRAIN.BASE + 1.4, -TRAIN.GAP + TRAIN.DOOR_Z)) : new THREE.Vector3(ride.pos.x, ride.pos.y + 0.9, ride.pos.z);
     camera.lookAt(look);
   }
+  advanceDay(dt);
   updateSky();
   // in steps of a metre, so the edges of the shadows don't crawl as you walk
   const sunX = Math.round(player.x), sunY = Math.round(player.y), sunZ = Math.round(player.z);
@@ -5101,7 +5120,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, sleep, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });

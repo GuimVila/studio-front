@@ -45,6 +45,21 @@ export function daylight(d: Date, hourOverride?: number, place?: { lat: number; 
   return { dir, sun, dusk, night };
 }
 
+// the solar hour right now, from the clock or from the player's place
+export function solarHourNow(d: Date, place?: { lat: number; lon: number } | null) {
+  return place ? (d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600 + place.lon / 15 + 24) % 24 : (solarHour(d) + 24) % 24;
+}
+
+// between which hours of this date the sun gives no light: the night runs from `from` (evening) to `to` (morning)
+export function nightBounds(d: Date, place?: { lat: number; lon: number } | null): { from: number; to: number; span: number } {
+  const dark = (h: number) => daylight(d, h, place).sun < 0.02;
+  let from = -1, to = -1;
+  for (let h = 12; h < 24; h += 0.05) if (dark(h)) { from = h; break; }
+  for (let h = 12; h > 0; h -= 0.05) if (dark(h)) { to = h; break; }
+  if (from < 0 || to < 0) return { from: 24, to: 0, span: 0 }; // midnight sun
+  return { from, to, span: 24 - from + to };
+}
+
 // a dome of stars that follows the camera and fades in at night
 export function buildStars() {
   const n = 1800, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
