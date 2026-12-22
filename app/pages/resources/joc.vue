@@ -139,6 +139,9 @@
             <li><span>{{ look.name || "Tu" }}</span><span class="game__value">Tu</span></li>
             <li v-for="a in friendList" :key="a.id"><span>{{ a.name }}</span><span class="game__value">{{ a.state ? "Jugant" : "Entrant" }}</span></li>
           </ul>
+          <h3>Jocs amb amics</h3>
+          <p class="game__note">Fet i amagar: qui el comença para. Compta {{ HIDE_COUNT }} segons amb la pantalla tapada i després té {{ HIDE_TIME / 60 }} minuts per trobar els altres, que s'amaguen a menys de {{ HIDE_AREA }} m. Cursa tots alhora: a la porta de sortida de qualsevol cursa.</p>
+          <div class="game__row"><button type="button" class="game__btn game__btn--primary" :disabled="!friendList.length" @click="startHide">Comença un fet i amagar</button></div>
           <div class="game__row"><button type="button" class="game__btn" @click="network.forget()">Surt de la partida</button></div>
         </template>
 
@@ -297,6 +300,13 @@
       </section>
     </div>
 
+    <!-- hide and seek -->
+    <div v-if="hideView && hideView.counting" class="game__blind" role="status" aria-live="polite"><p>{{ hideView.counting }}</p><span>Comptes amb la pantalla tapada mentre s'amaguen.</span></div>
+    <section v-if="hideView" class="game__hud game__race game__hide" aria-label="Fet i amagar">
+      <p class="game__race-name">Fet i amagar · {{ hideView.role }}</p>
+      <p class="game__race-gate">{{ hideView.line }}</p>
+      <button type="button" class="game__btn" @click="finishHide('stop')">Atura el joc</button>
+    </section>
     <!-- race clock -->
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
@@ -365,6 +375,7 @@
           <span class="game__chop-text">Tala{{ hint(" (mantén E)") }}</span>
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
+        <button v-if="canRace && !canPick && !canStation && friendList.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
         <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
@@ -1016,7 +1027,8 @@ function updateFriends(dt: number, time: number) {
     }
     // visible if both of us are outside (or both inside the house); if they haven't said anything for a while, hide them
     const visible = s.inside === inside.value && tNow - a.seen < 8000;
-    v.p.group.visible = v.label.visible = visible;
+    v.p.group.visible = visible;
+    v.label.visible = visible && !(hide && amSeeker() && !hide.found.has(a.id)); // the seeker gets no name floating over a hiding place
     const k = Math.min(1, dt * 10);
     v.x += (s.x - v.x) * k; v.y += (s.y - v.y) * k; v.z += (s.z - v.z) * k;
     let dg = s.dir - v.dir; dg = Math.atan2(Math.sin(dg), Math.cos(dg)); v.dir += dg * k;
@@ -1025,6 +1037,85 @@ function updateFriends(dt: number, time: number) {
     v.p.group.scale.setScalar(PLAYER_SCALE);
     v.p.animate(time * (s.running ? 1.6 : 1), s.walking, 100, "normal");
     v.label.position.set(v.x, v.y + 2.6, v.z);
+  }
+}
+/* ---------- hide and seek with friends ----------
+   Whoever starts it seeks. The seeker counts with the screen covered while the others hide within HIDE_AREA metres
+   of where it started; then the seeker has HIDE_TIME to walk up to each one. Names over heads and dots on the map
+   are off for the seeker while it lasts. It pays in branches: two for each one found, four for staying hidden. */
+const HIDE_COUNT = 30, HIDE_TIME = 180, HIDE_AREA = 150, HIDE_REACH = 4;
+type Hide = { seeker: number; seekerName: string; x: number; z: number; seekAt: number; endAt: number; found: Set<number>; hiders: number; over: boolean; outSince: number };
+let hide: Hide | null = null;
+const hideView = ref<null | { role: string; line: string; counting: number }>(null);
+const amSeeker = () => !!hide && hide.seeker === network.me();
+function startHide() {
+  if (hide) return;
+  if (network.state.value !== "inside" || !network.friends.value.size) { say("Per jugar a fet i amagar hi ha d'haver algun amic a la partida."); return; }
+  if (inside.value || race) { say("Surt a fora i acaba la cursa abans de començar."); return; }
+  const now = performance.now();
+  hide = { seeker: network.me(), seekerName: myName(), x: player.x, z: player.z, seekAt: now + HIDE_COUNT * 1000, endAt: now + (HIDE_COUNT + HIDE_TIME) * 1000, found: new Set(), hiders: network.friends.value.size, over: false, outSince: 0 };
+  network.emit("hide", { seeker: network.me(), name: myName(), x: player.x, z: player.z, count: HIDE_COUNT, time: HIDE_TIME });
+  friendsOpen.value = false;
+  say(`Pares tu. Compta fins a ${HIDE_COUNT} amb la pantalla tapada mentre s'amaguen.`);
+}
+network.on("hide", (d) => {
+  const { seeker, name, x, z, count, time: secs } = d as { seeker: number; name: string; x: number; z: number; count: number; time: number };
+  if (hide) return;
+  const now = performance.now();
+  hide = { seeker, seekerName: name, x, z, seekAt: now + count * 1000, endAt: now + (count + secs) * 1000, found: new Set(), hiders: network.friends.value.size, over: false, outSince: 0 };
+  say(`${name} para a fet i amagar. Tens ${count} segons per amagar-te a menys de ${HIDE_AREA} m d'on ha començat (el cercle del mapa).`);
+});
+network.on("hideFound", (d) => {
+  const { id, name, why } = d as { id: number; name: string; why?: string };
+  if (!hide || hide.found.has(id)) return;
+  hide.found.add(id);
+  if (id === network.me()) say(why === "out" ? "Has sortit de la zona: compta com a trobat." : `${hide.seekerName} t'ha trobat.`);
+  else say(why === "out" ? `${name} ha sortit de la zona: compta com a trobat.` : `${amSeeker() ? "Has trobat" : `${hide.seekerName} ha trobat`} ${name}.`);
+});
+network.on("hideEnd", (d) => { if (hide && !hide.over) finishHide((d as { why: string }).why, false); });
+network.on("left", (id) => { if (hide && id === hide.seeker && !hide.over) finishHide("gone", false); });
+function finishHide(why: string, tell = true) {
+  if (!hide || hide.over) return;
+  hide.over = true;
+  if (tell) network.emit("hideEnd", { why });
+  const n = hide.found.size, total = hide.hiders, left = Math.max(0, total - n);
+  let prize = 0;
+  if (why !== "gone" && why !== "stop") prize = amSeeker() ? n * 2 : hide.found.has(network.me()) ? 0 : 4;
+  branches.value += prize;
+  const head = why === "all" ? "Tots trobats." : why === "time" ? `S'ha acabat el temps: ${left === 1 ? "n'ha quedat 1 sense trobar" : `n'han quedat ${left} sense trobar`}.` : why === "gone" ? "Qui parava ha marxat de la partida." : "S'ha aturat el joc.";
+  say(`Fet i amagar: ${head}${prize ? ` +${prize} branques.` : ""}`);
+  hide = null; hideView.value = null;
+  if (prize) saveGame();
+}
+function updateHide() {
+  if (!hide) return;
+  const now = performance.now(), h = hide, me = network.me();
+  const counting = Math.max(0, Math.ceil((h.seekAt - now) / 1000));
+  const left = Math.max(0, Math.ceil((h.endAt - now) / 1000)), mmss = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  if (amSeeker()) {
+    if (!counting) {
+      // walk up to someone and they are found (only the seeker decides, and tells everybody)
+      for (const [id, v] of visibleFriends) {
+        if (h.found.has(id) || !v.p.group.visible) continue;
+        if (Math.hypot(v.x - player.x, v.z - player.z) < HIDE_REACH && Math.abs(v.y - player.y) < 4) {
+          const name = network.friends.value.get(id)?.name || "un amic";
+          h.found.add(id);
+          network.emit("hideFound", { id, name });
+          say(`Has trobat ${name}.`);
+        }
+      }
+      if (h.found.size >= h.hiders) { finishHide("all"); return; }
+      if (now >= h.endAt) { finishHide("time"); return; }
+    }
+    hideView.value = { role: "Pares tu", line: counting ? `Comptant: ${counting}` : `Trobats ${h.found.size} de ${h.hiders} · ${mmss}`, counting };
+  } else {
+    // a hider who leaves the area for five seconds counts as found
+    const out = Math.hypot(player.x - h.x, player.z - h.z) > HIDE_AREA;
+    if (!h.found.has(me) && !counting && out) {
+      h.outSince ||= now;
+      if (now - h.outSince > 5000) { h.found.add(me); network.emit("hideFound", { id: me, name: myName(), why: "out" }); say("Has sortit de la zona: compta com a trobat."); }
+    } else h.outSince = 0;
+    hideView.value = { role: h.found.has(me) ? "T'han trobat" : counting ? "Amaga't" : "Amagat", line: counting ? `${h.seekerName} comença a buscar en ${counting}` : out && !h.found.has(me) ? `Torna a la zona · ${mmss}` : `${h.seekerName} busca · ${mmss}`, counting: 0 };
   }
 }
 const mapOpen = ref(false);
@@ -1139,8 +1230,9 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     if (g) { x2.strokeStyle = "#ff8a3d"; x2.lineWidth = 3; x2.beginPath(); x2.arc(px(g.x), pz(g.z), 7 + Math.sin(time * 6) * 2, 0, 7); x2.stroke(); }
   }
   // friends
-  for (const v of visibleFriends.values()) {
-    if (!v.p.group.visible) continue;
+  if (hide) { x2.strokeStyle = "#dcb84c"; x2.lineWidth = 2; x2.setLineDash([6, 5]); x2.beginPath(); x2.arc(px(hide.x), pz(hide.z), HIDE_AREA * scale, 0, 7); x2.stroke(); x2.setLineDash([]); }
+  for (const [id, v] of visibleFriends) {
+    if (!v.p.group.visible || (hide && amSeeker() && !hide.found.has(id))) continue;
     x2.fillStyle = "#dcb84c"; x2.strokeStyle = "#16201a"; x2.lineWidth = 2;
     x2.beginPath(); x2.arc(px(v.x), pz(v.z), 6, 0, 7); x2.fill(); x2.stroke();
   }
@@ -2220,7 +2312,46 @@ function ownCourses(): OwnCourse[] {
   return list;
 }
 const anyCourse = (id: string) => courses().find((o) => o.id === id) || ownCourses().find((o) => o.id === id);
-function armRace(c: Course) {
+/* ---------- a race with friends, all at once ----------
+   Whoever calls it at a start gate sets a countdown; every friend standing by that gate is in. The clock starts
+   for everybody when the countdown ends, each one says which gate they are at, and the order shows on screen. */
+type Racer = { name: string; next: number; time: number };
+let group: { id: string; startAt: number; racers: Map<number, Racer>; said: number } | null = null; // startAt: performance.now()
+const GROUP_COUNT = 6000;
+const myName = () => look.name || "Un amic";
+function callGroupRace(c: Course) {
+  if (network.state.value !== "inside" || !network.friends.value.size) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
+  armRace(c, true);
+  group = { id: c.id, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
+  network.emit("raceCall", { id: c.id, from: network.me(), name: myName(), in: GROUP_COUNT });
+  say(`Cursa amb amics a «${c.name}»: sortida d'aquí a ${GROUP_COUNT / 1000} segons. Hi entra qui sigui a la porta de sortida.`);
+}
+network.on("raceCall", (d) => {
+  const { id, from, name, in: wait } = d as { id: string; from: number; name: string; in: number };
+  const c = anyCourse(id);
+  if (!c) return;
+  const g0 = c.gates[0]!;
+  if (race || inside.value || Math.hypot(player.x - g0.x, player.z - g0.z) > 30) { say(`${name} fa una cursa amb amics a «${c.name}». Per a la pròxima, ves a la porta de sortida.`); return; }
+  armRace(c, true);
+  group = { id, startAt: performance.now() + wait, racers: new Map([[from, { name, next: 0, time: 0 }]]), said: 9 };
+  network.emit("raceIn", { id, from: network.me(), name: myName() });
+  say(`${name} crida a cursa a «${c.name}»: sortida d'aquí a ${Math.round(wait / 1000)} segons.`);
+});
+network.on("raceIn", (d) => {
+  const { id, from, name } = d as { id: string; from: number; name: string };
+  if (!group || group.id !== id) return;
+  if (!group.racers.has(from)) group.racers.set(from, { name, next: 0, time: 0 });
+  network.emit("raceAt", { id, from: network.me(), name: myName(), next: race?.next || 0 }); // so the newcomer knows me too
+});
+network.on("raceAt", (d) => {
+  const { id, from, name, next } = d as { id: string; from: number; name: string; next: number };
+  if (!group || group.id !== id) return;
+  const o = group.racers.get(from);
+  if (o) o.next = Math.max(o.next, next); else group.racers.set(from, { name, next, time: 0 });
+});
+network.on("left", (id) => { group?.racers.delete(id as number); });
+const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
+function armRace(c: Course, quiet = false) {
   if (race) endRace();
   const wood = buildMaterials().wood;
   const gates = c.gates.map((g, i) => buildGate(g, wood, i === c.gates.length - 1));
@@ -2229,6 +2360,7 @@ function armRace(c: Course) {
   racing.value = true;
   canRace.value = null;
   const best = raceBest.value[c.id];
+  if (quiet) return;
   say(`${c.name}: el rellotge es posa en marxa quan passes la primera porta. ${c.hint}${best ? ` El teu rècord: ${clock(best)}.` : ""}`);
   network.emit("raceStart", { name: look.name || "Un amic", id: c.id });
 }
@@ -2236,6 +2368,7 @@ function endRace() {
   if (!race) return;
   for (const g of race.gates.slice(1)) scene.remove(g.group);
   race = null;
+  group = null;
   racing.value = false;
   raceView.value = null;
 }
@@ -2248,9 +2381,19 @@ function updateRace() {
     v.cloth.opacity = isNext ? 0.95 : i > r.next ? 0.3 : 0.12;
     v.cloth.emissiveIntensity = isNext ? 0.35 + 0.25 * Math.sin(time * 6) : 0;
   });
+  // with friends: nobody starts before the countdown ends, and the clock starts then for everybody
+  const wait = group ? group.startAt - performance.now() : 0;
+  if (group && wait > 0) {
+    const s = Math.ceil(wait / 1000);
+    if (s < group.said && s <= 3) { group.said = s; say(`${s}`); }
+    raceView.value = { name: c.name, time: `Sortida en ${s}`, gate: `${group.racers.size + 1} a la sortida`, best: "" };
+    return;
+  }
+  if (group && group.said > 0) { group.said = 0; say("Ja!"); }
   if (through(g, player.x, player.z, player.y)) {
-    if (r.next === 0) { r.t0 = time; say("Ja!"); }
+    if (r.next === 0) { if (group) r.t0 = time + wait / 1000; else { r.t0 = time; say("Ja!"); } }
     r.next++;
+    if (group) network.emit("raceAt", { id: c.id, from: network.me(), name: myName(), next: r.next });
     if (r.next >= c.gates.length) {
       const t = time - r.t0;
       const before = raceBest.value[c.id];
@@ -2258,8 +2401,9 @@ function updateRace() {
       if (record) raceBest.value = { ...raceBest.value, [c.id]: t };
       const room = roomBest.value[c.id];
       if (!room || t < room.time) roomBest.value = { ...roomBest.value, [c.id]: { name: look.name || "Tu", time: t } };
-      say(`Arribada! ${c.name}: ${clock(t)}.${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
-      network.emit("race", { name: look.name || "Un amic", id: c.id, time: t });
+      const place = group ? 1 + [...group.racers.values()].filter((o) => o.time > 0).length : 0;
+      say(`Arribada! ${place ? `Has arribat ${ordinal(place)} de ${group!.racers.size + 1}. ` : ""}${c.name}: ${clock(t)}.${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
+      network.emit("race", { name: look.name || "Un amic", id: c.id, time: t, from: network.me() });
       saveGame();
       endRace();
       return;
@@ -2273,8 +2417,8 @@ function updateRace() {
   const room = roomBest.value[c.id];
   raceView.value = {
     name: c.name,
-    time: r.next === 0 ? "0:00,0" : clock(time - r.t0),
-    gate: r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`,
+    time: r.next === 0 && !group ? "0:00,0" : clock(time - (r.next === 0 ? time + wait / 1000 : r.t0)),
+    gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (group ? ` · vas ${ordinal(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length)} de ${group.racers.size + 1}` : ""),
     best: [best ? `Rècord ${clock(best)}` : "", room && room.name !== (look.name || "Tu") ? `${room.name} ${clock(room.time)}` : ""].filter(Boolean).join(" · "),
   };
 }
@@ -2284,9 +2428,10 @@ network.on("raceStart", (d) => {
   if (c) say(`${name} ha sortit a la cursa «${c.name}». Si vols competir, ves a la sortida.`);
 });
 network.on("race", (d) => {
-  const { name, id, time: t } = d as { name: string; id: string; time: number };
+  const { name, id, time: t, from } = d as { name: string; id: string; time: number; from?: number };
   const c = anyCourse(id);
   if (!c || !(t > 0)) return;
+  if (group && group.id === id && from !== undefined) { const o = group.racers.get(from); if (o) o.time = t; }
   const room = roomBest.value[id];
   if (!room || t < room.time) roomBest.value = { ...roomBest.value, [id]: { name, time: t } };
   say(`${name} ha acabat «${c.name}» en ${clock(t)}.`);
@@ -4488,6 +4633,7 @@ function loop(now: number, manual = false) {
   updateTorch(dt);
   if (fishing && fishing.phase !== "landed" && (keys.has("w") || keys.has("a") || keys.has("s") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") || Math.hypot(gx, gz) > 0.3)) stopFishing("Recull la canya.");
   updateFishing(dt);
+  updateHide();
   if (skipCharge.value !== null) skipCharge.value = skipPower();
   updateCooking(dt);
   // falling trees
@@ -4870,7 +5016,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, photo: (name: string) => { if (postProcess) postProcess.render(); else renderer!.render(scene, camera); const img = renderer!.domElement.toDataURL("image/jpeg", 0.85); return fetch("/api/dev-capture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ img, name }) }).then(() => img.length); }, step: (n: number) => { const t0 = performance.now(); for (let i = 1; i <= n; i++) loop(t0 + i * 16, true); }, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5105,6 +5251,10 @@ onBeforeUnmount(() => {
 .game__fish-bar { position: relative; margin-top: 0.45rem; height: 1.35rem; border-radius: 0.5rem; background: rgb(255 255 255 / 0.1); overflow: hidden; text-align: left; }
 .game__fish-bar i { position: absolute; inset: 0 auto 0 0; background: #8fbf6a; transition: width 0.1s linear; }
 .game__fish-bar--danger i { background: #e0563a; }
+.game__blind { position: absolute; inset: 0; z-index: 30; display: grid; place-content: center; gap: 0.5rem; text-align: center; background: #0f1512; color: var(--text); }
+.game__blind p { font-size: 6rem; font-weight: 800; line-height: 1; }
+.game__hide.game__hide.game__hide { top: auto; bottom: 7.5rem; z-index: 31; }
+.game__hide .game__btn { margin-top: 0.5rem; }
 .game__skip-bar { flex: 1 0 100%; min-width: 14rem; margin: 0 0 0.4rem; }
 .game__fish-bar--near i { background: var(--accent); }
 .game__fish-bar span { position: relative; z-index: 1; padding: 0 0.55rem; font-size: 0.78rem; font-weight: 700; line-height: 1.35rem; color: var(--text); text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }

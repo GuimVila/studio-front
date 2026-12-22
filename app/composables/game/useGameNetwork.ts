@@ -121,6 +121,9 @@ export function useGameNetwork() {
       .joining((u) => { friends.value.set(u.id, { id: u.id, name: u.name, state: null, seen: 0 }); touch(); fire("joined", u.id); })
       .leaving((u) => { friends.value.delete(u.id); touch(); fire("left", u.id); })
       .error(() => { state.value = "error"; error.value = "no_server"; })
+    listen(channel);
+  }
+  function listen(channel: Pick<Channel, "listenForWhisper">) {
     for (const ev of handlers.keys()) if (ev !== "joined" && ev !== "left") channel.listenForWhisper(ev, (d) => fire(ev, d));
     channel.listenForWhisper("pos", (d) => {
         const { id, s } = d as { id: number; s: FriendState };
@@ -167,6 +170,34 @@ export function useGameNetwork() {
     if (c && loggedIn()) await enter(c);
   }
 
-  if (import.meta.dev) (globalThis as Record<string, unknown>).__networkEcho = () => echo;
+  // Development only: a room between tabs of the same browser, with no server and no account, to try the games
+  // between players. It carries the same events through the same handlers; it does not test the real server.
+  function connectLocal(room: string, id: number, name: string) {
+    leave();
+    myId = id; code.value = room;
+    const bc = new BroadcastChannel(`game-room-${room}`);
+    const heard = new Map<string, (d: unknown) => void>();
+    const local = {
+      whisper(ev: string, d: unknown) { bc.postMessage({ ev, d, from: id }); return local; },
+      listenForWhisper(ev: string, f: (d: unknown) => void) { heard.set(ev, f); return local; },
+    };
+    channel = local as unknown as Channel;
+    bc.onmessage = (m) => {
+      const { ev, d, from } = m.data as { ev: string; d: { name: string }; from: number };
+      if (ev === "__hello") {
+        const known = friends.value.get(from);
+        if (known?.name) return;
+        if (known) known.name = d.name; else friends.value.set(from, { id: from, name: d.name, state: null, seen: 0 });
+        touch(); fire("joined", from); bc.postMessage({ ev: "__hello", d: { name }, from: id });
+        return;
+      }
+      heard.get(ev)?.(d);
+    };
+    state.value = "inside";
+    listen(local as unknown as Channel);
+    fire("joined", null);
+    bc.postMessage({ ev: "__hello", d: { name }, from: id });
+  }
+  if (import.meta.dev) { (globalThis as Record<string, unknown>).__networkEcho = () => echo; (globalThis as Record<string, unknown>).__localRoom = connectLocal; }
   return { code, state, error, friends, version, loggedIn, create, enter, leave, forget, send, resumeLast, loadMe, on, emit, me: player };
 }
