@@ -1,7 +1,7 @@
 ---
 id: "GR-03"
 title: "Preamps i guany: soroll, headroom, color"
-excerpt: "Ajustar guany per maximitzar SNR sense clip."
+summary: "Ajustar guany per maximitzar SNR sense clip."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

@@ -1,7 +1,7 @@
 ---
 id: "HA-10"
 title: "Cadències (autèntica, plagal, trencada...)"
-excerpt: "Reconèixer i aplicar cadències per estructura."
+summary: "Reconèixer i aplicar cadències per estructura."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

@@ -1,7 +1,7 @@
 ---
 id: "LM-N05"
 title: "Checklist i resum del mòdul: Anàlisi de produccions"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Anàlisi de produccions"

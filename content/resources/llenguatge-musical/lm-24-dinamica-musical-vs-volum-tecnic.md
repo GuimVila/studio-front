@@ -1,7 +1,7 @@
 ---
 id: "LM-24"
 title: "Dinàmica musical vs volum tècnic"
-excerpt: "Separar expressió (musical) de nivell (tècnic)."
+summary: "Separar expressió (musical) de nivell (tècnic)."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

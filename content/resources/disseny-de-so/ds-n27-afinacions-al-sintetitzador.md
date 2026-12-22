@@ -1,7 +1,7 @@
 ---
 id: "DS-N27"
 title: "Afinacions al sintetitzador"
-excerpt: "Afinacions al sintetitzador: escales microtonals i fitxers d'afinació."
+summary: "Afinacions al sintetitzador: escales microtonals i fitxers d'afinació."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Generativa i afinacions"

@@ -1,7 +1,7 @@
 ---
 id: "LM-26"
 title: "Estructura de cançó (intro/vers/chorus/bridge)"
-excerpt: "Identificar estructures i patrons per producció."
+summary: "Identificar estructures i patrons per producció."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

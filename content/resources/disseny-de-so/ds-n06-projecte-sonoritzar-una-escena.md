@@ -1,7 +1,7 @@
 ---
 id: "DS-N06"
 title: "Projecte: sonoritzar una escena"
-excerpt: "Projecte: sonoritzar una escena curta (diàlegs, foley, música)."
+summary: "Projecte: sonoritzar una escena curta (diàlegs, foley, música)."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

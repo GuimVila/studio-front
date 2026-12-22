@@ -1,7 +1,7 @@
 ---
 id: "LM-N09"
 title: "Enregistrament MIDI tocant: metrònom, preses i quantització"
-excerpt: "Enregistrar tocant: gravar MIDI amb metrònom, repetir preses i quantitzar poc."
+summary: "Enregistrar tocant: gravar MIDI amb metrònom, repetir preses i quantitzar poc."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Teclat"

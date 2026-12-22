@@ -1,7 +1,7 @@
 ---
 id: "LM-N08"
 title: "Línies de baix a la mà esquerra"
-excerpt: "Línies de baix i patrons rítmics a la mà esquerra."
+summary: "Línies de baix i patrons rítmics a la mà esquerra."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Teclat"

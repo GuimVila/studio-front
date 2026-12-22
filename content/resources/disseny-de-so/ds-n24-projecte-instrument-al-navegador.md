@@ -1,7 +1,7 @@
 ---
 id: "DS-N24"
 title: "Projecte: instrument al navegador"
-excerpt: "Projecte: un instrument propi al navegador."
+summary: "Projecte: un instrument propi al navegador."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

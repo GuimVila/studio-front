@@ -1,7 +1,7 @@
 ---
 id: "GR-02"
 title: "Patrons polars i efecte proximitat"
-excerpt: "Controlar rebuig de sala i resposta en greus."
+summary: "Controlar rebuig de sala i resposta en greus."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

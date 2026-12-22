@@ -1,7 +1,7 @@
 ---
 id: "GR-N09"
 title: "Realimentació: per què passa i com s'evita"
-excerpt: "Realimentació (feedback): per què passa i com s'evita."
+summary: "Realimentació (feedback): per què passa i com s'evita."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "So en directe"

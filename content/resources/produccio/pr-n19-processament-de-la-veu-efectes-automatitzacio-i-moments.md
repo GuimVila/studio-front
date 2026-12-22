@@ -1,7 +1,7 @@
 ---
 id: "PR-N19"
 title: "Processament de la veu: efectes, automatització i moments"
-excerpt: "Processar la veu com a producció: efectes de caràcter, automatització i moments."
+summary: "Processar la veu com a producció: efectes de caràcter, automatització i moments."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

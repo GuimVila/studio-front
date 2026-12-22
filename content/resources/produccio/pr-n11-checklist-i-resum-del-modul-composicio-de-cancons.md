@@ -1,7 +1,7 @@
 ---
 id: "PR-N11"
 title: "Checklist i resum del mòdul: Composició de cançons"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Producció"
 categorySlug: "produccio"
 module: "Composició de cançons"

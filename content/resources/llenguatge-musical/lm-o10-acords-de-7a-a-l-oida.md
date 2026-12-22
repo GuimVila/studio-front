@@ -1,7 +1,7 @@
 ---
 id: "LM-O10"
 title: "Acords de 7a a l'oïda"
-excerpt: "Acords de 7a a l'oïda."
+summary: "Acords de 7a a l'oïda."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

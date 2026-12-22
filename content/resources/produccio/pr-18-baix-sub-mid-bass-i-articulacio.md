@@ -1,7 +1,7 @@
 ---
 id: "PR-18"
 title: "Baix: sub, mid-bass i articulació"
-excerpt: "Construir baix que es tradueixi a diferents sistemes."
+summary: "Construir baix que es tradueixi a diferents sistemes."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

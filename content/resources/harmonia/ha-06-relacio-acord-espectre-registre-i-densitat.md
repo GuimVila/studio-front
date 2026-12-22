@@ -1,7 +1,7 @@
 ---
 id: "HA-06"
 title: "Relació acord→espectre (registre i densitat)"
-excerpt: "Entendre com el voicing afecta la mescla i claredat."
+summary: "Entendre com el voicing afecta la mescla i claredat."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

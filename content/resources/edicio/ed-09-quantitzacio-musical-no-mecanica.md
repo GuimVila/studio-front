@@ -1,7 +1,7 @@
 ---
 id: "ED-09"
 title: "Quantització musical (no mecànica)"
-excerpt: "Aplicar quantització respectant groove."
+summary: "Aplicar quantització respectant groove."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"

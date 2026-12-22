@@ -1,7 +1,7 @@
 ---
 id: "ME-N03"
 title: "Cadena de màster a igual volum"
-excerpt: "Fer una cadena de màster sense malmetre la mescla."
+summary: "Fer una cadena de màster sense malmetre la mescla."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

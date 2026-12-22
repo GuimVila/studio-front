@@ -1,7 +1,7 @@
 ---
 id: "LM-13"
 title: "Relació escala→acords bàsics (triades)"
-excerpt: "Connectar escales amb construcció d'acords per producció."
+summary: "Connectar escales amb construcció d'acords per producció."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

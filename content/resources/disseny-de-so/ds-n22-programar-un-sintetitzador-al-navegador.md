@@ -1,7 +1,7 @@
 ---
 id: "DS-N22"
 title: "Programar un sintetitzador al navegador"
-excerpt: "Programar so al navegador: oscil·lador, filtre i envolupant."
+summary: "Programar so al navegador: oscil·lador, filtre i envolupant."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

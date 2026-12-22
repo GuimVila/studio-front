@@ -1,7 +1,7 @@
 ---
 id: "FT-22"
 title: "Vocabulari de timbre i traducció a accions"
-excerpt: "Convertir adjectius en moviments (EQ, dinàmica, espai)."
+summary: "Convertir adjectius en moviments (EQ, dinàmica, espai)."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

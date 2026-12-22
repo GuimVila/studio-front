@@ -1,7 +1,7 @@
 ---
 id: "LM-27"
 title: "Transcripció bàsica (melodia o ritme)"
-excerpt: "Treure música d'oïda per entrenar criteri."
+summary: "Treure música d'oïda per entrenar criteri."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

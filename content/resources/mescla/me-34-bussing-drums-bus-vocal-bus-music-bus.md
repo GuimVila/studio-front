@@ -1,7 +1,7 @@
 ---
 id: "ME-34"
 title: "Bussing: drums bus, vocal bus, music bus"
-excerpt: "Controlar grups per coherència i velocitat."
+summary: "Controlar grups per coherència i velocitat."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"

@@ -1,7 +1,7 @@
 ---
 id: "HA-N45"
 title: "Acords microtonals"
-excerpt: "Harmonia microtonal: acords nous i com sonen."
+summary: "Harmonia microtonal: acords nous i com sonen."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

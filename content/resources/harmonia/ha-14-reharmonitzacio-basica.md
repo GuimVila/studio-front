@@ -1,7 +1,7 @@
 ---
 id: "HA-14"
 title: "Reharmonització bàsica"
-excerpt: "Reescriure harmonia mantenint melodia i intenció."
+summary: "Reescriure harmonia mantenint melodia i intenció."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

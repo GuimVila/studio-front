@@ -1,7 +1,7 @@
 ---
 id: "HA-20"
 title: "Contrapunt bàsic (intro)"
-excerpt: "Crear dues línies que funcionin juntes sense xocar."
+summary: "Crear dues línies que funcionin juntes sense xocar."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"

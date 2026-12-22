@@ -1,7 +1,7 @@
 ---
 id: "GR-07"
 title: "Checklist i resum del mòdul: Cadena de captura"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

@@ -1,7 +1,7 @@
 ---
 id: "HA-N30"
 title: "Politonalitat i polimodalitat"
-excerpt: "Politonalitat i polimodalitat a fons."
+summary: "Politonalitat i polimodalitat a fons."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

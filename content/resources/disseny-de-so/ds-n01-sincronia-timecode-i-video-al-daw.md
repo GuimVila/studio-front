@@ -1,7 +1,7 @@
 ---
 id: "DS-N01"
 title: "Sincronia: timecode i vídeo al DAW"
-excerpt: "Sincronia: timecode, frames i vídeo dins del DAW."
+summary: "Sincronia: timecode, frames i vídeo dins del DAW."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

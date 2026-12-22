@@ -1,7 +1,7 @@
 ---
 id: "PR-N10"
 title: "Projecte: vers i tornada amb demo de veu"
-excerpt: "Projecte: cançó curta (vers i tornada) amb demo de veu."
+summary: "Projecte: cançó curta (vers i tornada) amb demo de veu."
 category: "Producció"
 categorySlug: "produccio"
 module: "Composició de cançons"

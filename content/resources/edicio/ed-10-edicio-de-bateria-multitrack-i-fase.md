@@ -1,7 +1,7 @@
 ---
 id: "ED-10"
 title: "Edició de bateria: multitrack i fase"
-excerpt: "Editar bateries sense destruir fase i pegada."
+summary: "Editar bateries sense destruir fase i pegada."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"

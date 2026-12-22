@@ -1,7 +1,7 @@
 ---
 id: "DS-10"
 title: "Envolvents com a modulació (mod env)"
-excerpt: "Donar forma al timbre amb envolvents dedicades."
+summary: "Donar forma al timbre amb envolvents dedicades."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Modulació i moviment"

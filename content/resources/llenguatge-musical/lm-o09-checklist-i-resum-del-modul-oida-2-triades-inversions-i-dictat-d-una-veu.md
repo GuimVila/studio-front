@@ -1,7 +1,7 @@
 ---
 id: "LM-O09"
 title: "Checklist i resum del mòdul: Oïda 2: triades, inversions i dictat d'una veu"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 2: triades, inversions i dictat d'una veu"

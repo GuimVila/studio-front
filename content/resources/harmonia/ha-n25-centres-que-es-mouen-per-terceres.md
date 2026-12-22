@@ -1,7 +1,7 @@
 ---
 id: "HA-N25"
 title: "Centres que es mouen per terceres"
-excerpt: "Centres que es mouen per terceres (sistemes multitònics)."
+summary: "Centres que es mouen per terceres (sistemes multitònics)."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia no funcional"

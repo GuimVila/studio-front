@@ -1,7 +1,7 @@
 ---
 id: "HA-N41"
 title: "Les comes"
-excerpt: "Les comes: per què l'afinació justa no tanca el cercle."
+summary: "Les comes: per què l'afinació justa no tanca el cercle."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

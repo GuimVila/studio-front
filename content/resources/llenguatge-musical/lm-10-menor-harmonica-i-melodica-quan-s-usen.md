@@ -1,7 +1,7 @@
 ---
 id: "LM-10"
 title: "Menor harmònica i melòdica (quan s'usen)"
-excerpt: "Distingir usos i color harmònic de cada variant."
+summary: "Distingir usos i color harmònic de cada variant."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

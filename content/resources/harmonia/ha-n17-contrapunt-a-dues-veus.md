@@ -1,7 +1,7 @@
 ---
 id: "HA-N17"
 title: "Contrapunt a dues veus"
-excerpt: "Contrapunt a dues veus: moviments, consonàncies i independència."
+summary: "Contrapunt a dues veus: moviments, consonàncies i independència."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Contrapunt i cromatisme"

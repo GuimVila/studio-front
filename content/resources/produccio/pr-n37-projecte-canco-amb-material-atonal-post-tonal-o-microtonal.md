@@ -1,7 +1,7 @@
 ---
 id: "PR-N37"
 title: "Projecte: cançó amb material atonal, post-tonal o microtonal"
-excerpt: "Projecte: una cançó que fa servir una idea de les etapes 6 o 7 (atonal, post-tonal o microtonal)."
+summary: "Projecte: una cançó que fa servir una idea de les etapes 6 o 7 (atonal, post-tonal o microtonal)."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció experimental"

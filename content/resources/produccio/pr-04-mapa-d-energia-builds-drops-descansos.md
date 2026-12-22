@@ -1,7 +1,7 @@
 ---
 id: "PR-04"
 title: "Mapa d'energia (builds, drops, descansos)"
-excerpt: "Planificar macro-dinàmica per mantenir interès."
+summary: "Planificar macro-dinàmica per mantenir interès."
 category: "Producció"
 categorySlug: "produccio"
 module: "Preproducció i visió"

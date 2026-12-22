@@ -1,7 +1,7 @@
 ---
 id: "FT-25"
 title: "Checklist i resum del mòdul: Escolta crítica i workflow"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

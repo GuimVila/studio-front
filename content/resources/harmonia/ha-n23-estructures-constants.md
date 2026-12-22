@@ -1,7 +1,7 @@
 ---
 id: "HA-N23"
 title: "Estructures constants"
-excerpt: "Estructures constants: el mateix acord que es mou."
+summary: "Estructures constants: el mateix acord que es mou."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia no funcional"

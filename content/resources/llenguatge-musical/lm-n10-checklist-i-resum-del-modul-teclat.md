@@ -1,7 +1,7 @@
 ---
 id: "LM-N10"
 title: "Checklist i resum del mòdul: Teclat"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Teclat"

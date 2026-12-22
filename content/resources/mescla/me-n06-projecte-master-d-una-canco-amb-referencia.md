@@ -1,7 +1,7 @@
 ---
 id: "ME-N06"
 title: "Projecte: màster d'una cançó amb referència"
-excerpt: "Completar un màster llest per publicar."
+summary: "Completar un màster llest per publicar."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

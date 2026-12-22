@@ -1,7 +1,7 @@
 ---
 id: "HA-N02"
 title: "La subdominant menor"
-excerpt: "La subdominant menor i el seu color en major."
+summary: "La subdominant menor i el seu color en major."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

@@ -1,7 +1,7 @@
 ---
 id: "ME-23"
 title: "Gate/expander i neteja dinàmica"
-excerpt: "Reduir bleed i soroll sense tallar naturalitat."
+summary: "Reduir bleed i soroll sense tallar naturalitat."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

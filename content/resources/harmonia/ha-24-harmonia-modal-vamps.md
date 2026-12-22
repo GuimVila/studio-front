@@ -1,7 +1,7 @@
 ---
 id: "HA-24"
 title: "Harmonia modal (vamps)"
-excerpt: "Crear música estàtica i hipnòtica amb centre modal."
+summary: "Crear música estàtica i hipnòtica amb centre modal."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia moderna aplicada"

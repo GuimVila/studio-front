@@ -1,7 +1,7 @@
 ---
 id: "ED-08"
 title: "Warp/elastic audio: principis i riscos"
-excerpt: "Corregir timing evitant artefactes."
+summary: "Corregir timing evitant artefactes."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"

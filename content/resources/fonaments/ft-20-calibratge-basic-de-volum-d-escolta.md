@@ -1,7 +1,7 @@
 ---
 id: "FT-20"
 title: "Calibratge bàsic de volum d'escolta"
-excerpt: "Establir un punt de treball consistent per decisions repetibles."
+summary: "Establir un punt de treball consistent per decisions repetibles."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

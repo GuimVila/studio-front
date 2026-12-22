@@ -1,7 +1,7 @@
 ---
 id: "FT-N02"
 title: "Oïda d'àudio: diferències de nivell"
-excerpt: "Diferències de nivell: trobar canvis de 1 a 3 dB."
+summary: "Diferències de nivell: trobar canvis de 1 a 3 dB."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 1: freqüència, nivell i compressió"

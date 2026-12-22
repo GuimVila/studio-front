@@ -1,7 +1,7 @@
 ---
 id: "LM-11"
 title: "Pentatònica major/menor i blues"
-excerpt: "Aplicar escales pràctiques per melodia i improvisació."
+summary: "Aplicar escales pràctiques per melodia i improvisació."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

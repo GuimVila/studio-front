@@ -1,7 +1,7 @@
 ---
 id: "LM-03"
 title: "Intervals: qualitat i número (3a M, 5a J...)"
-excerpt: "Construir i reconèixer intervals per lectura i oïda."
+summary: "Construir i reconèixer intervals per lectura i oïda."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

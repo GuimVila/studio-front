@@ -1,7 +1,7 @@
 ---
 id: "FT-08"
 title: "Dither: quan i com aplicar-lo"
-excerpt: "Evitar degradació en reduir bit depth i exportar."
+summary: "Evitar degradació en reduir bit depth i exportar."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

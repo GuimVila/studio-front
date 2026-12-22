@@ -1,7 +1,7 @@
 ---
 id: "LM-N02"
 title: "Anàlisi de l'espai: pla, panorama i profunditat"
-excerpt: "Escoltar la producció: on és cada so (pla, panorama, profunditat), què està processat i què no."
+summary: "Escoltar la producció: on és cada so (pla, panorama, profunditat), què està processat i què no."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

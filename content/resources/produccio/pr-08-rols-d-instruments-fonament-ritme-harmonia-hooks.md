@@ -1,7 +1,7 @@
 ---
 id: "PR-08"
 title: "Rols d'instruments (fonament, ritme, harmonia, hooks)"
-excerpt: "Assignar funcions clares per evitar 'massa coses' al mateix lloc."
+summary: "Assignar funcions clares per evitar 'massa coses' al mateix lloc."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

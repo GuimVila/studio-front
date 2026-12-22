@@ -1,7 +1,7 @@
 ---
 id: "ME-N09"
 title: "Formats: canals, objectes i binaural"
-excerpt: "Formats: estèreo, surround per canals, objectes i binaural."
+summary: "Formats: estèreo, surround per canals, objectes i binaural."
 category: "Mescla"
 categorySlug: "mescla"
 module: "So immersiu"

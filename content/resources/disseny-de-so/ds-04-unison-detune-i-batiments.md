@@ -1,7 +1,7 @@
 ---
 id: "DS-04"
 title: "Uníson, detune i batiments"
-excerpt: "Fer sons amples i rics controlant fase i afinació."
+summary: "Fer sons amples i rics controlant fase i afinació."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

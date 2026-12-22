@@ -1,7 +1,7 @@
 ---
 id: "FT-N03"
 title: "Oïda d'àudio: compressió (quantitat, atac i release)"
-excerpt: "Compressió: sentir la quantitat, l'atac i el release, i ajustar fins que soni igual que un model."
+summary: "Compressió: sentir la quantitat, l'atac i el release, i ajustar fins que soni igual que un model."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 1: freqüència, nivell i compressió"

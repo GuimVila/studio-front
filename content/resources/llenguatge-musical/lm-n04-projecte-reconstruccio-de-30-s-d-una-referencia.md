@@ -1,7 +1,7 @@
 ---
 id: "LM-N04"
 title: "Projecte: reconstrucció de 30 s d'una referència"
-excerpt: "Projecte: desmuntar una producció de referència i reconstruir-ne 30 s."
+summary: "Projecte: desmuntar una producció de referència i reconstruir-ne 30 s."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Anàlisi de produccions"

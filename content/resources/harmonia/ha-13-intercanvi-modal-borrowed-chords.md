@@ -1,7 +1,7 @@
 ---
 id: "HA-13"
 title: "Intercanvi modal (borrowed chords)"
-excerpt: "Canviar color harmònic mantenint centre tonal."
+summary: "Canviar color harmònic mantenint centre tonal."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

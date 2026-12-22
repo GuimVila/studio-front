@@ -433,7 +433,13 @@
       "readLabel": "Llegit",
       "next": "Següent",
       "formatGuide": "Guia",
-      "less": "Plegar la llista"
+      "less": "Plegar la llista",
+      "thisWeek": "Aquesta setmana",
+      "latest": "Últim article",
+      "published": "Publicats",
+      "weekly": "Un article nou cada setmana.",
+      "planLink": "El pla sencer, a la Guia",
+      "minutes": "{count} min"
     },
     "guide": {
       "stage": "Etapa {n}",

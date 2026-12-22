@@ -1,7 +1,7 @@
 ---
 id: "DS-32"
 title: "Checklist i resum del mòdul: Entregables i integració"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Entregables i integració"

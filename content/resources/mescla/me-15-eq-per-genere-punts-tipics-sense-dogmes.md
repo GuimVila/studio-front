@@ -1,7 +1,7 @@
 ---
 id: "ME-15"
 title: "EQ per gènere: punts típics (sense dogmes)"
-excerpt: "Usar punts de partida per accelerar, mantenint criteri."
+summary: "Usar punts de partida per accelerar, mantenint criteri."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

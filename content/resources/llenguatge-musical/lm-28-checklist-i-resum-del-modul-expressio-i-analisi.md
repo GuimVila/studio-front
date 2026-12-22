@@ -1,7 +1,7 @@
 ---
 id: "LM-28"
 title: "Checklist i resum del mòdul: Expressió i anàlisi"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

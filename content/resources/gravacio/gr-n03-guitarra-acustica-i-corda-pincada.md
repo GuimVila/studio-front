@@ -1,7 +1,7 @@
 ---
 id: "GR-N03"
 title: "Guitarra acústica i corda pinçada"
-excerpt: "Guitarra acústica i instruments de corda pinçada."
+summary: "Guitarra acústica i instruments de corda pinçada."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gravació d'instruments acústics"

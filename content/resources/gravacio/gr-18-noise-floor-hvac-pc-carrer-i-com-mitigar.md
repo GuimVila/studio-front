@@ -1,7 +1,7 @@
 ---
 id: "GR-18"
 title: "Noise floor: HVAC, PC, carrer i com mitigar"
-excerpt: "Reduir soroll en origen i planificar sessions."
+summary: "Reduir soroll en origen i planificar sessions."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Sala i acústica"

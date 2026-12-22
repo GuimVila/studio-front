@@ -1,7 +1,7 @@
 ---
 id: "HA-03"
 title: "Acords de 7a (maj7, 7, m7, m7b5)"
-excerpt: "Dominar l'extensió bàsica per pop, jazz i electrònica."
+summary: "Dominar l'extensió bàsica per pop, jazz i electrònica."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

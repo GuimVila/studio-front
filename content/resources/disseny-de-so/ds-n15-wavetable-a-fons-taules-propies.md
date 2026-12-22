@@ -1,7 +1,7 @@
 ---
 id: "DS-N15"
 title: "Wavetable a fons: taules pròpies"
-excerpt: "Wavetable a fons: fer taules pròpies."
+summary: "Wavetable a fons: fer taules pròpies."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"

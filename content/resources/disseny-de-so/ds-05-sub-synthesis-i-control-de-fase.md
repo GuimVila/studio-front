@@ -1,7 +1,7 @@
 ---
 id: "DS-05"
 title: "Sub synthesis i control de fase"
-excerpt: "Crear sub sòlid que tradueixi a diferents sistemes."
+summary: "Crear sub sòlid que tradueixi a diferents sistemes."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

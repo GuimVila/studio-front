@@ -1,7 +1,7 @@
 ---
 id: "PR-N18"
 title: "Ad-libs i veus de fons"
-excerpt: "Ad-libs, respostes i veus de fons."
+summary: "Ad-libs, respostes i veus de fons."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

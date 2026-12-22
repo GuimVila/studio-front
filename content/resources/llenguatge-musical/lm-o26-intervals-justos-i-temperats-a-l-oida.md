@@ -1,7 +1,7 @@
 ---
 id: "LM-O26"
 title: "Intervals justos i temperats a l'oïda"
-excerpt: "Interval just o temperat: sentir la diferència."
+summary: "Interval just o temperat: sentir la diferència."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 6: batiments, afinació justa i microtons"

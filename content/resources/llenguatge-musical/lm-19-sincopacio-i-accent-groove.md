@@ -1,7 +1,7 @@
 ---
 id: "LM-19"
 title: "Sincopació i accent (groove)"
-excerpt: "Crear tensió rítmica amb accents fora de temps."
+summary: "Crear tensió rítmica amb accents fora de temps."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Ritme i temps"

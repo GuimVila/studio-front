@@ -1,7 +1,8 @@
 ---
 id: "FT-01"
 title: "El so: propagació, freqüència i representació"
-excerpt: "Entendre el so com una ona i què implica fase i polaritat."
+summary: "Entendre el so com una ona i què implica fase i polaritat."
+publishedAt: "2026-01-06"
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Acústica i percepció"

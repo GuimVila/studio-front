@@ -1,7 +1,7 @@
 ---
 id: "PR-N20"
 title: "Projecte: producció de veus d'una cançó"
-excerpt: "Projecte: produir les veus d'una cançó sencera."
+summary: "Projecte: produir les veus d'una cançó sencera."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

@@ -1,7 +1,7 @@
 ---
 id: "LM-16"
 title: "Pols, tempo i BPM (música vs metrònom)"
-excerpt: "Diferenciar tempo estable, feel i variacions intencionades."
+summary: "Diferenciar tempo estable, feel i variacions intencionades."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Ritme i temps"

@@ -1,7 +1,7 @@
 ---
 id: "DS-N05"
 title: "Entrega a postproducció: stems i formats"
-excerpt: "Entrega a postproducció: stems de diàlegs, música i efectes, i formats d'intercanvi (AAF, OMF)."
+summary: "Entrega a postproducció: stems de diàlegs, música i efectes, i formats d'intercanvi (AAF, OMF)."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

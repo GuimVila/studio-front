@@ -1,7 +1,7 @@
 ---
 id: "PR-N33"
 title: "Checklist i resum del mòdul: Producció avançada"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

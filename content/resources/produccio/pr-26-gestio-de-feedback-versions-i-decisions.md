@@ -1,7 +1,7 @@
 ---
 id: "PR-26"
 title: "Gestió de feedback (versions i decisions)"
-excerpt: "Integrar feedback sense perdre control creatiu."
+summary: "Integrar feedback sense perdre control creatiu."
 category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"

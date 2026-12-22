@@ -1,7 +1,7 @@
 ---
 id: "ME-N02"
 title: "Loudness: LUFS, true peak i normalització"
-excerpt: "Mesurar el loudness i entendre què en fan les plataformes."
+summary: "Mesurar el loudness i entendre què en fan les plataformes."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

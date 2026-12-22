@@ -1,7 +1,7 @@
 ---
 id: "LM-O03"
 title: "Ritme a l'oïda"
-excerpt: "Ritme a l'oïda: repetir i escriure patrons d'un compàs."
+summary: "Ritme a l'oïda: repetir i escriure patrons d'un compàs."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 1: notes, intervals i ritme"

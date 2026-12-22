@@ -1,7 +1,7 @@
 ---
 id: "HA-N29"
 title: "Tonalitat estesa i ambigua"
-excerpt: "Tonalitat estesa i ambigua: quan el centre es dilueix."
+summary: "Tonalitat estesa i ambigua: quan el centre es dilueix."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

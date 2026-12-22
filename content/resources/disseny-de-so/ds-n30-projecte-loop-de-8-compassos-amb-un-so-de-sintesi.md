@@ -1,7 +1,7 @@
 ---
 id: "DS-N30"
 title: "Projecte: loop de 8 compassos amb un so de síntesi"
-excerpt: "Projecte: un loop de 8 compassos amb un so de síntesi propi i una melodia sobre una escala."
+summary: "Projecte: un loop de 8 compassos amb un so de síntesi propi i una melodia sobre una escala."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

@@ -1,7 +1,7 @@
 ---
 id: "ED-16"
 title: "Pitch correction: retune speed i humanize"
-excerpt: "Controlar naturalitat vs efecte."
+summary: "Controlar naturalitat vs efecte."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"

@@ -1,7 +1,7 @@
 ---
 id: "FT-N09"
 title: "Checklist i resum del mòdul: Oïda d'àudio 2: reverb, estèreo i memòria de balanç"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 2: reverb, estèreo i memòria de balanç"

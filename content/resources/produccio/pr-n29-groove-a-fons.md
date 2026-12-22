@@ -1,7 +1,7 @@
 ---
 id: "PR-N29"
 title: "Groove a fons"
-excerpt: "Groove a fons: microtiming, swing i bateria que respira."
+summary: "Groove a fons: microtiming, swing i bateria que respira."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

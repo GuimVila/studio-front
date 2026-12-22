@@ -1,7 +1,7 @@
 ---
 id: "LM-O14"
 title: "Cant a primera vista amb graus"
-excerpt: "Cantar a primera vista amb noms de grau."
+summary: "Cantar a primera vista amb noms de grau."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

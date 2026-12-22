@@ -1,7 +1,7 @@
 ---
 id: "LM-09"
 title: "Escales major i menor natural (patrons)"
-excerpt: "Construir les escales diatòniques essencials."
+summary: "Construir les escales diatòniques essencials."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

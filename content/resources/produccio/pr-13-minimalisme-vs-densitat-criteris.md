@@ -1,7 +1,7 @@
 ---
 id: "PR-13"
 title: "Minimalisme vs densitat: criteris"
-excerpt: "Decidir quan sumar i quan restar amb criteri."
+summary: "Decidir quan sumar i quan restar amb criteri."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

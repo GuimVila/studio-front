@@ -1,7 +1,7 @@
 ---
 id: "LM-O18"
 title: "Modulacions a l'oïda"
-excerpt: "Modulacions a l'oïda: cap a on ha anat la música."
+summary: "Modulacions a l'oïda: cap a on ha anat la música."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 4: dictat a tres veus, cromatisme i modulació"

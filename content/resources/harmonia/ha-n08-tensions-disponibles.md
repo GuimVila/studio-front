@@ -1,7 +1,7 @@
 ---
 id: "HA-N08"
 title: "Tensions disponibles"
-excerpt: "Tensions disponibles segons l'escala de cada acord."
+summary: "Tensions disponibles segons l'escala de cada acord."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

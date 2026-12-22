@@ -1,7 +1,7 @@
 ---
 id: "ME-37"
 title: "Prints: versions, stems i documentació"
-excerpt: "Entregar mescla de forma professional."
+summary: "Entregar mescla de forma professional."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"

@@ -1,7 +1,7 @@
 ---
 id: "ED-02"
 title: "Comping: selecció de takes i coherència"
-excerpt: "Construir una interpretació coherent a partir de takes."
+summary: "Construir una interpretació coherent a partir de takes."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

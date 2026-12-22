@@ -1,7 +1,7 @@
 ---
 id: "GR-16"
 title: "Reflexions primerenques i tractament bàsic"
-excerpt: "Millorar captació amb decisions simples a la sala."
+summary: "Millorar captació amb decisions simples a la sala."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Sala i acústica"

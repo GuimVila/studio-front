@@ -1,7 +1,7 @@
 ---
 id: "HA-N24"
 title: "Harmonia no funcional: cicles i patrons"
-excerpt: "Harmonia no funcional: cicles, patrons i harmonia per color."
+summary: "Harmonia no funcional: cicles, patrons i harmonia per color."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia no funcional"

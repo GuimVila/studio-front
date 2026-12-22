@@ -1,7 +1,7 @@
 ---
 id: "GR-27"
 title: "Checklist i resum del mòdul: Gestió de sessions"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

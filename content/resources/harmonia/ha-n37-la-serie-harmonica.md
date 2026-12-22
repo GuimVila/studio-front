@@ -1,7 +1,7 @@
 ---
 id: "HA-N37"
 title: "La sèrie harmònica"
-excerpt: "La sèrie harmònica: d'on surten els intervals."
+summary: "La sèrie harmònica: d'on surten els intervals."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

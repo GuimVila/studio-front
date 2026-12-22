@@ -1,7 +1,7 @@
 ---
 id: "HA-01"
 title: "Triades: major, menor, disminuït, augmentat"
-excerpt: "Construir triades a partir d'intervals."
+summary: "Construir triades a partir d'intervals."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

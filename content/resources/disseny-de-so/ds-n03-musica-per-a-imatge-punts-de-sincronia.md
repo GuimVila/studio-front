@@ -1,7 +1,7 @@
 ---
 id: "DS-N03"
 title: "Música per a imatge: punts de sincronia"
-excerpt: "Música per a imatge: punts de sincronia, dinàmica sota el diàleg i stems."
+summary: "Música per a imatge: punts de sincronia, dinàmica sota el diàleg i stems."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

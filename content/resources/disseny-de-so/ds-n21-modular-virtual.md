@@ -1,7 +1,7 @@
 ---
 id: "DS-N21"
 title: "Modular virtual"
-excerpt: "Modular virtual: senyals de control i d'àudio, i fer un patch."
+summary: "Modular virtual: senyals de control i d'àudio, i fer un patch."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

@@ -1,7 +1,7 @@
 ---
 id: "FT-16"
 title: "Latència, buffer i monitoratge"
-excerpt: "Optimitzar latència per gravar i potència per mesclar."
+summary: "Optimitzar latència per gravar i potència per mesclar."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"

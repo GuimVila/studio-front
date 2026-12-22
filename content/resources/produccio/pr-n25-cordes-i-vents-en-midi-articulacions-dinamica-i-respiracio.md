@@ -1,7 +1,7 @@
 ---
 id: "PR-N25"
 title: "Cordes i vents en MIDI: articulacions, dinàmica i respiració"
-excerpt: "Fer-los sonar creïbles amb MIDI: articulacions, dinàmica i respiració."
+summary: "Fer-los sonar creïbles amb MIDI: articulacions, dinàmica i respiració."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

@@ -1,7 +1,7 @@
 ---
 id: "ME-30"
 title: "Estèreo: pan law, widener i riscos"
-excerpt: "Augmentar amplada mantenint compatibilitat mono."
+summary: "Augmentar amplada mantenint compatibilitat mono."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Espai i estèreo"

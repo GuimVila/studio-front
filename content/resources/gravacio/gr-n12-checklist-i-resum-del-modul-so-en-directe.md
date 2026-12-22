@@ -1,7 +1,7 @@
 ---
 id: "GR-N12"
 title: "Checklist i resum del mòdul: So en directe"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "So en directe"

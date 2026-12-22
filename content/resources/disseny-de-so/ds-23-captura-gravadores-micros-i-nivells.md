@@ -1,7 +1,7 @@
 ---
 id: "DS-23"
 title: "Captura: gravadores, micros i nivells"
-excerpt: "Gravar foley/ambient amb bona relació senyal-soroll."
+summary: "Gravar foley/ambient amb bona relació senyal-soroll."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Foley i field recording"

@@ -1,7 +1,7 @@
 ---
 id: "PR-02"
 title: "Anàlisi de referències (estructura, timbre, energia)"
-excerpt: "Desxifrar per què una referència funciona i traduir-ho a accions."
+summary: "Desxifrar per què una referència funciona i traduir-ho a accions."
 category: "Producció"
 categorySlug: "produccio"
 module: "Preproducció i visió"

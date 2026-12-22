@@ -1,7 +1,7 @@
 ---
 id: "HA-07"
 title: "Checklist i resum del mòdul: Construcció d'acords"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

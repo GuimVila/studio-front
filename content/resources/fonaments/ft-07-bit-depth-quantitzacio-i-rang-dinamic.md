@@ -1,7 +1,7 @@
 ---
 id: "FT-07"
 title: "Bit depth, quantització i rang dinàmic"
-excerpt: "Relacionar bit depth amb soroll de quantització i rang dinàmic."
+summary: "Relacionar bit depth amb soroll de quantització i rang dinàmic."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

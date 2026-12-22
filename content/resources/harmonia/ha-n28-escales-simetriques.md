@@ -1,7 +1,7 @@
 ---
 id: "HA-N28"
 title: "Escales simètriques"
-excerpt: "Escales simètriques: tons sencers i octatònica."
+summary: "Escales simètriques: tons sencers i octatònica."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

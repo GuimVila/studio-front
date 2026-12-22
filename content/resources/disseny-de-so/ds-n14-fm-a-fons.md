@@ -1,7 +1,7 @@
 ---
 id: "DS-N14"
 title: "FM a fons"
-excerpt: "FM a fons: raons, índex i envolupants."
+summary: "FM a fons: raons, índex i envolupants."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"

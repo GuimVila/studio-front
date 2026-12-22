@@ -1,7 +1,7 @@
 ---
 id: "PR-N03"
 title: "Encàrrecs: pressupost, abast i revisions"
-excerpt: "Encàrrecs: pressupost, abast, nombre de revisions, terminis i entrega."
+summary: "Encàrrecs: pressupost, abast, nombre de revisions, terminis i entrega."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

@@ -1,7 +1,7 @@
 ---
 id: "DS-09"
 title: "LFO: formes, velocitat i sincronització"
-excerpt: "Crear moviment coherent amb el tempo."
+summary: "Crear moviment coherent amb el tempo."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Modulació i moviment"

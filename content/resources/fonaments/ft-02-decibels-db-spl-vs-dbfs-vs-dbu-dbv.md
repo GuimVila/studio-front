@@ -1,7 +1,7 @@
 ---
 id: "FT-02"
 title: "Decibels: dB SPL vs dBFS vs dBu/dBV"
-excerpt: "No barrejar escales de nivell i entendre què mesura cadascuna."
+summary: "No barrejar escales de nivell i entendre què mesura cadascuna."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Acústica i percepció"

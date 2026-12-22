@@ -1,7 +1,7 @@
 ---
 id: "DS-18"
 title: "Granular (introducció)"
-excerpt: "Crear atmosferes i textures a partir d'àudio."
+summary: "Crear atmosferes i textures a partir d'àudio."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FX i resampling"

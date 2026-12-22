@@ -1,7 +1,7 @@
 ---
 id: "GR-N02"
 title: "Autogravació: rols, ordre i flux"
-excerpt: "Gravar-se a si mateix: rols, ordre i com evitar que la tècnica t'esgoti."
+summary: "Gravar-se a si mateix: rols, ordre i com evitar que la tècnica t'esgoti."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

@@ -1,7 +1,7 @@
 ---
 id: "ED-01"
 title: "Filosofia d'edició: transparent vs creativa"
-excerpt: "Saber quan editar i quan respectar la interpretació."
+summary: "Saber quan editar i quan respectar la interpretació."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

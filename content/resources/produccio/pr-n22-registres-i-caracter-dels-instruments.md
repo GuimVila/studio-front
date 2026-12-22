@@ -1,7 +1,7 @@
 ---
 id: "PR-N22"
 title: "Registres i caràcter dels instruments"
-excerpt: "Registres, tessitures i caràcter de cada instrument."
+summary: "Registres, tessitures i caràcter de cada instrument."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

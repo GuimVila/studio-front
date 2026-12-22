@@ -1,7 +1,7 @@
 ---
 id: "FT-10"
 title: "Formats d'arxiu i còdecs (WAV/AIFF/FLAC/MP3/AAC)"
-excerpt: "Escollir format segons edició, arxiu i distribució."
+summary: "Escollir format segons edició, arxiu i distribució."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

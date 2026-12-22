@@ -1,7 +1,7 @@
 ---
 id: "HA-N44"
 title: "Notació microtonal"
-excerpt: "Notació microtonal."
+summary: "Notació microtonal."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

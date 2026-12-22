@@ -1,7 +1,7 @@
 ---
 id: "ME-N05"
 title: "Entrega: formats, metadades i ISRC"
-excerpt: "Lliurar un màster sense que te'l retornin."
+summary: "Lliurar un màster sense que te'l retornin."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

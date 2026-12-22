@@ -1,7 +1,7 @@
 ---
 id: "DS-01"
 title: "Ones bàsiques i espectre (sine/saw/square/noise)"
-excerpt: "Relacionar forma d'ona amb harmònics i ús musical."
+summary: "Relacionar forma d'ona amb harmònics i ús musical."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

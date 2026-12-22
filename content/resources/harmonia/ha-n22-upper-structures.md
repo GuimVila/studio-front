@@ -1,7 +1,7 @@
 ---
 id: "HA-N22"
 title: "Upper structures"
-excerpt: "Upper structures: una tríada sobre un acord."
+summary: "Upper structures: una tríada sobre un acord."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia no funcional"

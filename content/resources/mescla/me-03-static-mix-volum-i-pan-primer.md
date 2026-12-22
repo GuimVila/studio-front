@@ -1,7 +1,7 @@
 ---
 id: "ME-03"
 title: "Static mix: volum i pan primer"
-excerpt: "Aconseguir 70% del resultat amb faders i panorames."
+summary: "Aconseguir 70% del resultat amb faders i panorames."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

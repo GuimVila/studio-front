@@ -1,7 +1,7 @@
 ---
 id: "HA-17"
 title: "Notes guia (3a i 7a)"
-excerpt: "Controlar el moviment harmònic amb notes guia."
+summary: "Controlar el moviment harmònic amb notes guia."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"

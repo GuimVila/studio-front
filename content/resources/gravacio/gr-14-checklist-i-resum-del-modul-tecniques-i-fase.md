@@ -1,7 +1,7 @@
 ---
 id: "GR-14"
 title: "Checklist i resum del mòdul: Tècniques i fase"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

@@ -1,7 +1,7 @@
 ---
 id: "PR-N14"
 title: "El digital: samplers, MIDI i DAW"
-excerpt: "El digital: samplers, MIDI i DAW."
+summary: "El digital: samplers, MIDI i DAW."
 category: "Producció"
 categorySlug: "produccio"
 module: "Història de la producció"

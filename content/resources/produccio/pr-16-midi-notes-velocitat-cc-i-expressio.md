@@ -1,7 +1,7 @@
 ---
 id: "PR-16"
 title: "MIDI: notes, velocitat, CC i expressió"
-excerpt: "Fer parts MIDI més humanes i expressives."
+summary: "Fer parts MIDI més humanes i expressives."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

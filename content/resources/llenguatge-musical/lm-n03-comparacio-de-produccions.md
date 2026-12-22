@@ -1,7 +1,7 @@
 ---
 id: "LM-N03"
 title: "Comparació de produccions"
-excerpt: "Comparar produccions: la mateixa cançó en diverses versions, o el mateix gènere en dècades diferents; què canvia i per què."
+summary: "Comparar produccions: la mateixa cançó en diverses versions, o el mateix gènere en dècades diferents; què canvia i per què."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Anàlisi de produccions"

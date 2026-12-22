@@ -1,7 +1,7 @@
 ---
 id: "FT-N08"
 title: "Oïda d'àudio: memòria de balanç"
-excerpt: "Memòria de balanç: escoltar una mescla, recordar-ne els nivells i refer-los."
+summary: "Memòria de balanç: escoltar una mescla, recordar-ne els nivells i refer-los."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 2: reverb, estèreo i memòria de balanç"

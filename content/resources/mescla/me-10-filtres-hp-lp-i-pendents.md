@@ -1,7 +1,7 @@
 ---
 id: "ME-10"
 title: "Filtres: HP/LP i pendents"
-excerpt: "Netejar extrems sense aprimar o ofegar."
+summary: "Netejar extrems sense aprimar o ofegar."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

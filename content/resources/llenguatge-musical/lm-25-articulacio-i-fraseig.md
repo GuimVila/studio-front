@@ -1,7 +1,7 @@
 ---
 id: "LM-25"
 title: "Articulació i fraseig"
-excerpt: "Millorar melodies i parts per edició i producció."
+summary: "Millorar melodies i parts per edició i producció."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

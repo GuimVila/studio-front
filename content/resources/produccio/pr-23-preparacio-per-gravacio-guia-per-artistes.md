@@ -1,7 +1,7 @@
 ---
 id: "PR-23"
 title: "Preparació per gravació: guia per artistes"
-excerpt: "Fer que l'artista arribi preparat i reduir temps mort."
+summary: "Fer que l'artista arribi preparat i reduir temps mort."
 category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"

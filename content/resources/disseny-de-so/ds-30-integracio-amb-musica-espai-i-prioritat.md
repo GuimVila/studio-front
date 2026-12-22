@@ -1,7 +1,7 @@
 ---
 id: "DS-30"
 title: "Integració amb música: espai i prioritat"
-excerpt: "Fer que SFX i música convisquin sense baralla."
+summary: "Fer que SFX i música convisquin sense baralla."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Entregables i integració"

@@ -1,7 +1,7 @@
 ---
 id: "ME-N13"
 title: "Checklist i resum del mòdul: So immersiu"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Mescla"
 categorySlug: "mescla"
 module: "So immersiu"

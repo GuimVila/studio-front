@@ -1,7 +1,7 @@
 ---
 id: "ED-24"
 title: "Naming, colors, groups i markers per mixer"
-excerpt: "Facilitar la vida al mixer i reduir costos/temps."
+summary: "Facilitar la vida al mixer i reduir costos/temps."
 category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"

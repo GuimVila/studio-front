@@ -1,7 +1,7 @@
 ---
 id: "HA-19"
 title: "Inversions per evitar enmascarament"
-excerpt: "Situar notes per deixar espai a veu/baix."
+summary: "Situar notes per deixar espai a veu/baix."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"

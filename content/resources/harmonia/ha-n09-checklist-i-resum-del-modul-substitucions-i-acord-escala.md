@@ -1,7 +1,7 @@
 ---
 id: "HA-N09"
 title: "Checklist i resum del mòdul: Substitucions i acord-escala"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

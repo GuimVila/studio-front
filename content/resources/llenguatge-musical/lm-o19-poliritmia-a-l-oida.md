@@ -1,7 +1,7 @@
 ---
 id: "LM-O19"
 title: "Polirítmia a l'oïda"
-excerpt: "Ritme avançat: polirítmia i canvis de compàs a l'oïda."
+summary: "Ritme avançat: polirítmia i canvis de compàs a l'oïda."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 4: dictat a tres veus, cromatisme i modulació"

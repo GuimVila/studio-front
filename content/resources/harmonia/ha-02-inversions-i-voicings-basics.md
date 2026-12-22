@@ -1,7 +1,7 @@
 ---
 id: "HA-02"
 title: "Inversions i voicings bàsics"
-excerpt: "Entendre inversions per conducció i arranjament."
+summary: "Entendre inversions per conducció i arranjament."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

@@ -1,7 +1,7 @@
 ---
 id: "ME-36"
 title: "Referència de traducció: auriculars, cotxe, mono"
-excerpt: "Validar decisions en sistemes reals i corregir amb criteri."
+summary: "Validar decisions en sistemes reals i corregir amb criteri."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"

@@ -1,7 +1,7 @@
 ---
 id: "GR-N11"
 title: "Mesclar en directe i gravar el concert"
-excerpt: "Mesclar en directe: prioritats, la sala i gravar el concert."
+summary: "Mesclar en directe: prioritats, la sala i gravar el concert."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "So en directe"

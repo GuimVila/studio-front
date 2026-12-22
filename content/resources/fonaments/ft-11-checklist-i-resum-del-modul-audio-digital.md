@@ -1,7 +1,7 @@
 ---
 id: "FT-11"
 title: "Checklist i resum del mòdul: Àudio digital"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

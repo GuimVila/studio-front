@@ -1,7 +1,7 @@
 ---
 id: "PR-N34"
 title: "Microtons dins d'una cançó"
-excerpt: "Microtons dins d'una cançó: on hi encaixen i on fan nosa."
+summary: "Microtons dins d'una cançó: on hi encaixen i on fan nosa."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció experimental"

@@ -1,7 +1,7 @@
 ---
 id: "DS-N12"
 title: "Projecte: reconstruir tres sons"
-excerpt: "Projecte: reconstruir 3 sons de referència."
+summary: "Projecte: reconstruir 3 sons de referència."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

@@ -1,7 +1,7 @@
 ---
 id: "FT-N06"
 title: "Oïda d'àudio: reverb (pre-delay i decay)"
-excerpt: "Espai: tipus de reverb, pre-delay i decay a l'oïda."
+summary: "Espai: tipus de reverb, pre-delay i decay a l'oïda."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 2: reverb, estèreo i memòria de balanç"

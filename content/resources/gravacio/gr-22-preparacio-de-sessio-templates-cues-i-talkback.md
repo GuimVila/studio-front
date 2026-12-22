@@ -1,7 +1,7 @@
 ---
 id: "GR-22"
 title: "Preparació de sessió: templates, cues i talkback"
-excerpt: "Reduir fricció i mantenir l'artista en flow."
+summary: "Reduir fricció i mantenir l'artista en flow."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

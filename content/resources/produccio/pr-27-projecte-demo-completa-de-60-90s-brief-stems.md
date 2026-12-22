@@ -1,7 +1,7 @@
 ---
 id: "PR-27"
 title: "Projecte: demo completa de 60–90s (brief→stems)"
-excerpt: "Aplicar tot el flux fins a un entregable usable."
+summary: "Aplicar tot el flux fins a un entregable usable."
 category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"

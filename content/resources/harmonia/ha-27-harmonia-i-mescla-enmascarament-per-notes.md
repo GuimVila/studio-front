@@ -1,7 +1,7 @@
 ---
 id: "HA-27"
 title: "Harmonia i mescla: enmascarament per notes"
-excerpt: "Detectar conflictes per harmònics i registres."
+summary: "Detectar conflictes per harmònics i registres."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia moderna aplicada"

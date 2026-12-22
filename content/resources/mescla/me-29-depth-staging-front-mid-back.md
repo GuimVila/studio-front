@@ -1,7 +1,7 @@
 ---
 id: "ME-29"
 title: "Depth staging: front/mid/back"
-excerpt: "Situar elements al pla amb EQ, reverb i dinàmica."
+summary: "Situar elements al pla amb EQ, reverb i dinàmica."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Espai i estèreo"

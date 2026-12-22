@@ -1,7 +1,7 @@
 ---
 id: "ED-17"
 title: "Edició de formants i naturalitat"
-excerpt: "Evitar veu 'petita/gran' per canvis de formant."
+summary: "Evitar veu 'petita/gran' per canvis de formant."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"

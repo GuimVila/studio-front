@@ -1,7 +1,7 @@
 ---
 id: "HA-N05"
 title: "II-V relacionats i dominants encadenats"
-excerpt: "II-V relacionats i dominants encadenats."
+summary: "II-V relacionats i dominants encadenats."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

@@ -1,7 +1,7 @@
 ---
 id: "LM-O17"
 title: "Cromatisme a l'oïda"
-excerpt: "Cromatisme a l'oïda: secundàries, acords manllevats i alterats."
+summary: "Cromatisme a l'oïda: secundàries, acords manllevats i alterats."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 4: dictat a tres veus, cromatisme i modulació"

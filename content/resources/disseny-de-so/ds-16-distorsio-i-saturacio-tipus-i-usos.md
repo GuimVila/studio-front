@@ -1,7 +1,7 @@
 ---
 id: "DS-16"
 title: "Distorsió i saturació: tipus i usos"
-excerpt: "Afegir harmònics i presència sense destruir."
+summary: "Afegir harmònics i presència sense destruir."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FX i resampling"

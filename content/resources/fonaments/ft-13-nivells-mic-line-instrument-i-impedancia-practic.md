@@ -1,7 +1,7 @@
 ---
 id: "FT-13"
 title: "Nivells: mic/line/instrument i impedància (pràctic)"
-excerpt: "Evitar errors de connexió i guany a l'entrada."
+summary: "Evitar errors de connexió i guany a l'entrada."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"

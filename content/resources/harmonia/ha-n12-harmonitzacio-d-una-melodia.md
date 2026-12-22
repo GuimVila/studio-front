@@ -1,7 +1,7 @@
 ---
 id: "HA-N12"
 title: "Harmonització d'una melodia"
-excerpt: "Harmonitzar una melodia: triar acords per a cada nota."
+summary: "Harmonitzar una melodia: triar acords per a cada nota."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

@@ -1,7 +1,7 @@
 ---
 id: "ME-02"
 title: "Preparar sessió: gain staging, groups i routing"
-excerpt: "Construir una sessió clara abans de tocar plugins."
+summary: "Construir una sessió clara abans de tocar plugins."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

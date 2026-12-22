@@ -1,7 +1,7 @@
 ---
 id: "LM-O25"
 title: "Batiments i afinació"
-excerpt: "Batiments: sentir quan dos sons estan afinats i quan no."
+summary: "Batiments: sentir quan dos sons estan afinats i quan no."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 6: batiments, afinació justa i microtons"

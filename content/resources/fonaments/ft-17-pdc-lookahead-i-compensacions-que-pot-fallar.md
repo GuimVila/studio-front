@@ -1,7 +1,7 @@
 ---
 id: "FT-17"
 title: "PDC, lookahead i compensacions (què pot fallar)"
-excerpt: "Detectar desajustos temporals per plugins i rutes."
+summary: "Detectar desajustos temporals per plugins i rutes."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Flux de senyal"

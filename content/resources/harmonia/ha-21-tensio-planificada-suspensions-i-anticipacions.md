@@ -1,7 +1,7 @@
 ---
 id: "HA-21"
 title: "Tensió planificada: suspensions i anticipacions"
-excerpt: "Programar tensió micro dins d'una progressió."
+summary: "Programar tensió micro dins d'una progressió."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"

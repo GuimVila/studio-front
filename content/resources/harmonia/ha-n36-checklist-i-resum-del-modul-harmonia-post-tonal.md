@@ -1,7 +1,7 @@
 ---
 id: "HA-N36"
 title: "Checklist i resum del mòdul: Harmonia post-tonal"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

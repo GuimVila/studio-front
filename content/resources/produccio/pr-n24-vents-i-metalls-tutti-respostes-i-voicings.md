@@ -1,7 +1,7 @@
 ---
 id: "PR-N24"
 title: "Vents i metalls: tutti, respostes i voicings"
-excerpt: "Vents i metalls en música popular: tutti, respostes i voicings."
+summary: "Vents i metalls en música popular: tutti, respostes i voicings."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

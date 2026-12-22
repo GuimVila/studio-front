@@ -1,7 +1,7 @@
 ---
 id: "LM-O16"
 title: "Dictat a tres veus"
-excerpt: "Dictat a tres veus, amb l'anàlisi."
+summary: "Dictat a tres veus, amb l'anàlisi."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 4: dictat a tres veus, cromatisme i modulació"

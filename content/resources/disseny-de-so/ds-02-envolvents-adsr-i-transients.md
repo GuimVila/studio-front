@@ -1,7 +1,7 @@
 ---
 id: "DS-02"
 title: "Envolvents (ADSR) i transients"
-excerpt: "Modelar atac i caiguda per encaixar en el groove."
+summary: "Modelar atac i caiguda per encaixar en el groove."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

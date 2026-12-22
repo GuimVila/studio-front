@@ -1,7 +1,7 @@
 ---
 id: "GR-12"
 title: "Microfonia de bateria (overview)"
-excerpt: "Planificar mics prioritzant kick/snare/overheads segons gènere."
+summary: "Planificar mics prioritzant kick/snare/overheads segons gènere."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

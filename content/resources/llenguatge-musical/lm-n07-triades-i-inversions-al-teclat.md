@@ -1,7 +1,7 @@
 ---
 id: "LM-N07"
 title: "Triades i inversions al teclat"
-excerpt: "Acords a les mans: triades i inversions sense mirar."
+summary: "Acords a les mans: triades i inversions sense mirar."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Teclat"

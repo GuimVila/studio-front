@@ -1,7 +1,7 @@
 ---
 id: "LM-O28"
 title: "Altres divisions de l'octava"
-excerpt: "Altres divisions de l'octava: sisens de to i escales de 19, 22 i 31 notes."
+summary: "Altres divisions de l'octava: sisens de to i escales de 19, 22 i 31 notes."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 6: batiments, afinació justa i microtons"

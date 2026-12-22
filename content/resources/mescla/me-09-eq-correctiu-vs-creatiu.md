@@ -1,7 +1,7 @@
 ---
 id: "ME-09"
 title: "EQ correctiu vs creatiu"
-excerpt: "Separar neteja de coloració per decisions consistents."
+summary: "Separar neteja de coloració per decisions consistents."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

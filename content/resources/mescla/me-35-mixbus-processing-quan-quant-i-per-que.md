@@ -1,7 +1,7 @@
 ---
 id: "ME-35"
 title: "Mixbus processing: quan, quant i per què"
-excerpt: "Evitar overprocessing al master durant la mescla."
+summary: "Evitar overprocessing al master durant la mescla."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"

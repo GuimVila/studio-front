@@ -1,7 +1,7 @@
 ---
 id: "PR-N02"
 title: "Repartiment d'autoria"
-excerpt: "Repartiment entre autors: acordar-lo per escrit abans de publicar."
+summary: "Repartiment entre autors: acordar-lo per escrit abans de publicar."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

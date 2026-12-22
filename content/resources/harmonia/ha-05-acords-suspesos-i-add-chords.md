@@ -1,7 +1,7 @@
 ---
 id: "HA-05"
 title: "Acords suspesos i add chords"
-excerpt: "Crear ambigüitat i moviment amb suspensions."
+summary: "Crear ambigüitat i moviment amb suspensions."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

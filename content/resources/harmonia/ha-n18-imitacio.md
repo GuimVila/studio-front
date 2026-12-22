@@ -1,7 +1,7 @@
 ---
 id: "HA-N18"
 title: "Imitació"
-excerpt: "Imitació: una veu que respon a l'altra."
+summary: "Imitació: una veu que respon a l'altra."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Contrapunt i cromatisme"

@@ -1,7 +1,7 @@
 ---
 id: "DS-N11"
 title: "Mostreig: instrument de mostres amb zones, velocitats i bucles"
-excerpt: "Mostreig: fer un instrument de mostres propi (zones, velocitats, bucles)."
+summary: "Mostreig: fer un instrument de mostres propi (zones, velocitats, bucles)."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

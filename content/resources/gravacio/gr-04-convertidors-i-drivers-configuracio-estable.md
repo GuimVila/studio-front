@@ -1,7 +1,7 @@
 ---
 id: "GR-04"
 title: "Convertidors i drivers: configuració estable"
-excerpt: "Evitar dropouts i problemes de clock/latència."
+summary: "Evitar dropouts i problemes de clock/latència."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

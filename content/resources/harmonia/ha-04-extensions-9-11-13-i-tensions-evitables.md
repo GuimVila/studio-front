@@ -1,7 +1,7 @@
 ---
 id: "HA-04"
 title: "Extensions 9/11/13 i tensions evitables"
-excerpt: "Afegir color sense embrutar el registre."
+summary: "Afegir color sense embrutar el registre."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Construcció d'acords"

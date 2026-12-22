@@ -1,7 +1,7 @@
 ---
 id: "GR-N07"
 title: "Checklist i resum del mòdul: Gravació d'instruments acústics"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gravació d'instruments acústics"
