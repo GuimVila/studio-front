@@ -1,7 +1,7 @@
 ---
 id: "HA-N20"
 title: "Napolitana i mediants cromàtiques"
-excerpt: "Napolitana i mediants cromàtiques."
+summary: "Napolitana i mediants cromàtiques."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Contrapunt i cromatisme"

@@ -1,7 +1,7 @@
 ---
 id: "PR-N36"
 title: "Textura com a element principal de la forma"
-excerpt: "La textura com a idea principal: quan el so mana més que l'acord."
+summary: "La textura com a idea principal: quan el so mana més que l'acord."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció experimental"

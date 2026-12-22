@@ -1,7 +1,7 @@
 ---
 id: "LM-O06"
 title: "Inversions a l'oïda"
-excerpt: "Inversions a l'oïda: quina nota és al baix."
+summary: "Inversions a l'oïda: quina nota és al baix."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 2: triades, inversions i dictat d'una veu"

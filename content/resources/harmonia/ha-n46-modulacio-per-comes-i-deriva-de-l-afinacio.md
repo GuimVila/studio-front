@@ -1,7 +1,7 @@
 ---
 id: "HA-N46"
 title: "Modulació per comes i deriva de l'afinació"
-excerpt: "Modulació per comes i deriva de l'afinació."
+summary: "Modulació per comes i deriva de l'afinació."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

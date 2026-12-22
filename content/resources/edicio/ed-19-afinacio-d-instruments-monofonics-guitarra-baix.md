@@ -1,7 +1,7 @@
 ---
 id: "ED-19"
 title: "Afinació d'instruments monofònics (guitarra/baix)"
-excerpt: "Corregir notes puntuals sense destrossar transients."
+summary: "Corregir notes puntuals sense destrossar transients."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"

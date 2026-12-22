@@ -1,7 +1,7 @@
 ---
 id: "PR-N15"
 title: "L'estudi a casa i l'streaming"
-excerpt: "L'estudi a casa i l'streaming: el que ha canviat en la manera de produir i d'escoltar."
+summary: "L'estudi a casa i l'streaming: el que ha canviat en la manera de produir i d'escoltar."
 category: "Producció"
 categorySlug: "produccio"
 module: "Història de la producció"

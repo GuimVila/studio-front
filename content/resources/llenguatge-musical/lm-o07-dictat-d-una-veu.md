@@ -1,7 +1,7 @@
 ---
 id: "LM-O07"
 title: "Dictat d'una veu"
-excerpt: "Dictat d'una veu: melodies curtes en major."
+summary: "Dictat d'una veu: melodies curtes en major."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 2: triades, inversions i dictat d'una veu"

@@ -1,7 +1,7 @@
 ---
 id: "LM-O29"
 title: "Cant microtonal"
-excerpt: "Cantar una melodia microtonal."
+summary: "Cantar una melodia microtonal."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 6: batiments, afinació justa i microtons"

@@ -433,7 +433,13 @@
       "readLabel": "Leído",
       "next": "Siguiente",
       "formatGuide": "Guía",
-      "less": "Plegar la lista"
+      "less": "Plegar la lista",
+      "thisWeek": "Esta semana",
+      "latest": "Último artículo",
+      "published": "Publicados",
+      "weekly": "Un artículo nuevo cada semana.",
+      "planLink": "El plan completo, en la Guía",
+      "minutes": "{count} min"
     },
     "guide": {
       "stage": "Etapa {n}",

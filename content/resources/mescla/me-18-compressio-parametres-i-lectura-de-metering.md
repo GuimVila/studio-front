@@ -1,7 +1,7 @@
 ---
 id: "ME-18"
 title: "Compressió: paràmetres i lectura de metering"
-excerpt: "Entendre attack/release/ratio/knee i què escoltar."
+summary: "Entendre attack/release/ratio/knee i què escoltar."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

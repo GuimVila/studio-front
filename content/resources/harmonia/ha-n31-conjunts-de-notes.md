@@ -1,7 +1,7 @@
 ---
 id: "HA-N31"
 title: "Conjunts de notes"
-excerpt: "Conjunts de notes: classes, forma normal i forma primera."
+summary: "Conjunts de notes: classes, forma normal i forma primera."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

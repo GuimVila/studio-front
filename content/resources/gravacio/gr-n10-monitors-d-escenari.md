@@ -1,7 +1,7 @@
 ---
 id: "GR-N10"
 title: "Monitors d'escenari"
-excerpt: "Monitors d'escenari: el que necessita cada músic."
+summary: "Monitors d'escenari: el que necessita cada músic."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "So en directe"

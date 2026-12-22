@@ -433,7 +433,13 @@
       "readLabel": "Read",
       "next": "Next",
       "formatGuide": "Guide",
-      "less": "Fold the list"
+      "less": "Fold the list",
+      "thisWeek": "This week",
+      "latest": "Latest article",
+      "published": "Published",
+      "weekly": "A new article every week.",
+      "planLink": "The whole plan, in the Guide",
+      "minutes": "{count} min"
     },
     "guide": {
       "stage": "Stage {n}",

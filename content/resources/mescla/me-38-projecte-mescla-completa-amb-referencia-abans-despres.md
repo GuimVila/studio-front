@@ -1,7 +1,7 @@
 ---
 id: "ME-38"
 title: "Projecte: mescla completa amb referència (abans/després)"
-excerpt: "Completar una mescla i documentar el procés."
+summary: "Completar una mescla i documentar el procés."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Mixbus i traducció"

@@ -1,7 +1,7 @@
 ---
 id: "DS-N26"
 title: "Música generativa"
-excerpt: "Composició algorítmica i generativa: regles, atzar i repetició."
+summary: "Composició algorítmica i generativa: regles, atzar i repetició."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Generativa i afinacions"

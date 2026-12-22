@@ -1,7 +1,7 @@
 ---
 id: "GR-17"
 title: "Posició de font i micro dins la sala"
-excerpt: "Canviar el so abans de tocar EQ."
+summary: "Canviar el so abans de tocar EQ."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Sala i acústica"

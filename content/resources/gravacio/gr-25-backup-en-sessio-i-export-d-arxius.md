@@ -1,7 +1,7 @@
 ---
 id: "GR-25"
 title: "Backup en sessió i export d'arxius"
-excerpt: "Evitar pèrdues i poder reprendre en qualsevol lloc."
+summary: "Evitar pèrdues i poder reprendre en qualsevol lloc."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

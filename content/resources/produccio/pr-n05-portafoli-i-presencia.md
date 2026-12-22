@@ -1,7 +1,7 @@
 ---
 id: "PR-N05"
 title: "Portafoli i presència"
-excerpt: "Portafoli i presència: què ensenyar, a qui i com."
+summary: "Portafoli i presència: què ensenyar, a qui i com."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

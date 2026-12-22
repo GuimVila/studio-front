@@ -1,7 +1,7 @@
 ---
 id: "LM-O20"
 title: "Checklist i resum del mòdul: Oïda 4: dictat a tres veus, cromatisme i modulació"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 4: dictat a tres veus, cromatisme i modulació"

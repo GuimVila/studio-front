@@ -1,7 +1,7 @@
 ---
 id: "HA-N16"
 title: "Checklist i resum del mòdul: Modulació i harmonització"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

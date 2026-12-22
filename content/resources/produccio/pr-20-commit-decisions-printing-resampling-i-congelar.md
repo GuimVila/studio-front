@@ -1,7 +1,7 @@
 ---
 id: "PR-20"
 title: "Commit decisions: printing, resampling i congelar"
-excerpt: "Acelerar i evitar indecisió mantenint control."
+summary: "Acelerar i evitar indecisió mantenint control."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

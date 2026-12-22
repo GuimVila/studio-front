@@ -1,7 +1,7 @@
 ---
 id: "DS-N28"
 title: "Projecte: peça generativa microtonal"
-excerpt: "Projecte: peça generativa microtonal."
+summary: "Projecte: peça generativa microtonal."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Generativa i afinacions"

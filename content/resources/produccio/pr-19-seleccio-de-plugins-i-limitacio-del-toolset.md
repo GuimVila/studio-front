@@ -1,7 +1,7 @@
 ---
 id: "PR-19"
 title: "Selecció de plugins i limitació del 'toolset'"
-excerpt: "Reduir fricció decidint un set de tools per categoria."
+summary: "Reduir fricció decidint un set de tools per categoria."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

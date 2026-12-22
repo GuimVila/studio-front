@@ -1,7 +1,7 @@
 ---
 id: "PR-09"
 title: "Registre i espai (arranjament espectral)"
-excerpt: "Evitar enmascarament amb decisions d'octava abans d'EQ."
+summary: "Evitar enmascarament amb decisions d'octava abans d'EQ."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

@@ -1,7 +1,7 @@
 ---
 id: "LM-O08"
 title: "Lectura: piano roll i partitura en clau de sol i de fa"
-excerpt: "Lectura: del piano roll a la partitura en clau de sol i de fa."
+summary: "Lectura: del piano roll a la partitura en clau de sol i de fa."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 2: triades, inversions i dictat d'una veu"

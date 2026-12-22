@@ -1,7 +1,7 @@
 ---
 id: "LM-N06"
 title: "Teclat: notes, posició i digitació"
-excerpt: "El teclat: on és cada nota, posició de les mans i digitació bàsica."
+summary: "El teclat: on és cada nota, posició de les mans i digitació bàsica."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Teclat"

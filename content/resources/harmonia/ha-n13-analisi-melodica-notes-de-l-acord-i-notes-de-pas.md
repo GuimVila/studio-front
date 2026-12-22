@@ -1,7 +1,7 @@
 ---
 id: "HA-N13"
 title: "Anàlisi melòdica: notes de l'acord i notes de pas"
-excerpt: "Analitzar una melodia nota a nota: notes de l'acord i notes de pas."
+summary: "Analitzar una melodia nota a nota: notes de l'acord i notes de pas."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

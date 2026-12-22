@@ -1,7 +1,7 @@
 ---
 id: "ED-18"
 title: "Harmonies vocals: alineació i afinació conjunta"
-excerpt: "Fer que harmonies sonin com un conjunt."
+summary: "Fer que harmonies sonin com un conjunt."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"

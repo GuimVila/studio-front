@@ -1,7 +1,7 @@
 ---
 id: "PR-N16"
 title: "Preparació de la veu: tonalitat, tessitura i guia"
-excerpt: "Preparar la veu abans de gravar: tonalitat, tessitura i guia."
+summary: "Preparar la veu abans de gravar: tonalitat, tessitura i guia."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

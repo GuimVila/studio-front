@@ -158,9 +158,10 @@ const SEEN_FROM = 150; // metres: beyond this an object is not drawn
 const REACH = 3;
 const SIZE = 1.8; // the objects are drawn bigger than life so they read from a distance
 
-export function createFinds(found: { has: (id: string) => boolean }, solids: { x: number; z: number; r: number }[] = []): Finds {
+/** `out`: which articles are published. Only those stand in the world; every article keeps its own spot, so a new one appears where it was always going to be. */
+export function createFinds(found: { has: (id: string) => boolean }, solids: { x: number; z: number; r: number }[] = [], out: (id: string) => boolean = () => true): Finds {
   const group = new THREE.Group();
-  const all = findSpots(solids);
+  const all = findSpots(solids).filter((f) => out(f.id));
   const colourOf = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Color(z.color)]));
   const shared = { metal: new THREE.MeshStandardMaterial({ color: "#c9ccd1", metalness: 0.85, roughness: 0.3 }), dark: new THREE.MeshStandardMaterial({ color: "#2b2a2e", roughness: 0.55 }), pale: new THREE.MeshStandardMaterial({ color: "#efe9dc", roughness: 0.6 }), wood: new THREE.MeshStandardMaterial({ color: "#7a5a3c", roughness: 0.8 }) };
   const stone = new THREE.MeshStandardMaterial({ color: "#5d5a50", roughness: 1 });

@@ -1,7 +1,7 @@
 ---
 id: "GR-24"
 title: "Comping i playlists (preparació per edició)"
-excerpt: "Deixar material llest per l'editor sense pèrdues."
+summary: "Deixar material llest per l'editor sense pèrdues."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

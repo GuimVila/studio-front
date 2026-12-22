@@ -1,7 +1,7 @@
 ---
 id: "ME-22"
 title: "De-essing i control de sibilància"
-excerpt: "Controlar sibilància sense apagar presència."
+summary: "Controlar sibilància sense apagar presència."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

@@ -1,7 +1,7 @@
 ---
 id: "DS-N07"
 title: "Checklist i resum del mòdul: So per a imatge"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

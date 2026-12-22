@@ -1,7 +1,7 @@
 ---
 id: "LM-05"
 title: "Octaves, registres i tessitura"
-excerpt: "Entendre registre per evitar enmascarament i arranjament pobre."
+summary: "Entendre registre per evitar enmascarament i arranjament pobre."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

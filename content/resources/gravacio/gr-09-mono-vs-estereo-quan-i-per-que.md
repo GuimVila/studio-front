@@ -1,7 +1,7 @@
 ---
 id: "GR-09"
 title: "Mono vs estèreo: quan i per què"
-excerpt: "Escollir microfonia mono/estèreo segons objectiu."
+summary: "Escollir microfonia mono/estèreo segons objectiu."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

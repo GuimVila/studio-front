@@ -1,7 +1,7 @@
 ---
 id: "PR-N21"
 title: "Checklist i resum del mòdul: Producció de veus"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

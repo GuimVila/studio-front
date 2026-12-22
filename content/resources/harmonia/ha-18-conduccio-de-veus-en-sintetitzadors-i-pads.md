@@ -1,7 +1,7 @@
 ---
 id: "HA-18"
 title: "Conducció de veus en sintetitzadors i pads"
-excerpt: "Evitar 'saltirons' i millorar suavitat en producció."
+summary: "Evitar 'saltirons' i millorar suavitat en producció."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Voice leading i arranjament"

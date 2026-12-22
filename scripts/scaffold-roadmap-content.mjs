@@ -32,7 +32,7 @@ function mdTemplate(n) {
   return `---
 id: "${esc(n.id)}"
 title: "${esc(n.title)}"
-excerpt: "${esc(n.objective)}"
+summary: "${esc(n.objective)}"
 category: "${esc(n.category)}"
 categorySlug: "${esc(n.categorySlug)}"
 module: "${esc(n.module)}"

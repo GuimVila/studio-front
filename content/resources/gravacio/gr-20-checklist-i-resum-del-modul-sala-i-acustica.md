@@ -1,7 +1,7 @@
 ---
 id: "GR-20"
 title: "Checklist i resum del mòdul: Sala i acústica"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Sala i acústica"

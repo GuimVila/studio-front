@@ -1,7 +1,7 @@
 ---
 id: "HA-N40"
 title: "Temperaments: pitagòric, mesotònic i igual"
-excerpt: "Temperaments: pitagòric, mesotònic i igual, i per què existeixen."
+summary: "Temperaments: pitagòric, mesotònic i igual, i per què existeixen."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

@@ -1,7 +1,7 @@
 ---
 id: "GR-10"
 title: "Tècniques estèreo (XY, ORTF, AB, MS)"
-excerpt: "Conèixer opcions i trade-offs de coherència/fase."
+summary: "Conèixer opcions i trade-offs de coherència/fase."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

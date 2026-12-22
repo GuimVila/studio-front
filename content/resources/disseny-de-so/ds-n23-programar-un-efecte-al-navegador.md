@@ -1,7 +1,7 @@
 ---
 id: "DS-N23"
 title: "Programar un efecte al navegador"
-excerpt: "Programar un efecte al navegador: retard i distorsió."
+summary: "Programar un efecte al navegador: retard i distorsió."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

@@ -1,7 +1,7 @@
 ---
 id: "DS-31"
 title: "Entrega de biblioteques: naming, metadata, formats"
-excerpt: "Publicar packs professionals i consistents."
+summary: "Publicar packs professionals i consistents."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Entregables i integració"

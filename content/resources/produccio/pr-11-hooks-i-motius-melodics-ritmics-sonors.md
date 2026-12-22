@@ -1,7 +1,7 @@
 ---
 id: "PR-11"
 title: "Hooks i motius (melòdics/ rítmics/ sonors)"
-excerpt: "Crear elements memorables i repetibles."
+summary: "Crear elements memorables i repetibles."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

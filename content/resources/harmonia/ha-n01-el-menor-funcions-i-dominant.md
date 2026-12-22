@@ -1,7 +1,7 @@
 ---
 id: "HA-N01"
 title: "El menor: funcions i dominant"
-excerpt: "El menor: funcions i dominant del menor (menor harmònica en harmonia)."
+summary: "El menor: funcions i dominant del menor (menor harmònica en harmonia)."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

@@ -1,7 +1,7 @@
 ---
 id: "HA-N06"
 title: "Acords disminuïts: de pas, auxiliar i dominant"
-excerpt: "Acords disminuïts: de pas, auxiliars i com a dominant."
+summary: "Acords disminuïts: de pas, auxiliars i com a dominant."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

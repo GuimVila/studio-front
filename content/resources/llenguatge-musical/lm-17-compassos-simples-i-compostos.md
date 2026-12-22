@@ -1,7 +1,7 @@
 ---
 id: "LM-17"
 title: "Compassos simples i compostos"
-excerpt: "Entendre 4/4, 3/4, 6/8 i com afecta el groove."
+summary: "Entendre 4/4, 3/4, 6/8 i com afecta el groove."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Ritme i temps"

@@ -1,7 +1,7 @@
 ---
 id: "HA-28"
 title: "Projecte: progressió completa + top line"
-excerpt: "Aplicar harmonia per composar una secció completa."
+summary: "Aplicar harmonia per composar una secció completa."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia moderna aplicada"

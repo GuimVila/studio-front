@@ -1,7 +1,7 @@
 ---
 id: "ED-05"
 title: "Edició de silenci vs room tone"
-excerpt: "Mantenir naturalitat afegint room tone quan cal."
+summary: "Mantenir naturalitat afegint room tone quan cal."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

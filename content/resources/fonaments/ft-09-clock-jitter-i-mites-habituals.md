@@ -1,7 +1,7 @@
 ---
 id: "FT-09"
 title: "Clock, jitter i mites habituals"
-excerpt: "Separar el que és crític del que és màrqueting."
+summary: "Separar el que és crític del que és màrqueting."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

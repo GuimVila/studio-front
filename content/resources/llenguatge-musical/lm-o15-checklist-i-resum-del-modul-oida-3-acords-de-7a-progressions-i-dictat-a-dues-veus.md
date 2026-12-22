@@ -1,7 +1,7 @@
 ---
 id: "LM-O15"
 title: "Checklist i resum del mòdul: Oïda 3: acords de 7a, progressions i dictat a dues veus"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

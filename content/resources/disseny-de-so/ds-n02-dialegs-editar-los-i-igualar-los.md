@@ -1,7 +1,7 @@
 ---
 id: "DS-N02"
 title: "Diàlegs: editar-los i igualar-los"
-excerpt: "Diàlegs: editar-los, netejar-los i igualar-los entre preses."
+summary: "Diàlegs: editar-los, netejar-los i igualar-los entre preses."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

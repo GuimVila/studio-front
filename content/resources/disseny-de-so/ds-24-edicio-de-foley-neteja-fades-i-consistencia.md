@@ -1,7 +1,7 @@
 ---
 id: "DS-24"
 title: "Edició de foley: neteja, fades i consistència"
-excerpt: "Deixar foley llest per biblioteca o projecte."
+summary: "Deixar foley llest per biblioteca o projecte."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Foley i field recording"

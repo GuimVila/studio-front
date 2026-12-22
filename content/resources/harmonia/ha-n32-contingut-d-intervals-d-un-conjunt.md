@@ -1,7 +1,7 @@
 ---
 id: "HA-N32"
 title: "Contingut d'intervals d'un conjunt"
-excerpt: "Contingut d'intervals d'un conjunt i com sona."
+summary: "Contingut d'intervals d'un conjunt i com sona."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

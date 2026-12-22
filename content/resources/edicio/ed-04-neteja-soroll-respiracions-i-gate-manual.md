@@ -1,7 +1,7 @@
 ---
 id: "ED-04"
 title: "Neteja: soroll, respiracions i gate manual"
-excerpt: "Deixar pistes netes sense sonar artificial."
+summary: "Deixar pistes netes sense sonar artificial."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

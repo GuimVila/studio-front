@@ -1,7 +1,7 @@
 ---
 id: "HA-N14"
 title: "Reharmonització"
-excerpt: "Reharmonització a fons: funcional, per línia de baix, amb substitucions."
+summary: "Reharmonització a fons: funcional, per línia de baix, amb substitucions."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

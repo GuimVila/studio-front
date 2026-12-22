@@ -1,7 +1,7 @@
 ---
 id: "PR-N35"
 title: "Formes no convencionals"
-excerpt: "Formes no convencionals: cançons sense tornada, en un sol arc, o que no tornen enrere."
+summary: "Formes no convencionals: cançons sense tornada, en un sol arc, o que no tornen enrere."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció experimental"

@@ -1,7 +1,7 @@
 ---
 id: "LM-O11"
 title: "Progressions a l'oïda"
-excerpt: "Progressions a l'oïda: reconèixer les funcions."
+summary: "Progressions a l'oïda: reconèixer les funcions."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

@@ -1,7 +1,7 @@
 ---
 id: "LM-04"
 title: "Intervals a l'oïda (melòdic vs harmònic)"
-excerpt: "Entrenar reconeixement d'intervals per producció i edició."
+summary: "Entrenar reconeixement d'intervals per producció i edició."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

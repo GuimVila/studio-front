@@ -1,7 +1,7 @@
 ---
 id: "PR-01"
 title: "Rol del productor (visió, criteri, entregables)"
-excerpt: "Definir responsabilitats i com es mesura l'èxit d'un tema."
+summary: "Definir responsabilitats i com es mesura l'èxit d'un tema."
 category: "Producció"
 categorySlug: "produccio"
 module: "Preproducció i visió"

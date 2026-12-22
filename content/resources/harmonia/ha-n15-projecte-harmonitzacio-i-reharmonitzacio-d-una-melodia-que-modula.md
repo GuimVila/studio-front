@@ -1,7 +1,7 @@
 ---
 id: "HA-N15"
 title: "Projecte: harmonització i reharmonització d'una melodia que modula"
-excerpt: "Projecte: harmonitzar i reharmonitzar una melodia que moduli."
+summary: "Projecte: harmonitzar i reharmonitzar una melodia que moduli."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

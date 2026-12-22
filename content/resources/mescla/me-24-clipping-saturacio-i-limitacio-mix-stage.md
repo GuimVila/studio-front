@@ -1,7 +1,7 @@
 ---
 id: "ME-24"
 title: "Clipping, saturació i limitació (mix stage)"
-excerpt: "Afegir densitat i loudness sense destruir."
+summary: "Afegir densitat i loudness sense destruir."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

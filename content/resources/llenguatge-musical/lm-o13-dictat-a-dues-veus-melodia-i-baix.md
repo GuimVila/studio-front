@@ -1,7 +1,7 @@
 ---
 id: "LM-O13"
 title: "Dictat a dues veus: melodia i baix"
-excerpt: "Dictat a dues veus: melodia i baix."
+summary: "Dictat a dues veus: melodia i baix."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

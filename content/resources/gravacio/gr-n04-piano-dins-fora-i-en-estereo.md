@@ -1,7 +1,7 @@
 ---
 id: "GR-N04"
 title: "Piano: dins, fora i en estèreo"
-excerpt: "Piano: dins, fora, en estèreo."
+summary: "Piano: dins, fora, en estèreo."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gravació d'instruments acústics"

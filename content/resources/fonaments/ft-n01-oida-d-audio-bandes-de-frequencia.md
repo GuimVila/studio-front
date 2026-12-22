@@ -1,7 +1,7 @@
 ---
 id: "FT-N01"
 title: "Oïda d'àudio: bandes de freqüència"
-excerpt: "Bandes de freqüència: trobar quina banda s'ha pujat o baixat, amb soroll rosa i després amb música."
+summary: "Bandes de freqüència: trobar quina banda s'ha pujat o baixat, amb soroll rosa i després amb música."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

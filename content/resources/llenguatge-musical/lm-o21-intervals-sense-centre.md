@@ -1,7 +1,7 @@
 ---
 id: "LM-O21"
 title: "Intervals sense centre"
-excerpt: "Intervals sense tonalitat: reconèixer-los sense un centre."
+summary: "Intervals sense tonalitat: reconèixer-los sense un centre."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 5: intervals i col·leccions sense centre tonal"

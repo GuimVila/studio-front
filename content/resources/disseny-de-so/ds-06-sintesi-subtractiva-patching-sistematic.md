@@ -1,7 +1,7 @@
 ---
 id: "DS-06"
 title: "Síntesi subtractiva: patching sistemàtic"
-excerpt: "Crear un mètode repetible per dissenyar sons."
+summary: "Crear un mètode repetible per dissenyar sons."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Síntesi bàsica"

@@ -1,7 +1,7 @@
 ---
 id: "PR-N04"
 title: "Publicar: distribució, metadades i crèdits"
-excerpt: "Publicar: distribució digital, metadades i crèdits."
+summary: "Publicar: distribució digital, metadades i crèdits."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

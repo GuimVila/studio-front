@@ -1,7 +1,7 @@
 ---
 id: "HA-N11"
 title: "Modulació directa i per nota comuna"
-excerpt: "Modulació directa i per nota comuna."
+summary: "Modulació directa i per nota comuna."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

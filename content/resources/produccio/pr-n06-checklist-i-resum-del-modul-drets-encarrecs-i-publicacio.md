@@ -1,7 +1,7 @@
 ---
 id: "PR-N06"
 title: "Checklist i resum del mòdul: Drets, encàrrecs i publicació"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

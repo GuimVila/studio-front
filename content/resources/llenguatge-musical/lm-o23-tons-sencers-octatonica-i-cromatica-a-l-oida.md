@@ -1,7 +1,7 @@
 ---
 id: "LM-O23"
 title: "Tons sencers, octatònica i cromàtica a l'oïda"
-excerpt: "Col·leccions a l'oïda: tons sencers, octatònica, cromàtica."
+summary: "Col·leccions a l'oïda: tons sencers, octatònica, cromàtica."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 5: intervals i col·leccions sense centre tonal"

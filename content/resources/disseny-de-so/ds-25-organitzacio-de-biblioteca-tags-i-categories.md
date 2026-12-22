@@ -1,7 +1,7 @@
 ---
 id: "DS-25"
 title: "Organització de biblioteca: tags i categories"
-excerpt: "Trobar sons ràpid i reutilitzar-los."
+summary: "Trobar sons ràpid i reutilitzar-los."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Foley i field recording"

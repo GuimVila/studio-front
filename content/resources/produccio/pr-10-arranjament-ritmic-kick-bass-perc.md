@@ -1,7 +1,7 @@
 ---
 id: "PR-10"
 title: "Arranjament rítmic: kick/bass/perc"
-excerpt: "Fer que ritme i baix encaixin amb intenció."
+summary: "Fer que ritme i baix encaixin amb intenció."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

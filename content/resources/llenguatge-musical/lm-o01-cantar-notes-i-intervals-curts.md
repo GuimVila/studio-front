@@ -1,7 +1,7 @@
 ---
 id: "LM-O01"
 title: "Cantar notes i intervals curts"
-excerpt: "Cantar el que sents: repetir notes i intervals curts."
+summary: "Cantar el que sents: repetir notes i intervals curts."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 1: notes, intervals i ritme"

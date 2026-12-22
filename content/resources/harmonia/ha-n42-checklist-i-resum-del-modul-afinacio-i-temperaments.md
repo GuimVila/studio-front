@@ -1,7 +1,7 @@
 ---
 id: "HA-N42"
 title: "Checklist i resum del mòdul: Afinació i temperaments"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

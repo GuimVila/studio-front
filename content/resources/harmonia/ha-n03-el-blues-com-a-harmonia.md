@@ -1,7 +1,7 @@
 ---
 id: "HA-N03"
 title: "El blues com a harmonia"
-excerpt: "El blues com a harmonia: 12 compassos i variants."
+summary: "El blues com a harmonia: 12 compassos i variants."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

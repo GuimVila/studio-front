@@ -1,7 +1,7 @@
 ---
 id: "GR-26"
 title: "Projecte: gravació completa d'una veu (takes→comp preliminar)"
-excerpt: "Aplicar flux professional de gravació vocal."
+summary: "Aplicar flux professional de gravació vocal."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

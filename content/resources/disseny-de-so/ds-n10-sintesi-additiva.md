@@ -1,7 +1,7 @@
 ---
 id: "DS-N10"
 title: "Síntesi additiva"
-excerpt: "Síntesi additiva."
+summary: "Síntesi additiva."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

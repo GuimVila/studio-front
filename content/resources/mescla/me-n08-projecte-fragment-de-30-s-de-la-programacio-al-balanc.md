@@ -1,7 +1,7 @@
 ---
 id: "ME-N08"
 title: "Projecte: fragment de 30 s, de la programació al balanç"
-excerpt: "Projecte: un fragment de 30 s de principi a fi. Programar o gravar 3 o 4 pistes, netejar-les i fer-ne un balanç estàtic."
+summary: "Projecte: un fragment de 30 s de principi a fi. Programar o gravar 3 o 4 pistes, netejar-les i fer-ne un balanç estàtic."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

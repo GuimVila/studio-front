@@ -1,7 +1,7 @@
 ---
 id: "ME-19"
 title: "Compressió correctiva (nivell i consistència)"
-excerpt: "Controlar dinàmica sense matar transients."
+summary: "Controlar dinàmica sense matar transients."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

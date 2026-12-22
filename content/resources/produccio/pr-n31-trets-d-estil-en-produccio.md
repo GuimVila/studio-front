@@ -1,7 +1,7 @@
 ---
 id: "PR-N31"
 title: "Trets d'estil en producció"
-excerpt: "Produir en un estil: escoltar-ne els trets i fer-los servir sense copiar."
+summary: "Produir en un estil: escoltar-ne els trets i fer-los servir sense copiar."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

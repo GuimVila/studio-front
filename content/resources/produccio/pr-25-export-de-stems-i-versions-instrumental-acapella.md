@@ -1,7 +1,7 @@
 ---
 id: "PR-25"
 title: "Export de stems i versions (instrumental, acapella...)"
-excerpt: "Preparar entregables per col·laboració i distribució."
+summary: "Preparar entregables per col·laboració i distribució."
 category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"

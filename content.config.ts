@@ -17,7 +17,9 @@ export default defineContentConfig({
         seq: z.number().optional(),
         tags: z.string().optional(),
         subtitle: z.string().optional(),
-        excerpt: z.string().optional(),
+        // the one-line summary. Not `excerpt`: the content library overwrites that name with the text before <!--more-->
+        summary: z.string().optional(),
+        publishedAt: z.string().optional(), // YYYY-MM-DD: the day the article came out; the list is ordered by it
         resourceType: z.string().optional(),
         estMinutes: z.number().nullable().optional(),
         monetization: z.string().optional(),

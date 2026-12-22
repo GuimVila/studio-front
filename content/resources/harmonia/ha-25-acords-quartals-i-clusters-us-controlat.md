@@ -1,7 +1,7 @@
 ---
 id: "HA-25"
 title: "Acords quartals i clusters (ús controlat)"
-excerpt: "Afegir modernitat sense perdre definició."
+summary: "Afegir modernitat sense perdre definició."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia moderna aplicada"

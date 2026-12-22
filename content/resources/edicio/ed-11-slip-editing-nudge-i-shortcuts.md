@@ -1,7 +1,7 @@
 ---
 id: "ED-11"
 title: "Slip editing, nudge i shortcuts"
-excerpt: "Accelerar edicions amb tècniques bàsiques de DAW."
+summary: "Accelerar edicions amb tècniques bàsiques de DAW."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"

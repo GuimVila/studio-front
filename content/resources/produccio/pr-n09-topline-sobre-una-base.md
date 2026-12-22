@@ -1,7 +1,7 @@
 ---
 id: "PR-N09"
 title: "Topline sobre una base"
-excerpt: "Topline sobre una base: improvisar, gravar i triar."
+summary: "Topline sobre una base: improvisar, gravar i triar."
 category: "Producció"
 categorySlug: "produccio"
 module: "Composició de cançons"

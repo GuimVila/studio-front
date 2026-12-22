@@ -1,7 +1,7 @@
 ---
 id: "FT-06"
 title: "Mostreig i Nyquist (aliasing)"
-excerpt: "Entendre el mostreig i per què apareix l'aliasing."
+summary: "Entendre el mostreig i per què apareix l'aliasing."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Àudio digital"

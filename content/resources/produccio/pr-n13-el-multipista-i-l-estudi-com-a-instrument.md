@@ -1,7 +1,7 @@
 ---
 id: "PR-N13"
 title: "El multipista i l'estudi com a instrument"
-excerpt: "El multipista i l'estudi com a instrument."
+summary: "El multipista i l'estudi com a instrument."
 category: "Producció"
 categorySlug: "produccio"
 module: "Història de la producció"

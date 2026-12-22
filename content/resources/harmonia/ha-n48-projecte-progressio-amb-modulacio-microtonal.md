@@ -1,7 +1,7 @@
 ---
 id: "HA-N48"
 title: "Projecte: progressió amb modulació microtonal"
-excerpt: "Projecte: progressió que modula microtonalment."
+summary: "Projecte: progressió que modula microtonalment."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

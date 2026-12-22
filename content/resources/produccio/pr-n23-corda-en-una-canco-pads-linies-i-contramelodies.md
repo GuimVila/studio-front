@@ -1,7 +1,7 @@
 ---
 id: "PR-N23"
 title: "Corda en una cançó: pads, línies i contramelodies"
-excerpt: "Escriure per a corda en una cançó: pads, línies i contramelodies."
+summary: "Escriure per a corda en una cançó: pads, línies i contramelodies."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

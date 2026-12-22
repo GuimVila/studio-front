@@ -1,7 +1,7 @@
 ---
 id: "HA-12"
 title: "Dominants secundàries"
-excerpt: "Afegir direccionalitat sense canviar de tonalitat del tot."
+summary: "Afegir direccionalitat sense canviar de tonalitat del tot."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

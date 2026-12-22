@@ -1,7 +1,7 @@
 ---
 id: "ME-N10"
 title: "Escoltar en immersiu"
-excerpt: "Escoltar-ho: altaveus, o auriculars amb binaural, i els seus límits."
+summary: "Escoltar-ho: altaveus, o auriculars amb binaural, i els seus límits."
 category: "Mescla"
 categorySlug: "mescla"
 module: "So immersiu"

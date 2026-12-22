@@ -1,7 +1,7 @@
 ---
 id: "PR-05"
 title: "Sound palette (elecció de sons)"
-excerpt: "Limitar el catàleg per coherència i rapidesa."
+summary: "Limitar el catàleg per coherència i rapidesa."
 category: "Producció"
 categorySlug: "produccio"
 module: "Preproducció i visió"

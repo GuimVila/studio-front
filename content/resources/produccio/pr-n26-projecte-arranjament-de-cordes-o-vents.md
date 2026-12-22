@@ -1,7 +1,7 @@
 ---
 id: "PR-N26"
 title: "Projecte: arranjament de cordes o vents"
-excerpt: "Projecte: arranjar cordes o vents per a una cançó pròpia."
+summary: "Projecte: arranjar cordes o vents per a una cançó pròpia."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

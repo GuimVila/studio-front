@@ -1,7 +1,7 @@
 ---
 id: "HA-N34"
 title: "Sèries: ús melòdic, harmònic i de registre"
-excerpt: "Fer servir una sèrie amb llibertat: melodia, acords, registre."
+summary: "Fer servir una sèrie amb llibertat: melodia, acords, registre."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

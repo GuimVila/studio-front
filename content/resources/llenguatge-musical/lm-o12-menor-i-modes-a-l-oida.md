@@ -1,7 +1,7 @@
 ---
 id: "LM-O12"
 title: "Menor i modes a l'oïda"
-excerpt: "Menor i modes a l'oïda."
+summary: "Menor i modes a l'oïda."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 3: acords de 7a, progressions i dictat a dues veus"

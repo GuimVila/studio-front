@@ -1,7 +1,7 @@
 ---
 id: "GR-19"
 title: "Tractament DIY vs professional: criteris"
-excerpt: "Prioritzar inversions segons impacte real."
+summary: "Prioritzar inversions segons impacte real."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Sala i acústica"

@@ -1,7 +1,7 @@
 ---
 id: "PR-N27"
 title: "Checklist i resum del mòdul: Arranjament de cordes i vents"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament de cordes i vents"

@@ -1,7 +1,7 @@
 ---
 id: "DS-13"
 title: "Wavetable (introducció): scanning i morph"
-excerpt: "Crear timbres evolutius amb coherència."
+summary: "Crear timbres evolutius amb coherència."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Modulació i moviment"

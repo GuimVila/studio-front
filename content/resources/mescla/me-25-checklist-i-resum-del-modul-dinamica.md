@@ -1,7 +1,7 @@
 ---
 id: "ME-25"
 title: "Checklist i resum del mòdul: Dinàmica"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

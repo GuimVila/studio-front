@@ -1,7 +1,7 @@
 ---
 id: "GR-N01"
 title: "Direcció de sessió amb músics"
-excerpt: "Treballar amb músics: el clima, com donar indicacions, quan aturar-se i quan seguir."
+summary: "Treballar amb músics: el clima, com donar indicacions, quan aturar-se i quan seguir."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

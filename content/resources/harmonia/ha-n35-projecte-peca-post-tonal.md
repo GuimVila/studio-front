@@ -1,7 +1,7 @@
 ---
 id: "HA-N35"
 title: "Projecte: peça post-tonal"
-excerpt: "Projecte: peça curta post-tonal."
+summary: "Projecte: peça curta post-tonal."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

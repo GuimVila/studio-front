@@ -51,7 +51,7 @@
         <template v-if="sleeping">Dormint…</template>
         <template v-else-if="dazed">Estàs desorientat.</template>
         <template v-else-if="bodyEnergy < 20">Estàs esgotat. Cal dormir en un llit.</template>
-        <template v-else>Articles trobats: {{ found.size }} de {{ findTotal }}</template>
+        <template v-else>Articles trobats: {{ foundCount }} de {{ findTotal }}</template>
       </p>
       <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
     </section>
@@ -276,7 +276,8 @@
           <h2 id="collection-title">Col·lecció</h2>
           <button type="button" class="game__close" @click="collectionOpen = false">Tanca <kbd>L</kbd></button>
         </header>
-        <p class="game__note">Cada article és un objecte que hi ha en algun lloc del món. Brillen del color del seu tema. Has trobat {{ found.size }} de {{ findTotal }}.</p>
+        <p class="game__note">Cada article publicat és un objecte que hi ha en algun lloc del món. Brillen del color del seu tema. N'hi ha {{ findTotal }} i en surt un de nou cada setmana. Has trobat {{ foundCount }} de {{ findTotal }}.</p>
+        <p v-if="newThisWeek && !found.has(newThisWeek.id)" class="game__new">Nou aquesta setmana: «{{ newThisWeek.title }}». És al territori de {{ catLabel(newThisWeek.categorySlug) }}.</p>
         <details v-for="c in collection" :key="c.zone" class="game__topic">
           <summary>
             <span class="game__topic-dot" :style="{ background: c.color }" />
@@ -291,7 +292,6 @@
               <span class="game__level-state">{{ n.module }}{{ completed.has(n.id) ? " · Après" : "" }}</span>
               <span class="game__row">
                 <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
-                <span v-else class="game__level-state">Encara no està escrit</span>
                 <button v-if="!completed.has(n.id)" type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
               </span>
             </li>
@@ -467,7 +467,7 @@
 
       <template v-if="safe.place">
         <h3>Articles d'aquest lloc</h3>
-        <p class="game__line">D'aquest lloc n'has trobat {{ foundAt(safe.place).length }} de {{ safe.place.levels.length }}. Els articles de {{ catLabel(safe.place.zone) }} són repartits pel seu territori: els primers a prop del poble, els avançats lluny.</p>
+        <p class="game__line"><template v-if="outAt(safe.place).length">D'aquest lloc n'has trobat {{ foundAt(safe.place).length }} de {{ outAt(safe.place).length }}.</template><template v-else>D'aquest lloc encara no n'ha sortit cap.</template> Els articles de {{ catLabel(safe.place.zone) }} són repartits pel seu territori: els primers a prop del poble, els avançats lluny.</p>
         <ul v-if="foundAt(safe.place).length" class="game__levels">
           <li v-for="n in foundAt(safe.place)" :key="n.id">
             <span class="game__level-title">{{ n.title }}</span>
@@ -559,15 +559,25 @@ const OPTIONS = [
 
 /* ---------- published articles ---------- */
 const { data: docs } = await useAsyncData("game-published", () =>
-  queryCollection("resources").select("path", "body").all(), { default: () => [] });
-const published = computed(() => {
-  const s = new Set<string>();
-  for (const d of (docs.value || []) as { path: string; body?: { value?: unknown[] } }[]) {
+  queryCollection("resources").select("path", "canonicalPath", "body", "publishedAt").all(), { default: () => [] });
+// the published articles (the ones with a text), by the id the syllabus gives them, with the day they came out
+const publishedOn = computed(() => {
+  const idOf = new Map(nodes.map((n) => [n.path, n.id]));
+  const m = new Map<string, string>();
+  for (const d of (docs.value || []) as { path: string; canonicalPath?: string; publishedAt?: string; body?: { value?: unknown[] } }[]) {
     if (!(Array.isArray(d?.body?.value) && d.body.value.length)) continue;
-    const m = String(d.path).match(/\/([a-z]{2})-(\d{2})-/);
-    if (m) s.add(`${m[1]!.toUpperCase()}-${m[2]}`);
+    const id = idOf.get(String(d.canonicalPath || d.path));
+    if (id && !m.get(id)) m.set(id, d.publishedAt || "");
   }
-  return s;
+  return m;
+});
+const published = computed(() => new Set(publishedOn.value.keys()));
+// the one that came out in the last seven days, if any
+const newThisWeek = computed(() => {
+  let best: { id: string; date: string } | null = null;
+  for (const [id, date] of publishedOn.value) if (date && (!best || date > best.date)) best = { id, date };
+  if (!best || Date.now() - new Date(best.date + "T00:00:00").getTime() >= 7 * 864e5) return null;
+  return nodes.find((n) => n.id === best!.id) || null;
 });
 
 /* ---------- game state (in the browser) ---------- */
@@ -586,8 +596,12 @@ const found = ref(new Set<string>());
 const canFind = shallowRef<null | import("~/lib/game/finds").Find>(null);
 let finds: import("~/lib/game/finds").Finds | null = null;
 const findTotal = ref(0);
-const collection = computed(() => ZONES.map((z) => ({ zone: z.slug, color: z.color, total: nodes.filter((n) => n.categorySlug === z.slug).length, found: nodes.filter((n) => n.categorySlug === z.slug && found.value.has(n.id)) })));
-const foundAt = (place: Place) => place.levels.filter((n) => found.value.has(n.id));
+// only what is published counts: the syllabus is far longer than what is written
+const outNodes = computed(() => nodes.filter((n) => published.value.has(n.id)));
+const foundCount = computed(() => outNodes.value.filter((n) => found.value.has(n.id)).length);
+const collection = computed(() => ZONES.map((z) => ({ zone: z.slug, color: z.color, total: outNodes.value.filter((n) => n.categorySlug === z.slug).length, found: outNodes.value.filter((n) => n.categorySlug === z.slug && found.value.has(n.id)) })).filter((c) => c.total));
+const outAt = (place: Place) => place.levels.filter((n) => published.value.has(n.id));
+const foundAt = (place: Place) => outAt(place).filter((n) => found.value.has(n.id));
 const FIND_REWARD = { branch: 2, stone: 2, log: 1 };
 function takeFind() {
   const f = canFind.value;
@@ -3193,7 +3207,11 @@ function openEditor() { editor.value = true; }
 function closeEditor() {
   saveLook();
   editor.value = false;
+  // the article that came out this week, once per visit and only while you haven't found it
+  const n = newThisWeek.value;
+  if (n && !found.value.has(n.id) && !toldNew) { toldNew = true; say(`Article nou aquesta setmana: «${n.title}». És al territori de ${catLabel(n.categorySlug)}.`); }
 }
+let toldNew = false;
 
 /* ---------- input ---------- */
 let down: { x: number; y: number } | null = null;
@@ -3435,7 +3453,7 @@ function buildStations() {
   indexSolids();
   // articles: laid out clear of trees, rocks, walls and rails (never of the player's own works, so they stay put)
   for (const o of world.solids) if (!before.has(o)) fixedSolids.push({ x: o[0], z: o[1], r: o[2] });
-  void import("~/lib/game/finds").then((m) => { finds = m.createFinds({ has: (id) => found.value.has(id) }, fixedSolids); findTotal.value = finds.all.length; scene.add(finds.group); });
+  void import("~/lib/game/finds").then((m) => { finds = m.createFinds({ has: (id) => found.value.has(id) }, fixedSolids, (id) => published.value.has(id)); findTotal.value = finds.all.length; scene.add(finds.group); });
 }
 // a small regional train: three smooth cars. Each car is its side profile (rounded corners; the end cars with a
 // sloping nose) extruded across its width with rounded edges, cream with a green band, big windows, sliding doors
@@ -5217,6 +5235,7 @@ onBeforeUnmount(() => {
 }
 .game__close:hover { color: var(--text); }
 .game__note { margin: 0.6rem 0 0; font-size: 0.86rem; color: var(--muted); line-height: 1.45; }
+.game__new { margin: 0.8rem 0 0.2rem; padding: 0.65rem 0.8rem; border: 1px solid rgba(233, 160, 74, 0.5); border-radius: 10px; background: rgba(233, 160, 74, 0.16); font-size: 0.9rem; line-height: 1.4; }
 .game__value { margin-left: auto; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
 
 /* drop-down menu */

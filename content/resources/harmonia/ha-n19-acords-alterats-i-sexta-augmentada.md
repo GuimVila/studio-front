@@ -1,7 +1,7 @@
 ---
 id: "HA-N19"
 title: "Acords alterats i sexta augmentada"
-excerpt: "Acords alterats i sexta augmentada."
+summary: "Acords alterats i sexta augmentada."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Contrapunt i cromatisme"

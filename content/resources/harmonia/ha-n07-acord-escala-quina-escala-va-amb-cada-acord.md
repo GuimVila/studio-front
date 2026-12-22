@@ -1,7 +1,7 @@
 ---
 id: "HA-N07"
 title: "Acord-escala: quina escala va amb cada acord"
-excerpt: "Acord-escala: quina escala va amb cada acord."
+summary: "Acord-escala: quina escala va amb cada acord."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

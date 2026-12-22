@@ -1,7 +1,7 @@
 ---
 id: "PR-24"
 title: "Produir pensant en la mescla (arranjament→mix)"
-excerpt: "Evitar problemes de mescla des de la producció."
+summary: "Evitar problemes de mescla des de la producció."
 category: "Producció"
 categorySlug: "produccio"
 module: "Workflow i entregables"

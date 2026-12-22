@@ -1,7 +1,7 @@
 ---
 id: "GR-05"
 title: "DI, reamp i instrument level"
-excerpt: "Gravar instruments elèctrics amb flexibilitat."
+summary: "Gravar instruments elèctrics amb flexibilitat."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

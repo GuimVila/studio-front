@@ -1,7 +1,7 @@
 ---
 id: "ME-04"
 title: "Referències i nivell d'escolta (A/B)"
-excerpt: "Comparar amb honestedat i ajustar percepció."
+summary: "Comparar amb honestedat i ajustar percepció."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

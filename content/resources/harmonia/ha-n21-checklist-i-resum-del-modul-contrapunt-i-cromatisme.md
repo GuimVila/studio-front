@@ -1,7 +1,7 @@
 ---
 id: "HA-N21"
 title: "Checklist i resum del mòdul: Contrapunt i cromatisme"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Contrapunt i cromatisme"

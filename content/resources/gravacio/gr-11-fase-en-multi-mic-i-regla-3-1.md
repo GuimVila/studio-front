@@ -1,7 +1,7 @@
 ---
 id: "GR-11"
 title: "Fase en multi-mic i regla 3:1"
-excerpt: "Minimitzar cancel·lacions en gravació."
+summary: "Minimitzar cancel·lacions en gravació."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

@@ -1,7 +1,7 @@
 ---
 id: "HA-26"
 title: "Poliacords i capes (layering harmònic)"
-excerpt: "Construir densitat harmònica per capes de sintetitzadors."
+summary: "Construir densitat harmònica per capes de sintetitzadors."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia moderna aplicada"

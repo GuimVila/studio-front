@@ -1,7 +1,7 @@
 ---
 id: "DS-17"
 title: "Resampling: imprimir, tallar i reprocessar"
-excerpt: "Convertir sons simples en textures úniques."
+summary: "Convertir sons simples en textures úniques."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FX i resampling"

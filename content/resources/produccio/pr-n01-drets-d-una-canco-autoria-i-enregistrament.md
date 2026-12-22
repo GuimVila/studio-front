@@ -1,7 +1,7 @@
 ---
 id: "PR-N01"
 title: "Drets d'una cançó: autoria i enregistrament"
-excerpt: "Drets d'una cançó: autoria (composició i lletra) i drets de l'enregistrament; qui cobra què."
+summary: "Drets d'una cançó: autoria (composició i lletra) i drets de l'enregistrament; qui cobra què."
 category: "Producció"
 categorySlug: "produccio"
 module: "Drets, encàrrecs i publicació"

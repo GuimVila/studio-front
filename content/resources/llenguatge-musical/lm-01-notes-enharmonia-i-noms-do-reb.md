@@ -1,7 +1,7 @@
 ---
 id: "LM-01"
 title: "Notes, enharmonia i noms (Do#/Reb)"
-excerpt: "Nomenar notes correctament i entendre enharmonia."
+summary: "Nomenar notes correctament i entendre enharmonia."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

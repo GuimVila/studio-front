@@ -1,7 +1,7 @@
 ---
 id: "LM-06"
 title: "Afinació i desviacions (cents)"
-excerpt: "Entendre cents per afinació vocal/instrument i sintetitzadors."
+summary: "Entendre cents per afinació vocal/instrument i sintetitzadors."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

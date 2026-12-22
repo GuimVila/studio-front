@@ -1,7 +1,7 @@
 ---
 id: "ED-23"
 title: "Edició de respiracions per a compressió futura"
-excerpt: "Evitar bombeig exagerat controlant respiracions prèviament."
+summary: "Evitar bombeig exagerat controlant respiracions prèviament."
 category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"

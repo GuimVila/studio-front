@@ -1,7 +1,7 @@
 ---
 id: "PR-N28"
 title: "Forma a gran escala: contrast i arc"
-excerpt: "La forma a gran escala: contrast entre seccions i arc de tota la cançó."
+summary: "La forma a gran escala: contrast entre seccions i arc de tota la cançó."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

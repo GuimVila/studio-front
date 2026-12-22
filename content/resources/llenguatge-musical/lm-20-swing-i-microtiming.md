@@ -1,7 +1,7 @@
 ---
 id: "LM-20"
 title: "Swing i microtiming"
-excerpt: "Entendre swing, feel i quan NO quantitzar."
+summary: "Entendre swing, feel i quan NO quantitzar."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Ritme i temps"

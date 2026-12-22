@@ -1,7 +1,7 @@
 ---
 id: "GR-N08"
 title: "El sistema: taula, PA i monitors"
-excerpt: "El sistema: taula, PA, monitors i guany abans de la realimentació."
+summary: "El sistema: taula, PA, monitors i guany abans de la realimentació."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "So en directe"

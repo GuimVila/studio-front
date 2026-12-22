@@ -1,7 +1,7 @@
 ---
 id: "ED-22"
 title: "Consolidació, align i export de pistes"
-excerpt: "Deixar el projecte 'mix-ready' i portable."
+summary: "Deixar el projecte 'mix-ready' i portable."
 category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"

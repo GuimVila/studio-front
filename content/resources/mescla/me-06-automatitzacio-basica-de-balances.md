@@ -1,7 +1,7 @@
 ---
 id: "ME-06"
 title: "Automatització bàsica de balances"
-excerpt: "Fer que la cançó respiri i evolucioni."
+summary: "Fer que la cançó respiri i evolucioni."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

@@ -1,7 +1,7 @@
 ---
 id: "ME-14"
 title: "Mid/Side EQ: quan aporta valor"
-excerpt: "Fer neteja i amplada sense trencar mono-compatibilitat."
+summary: "Fer neteja i amplada sense trencar mono-compatibilitat."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

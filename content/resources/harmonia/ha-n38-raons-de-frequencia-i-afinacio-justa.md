@@ -1,7 +1,7 @@
 ---
 id: "HA-N38"
 title: "Raons de freqüència i afinació justa"
-excerpt: "Raons de freqüència i afinació justa."
+summary: "Raons de freqüència i afinació justa."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

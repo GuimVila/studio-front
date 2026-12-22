@@ -1,7 +1,7 @@
 ---
 id: "HA-N47"
 title: "Afinació contextual: anàlisi d'un cas"
-excerpt: "Afinació contextual: analitzar un cas real. Pendent de verificar les dades amb fonts primàries abans d'escriure'l (cas Collier)."
+summary: "Afinació contextual: analitzar un cas real. Pendent de verificar les dades amb fonts primàries abans d'escriure'l (cas Collier)."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

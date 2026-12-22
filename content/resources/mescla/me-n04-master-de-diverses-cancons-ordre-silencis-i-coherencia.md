@@ -1,7 +1,7 @@
 ---
 id: "ME-N04"
 title: "Màster de diverses cançons: ordre, silencis i coherència"
-excerpt: "Fer que diverses cançons sonin com un sol treball."
+summary: "Fer que diverses cançons sonin com un sol treball."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

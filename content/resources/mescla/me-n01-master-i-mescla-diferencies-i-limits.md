@@ -1,7 +1,7 @@
 ---
 id: "ME-N01"
 title: "Màster i mescla: diferències i límits"
-excerpt: "Distingir els problemes de màster dels de mescla."
+summary: "Distingir els problemes de màster dels de mescla."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Màster i entrega"

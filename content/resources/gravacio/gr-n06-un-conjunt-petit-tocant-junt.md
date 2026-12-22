@@ -1,7 +1,7 @@
 ---
 id: "GR-N06"
 title: "Un conjunt petit tocant junt"
-excerpt: "Un conjunt petit tocant junt: separació, fugues entre micros i fase."
+summary: "Un conjunt petit tocant junt: separació, fugues entre micros i fase."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gravació d'instruments acústics"

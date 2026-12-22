@@ -1,7 +1,7 @@
 ---
 id: "FT-N04"
 title: "Oïda d'àudio: terços d'octava i ressonàncies"
-excerpt: "Freqüències més fines (terços d'octava) i ressonàncies."
+summary: "Freqüències més fines (terços d'octava) i ressonàncies."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 1: freqüència, nivell i compressió"

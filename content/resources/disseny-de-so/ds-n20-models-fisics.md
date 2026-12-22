@@ -1,7 +1,7 @@
 ---
 id: "DS-N20"
 title: "Models físics"
-excerpt: "Models físics: cordes, tubs i membranes."
+summary: "Models físics: cordes, tubs i membranes."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

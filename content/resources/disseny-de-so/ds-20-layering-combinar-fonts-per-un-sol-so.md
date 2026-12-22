@@ -1,7 +1,7 @@
 ---
 id: "DS-20"
 title: "Layering: combinar fonts per un sol so"
-excerpt: "Construir impacte amb capes (transient/body/air)."
+summary: "Construir impacte amb capes (transient/body/air)."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FX i resampling"

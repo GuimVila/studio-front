@@ -1,7 +1,7 @@
 ---
 id: "ME-27"
 title: "Reverb: tipus, pre-delay i decay"
-excerpt: "Crear profunditat i cola sense enfangar."
+summary: "Crear profunditat i cola sense enfangar."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Espai i estèreo"

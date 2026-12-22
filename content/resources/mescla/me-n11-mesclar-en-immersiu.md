@@ -1,7 +1,7 @@
 ---
 id: "ME-N11"
 title: "Mesclar en immersiu"
-excerpt: "Mesclar en immersiu: què va a l'espai i què es queda al centre."
+summary: "Mesclar en immersiu: què va a l'espai i què es queda al centre."
 category: "Mescla"
 categorySlug: "mescla"
 module: "So immersiu"

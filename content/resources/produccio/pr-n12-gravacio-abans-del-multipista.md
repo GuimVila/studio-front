@@ -1,7 +1,7 @@
 ---
 id: "PR-N12"
 title: "Gravació abans del multipista"
-excerpt: "Abans del multipista: gravar en directe en una sola presa."
+summary: "Abans del multipista: gravar en directe en una sola presa."
 category: "Producció"
 categorySlug: "produccio"
 module: "Història de la producció"

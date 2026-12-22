@@ -1,7 +1,7 @@
 ---
 id: "FT-04"
 title: "Timbre: harmònics, formants i brillantor"
-excerpt: "Connectar timbre amb espectre per prendre decisions tècniques."
+summary: "Connectar timbre amb espectre per prendre decisions tècniques."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Acústica i percepció"

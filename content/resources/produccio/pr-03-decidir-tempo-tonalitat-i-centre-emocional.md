@@ -1,7 +1,7 @@
 ---
 id: "PR-03"
 title: "Decidir tempo, tonalitat i centre emocional"
-excerpt: "Fixar paràmetres base abans de construir arranjament."
+summary: "Fixar paràmetres base abans de construir arranjament."
 category: "Producció"
 categorySlug: "produccio"
 module: "Preproducció i visió"

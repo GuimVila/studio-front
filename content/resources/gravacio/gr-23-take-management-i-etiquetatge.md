@@ -1,7 +1,7 @@
 ---
 id: "GR-23"
 title: "Take management i etiquetatge"
-excerpt: "Evitar confusió i accelerar comping/edició."
+summary: "Evitar confusió i accelerar comping/edició."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gestió de sessions"

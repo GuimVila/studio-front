@@ -1,7 +1,7 @@
 ---
 id: "DS-N25"
 title: "Checklist i resum del mòdul: Models físics, modular i programació"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Models físics, modular i programació"

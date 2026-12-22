@@ -1,7 +1,7 @@
 ---
 id: "FT-N05"
 title: "Checklist i resum del mòdul: Oïda d'àudio 1: freqüència, nivell i compressió"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 1: freqüència, nivell i compressió"

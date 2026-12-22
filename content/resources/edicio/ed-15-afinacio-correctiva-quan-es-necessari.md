@@ -1,7 +1,7 @@
 ---
 id: "ED-15"
 title: "Afinació correctiva: quan és necessari"
-excerpt: "Decidir grau d'afinació segons gènere i intenció."
+summary: "Decidir grau d'afinació segons gènere i intenció."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició tonal"

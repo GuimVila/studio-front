@@ -1,7 +1,7 @@
 ---
 id: "PR-N30"
 title: "Reharmonització en una producció"
-excerpt: "Reharmonitzar una producció: canviar els acords sense perdre la cançó."
+summary: "Reharmonitzar una producció: canviar els acords sense perdre la cançó."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

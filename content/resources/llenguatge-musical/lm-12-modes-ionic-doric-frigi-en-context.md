@@ -1,7 +1,7 @@
 ---
 id: "LM-12"
 title: "Modes (Iònic, Dòric, Frigi...) en context"
-excerpt: "Entendre modes com a 'centre tonal' i no com una llista."
+summary: "Entendre modes com a 'centre tonal' i no com una llista."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

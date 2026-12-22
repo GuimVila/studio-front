@@ -1,7 +1,7 @@
 ---
 id: "HA-N43"
 title: "Divisions de l'octava: 24, 19, 22 i 31"
-excerpt: "Dividir l'octava en 24, 19, 22 o 31 parts: què s'hi guanya."
+summary: "Dividir l'octava en 24, 19, 22 o 31 parts: què s'hi guanya."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Microtonalitat"

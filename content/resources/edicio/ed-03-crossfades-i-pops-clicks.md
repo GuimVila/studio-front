@@ -1,7 +1,7 @@
 ---
 id: "ED-03"
 title: "Crossfades i pops/clicks"
-excerpt: "Eliminar artefactes d'edició i talls abruptes."
+summary: "Eliminar artefactes d'edició i talls abruptes."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

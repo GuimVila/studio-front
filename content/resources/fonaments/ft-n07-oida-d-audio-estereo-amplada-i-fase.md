@@ -1,7 +1,7 @@
 ---
 id: "FT-N07"
 title: "Oïda d'àudio: estèreo, amplada i fase"
-excerpt: "Estèreo: posició, amplada i problemes de fase en mono."
+summary: "Estèreo: posició, amplada i problemes de fase en mono."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Oïda d'àudio 2: reverb, estèreo i memòria de balanç"

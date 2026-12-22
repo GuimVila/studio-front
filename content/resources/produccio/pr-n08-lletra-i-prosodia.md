@@ -1,7 +1,7 @@
 ---
 id: "PR-N08"
 title: "Lletra i prosòdia"
-excerpt: "Lletra i prosòdia: que els accents de les paraules caiguin bé al ritme."
+summary: "Lletra i prosòdia: que els accents de les paraules caiguin bé al ritme."
 category: "Producció"
 categorySlug: "produccio"
 module: "Composició de cançons"

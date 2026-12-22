@@ -1,7 +1,7 @@
 ---
 id: "LM-O05"
 title: "Triades a l'oïda"
-excerpt: "Qualitats de triada a l'oïda."
+summary: "Qualitats de triada a l'oïda."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 2: triades, inversions i dictat d'una veu"

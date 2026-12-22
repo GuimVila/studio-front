@@ -1,7 +1,7 @@
 ---
 id: "HA-11"
 title: "Progressions essencials (I–V–vi–IV, ii–V–I...)"
-excerpt: "Dominar progressions base per producció moderna."
+summary: "Dominar progressions base per producció moderna."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

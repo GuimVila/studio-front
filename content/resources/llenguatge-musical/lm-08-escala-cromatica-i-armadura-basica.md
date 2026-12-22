@@ -1,7 +1,7 @@
 ---
 id: "LM-08"
 title: "Escala cromàtica i armadura bàsica"
-excerpt: "Entendre l'univers de 12 notes i la seva representació."
+summary: "Entendre l'univers de 12 notes i la seva representació."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Escales i modes"

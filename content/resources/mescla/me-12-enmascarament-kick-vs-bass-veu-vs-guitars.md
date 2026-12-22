@@ -1,7 +1,7 @@
 ---
 id: "ME-12"
 title: "Enmascarament: kick vs bass, veu vs guitars"
-excerpt: "Resoldre conflictes per prioritat i arranjament."
+summary: "Resoldre conflictes per prioritat i arranjament."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

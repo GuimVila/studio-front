@@ -1,7 +1,7 @@
 ---
 id: "ME-20"
 title: "Compressió creativa (color, pump, groove)"
-excerpt: "Usar compressió com a efecte musical."
+summary: "Usar compressió com a efecte musical."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

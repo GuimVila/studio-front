@@ -1,7 +1,7 @@
 ---
 id: "HA-N26"
 title: "Projecte: peça sense funcions tonals"
-excerpt: "Projecte: peça curta sense funcions tonals."
+summary: "Projecte: peça curta sense funcions tonals."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia no funcional"

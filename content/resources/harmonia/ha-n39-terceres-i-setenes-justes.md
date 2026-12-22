@@ -1,7 +1,7 @@
 ---
 id: "HA-N39"
 title: "Terceres i setenes justes"
-excerpt: "Terceres i setenes justes: acords naturals."
+summary: "Terceres i setenes justes: acords naturals."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Afinació i temperaments"

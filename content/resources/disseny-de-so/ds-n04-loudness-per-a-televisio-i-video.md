@@ -1,7 +1,7 @@
 ---
 id: "DS-N04"
 title: "Loudness per a televisió i vídeo"
-excerpt: "Loudness per a televisió i plataformes de vídeo (EBU R128 i semblants)."
+summary: "Loudness per a televisió i plataformes de vídeo (EBU R128 i semblants)."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "So per a imatge"

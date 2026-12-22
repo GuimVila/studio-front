@@ -1,7 +1,7 @@
 ---
 id: "PR-12"
 title: "Transicions: fills, risers, drops, silencis"
-excerpt: "Connectar seccions sense 'enganxar' parts de forma brusca."
+summary: "Connectar seccions sense 'enganxar' parts de forma brusca."
 category: "Producció"
 categorySlug: "produccio"
 module: "Arranjament"

@@ -1,7 +1,7 @@
 ---
 id: "ME-28"
 title: "Delay: temps, feedback i ducking"
-excerpt: "Afegir dimensió rítmica sense tapar la veu."
+summary: "Afegir dimensió rítmica sense tapar la veu."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Espai i estèreo"

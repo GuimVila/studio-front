@@ -1,7 +1,7 @@
 ---
 id: "ME-31"
 title: "Automation d'efectes (throws, momentums)"
-excerpt: "Fer FX emocionals sense saturar tot el tema."
+summary: "Fer FX emocionals sense saturar tot el tema."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Espai i estèreo"

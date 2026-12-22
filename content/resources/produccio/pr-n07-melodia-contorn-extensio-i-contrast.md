@@ -1,7 +1,7 @@
 ---
 id: "PR-N07"
 title: "Melodia: contorn, extensió i contrast"
-excerpt: "Melodia: contorn, extensió, repetició i contrast."
+summary: "Melodia: contorn, extensió, repetició i contrast."
 category: "Producció"
 categorySlug: "produccio"
 module: "Composició de cançons"

@@ -1,7 +1,7 @@
 ---
 id: "GR-N05"
 title: "Corda fregada i vent"
-excerpt: "Corda fregada i vent."
+summary: "Corda fregada i vent."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Gravació d'instruments acústics"

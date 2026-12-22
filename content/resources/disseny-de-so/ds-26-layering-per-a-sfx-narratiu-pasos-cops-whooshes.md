@@ -1,7 +1,7 @@
 ---
 id: "DS-26"
 title: "Layering per a SFX narratiu (pasos, cops, whooshes)"
-excerpt: "Crear SFX creïbles i impactants."
+summary: "Crear SFX creïbles i impactants."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Foley i field recording"

@@ -1,7 +1,7 @@
 ---
 id: "ME-N12"
 title: "Entrega i downmix a estèreo"
-excerpt: "Entrega i compatibilitat amb estèreo (downmix)."
+summary: "Entrega i compatibilitat amb estèreo (downmix)."
 category: "Mescla"
 categorySlug: "mescla"
 module: "So immersiu"

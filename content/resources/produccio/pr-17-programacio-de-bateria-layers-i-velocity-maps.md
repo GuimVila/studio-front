@@ -1,7 +1,7 @@
 ---
 id: "PR-17"
 title: "Programació de bateria: layers i velocity maps"
-excerpt: "Aconseguir impacte i variació sense caos."
+summary: "Aconseguir impacte i variació sense caos."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

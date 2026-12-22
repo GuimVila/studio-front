@@ -1,7 +1,7 @@
 ---
 id: "DS-19"
 title: "Convolució i IRs: espais i textures"
-excerpt: "Aplicar IRs per espai realista o disseny creatiu."
+summary: "Aplicar IRs per espai realista o disseny creatiu."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FX i resampling"

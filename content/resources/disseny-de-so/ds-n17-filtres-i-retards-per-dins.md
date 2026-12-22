@@ -1,7 +1,7 @@
 ---
 id: "DS-N17"
 title: "Filtres i retards per dins"
-excerpt: "Filtres digitals i retards que sonen: com funcionen per dins."
+summary: "Filtres digitals i retards que sonen: com funcionen per dins."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"

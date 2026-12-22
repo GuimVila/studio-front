@@ -1,7 +1,7 @@
 ---
 id: "FT-24"
 title: "Salut auditiva i ergonomia de sessions"
-excerpt: "Treballar segur i mantenir criteri d'escolta a llarg termini."
+summary: "Treballar segur i mantenir criteri d'escolta a llarg termini."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

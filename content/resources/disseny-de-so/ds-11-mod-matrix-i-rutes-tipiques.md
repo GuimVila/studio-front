@@ -1,7 +1,7 @@
 ---
 id: "DS-11"
 title: "Mod matrix i rutes típiques"
-excerpt: "Organitzar modulacions sense perdre't."
+summary: "Organitzar modulacions sense perdre't."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Modulació i moviment"

@@ -1,7 +1,7 @@
 ---
 id: "HA-N33"
 title: "Sèries de dotze sons"
-excerpt: "Sèries de dotze sons: formes i matriu."
+summary: "Sèries de dotze sons: formes i matriu."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Harmonia post-tonal"

@@ -1,7 +1,7 @@
 ---
 id: "GR-06"
 title: "Control de plosives, sibilància i pops (a la font)"
-excerpt: "Reduir problemes abans de l'edició/mescla."
+summary: "Reduir problemes abans de l'edició/mescla."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

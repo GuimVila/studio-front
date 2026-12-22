@@ -1,7 +1,7 @@
 ---
 id: "DS-N13"
 title: "Checklist i resum del mòdul: Anàlisi i reconstrucció de sons"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

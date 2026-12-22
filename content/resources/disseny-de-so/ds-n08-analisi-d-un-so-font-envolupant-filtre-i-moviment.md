@@ -1,7 +1,7 @@
 ---
 id: "DS-N08"
 title: "Anàlisi d'un so: font, envolupant, filtre i moviment"
-excerpt: "Escoltar un so i desmuntar-lo: font, envolupant, filtre, moviment."
+summary: "Escoltar un so i desmuntar-lo: font, envolupant, filtre, moviment."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

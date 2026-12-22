@@ -1,7 +1,7 @@
 ---
 id: "DS-N18"
 title: "L'espectre a l'oïda"
-excerpt: "L'espectre a l'oïda: Fourier sense fórmules."
+summary: "L'espectre a l'oïda: Fourier sense fórmules."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"

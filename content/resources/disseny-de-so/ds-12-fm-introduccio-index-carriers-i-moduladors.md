@@ -1,7 +1,7 @@
 ---
 id: "DS-12"
 title: "FM (introducció): índex, carriers i moduladors"
-excerpt: "Generar timbres metàl·lics/bells sense caos."
+summary: "Generar timbres metàl·lics/bells sense caos."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Modulació i moviment"

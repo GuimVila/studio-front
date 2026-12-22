@@ -1,7 +1,7 @@
 ---
 id: "ED-25"
 title: "Projecte: edició completa d'una cançó curta (30–60 pistes)"
-excerpt: "Aplicar comping+timing+pitch+prep en un cas real."
+summary: "Aplicar comping+timing+pitch+prep en un cas real."
 category: "Edició"
 categorySlug: "edicio"
 module: "Preparació per mescla"

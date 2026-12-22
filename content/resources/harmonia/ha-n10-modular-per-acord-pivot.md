@@ -1,7 +1,7 @@
 ---
 id: "HA-N10"
 title: "Modular per acord pivot"
-excerpt: "Modular per acord pivot."
+summary: "Modular per acord pivot."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Modulació i harmonització"

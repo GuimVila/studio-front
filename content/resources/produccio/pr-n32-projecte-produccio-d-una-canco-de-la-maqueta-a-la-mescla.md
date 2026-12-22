@@ -1,7 +1,7 @@
 ---
 id: "PR-N32"
 title: "Projecte: producció d'una cançó, de la maqueta a la mescla"
-excerpt: "Projecte: produir una cançó de cap a cap, de la maqueta a la mescla."
+summary: "Projecte: produir una cançó de cap a cap, de la maqueta a la mescla."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció avançada"

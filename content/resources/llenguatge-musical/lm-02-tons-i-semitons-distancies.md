@@ -1,7 +1,7 @@
 ---
 id: "LM-02"
 title: "Tons i semitons (distàncies)"
-excerpt: "Entendre la unitat de distància que construeix escales i acords."
+summary: "Entendre la unitat de distància que construeix escales i acords."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Pitch i intervals"

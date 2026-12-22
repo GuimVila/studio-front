@@ -1,7 +1,7 @@
 ---
 id: "LM-O22"
 title: "Melodies atonals"
-excerpt: "Melodies atonals: cantar-les i transcriure-les."
+summary: "Melodies atonals: cantar-les i transcriure-les."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 5: intervals i col·leccions sense centre tonal"

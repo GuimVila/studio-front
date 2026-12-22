@@ -1,7 +1,7 @@
 ---
 id: "PR-21"
 title: "Checklist i resum del mòdul: MIDI i instruments"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Producció"
 categorySlug: "produccio"
 module: "MIDI i instruments"

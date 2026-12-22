@@ -1,7 +1,7 @@
 ---
 id: "FT-21"
 title: "Referències A/B (sense enganyar-te pel volum)"
-excerpt: "Comparar amb criteri: nivell, temps, seccions."
+summary: "Comparar amb criteri: nivell, temps, seccions."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Escolta crítica i workflow"

@@ -1,7 +1,7 @@
 ---
 id: "GR-13"
 title: "Vocals: posició, distància, i take strategy"
-excerpt: "Capturar interpretació consistent i editable."
+summary: "Capturar interpretació consistent i editable."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Tècniques i fase"

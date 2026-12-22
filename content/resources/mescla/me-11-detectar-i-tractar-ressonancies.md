@@ -1,7 +1,7 @@
 ---
 id: "ME-11"
 title: "Detectar i tractar ressonàncies"
-excerpt: "Identificar ressonàncies i controlar-les de forma musical."
+summary: "Identificar ressonàncies i controlar-les de forma musical."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

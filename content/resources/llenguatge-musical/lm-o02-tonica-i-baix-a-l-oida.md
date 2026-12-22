@@ -1,7 +1,7 @@
 ---
 id: "LM-O02"
 title: "Tònica i baix a l'oïda"
-excerpt: "Sentir la tònica i el baix d'una cançó."
+summary: "Sentir la tònica i el baix d'una cançó."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 1: notes, intervals i ritme"

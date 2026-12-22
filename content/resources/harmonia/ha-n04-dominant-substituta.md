@@ -1,7 +1,7 @@
 ---
 id: "HA-N04"
 title: "Dominant substituta"
-excerpt: "Dominant substituta (tritò)."
+summary: "Dominant substituta (tritò)."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Substitucions i acord-escala"

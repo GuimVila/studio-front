@@ -1,7 +1,7 @@
 ---
 id: "PR-N17"
 title: "Dobles, harmonies i capes de veu"
-excerpt: "Dobles, harmonies i capes de veu: quan sumen i quan emboliquen."
+summary: "Dobles, harmonies i capes de veu: quan sumen i quan emboliquen."
 category: "Producció"
 categorySlug: "produccio"
 module: "Producció de veus"

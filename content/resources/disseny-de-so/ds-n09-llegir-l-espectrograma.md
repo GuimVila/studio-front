@@ -1,7 +1,7 @@
 ---
 id: "DS-N09"
 title: "Llegir l'espectrograma"
-excerpt: "L'espectrograma per decidir."
+summary: "L'espectrograma per decidir."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "Anàlisi i reconstrucció de sons"

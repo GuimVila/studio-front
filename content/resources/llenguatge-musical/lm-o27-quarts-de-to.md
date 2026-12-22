@@ -1,7 +1,7 @@
 ---
 id: "LM-O27"
 title: "Quarts de to"
-excerpt: "Quarts de to: reconèixer-los i cantar-los."
+summary: "Quarts de to: reconèixer-los i cantar-los."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 6: batiments, afinació justa i microtons"

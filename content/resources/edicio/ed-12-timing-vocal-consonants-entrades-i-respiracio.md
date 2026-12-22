@@ -1,7 +1,7 @@
 ---
 id: "ED-12"
 title: "Timing vocal: consonants, entrades i respiració"
-excerpt: "Ajustar timing vocal sense sonar tallat."
+summary: "Ajustar timing vocal sense sonar tallat."
 category: "Edició"
 categorySlug: "edicio"
 module: "Edició temporal"

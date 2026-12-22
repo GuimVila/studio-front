@@ -1,7 +1,7 @@
 ---
 id: "LM-O04"
 title: "Checklist i resum del mòdul: Oïda 1: notes, intervals i ritme"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Oïda 1: notes, intervals i ritme"

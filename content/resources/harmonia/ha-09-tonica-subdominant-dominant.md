@@ -1,7 +1,7 @@
 ---
 id: "HA-09"
 title: "Tònica, subdominant, dominant"
-excerpt: "Entendre el 'per què' de la tensió i resolució."
+summary: "Entendre el 'per què' de la tensió i resolució."
 category: "Harmonia"
 categorySlug: "harmonia"
 module: "Funcions harmòniques"

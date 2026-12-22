@@ -1,7 +1,7 @@
 ---
 id: "LM-21"
 title: "Polirritmes i polimetria (introducció)"
-excerpt: "Reconèixer i aplicar complexitat rítmica de manera musical."
+summary: "Reconèixer i aplicar complexitat rítmica de manera musical."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Ritme i temps"

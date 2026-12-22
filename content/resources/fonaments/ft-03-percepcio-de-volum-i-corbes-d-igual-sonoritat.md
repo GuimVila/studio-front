@@ -1,7 +1,7 @@
 ---
 id: "FT-03"
 title: "Percepció de volum i corbes d'igual sonoritat"
-excerpt: "Entendre per què el balanç canvia amb el volum d'escolta."
+summary: "Entendre per què el balanç canvia amb el volum d'escolta."
 category: "Fonaments transversals"
 categorySlug: "fonaments"
 module: "Acústica i percepció"

@@ -1,7 +1,7 @@
 ---
 id: "ED-06"
 title: "Checklist i resum del mòdul: Comping i neteja"
-excerpt: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
+summary: "Consolidar els conceptes clau i evitar errors típics abans de passar al següent bloc."
 category: "Edició"
 categorySlug: "edicio"
 module: "Comping i neteja"

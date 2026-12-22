@@ -1,7 +1,7 @@
 ---
 id: "ME-05"
 title: "Workflow: ordre d'operacions (macro→micro)"
-excerpt: "Evitar perdre't: balanç, problemes, color, detall."
+summary: "Evitar perdre't: balanç, problemes, color, detall."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

@@ -1,7 +1,7 @@
 ---
 id: "ME-01"
 title: "Objectius de mescla: traducció i intenció"
-excerpt: "Definir què vol dir 'sonar bé' segons gènere i referència."
+summary: "Definir què vol dir 'sonar bé' segons gènere i referència."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Preparació i static mix"

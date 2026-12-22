@@ -1,7 +1,7 @@
 ---
 id: "LM-N01"
 title: "Anàlisi per capes: instruments i funcions"
-excerpt: "Escoltar per capes: quins instruments hi ha, quin paper fa cadascun i com canvien al llarg de la forma."
+summary: "Escoltar per capes: quins instruments hi ha, quin paper fa cadascun i com canvien al llarg de la forma."
 category: "Llenguatge Musical"
 categorySlug: "llenguatge-musical"
 module: "Expressió i anàlisi"

@@ -1,7 +1,7 @@
 ---
 id: "ME-13"
 title: "EQ en context: decisions amb la pista sencera"
-excerpt: "Evitar 'solo EQ' que empitjora el conjunt."
+summary: "Evitar 'solo EQ' que empitjora el conjunt."
 category: "Mescla"
 categorySlug: "mescla"
 module: "EQ"

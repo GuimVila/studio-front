@@ -1,7 +1,7 @@
 ---
 id: "DS-N19"
 title: "Checklist i resum del mòdul: FM, wavetable, granular i DSP"
-excerpt: "Repassar el mòdul i comprovar què se'n sap."
+summary: "Repassar el mòdul i comprovar què se'n sap."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"

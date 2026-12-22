@@ -1,7 +1,7 @@
 ---
 id: "GR-01"
 title: "Micròfons: dinàmic, condensador, cinta"
-excerpt: "Seleccionar micro per font i context."
+summary: "Seleccionar micro per font i context."
 category: "Gravació"
 categorySlug: "gravacio"
 module: "Cadena de captura"

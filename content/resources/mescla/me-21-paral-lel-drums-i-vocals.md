@@ -1,7 +1,7 @@
 ---
 id: "ME-21"
 title: "Paral·lel: drums i vocals"
-excerpt: "Augmentar energia mantenint transients."
+summary: "Augmentar energia mantenint transients."
 category: "Mescla"
 categorySlug: "mescla"
 module: "Dinàmica"

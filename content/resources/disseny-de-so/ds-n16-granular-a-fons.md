@@ -1,7 +1,7 @@
 ---
 id: "DS-N16"
 title: "Granular a fons"
-excerpt: "Granular a fons: mida, densitat i posició."
+summary: "Granular a fons: mida, densitat i posició."
 category: "Disseny de so"
 categorySlug: "disseny-de-so"
 module: "FM, wavetable, granular i DSP"
