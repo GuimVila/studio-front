@@ -62,6 +62,23 @@ export function mute(muted: boolean) {
   Tone.getDestination().mute = muted;
 }
 
+/* ---------- wind in the ears, for going fast ---------- */
+let gale: { noise: Tone.Noise; filter: Tone.Filter; gain: Tone.Gain } | null = null;
+/** How hard the wind blows past, 0..1 (0 fades it out). */
+export function wind(level: number) {
+  if (!started) return;
+  if (!gale) {
+    if (level <= 0) return;
+    const gain = new Tone.Gain(0).toDestination();
+    const filter = new Tone.Filter(500, "bandpass").connect(gain);
+    filter.Q.value = 0.6;
+    const noise = new Tone.Noise("pink").connect(filter).start();
+    gale = { noise, filter, gain };
+  }
+  gale.gain.gain.rampTo(level * 0.5, 0.25);
+  gale.filter.frequency.rampTo(400 + level * 1400, 0.25);
+}
+
 /* ---------- one-off sounds ---------- */
 export async function bell(freq = 660) {
   await startSound();

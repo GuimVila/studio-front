@@ -1,10 +1,12 @@
-// Races: timed runs through a line of gates. Three courses, each made for one way of going fast:
-// down the big river on the board, down the mountain as a ball, and along a track (best on a mount).
+// Races: timed runs through a line of gates. Down the big river on the board, and two descents rolled as a ball:
+// narrow gates set left and right of the line (a slalom), a missed gate costs seconds, and three times to beat.
 import * as THREE from "three";
 import { heightAt, riverCourses, waterLevel, worldPaths, WORLD } from "./world3d";
 
 export type Gate = { x: number; z: number; y: number; dir: number; half: number };
-export type Course = { id: string; name: string; hint: string; gates: Gate[] };
+export type Course = { id: string; name: string; hint: string; gates: Gate[]; rolled?: boolean; marks?: [number, number, number] };
+export const MISS_PENALTY = 5;
+const SLALOM_HALF = 1.5, SLALOM_OFFSET = 4.5, SLALOM_EVERY = 38;
 
 function gateAlong(pts: { x: number; z: number }[], i: number, half: number, y?: number): Gate {
   const a = pts[Math.max(0, i - 1)]!, b = pts[Math.min(pts.length - 1, i + 1)]!;
@@ -12,6 +14,9 @@ function gateAlong(pts: { x: number; z: number }[], i: number, half: number, y?:
   return { x: p.x, z: p.z, y: y ?? heightAt(p.x, p.z), dir: Math.atan2(b.x - a.x, b.z - a.z), half };
 }
 
+// whether a tree, a rock or a wall stands at a point: the page knows, and tells us before the courses are laid out
+let blocked: (x: number, z: number) => boolean = () => false;
+export function setObstacleTest(test: (x: number, z: number) => boolean) { blocked = test; cache = null; }
 let cache: Course[] | null = null;
 export function courses(): Course[] {
   if (cache) return cache;
@@ -28,45 +33,55 @@ export function courses(): Course[] {
     }
     list.push({ id: "river", name: "Descens pel riu", hint: "Millor amb la taula de surf (V).", gates });
   }
-  // down the mountain: the way a ball let go from a high meadow really rolls (same physics as in the game)
-  {
+  // two descents: the way a ball let go from a high meadow really rolls (same physics as in the game),
+  // with the gates set alternately to the left and to the right of that line
+  const descent = (id: string, name: string, x0: number, z0: number, marks: [number, number, number]) => {
     const pts: { x: number; z: number }[] = [];
-    let x = -125, z = -150, vx = 0, vz = 0;
+    let x = x0, z = z0, vx = 0, vz = 0;
     const dt = 1 / 30, e = 0.6;
-    for (let k = 0; k < 30 * 90; k++) {
+    for (let k = 0; k < 30 * 120; k++) {
       const gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e);
       const gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
       vx -= 32 * (5 / 7) * gx * dt; vz -= 32 * (5 / 7) * gz * dt;
-      const v = Math.hypot(vx, vz);
+      let v = Math.hypot(vx, vz);
       if (v > 0) { const f = Math.max(0, v - (0.6 + v * 0.05) * dt) / v; vx *= f; vz *= f; }
+      v = Math.hypot(vx, vz);
+      if (v > 26) { vx *= 26 / v; vz *= 26 / v; }
       x += vx * dt; z += vz * dt;
       if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) break;
       pts.push({ x, z });
-      if (k > 60 && Math.hypot(vx, vz) < 1) break;
+      if (k > 90 && Math.hypot(vx, vz) < 6) break; // the course ends where the slope stops carrying the ball
     }
-    const gates: Gate[] = [{ x: -125, z: -150, y: heightAt(-125, -150), dir: pts.length > 5 ? Math.atan2(pts[5]!.x + 125, pts[5]!.z + 150) : 0, half: 5 }];
-    let run = 0;
+    const gates: Gate[] = [{ x: x0, z: z0, y: heightAt(x0, z0), dir: pts.length > 5 ? Math.atan2(pts[5]!.x - x0, pts[5]!.z - z0) : 0, half: 3 }];
+    let run = 0, side = 1, last = 0;
     for (let i = 1; i < pts.length; i++) {
       run += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
-      if (run >= 40) { gates.push(gateAlong(pts, i, 6)); run = 0; }
+      if (run < SLALOM_EVERY) continue;
+      const g = gateAlong(pts, i, SLALOM_HALF);
+      // to one side of the line, where nothing stands in the gate or just before and after it
+      const cx = Math.cos(g.dir), cz = -Math.sin(g.dir), ax = Math.sin(g.dir), az = Math.cos(g.dir);
+      const clear = (off: number) => {
+        for (let a = -2.5; a <= 2.5; a += 1) for (let l = -8; l <= 8; l += 2) if (blocked(g.x + cx * (off + a) + ax * l, g.z + cz * (off + a) + az * l)) return false;
+        return true;
+      };
+      const tries = [SLALOM_OFFSET, SLALOM_OFFSET - 1, SLALOM_OFFSET + 1.5, SLALOM_OFFSET - 2.5, SLALOM_OFFSET + 3].flatMap((o) => [o * side]).concat([SLALOM_OFFSET, SLALOM_OFFSET - 1, SLALOM_OFFSET + 1.5].map((o) => -o * side), [0]);
+      const off = tries.find(clear) ?? side * SLALOM_OFFSET;
+      g.x += cx * off; g.z += cz * off;
+      g.y = heightAt(g.x, g.z);
+      gates.push(g);
+      side = -side; run = 0; last = i;
     }
-    if (gates.length > 2) list.push({ id: "ball", name: "Baixada en bola", hint: "Corre i fes-te bola (C).", gates });
-  }
-  // along the longest track
-  {
-    const track = worldPaths().filter((p) => p.track).sort((a, b) => b.points.length - a.points.length)[0];
-    if (track) {
-      const pts = track.points.map((p) => ({ x: p.x, z: p.y }));
-      const gates: Gate[] = [];
-      let run = 0;
-      gates.push(gateAlong(pts, 0, 4));
-      for (let i = 1; i < pts.length; i++) {
-        run += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
-        if (run >= 45) { gates.push(gateAlong(pts, i, 4)); run = 0; }
-      }
-      list.push({ id: "track", name: "Cursa pel camí", hint: "Més ràpid muntant un cabirol o un senglar (R).", gates });
+    // the finish is on the line itself and wider: you arrive fast
+    if (gates.length > 3) {
+      const end = gateAlong(pts, Math.min(pts.length - 1, last + 1), 3);
+      gates[gates.length - 1] = end;
+      list.push({ id, name, hint: "Es fa rodolant: en passar la sortida et fas bola. Saltar-se una porta suma 5 segons.", gates, rolled: true, marks });
     }
-  }
+  };
+  // the two lines with the fewest trees and rocks in the way, and no water
+  // the three times to beat come from measured runs: a clean run, and 15 % and 35 % over it
+  descent("roll-long", "Baixada llarga", -350, -275, [42, 48, 57]);
+  descent("roll-short", "Baixada curta", 900, -550, [21, 24.5, 29]);
   return (cache = list);
 }
 
@@ -79,6 +94,10 @@ export function buildGate(g: Gate, wood: THREE.Material, finish: boolean) {
   });
   for (const s of [-1, 1]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 3, 8), wood);
+    // a sleeve of the gate's cloth on each post: a narrow gate has to read from far away
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.3, 10), cloth);
+    sleeve.position.set(s * g.half, 1.55, 0);
+    group.add(sleeve);
     const gy = heightAt(g.x + Math.cos(g.dir) * s * g.half, g.z - Math.sin(g.dir) * s * g.half);
     const foot = Math.min(gy, g.y) - g.y, len = 3 - foot; // from the ground (it may be lower, on a bank) to 3 m up
     post.scale.y = len / 3;
@@ -112,4 +131,38 @@ export function through(g: Gate, x: number, z: number, y: number) {
   return Math.abs(across) < g.half + 0.8 && Math.abs(along) < 2.2 && y - g.y < 4;
 }
 
+// which side of the gate's line you are on (negative: before it), and how far from its centre across the course
+export function gateLine(g: Gate, x: number, z: number) {
+  const dx = x - g.x, dz = z - g.z;
+  return { across: dx * Math.cos(g.dir) - dz * Math.sin(g.dir), along: dx * Math.sin(g.dir) + dz * Math.cos(g.dir) };
+}
+
+// small flags beside the line between the gates: things close by that rush past give the feeling of speed
+export function buildFlags(c: Course, wood: THREE.Material) {
+  const spots: [number, number, number, number][] = [];
+  for (let i = 0; i + 1 < c.gates.length; i++) {
+    const a = c.gates[i]!, b = c.gates[i + 1]!;
+    const len = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
+    for (let d = 9; d < len - 6; d += 9) for (const s of [-1, 1]) {
+      const x = a.x + ux * d - uz * s * 3.6, z = a.z + uz * d + ux * s * 3.6;
+      spots.push([x, heightAt(x, z), z, Math.atan2(ux, uz)]);
+    }
+  }
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.045, 1.5, 6).translate(0, 0.75, 0), wood, spots.length);
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute("position", new THREE.Float32BufferAttribute([0, 1.48, 0, 0, 1.12, 0, 0, 1.3, -0.5], 3));
+  tri.computeVertexNormals();
+  const flags = new THREE.InstancedMesh(tri, new THREE.MeshStandardMaterial({ color: "#c8372e", roughness: 0.9, side: THREE.DoubleSide }), spots.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  spots.forEach(([x, y, z, dir], k) => {
+    m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, dir), one);
+    poles.setMatrixAt(k, m); flags.setMatrixAt(k, m);
+  });
+  poles.castShadow = true;
+  const group = new THREE.Group();
+  group.add(poles, flags);
+  return group;
+}
+
+export const signed = (s: number) => `${s < 0 ? "−" : "+"}${Math.abs(s).toFixed(1).replace(".", ",")} s`;
 export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`.replace(".", ",");
