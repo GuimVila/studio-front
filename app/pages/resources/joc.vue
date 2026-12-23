@@ -803,7 +803,7 @@ let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
 const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
@@ -3210,6 +3210,7 @@ function moveFauna(dt: number) {
       continue;
     }
     if (f === mount) continue; // your movement moves it
+    if (f.feeding) continue; // it is eating what you gave it
     if (f.pet && !f.pen) {
       // the pet follows you and stops one step away
       const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
@@ -4027,9 +4028,14 @@ function nameWithArticle(f: Beast) {
   const a = ARTICLE[f.a.species] || "";
   return `${a}${a === "l'" ? "" : " "}${ANIMAL_NAME[f.a.species]}`;
 }
+// giving food: you set it down in front of the animal, it steps up, lowers its head and eats it in three bites
+type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; after: string };
+let feedAnim: FeedAnim | null = null;
+// how far in front of its middle each animal's mouth is when its head is down
+const MOUTH: Partial<Record<Species, number>> = { boar: 1.05, goat: 1.1, roeDeer: 1.08, fox: 0.55, badger: 0.52, genet: 0.38, squirrel: 0.17 };
 function feedAnimal(which?: Food) {
   const p0 = canFeed.value;
-  if (!p0) return;
+  if (!p0 || feedAnim) return;
   const p = { f: p0.f, pantry: which || p0.pantry };
   if (pantry[p.pantry] <= 0) return;
   pantry[p.pantry]--;
@@ -4037,16 +4043,75 @@ function feedAnimal(which?: Food) {
   f.trust = (f.trust || 0) + 1;
   f.fleeing = false;
   f.obj = [f.x, f.z];
-  f.a.group.rotation.y = Math.atan2(player.x - f.x, player.z - f.z);
   crouchKey = 0.45;
   player.dir = Math.atan2(f.x - player.x, f.z - player.z);
+  player.goal = null;
+  let after: string;
   if (f.trust >= FEEDS_FOR_PET && !f.pet) {
     f.pet = true;
     pets.value = [...pets.value, f];
-    say(`Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? (touch.value ? " Al seu costat, el botó «Munta» t'hi fa pujar." : " Prem R al seu costat per muntar-hi.") : ""}`);
-  } else if (!f.pet) say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()}. Et mira amb curiositat (${f.trust} de ${FEEDS_FOR_PET}).`);
-  else say(`Es menja ${FOOD_NAME[p.pantry][0].toLowerCase()} tot content.`);
+    after = `Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? (touch.value ? " Al seu costat, el botó «Munta» t'hi fa pujar." : " Prem R al seu costat per muntar-hi.") : ""}`;
+  } else if (!f.pet) after = `S'ho ha menjat. Et mira amb curiositat (${f.trust} de ${FEEDS_FOR_PET}).`;
+  else after = "S'ho ha menjat tot content.";
   saveGame();
+  // the food leaves your hand and lands between the two of you
+  const d = Math.hypot(f.x - player.x, f.z - player.z) || 1, ux = (f.x - player.x) / d, uz = (f.z - player.z) / d;
+  // a handful of it: whatever the thing looks like where it grows, here it is a mouthful
+  const piece = pickupMesh(p.pantry as PickupType);
+  piece.position.set(0, 0, 0); piece.rotation.set(0, 0, 0); piece.scale.setScalar(1);
+  const box3 = new THREE.Box3().setFromObject(piece), size = box3.getSize(new THREE.Vector3()), mid = box3.getCenter(new THREE.Vector3());
+  const fit = 0.2 / Math.max(0.05, size.x, size.y, size.z);
+  piece.scale.setScalar(fit);
+  piece.position.set(-mid.x * fit, -box3.min.y * fit, -mid.z * fit);
+  const food = new THREE.Group();
+  food.add(piece);
+  let from = new THREE.Vector3(player.x + ux * 0.4, player.y + 0.6, player.z + uz * 0.4);
+  if (character) { character.group.updateMatrixWorld(true); from = character.grip.getWorldPosition(new THREE.Vector3()); }
+  food.position.copy(from);
+  scene.add(food);
+  f.feeding = true;
+  feedAnim = { f, food, from, fx: player.x + ux * 0.85, fz: player.z + uz * 0.85, t: 0, eaten: 0, after };
+}
+function updateFeeding(dt: number) {
+  const a = feedAnim;
+  if (!a) return;
+  const f = a.f;
+  a.t += dt;
+  const ground = heightAt(a.fx, a.fz);
+  // the food arcs from the hand to the ground
+  const k = Math.min(1, a.t / 0.4);
+  if (a.eaten === 0) a.food.position.set(a.from.x + (a.fx - a.from.x) * k, a.from.y + (ground + 0.06 - a.from.y) * k + Math.sin(k * Math.PI) * 0.25, a.from.z + (a.fz - a.from.z) * k);
+  // the animal steps up until its mouth is over the food, turning towards it as it comes
+  const dx = a.fx - f.x, dz = a.fz - f.z, d = Math.hypot(dx, dz) || 0.001, gap = d - (MOUTH[f.a.species] ?? 0.5);
+  const want = Math.atan2(dx, dz), turn = Math.atan2(Math.sin(want - f.a.group.rotation.y), Math.cos(want - f.a.group.rotation.y));
+  f.a.group.rotation.y += turn * Math.min(1, dt * 6);
+  const moving = Math.abs(gap) > 0.05 && a.eaten === 0;
+  if (moving) { const v = Math.sign(gap) * Math.min(Math.abs(gap), Math.max(1.2, f.a.speed * 1.4) * dt); f.x += (dx / d) * v; f.z += (dz / d) * v; }
+  f.obj = [f.x, f.z];
+  f.a.group.position.set(f.x, heightAt(f.x, f.z), f.z);
+  const there = !moving && a.t > 0.4;
+  if (there && a.eaten < 1.5) {
+    // head down, three bites: the food gets smaller with each
+    f.a.eat.on = true;
+    const before = Math.floor(a.eaten / 0.45);
+    a.eaten += dt;
+    const bites = Math.min(3, Math.floor(a.eaten / 0.45));
+    if (bites > before && a.eaten > 0.5) spawnDebris(a.fx, ground + 0.1, a.fz, 3, { colors: ["#d9c9a3", "#b89a6a"], speed: 0.8, up: 0.9, size: 0.02 });
+    a.food.scale.setScalar(Math.max(0.001, 1 - Math.max(0, a.eaten - 0.5) / 1.0));
+  } else if (a.eaten >= 1.5) {
+    if (a.food.parent) { scene.remove(a.food); a.food.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+    f.a.eat.on = false;
+    a.eaten += dt;
+  }
+  f.a.animate(time, moving, false, true);
+  // done once it has lifted its head again (or if something keeps it from reaching the food)
+  if (a.eaten > 2.1 || a.t > 7) {
+    if (a.food.parent) scene.remove(a.food);
+    f.a.eat.on = false;
+    f.feeding = false;
+    feedAnim = null;
+    say(a.after);
+  }
 }
 function mountOrDismount() {
   if (mount) {
@@ -4662,7 +4727,7 @@ function loop(now: number, manual = false) {
       mount.a.group.position.set(player.x, heightAt(player.x, player.z), player.z);
       mount.a.group.rotation.y = character.group.rotation.y;
       mount.a.animate(time, move, player.running, true);
-      character.group.position.set(player.x, player.y + (mount.a.species === "roeDeer" ? 0.95 : 0.9), player.z);
+      character.group.position.set(player.x, player.y + (mount.a.species === "roeDeer" ? 0.88 : 0.86), player.z);
     } else if (!fainting) character.group.position.set(player.x, player.y, player.z);
     // the second jump: the character becomes a ball of fur spinning very fast, with a short ghost trail
     if (spinBall) {
@@ -4906,6 +4971,7 @@ function loop(now: number, manual = false) {
   updateHide();
   if (skipCharge.value !== null) skipCharge.value = skipPower();
   updateCooking(dt);
+  updateFeeding(dt);
   // falling trees
   updateShiver(dt);
   updateFallings(dt);
@@ -5318,7 +5384,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });

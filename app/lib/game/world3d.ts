@@ -1949,6 +1949,7 @@ export type Animal = {
   speed: number; // wandering
   fleeSpeed: number; // fleeing
   animate: (t: number, moving: boolean, fast: boolean, nearby?: boolean) => void;
+  eat: { on: boolean }; // head down, chewing
 };
 
 // Organic shapes: a body made by turning a profile (like a lathe) along the z axis, with vertex colours
@@ -1972,6 +1973,46 @@ function turnIndex(profile: [number, number][], segments: number, scY = 1, paint
     }
     geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
   }
+  return geo;
+}
+// A shape modelled section by section along z: each ring is [z, height of its middle, half width, how far it rises above
+// the middle, how far it hangs below]. The rings are smoothed along the length, so a few of them give a body its chest,
+// belly and haunches. The seam runs along the underside.
+type Ring = [number, number, number, number, number];
+function loft(rings: Ring[], around = 22, paint?: Painter, steps = 4): THREE.BufferGeometry {
+  const n = rings.length, at = (i: number) => rings[Math.min(n - 1, Math.max(0, i))]!;
+  const spline = (p0: number, p1: number, p2: number, p3: number, t: number) => 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  const fine: Ring[] = [];
+  for (let i = 0; i < n - 1; i++) for (let q = 0; q < steps; q++) fine.push([0, 1, 2, 3, 4].map((c) => { const v = spline(at(i - 1)[c]!, at(i)[c]!, at(i + 1)[c]!, at(i + 2)[c]!, q / steps); return c >= 2 ? Math.max(0.001, v) : v; }) as Ring);
+  fine.push(at(n - 1));
+  // the lengthwise spline must not fold back on itself near the ends
+  for (let i = 1; i < fine.length; i++) if (fine[i]![0] < fine[i - 1]![0] + 0.0005) fine[i]![0] = fine[i - 1]![0] + 0.0005;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], cols = around + 1;
+  fine.forEach(([z, y, w, up, down], j) => {
+    for (let k = 0; k <= around; k++) {
+      const th = Math.PI + (k / around) * Math.PI * 2, sn = Math.sin(th), cs = Math.cos(th);
+      // a little squarer than an ellipse: flanks and back are flatter than a tube's
+      pos.push(Math.sign(sn) * Math.abs(sn) ** 0.85 * w, y + Math.sign(cs) * Math.abs(cs) ** 0.85 * (cs >= 0 ? up : down), z);
+      uv.push(k / around, j / (fine.length - 1));
+    }
+  });
+  for (let j = 0; j < fine.length - 1; j++) for (let k = 0; k < around; k++) {
+    const p00 = j * cols + k, p10 = (j + 1) * cols + k, p01 = j * cols + k + 1, p11 = (j + 1) * cols + k + 1;
+    idx.push(p00, p10, p01, p10, p11, p01);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // the two edges of the seam share their normals, so it does not show
+  const nor = geo.attributes.normal as THREE.BufferAttribute, va = new THREE.Vector3(), vb = new THREE.Vector3();
+  for (let j = 0; j < fine.length; j++) {
+    va.fromBufferAttribute(nor, j * cols); vb.fromBufferAttribute(nor, j * cols + around);
+    va.add(vb).normalize();
+    nor.setXYZ(j * cols, va.x, va.y, va.z); nor.setXYZ(j * cols + around, va.x, va.y, va.z);
+  }
+  if (paint) paintGeometry(geo, paint);
   return geo;
 }
 function paintGeometry(geo: THREE.BufferGeometry, paint: Painter) {
@@ -2016,203 +2057,263 @@ export function buildAnimal(species: Species): Animal {
     return e;
   };
 
-  // legs with knees: thigh and shin, and a hoof or foot at the end
-  type Leg = { thigh: THREE.Group; cane: THREE.Group; phase: number };
-  const legs: Leg[] = [];
-  const placeLegs = (color: string, alt: number, thick: number, dx: number, zFront: number, zBack: number, foot: string, furryBody_ = 0) => {
-    const mP = mat(color, 0.9), mFoot = mat(foot, 0.5);
-    [[-dx, zFront, 0], [dx, zFront, Math.PI], [-dx, zBack, Math.PI], [dx, zBack, 0]].forEach(([x, z, phase], i) => {
-      const thigh = new THREE.Group();
-      thigh.position.set(x!, alt, z!);
-      const h1 = alt * 0.5, h2 = alt * 0.5;
-      const geoC = new THREE.CapsuleGeometry(thick * 1.25, h1 - thick, 4, 10).translate(0, -h1 / 2, 0);
-      if (furryBody_) furryBody(geoC, color, furryBody_, [10, 14], 0, 0, 0, thigh);
-      else add(geoC, mP, 0, 0, 0, thigh);
-      const cane = new THREE.Group();
-      cane.position.y = -h1;
-      add(new THREE.CapsuleGeometry(thick * 0.75, h2 - thick, 4, 8).translate(0, -h2 / 2, 0), mP, 0, 0, 0, cane);
-      add(new THREE.CylinderGeometry(thick * 0.8, thick * 1.05, thick * 1.3, 8).translate(0, -h2 + thick * 0.5, 0.01), mFoot, 0, 0, 0, cane);
-      thigh.add(cane);
-      g.add(thigh);
-      legs.push({ thigh, cane, phase: phase! + (i > 1 ? 0.6 : 0) });
-    });
-  };
   let headY: THREE.Group | null = null;
   let tail: THREE.Object3D | null = null;
-  let ears: THREE.Object3D[] = [];
+  const ears: THREE.Object3D[] = [];
   let wings: THREE.Object3D[] = [];
   let bodyGroup: THREE.Object3D | null = null;
   let a: Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed"> = { flies: false, aquatic: false, speed: 1, fleeSpeed: 5 };
+  // ---- a four-legged body, built the way the animal is: a trunk modelled section by section (deep chest, tucked belly,
+  // haunches), a neck and a head of their own, and legs of three segments with each joint bending the way it does
+  const blend = (c1: string, c2: string, t: number) => "#" + new THREE.Color(c1).lerp(new THREE.Color(c2), Math.min(1, Math.max(0, t))).getHexString();
+  const step = (lo: number, hi: number, v: number) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+  const part = (rings: Ring[], color: string, paint: Painter | undefined, fur: number, dens: [number, number], parent: THREE.Object3D, around = 22) => {
+    const geo = loft(rings, around, paint);
+    if (fur > 0) { const f = furryBody(geo, color, fur, dens, 0, 0, 0, parent); return f; }
+    return add(geo, new THREE.MeshStandardMaterial({ color: paint ? "#ffffff" : color, roughness: 0.85, vertexColors: !!paint }), 0, 0, 0, parent);
+  };
+  type Leg = { parts: THREE.Group[]; rest: number[]; walk: number; run: number; rear: boolean };
+  const legs: Leg[] = [];
+  let reach = 0.5; // how high the hips are: sets the length of a stride
+  type LegSpec = { y: number; z: number; x: number; len: [number, number, number]; r: [number, number, number, number]; rest?: [number, number, number] };
+  const placeLegs = (front: LegSpec, rear: LegSpec, look: { upper: string; lower: string; foot: string; hoof: boolean; fur: number; paint?: Painter }) => {
+    reach = (front.y + rear.y) / 2;
+    const mLower = mat(look.lower, 0.9), mFoot = mat(look.foot, look.hoof ? 0.45 : 0.9);
+    ([[front, -1, false, 0.25, 0], [front, 1, false, 0.75, 0.5], [rear, -1, true, 0, 0.5], [rear, 1, true, 0.5, 0]] as [LegSpec, number, boolean, number, number][]).forEach(([sp, side, isRear, walk, run]) => {
+      const rest = sp.rest || (isRear ? [-0.3, 0.82, -0.56] : [0.2, -0.3, 0.13]);
+      // the three segments are stretched so the foot stands exactly on the ground
+      const footH = sp.r[3] * (look.hoof ? 1.5 : 0.9);
+      let cum = 0, drop = 0;
+      for (let q = 0; q < 3; q++) { cum += rest[q]!; drop += sp.len[q]! * Math.cos(cum); }
+      const kLen = (sp.y - footH) / drop;
+      const [l1, l2, l3] = sp.len.map((l) => l * kLen) as [number, number, number];
+      const g1 = new THREE.Group();
+      g1.position.set(side * sp.x, sp.y, sp.z);
+      g1.rotation.x = rest[0]!;
+      // upper leg: the muscle of the shoulder or the haunch, flat against the body, tapering to the elbow or the knee
+      const [r0, r1, r2, r3] = sp.r;
+      const upper = loft([[-r0 * 0.9, 0, 0.001, 0.001, 0.001], [-r0 * 0.3, 0, r0 * 0.62, r0 * 0.95, r0 * 0.95], [l1 * 0.3, 0, r0 * 0.7, r0 * (isRear ? 1.15 : 1), r0 * (isRear ? 1.25 : 1)], [l1 * 0.75, 0, r1 * 1.05, r1 * 1.2, r1 * 1.25], [l1, 0, r1, r1, r1], [l1 + r1 * 0.6, 0, 0.001, 0.001, 0.001]], 12, look.paint).rotateX(Math.PI / 2);
+      if (look.fur > 0) furryBody(upper, look.upper, look.fur, [12, 14], 0, 0, 0, g1);
+      else add(upper, new THREE.MeshStandardMaterial({ color: look.paint ? "#ffffff" : look.upper, roughness: 0.9, vertexColors: !!look.paint }), 0, 0, 0, g1);
+      const g2 = new THREE.Group();
+      g2.position.y = -l1; g2.rotation.x = rest[1]!;
+      add(new THREE.SphereGeometry(r1 * 1.02, 10, 8), mLower, 0, 0, 0, g2);
+      add(new THREE.CylinderGeometry(r1, r2, l2, 10).translate(0, -l2 / 2, 0), mLower, 0, 0, 0, g2);
+      const g3 = new THREE.Group();
+      g3.position.y = -l2; g3.rotation.x = rest[2]!;
+      add(new THREE.SphereGeometry(r2 * 1.12, 10, 8), mLower, 0, 0, 0, g3);
+      add(new THREE.CylinderGeometry(r2, r3, l3, 8).translate(0, -l3 / 2, 0), mLower, 0, 0, 0, g3);
+      // the foot stays level whatever the leg does: it turns back by the leg's own lean
+      const foot = new THREE.Group();
+      foot.position.y = -l3; foot.rotation.x = -cum;
+      if (look.hoof) add(new THREE.CylinderGeometry(r3 * 1.05, r3 * 1.35, footH, 8).translate(0, -footH / 2 + r3 * 0.2, r3 * 0.25), mFoot, 0, 0, 0, foot);
+      else add(new THREE.SphereGeometry(r3 * 1.25, 10, 8).scale(1, 0.72, 1.5).translate(0, -footH * 0.45, r3 * 0.6), mFoot, 0, 0, 0, foot);
+      g3.add(foot); g2.add(g3); g1.add(g2); g.add(g1);
+      legs.push({ parts: [g1, g2, g3], rest: [...rest], walk, run, rear: isRear });
+    });
+  };
+  // everything that rides on the legs: trunk, neck, head and tail
+  const torso = new THREE.Group();
+  let neck: THREE.Group | null = null;
+  const leafEar = (parent: THREE.Object3D, color: string, inner: string, x: number, y: number, z: number, len: number, wide: number, out: number, back = 0.25) => {
+    for (const sd of [-1, 1]) {
+      const ear = new THREE.Group();
+      ear.position.set(sd * x, y, z);
+      ear.rotation.set(-back, 0, sd * -out);
+      const shape = new THREE.SphereGeometry(1, 12, 10).scale(wide / 2, len / 2, wide * 0.16).translate(0, len / 2, 0);
+      add(shape, mat(color, 0.95), 0, 0, 0, ear);
+      add(new THREE.SphereGeometry(1, 10, 8).scale(wide * 0.3, len * 0.36, wide * 0.05).translate(0, len * 0.46, wide * 0.15), mat(inner, 0.9), 0, 0, 0, ear).castShadow = false;
+      parent.add(ear);
+      ears.push(ear);
+    }
+  };
 
   switch (species) {
     case "boar": {
-      // wild boar: hump at the shoulders, wedge-shaped head, tusks, coarse dark fur
-      const paint: Painter = (x, y, z) => (y > 0.2 && z > -0.1 ? "#2c241f" : y < -0.15 ? "#3f342c" : noise(x, y, z) > 0.5 ? "#4d4036" : "#463a31");
-      const rig = turnIndex([[0.02, -0.75], [0.3, -0.68], [0.4, -0.45], [0.43, -0.1], [0.47, 0.25], [0.44, 0.5], [0.32, 0.68], [0.02, 0.74]], 40, 1.12, paint);
-      bodyGroup = furryBody(rig, "#463a31", 0.09, [70, 34], 0, 0.62, 0);
+      // wild boar: heavy forequarters with a hump at the withers, a back that slopes to a lower rump, a long wedge of a head
+      // carried low, short legs, a dark bristly coat with a mane along the spine
+      const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 30), Math.round(y * 30), Math.round(z * 30)); return blend(blend("#54463a", "#3d322a", n), "#211b17", step(0.66, 0.8, y) + step(0.34, 0.26, y) * 0.7); };
+      bodyGroup = torso;
+      part([[-0.66, 0.56, 0.001, 0.001, 0.001], [-0.61, 0.55, 0.15, 0.14, 0.16], [-0.45, 0.53, 0.22, 0.2, 0.24], [-0.2, 0.52, 0.25, 0.22, 0.25], [0.05, 0.53, 0.26, 0.25, 0.26], [0.28, 0.55, 0.26, 0.3, 0.28], [0.46, 0.55, 0.23, 0.28, 0.27], [0.6, 0.53, 0.17, 0.22, 0.22], [0.69, 0.52, 0.001, 0.001, 0.001]], "#463a31", coat, 0.05, [110, 54], torso, 26);
       headY = new THREE.Group();
-      headY.position.set(0, 0.68, 0.62);
-      headY.rotation.x = 0.38;
-      furryBody(turnIndex([[0.3, 0], [0.29, 0.15], [0.22, 0.38], [0.14, 0.58], [0.12, 0.66]], 28, 1.05, (x, y) => (y > 0.1 ? "#2c241f" : "#3f342c")), "#3f342c", 0.06, [40, 20], 0, 0, 0, headY);
-      add(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 20).rotateX(Math.PI / 2), mat("#3a2a26", 0.4), 0, 0, 0.68, headY);
-      for (const s of [-1, 1]) {
-        const tusk = add(new THREE.ConeGeometry(0.022, 0.14, 8).rotateZ(s * -0.5).rotateX(-0.3), mat("#efe6d4", 0.3), s * 0.1, -0.06, 0.56, headY);
+      headY.position.set(0, 0.57, 0.55);
+      headY.rotation.x = 0.5;
+      part([[-0.12, 0, 0.001, 0.001, 0.001], [-0.04, 0, 0.17, 0.2, 0.18], [0.12, 0, 0.17, 0.18, 0.16], [0.3, -0.01, 0.12, 0.12, 0.11], [0.46, -0.02, 0.08, 0.075, 0.075], [0.56, -0.02, 0.068, 0.064, 0.064], [0.575, -0.02, 0.001, 0.001, 0.001]], "#3f342c", (x, y, z) => blend("#3f342c", "#221c18", step(0.02, 0.12, y) + step(0.4, 0.56, z) * 0.6), 0.05, [44, 26], headY, 20);
+      add(new THREE.CylinderGeometry(0.066, 0.066, 0.03, 20).rotateX(Math.PI / 2), mat("#4a3632", 0.45), 0, -0.02, 0.57, headY);
+      for (const sd of [-1, 1]) {
+        add(new THREE.SphereGeometry(0.012, 8, 6), mat("#1a1210", 0.4), sd * 0.024, -0.015, 0.587, headY).castShadow = false; // nostrils
+        const tusk = add(new THREE.ConeGeometry(0.02, 0.13, 8).rotateZ(sd * -0.45).rotateX(-0.35), mat("#efe6d4", 0.3), sd * 0.085, -0.035, 0.44, headY);
         tusk.castShadow = false;
-        eye(s * 0.15, 0.12, 0.3, 0.028, headY);
-        const o = add(new THREE.ConeGeometry(0.07, 0.17, 10).scale(1, 1, 0.45), mat("#2c241f", 0.95), s * 0.17, 0.27, 0.08, headY);
-        o.rotation.z = s * -0.5;
-        ears.push(o);
+        eye(sd * 0.125, 0.1, 0.2, 0.024, headY);
       }
-      g.add(headY);
-      tail = add(new THREE.CylinderGeometry(0.015, 0.025, 0.28, 6).translate(0, -0.14, 0), mat("#2c241f"), 0, 0.82, -0.72);
-      placeLegs("#2e2621", 0.5, 0.055, 0.2, 0.4, -0.42, "#1b1714", 0.04);
+      leafEar(headY, "#2a221d", "#4a3a33", 0.13, 0.17, 0.02, 0.15, 0.11, 0.45);
+      torso.add(headY);
+      tail = new THREE.Group();
+      tail.position.set(0, 0.66, -0.62);
+      add(new THREE.CylinderGeometry(0.012, 0.022, 0.24, 6).translate(0, -0.12, 0), mat("#2c241f"), 0, 0, 0, tail);
+      add(new THREE.SphereGeometry(0.03, 8, 6).scale(1, 1.6, 1), mat("#1d1815", 1), 0, -0.26, 0, tail);
+      tail.rotation.x = 0.35;
+      torso.add(tail);
+      placeLegs({ y: 0.5, z: 0.36, x: 0.17, len: [0.2, 0.17, 0.08], r: [0.115, 0.06, 0.04, 0.036] }, { y: 0.5, z: -0.42, x: 0.17, len: [0.22, 0.2, 0.1], r: [0.135, 0.065, 0.04, 0.036] }, { upper: "#33291f", lower: "#211b17", foot: "#141110", hoof: true, fur: 0.045 });
       a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5 };
       break;
     }
     case "goat": {
-      // goat: stocky, off-white with a darker back line, short neck, horns swept back, a beard, a short raised tail
-      const paint: Painter = (x, y, z) => (y > 0.2 && Math.abs(x) < 0.09 ? "#8a7a68" : y < -0.14 ? "#d9cfbd" : noise(x, y, z) > 0.6 ? "#e6dece" : "#efe8da");
-      const rig = turnIndex([[0.02, -0.5], [0.2, -0.45], [0.27, -0.25], [0.28, 0.0], [0.26, 0.24], [0.2, 0.42], [0.02, 0.5]], 34, 1.12, paint);
-      bodyGroup = furryBody(rig, "#efe8da", 0.05, [80, 36], 0, 0.66, 0);
-      const neck = new THREE.Group();
-      neck.position.set(0, 0.74, 0.36);
-      neck.rotation.x = -0.6;
-      furryBody(turnIndex([[0.14, 0], [0.12, 0.16], [0.1, 0.3]], 20, 1, () => "#efe8da"), "#efe8da", 0.04, [28, 18], 0, 0, 0, neck);
-      g.add(neck);
+      // goat: a deep barrel on straight legs, a level back, a short neck held up, a long face with a beard, horns swept back
+      const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 26), Math.round(y * 26), Math.round(z * 26)); return blend(blend("#efe8da", "#e2d9c8", n), "#9a8b78", step(0.69, 0.74, y) * (Math.abs(x) < 0.07 ? 1 : 0)); };
+      bodyGroup = torso;
+      part([[-0.48, 0.6, 0.001, 0.001, 0.001], [-0.43, 0.6, 0.13, 0.12, 0.14], [-0.28, 0.59, 0.18, 0.14, 0.2], [-0.05, 0.58, 0.2, 0.14, 0.23], [0.15, 0.58, 0.19, 0.15, 0.22], [0.32, 0.59, 0.16, 0.15, 0.2], [0.42, 0.6, 0.11, 0.12, 0.15], [0.49, 0.6, 0.001, 0.001, 0.001]], "#efe8da", coat, 0.05, [80, 40], torso, 24);
+      neck = new THREE.Group();
+      neck.position.set(0, 0.66, 0.36);
+      neck.rotation.x = -0.8;
+      part([[-0.1, 0, 0.001, 0.001, 0.001], [0, 0, 0.1, 0.11, 0.12], [0.14, 0, 0.075, 0.08, 0.09], [0.28, 0, 0.062, 0.065, 0.07], [0.36, 0, 0.001, 0.001, 0.001]], "#efe8da", undefined, 0.045, [30, 22], neck, 16);
       headY = new THREE.Group();
-      headY.position.set(0, 0.98, 0.54);
-      headY.rotation.x = 0.4;
-      furryBody(turnIndex([[0.1, -0.06], [0.11, 0.04], [0.085, 0.18], [0.055, 0.28], [0.04, 0.31]], 22, 1.1, (x, y, z) => (z > 0.25 ? "#3a302a" : "#efe8da")), "#efe8da", 0.02, [28, 16], 0, 0, 0, headY);
-      // the beard under the chin
-      add(new THREE.ConeGeometry(0.035, 0.16, 8).rotateX(Math.PI), mat("#d9cfbd", 0.95), 0, -0.14, 0.2, headY).castShadow = false;
-      for (const s of [-1, 1]) {
-        eye(s * 0.078, 0.04, 0.1, 0.022, headY);
-        const o = add(new THREE.SphereGeometry(0.07, 14, 10).scale(0.5, 0.3, 1.1), mat("#cfc4b0", 0.9), s * 0.13, 0.06, -0.04, headY);
-        o.rotation.y = s * 1.2;
-        ears.push(o);
-        // horns: two short segments, swept back
+      headY.position.set(0, 0.01, 0.3);
+      headY.rotation.x = 1.2;
+      part([[-0.08, 0, 0.001, 0.001, 0.001], [-0.02, 0, 0.07, 0.075, 0.07], [0.07, 0, 0.072, 0.075, 0.065], [0.18, -0.01, 0.055, 0.055, 0.05], [0.28, -0.02, 0.04, 0.036, 0.036], [0.305, -0.02, 0.001, 0.001, 0.001]], "#efe8da", (x, y, z) => blend("#efe8da", "#4a3e36", step(0.25, 0.3, z)), 0.018, [30, 18], headY, 16);
+      add(new THREE.ConeGeometry(0.032, 0.17, 8).rotateX(Math.PI), mat("#d9cfbd", 0.95), 0, -0.14, 0.17, headY).castShadow = false; // the beard
+      for (const sd of [-1, 1]) {
+        eye(sd * 0.062, 0.035, 0.1, 0.02, headY);
         const horn = new THREE.Group();
-        horn.position.set(s * 0.045, 0.12, 0.0);
-        horn.rotation.set(-0.9, 0, s * -0.2);
-        add(new THREE.CylinderGeometry(0.02, 0.028, 0.14, 8).translate(0, 0.07, 0), mat("#6b5d4e", 0.6), 0, 0, 0, horn);
-        const tip = add(new THREE.ConeGeometry(0.02, 0.13, 8).translate(0, 0.065, 0), mat("#5a4d40", 0.6), 0, 0.135, 0, horn);
-        tip.rotation.x = -0.55;
+        horn.position.set(sd * 0.04, 0.07, 0.0);
+        horn.rotation.set(-1.0, 0, sd * -0.22);
+        add(new THREE.CylinderGeometry(0.018, 0.027, 0.15, 8).translate(0, 0.075, 0), mat("#6b5d4e", 0.6), 0, 0, 0, horn);
+        const tip = add(new THREE.ConeGeometry(0.018, 0.14, 8).translate(0, 0.07, 0), mat("#5a4d40", 0.6), 0, 0.145, 0, horn);
+        tip.rotation.x = -0.6;
         headY.add(horn);
       }
-      g.add(headY);
-      tail = add(new THREE.ConeGeometry(0.035, 0.13, 8).translate(0, 0.065, 0), mat("#e6dece", 0.95), 0, 0.84, -0.46);
+      leafEar(headY, "#d6ccb9", "#c9a49a", 0.07, 0.04, -0.03, 0.13, 0.07, 1.25, 0.1);
+      neck.add(headY);
+      torso.add(neck);
+      tail = add(new THREE.ConeGeometry(0.035, 0.13, 8).translate(0, 0.065, 0), mat("#e6dece", 0.95), 0, 0.7, -0.46, torso);
       tail.rotation.x = -0.7;
-      placeLegs("#d9cfbd", 0.42, 0.034, 0.11, 0.28, -0.28, "#2a2420", 0.03);
+      placeLegs({ y: 0.5, z: 0.3, x: 0.1, len: [0.2, 0.18, 0.09], r: [0.075, 0.036, 0.025, 0.023] }, { y: 0.52, z: -0.32, x: 0.1, len: [0.22, 0.2, 0.11], r: [0.095, 0.04, 0.025, 0.023] }, { upper: "#e9e1d2", lower: "#d9cfbd", foot: "#2a2420", hoof: true, fur: 0.035 });
       a = { flies: false, aquatic: false, speed: 1.1, fleeSpeed: 3.4 };
       break;
     }
     case "roeDeer": {
-      // roe deer: small and slender, long neck, big ears, white rump patch, short antlers
-      const paint: Painter = (x, y, z) => (z < -0.38 && y > -0.12 ? "#f3eee4" : y < -0.16 ? "#c99b6e" : "#9a6a43");
-      const rig = turnIndex([[0.02, -0.55], [0.2, -0.5], [0.25, -0.3], [0.24, 0.0], [0.25, 0.25], [0.2, 0.45], [0.02, 0.55]], 36, 1.15, paint);
-      bodyGroup = furryBody(rig, "#9a6a43", 0.025, [90, 40], 0, 0.82, 0);
-      const neck = new THREE.Group();
-      neck.position.set(0, 0.95, 0.38);
-      neck.rotation.x = -0.75;
-      furryBody(turnIndex([[0.13, 0], [0.1, 0.2], [0.085, 0.42]], 20, 1, () => "#9a6a43"), "#9a6a43", 0.02, [30, 20], 0, 0, 0, neck);
-      g.add(neck);
+      // roe deer: slender, the rump a little higher than the withers, a tucked belly, long thin legs, a long neck held upright,
+      // big ears, a white rump patch and no tail to speak of; the buck carries short antlers
+      const coat: Painter = (x, y, z) => blend(blend("#96643c", "#c9a57e", step(0.52, 0.43, y)), "#f3eee4", step(-0.36, -0.44, z) * step(0.5, 0.56, y));
+      bodyGroup = torso;
+      part([[-0.52, 0.64, 0.001, 0.001, 0.001], [-0.47, 0.63, 0.1, 0.11, 0.12], [-0.34, 0.62, 0.15, 0.14, 0.16], [-0.12, 0.6, 0.15, 0.13, 0.15], [0.1, 0.59, 0.155, 0.13, 0.18], [0.28, 0.59, 0.15, 0.14, 0.19], [0.4, 0.61, 0.11, 0.13, 0.16], [0.48, 0.62, 0.001, 0.001, 0.001]], "#96643c", coat, 0.022, [90, 44], torso, 24);
+      neck = new THREE.Group();
+      neck.position.set(0, 0.66, 0.36);
+      neck.rotation.x = -0.98;
+      part([[-0.1, 0, 0.001, 0.001, 0.001], [0, 0, 0.1, 0.11, 0.12], [0.15, 0, 0.072, 0.08, 0.085], [0.32, 0, 0.058, 0.064, 0.064], [0.42, 0, 0.001, 0.001, 0.001]], "#96643c", (x, y) => blend("#96643c", "#b98f68", step(-0.02, -0.07, y)), 0.02, [30, 26], neck, 16);
       headY = new THREE.Group();
-      headY.position.set(0, 1.3, 0.62);
-      headY.rotation.x = 0.35;
-      furryBody(turnIndex([[0.1, -0.05], [0.11, 0.05], [0.08, 0.18], [0.045, 0.28], [0.03, 0.3]], 22, 1.1, (x, y, z) => (z > 0.22 ? "#2a211b" : y < -0.04 ? "#e8dccb" : "#9a6a43")), "#9a6a43", 0.015, [30, 16], 0, 0, 0, headY);
-      for (const s of [-1, 1]) {
-        eye(s * 0.075, 0.04, 0.09, 0.022, headY);
-        const o = add(new THREE.SphereGeometry(0.075, 14, 10).scale(0.55, 1.25, 0.25), mat("#8d6040", 0.9), s * 0.1, 0.13, -0.02, headY);
-        o.rotation.z = s * -0.6;
-        ears.push(o);
-        const horn = add(new THREE.ConeGeometry(0.014, 0.2, 6), mat("#5a4636", 0.7), s * 0.04, 0.17, 0.02, headY);
-        horn.rotation.z = s * -0.15;
+      headY.position.set(0, 0.01, 0.37);
+      headY.rotation.x = 1.3;
+      part([[-0.07, 0, 0.001, 0.001, 0.001], [-0.02, 0, 0.064, 0.07, 0.064], [0.06, 0, 0.068, 0.074, 0.064], [0.16, -0.01, 0.05, 0.05, 0.045], [0.25, -0.02, 0.033, 0.03, 0.03], [0.275, -0.02, 0.001, 0.001, 0.001]], "#96643c", (x, y, z) => blend(blend("#96643c", "#e8dccb", step(-0.015, -0.045, y)), "#221b17", step(0.215, 0.25, z)), 0.012, [30, 18], headY, 16);
+      for (const sd of [-1, 1]) {
+        eye(sd * 0.058, 0.035, 0.09, 0.021, headY);
+        const horn = new THREE.Group();
+        horn.position.set(sd * 0.03, 0.07, 0.01);
+        horn.rotation.set(-0.25, 0, sd * -0.18);
+        add(new THREE.CylinderGeometry(0.008, 0.013, 0.17, 6).translate(0, 0.085, 0), mat("#6a5340", 0.7), 0, 0, 0, horn);
+        add(new THREE.ConeGeometry(0.008, 0.07, 5).translate(0, 0.035, 0), mat("#6a5340", 0.7), 0, 0.09, 0, horn).rotation.x = 0.9; // the front tine
+        add(new THREE.ConeGeometry(0.008, 0.07, 5).translate(0, 0.035, 0), mat("#6a5340", 0.7), 0, 0.16, 0, horn).rotation.x = -0.5; // the back tine
+        headY.add(horn);
       }
-      g.add(headY);
-      placeLegs("#8c5f3c", 0.72, 0.032, 0.11, 0.4, -0.38, "#1d1815");
+      leafEar(headY, "#8d6040", "#d8c3ac", 0.06, 0.055, -0.03, 0.16, 0.085, 0.55, 0.15);
+      neck.add(headY);
+      torso.add(neck);
+      placeLegs({ y: 0.52, z: 0.3, x: 0.085, len: [0.22, 0.2, 0.1], r: [0.062, 0.03, 0.02, 0.018] }, { y: 0.56, z: -0.36, x: 0.085, len: [0.25, 0.24, 0.14], r: [0.088, 0.034, 0.02, 0.018] }, { upper: "#93623b", lower: "#7a5334", foot: "#1d1815", hoof: true, fur: 0.018 });
       a = { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9 };
       break;
     }
     case "fox": {
-      // fox: orange with white chest and belly, pointed snout, tall ears and a bushy tail with a white tip
-      const paint: Painter = (x, y, z) => (y < -0.04 && z > -0.05 ? "#f1ebe0" : "#c4632a");
-      const rig = turnIndex([[0.02, -0.42], [0.14, -0.36], [0.17, -0.1], [0.17, 0.15], [0.14, 0.34], [0.02, 0.42]], 30, 1.1, paint);
-      bodyGroup = furryBody(rig, "#c4632a", 0.05, [70, 30], 0, 0.42, 0);
+      // fox: light and long-bodied, a narrow chest, thin black-stockinged legs, a pointed muzzle, tall ears black behind,
+      // white throat and chest, and a brush as long as the body with a white tip
+      const coat: Painter = (x, y, z) => blend("#c4632a", "#f1ebe0", step(0.27, 0.235, y) * step(-0.05, 0.1, z));
+      bodyGroup = torso;
+      part([[-0.36, 0.34, 0.001, 0.001, 0.001], [-0.32, 0.34, 0.07, 0.07, 0.075], [-0.2, 0.33, 0.095, 0.085, 0.095], [0, 0.325, 0.095, 0.08, 0.095], [0.16, 0.33, 0.1, 0.085, 0.11], [0.27, 0.34, 0.085, 0.085, 0.1], [0.35, 0.35, 0.001, 0.001, 0.001]], "#c4632a", coat, 0.045, [70, 34], torso, 22);
+      neck = new THREE.Group();
+      neck.position.set(0, 0.36, 0.25);
+      neck.rotation.x = -0.6;
+      part([[-0.07, 0, 0.001, 0.001, 0.001], [0, 0, 0.075, 0.08, 0.085], [0.09, 0, 0.066, 0.07, 0.072], [0.17, 0, 0.06, 0.062, 0.062], [0.22, 0, 0.001, 0.001, 0.001]], "#c4632a", (x, y) => blend("#c4632a", "#f1ebe0", step(-0.02, -0.055, y)), 0.04, [26, 18], neck, 16);
       headY = new THREE.Group();
-      headY.position.set(0, 0.55, 0.42);
-      furryBody(turnIndex([[0.13, -0.08], [0.14, 0.02], [0.09, 0.14], [0.035, 0.27], [0.02, 0.29]], 24, 0.95, (x, y, z) => (z > 0.24 ? "#1d1815" : y < -0.03 ? "#f1ebe0" : "#c4632a")), "#c4632a", 0.03, [34, 16], 0, 0, 0, headY);
-      for (const s of [-1, 1]) {
-        eye(s * 0.065, 0.04, 0.1, 0.018, headY);
-        const o = add(new THREE.ConeGeometry(0.055, 0.15, 10).scale(1, 1, 0.45), mat("#2b211b", 0.9), s * 0.07, 0.15, -0.02, headY);
-        o.rotation.z = s * -0.25;
-        ears.push(o);
-      }
-      g.add(headY);
+      headY.position.set(0, 0.005, 0.16);
+      headY.rotation.x = 0.78;
+      part([[-0.06, 0, 0.001, 0.001, 0.001], [-0.01, 0, 0.075, 0.07, 0.06], [0.05, 0, 0.08, 0.07, 0.058], [0.12, -0.01, 0.05, 0.045, 0.04], [0.21, -0.02, 0.025, 0.022, 0.022], [0.235, -0.02, 0.001, 0.001, 0.001]], "#c4632a", (x, y, z) => blend(blend("#c4632a", "#f1ebe0", step(-0.005, -0.035, y) + step(0.05, 0.075, Math.abs(x)) * step(0.02, -0.02, y)), "#1d1815", step(0.2, 0.225, z)), 0.028, [30, 18], headY, 16);
+      for (const sd of [-1, 1]) eye(sd * 0.052, 0.036, 0.085, 0.016, headY);
+      leafEar(headY, "#1f1814", "#e9d9c6", 0.052, 0.05, -0.015, 0.105, 0.07, 0.22, 0.05);
+      neck.add(headY);
+      torso.add(neck);
       tail = new THREE.Group();
-      tail.position.set(0, 0.48, -0.4);
-      tail.rotation.x = -0.35;
-      furryBody(turnIndex([[0.02, -0.56], [0.07, -0.5], [0.1, -0.35], [0.09, -0.15], [0.03, 0]], 20, 1, (x, y, z) => (z < -0.44 ? "#f6f1e8" : "#c4632a")), "#c4632a", 0.09, [24, 26], 0, 0, 0, tail);
-      g.add(tail);
-      placeLegs("#2f2620", 0.34, 0.028, 0.08, 0.28, -0.28, "#1d1815", 0.03);
+      tail.position.set(0, 0.36, -0.33);
+      tail.rotation.set(-0.3, Math.PI, 0);
+      part([[-0.03, 0, 0.001, 0.001, 0.001], [0.02, 0, 0.035, 0.035, 0.035], [0.14, 0, 0.065, 0.065, 0.065], [0.3, 0, 0.085, 0.085, 0.085], [0.42, 0, 0.065, 0.065, 0.065], [0.5, 0, 0.001, 0.001, 0.001]], "#c4632a", (x, y, z) => blend("#c4632a", "#f6f1e8", step(0.38, 0.43, z)), 0.07, [26, 30], tail, 16);
+      torso.add(tail);
+      placeLegs({ y: 0.3, z: 0.2, x: 0.06, len: [0.12, 0.12, 0.05], r: [0.046, 0.022, 0.016, 0.016] }, { y: 0.31, z: -0.25, x: 0.06, len: [0.13, 0.13, 0.07], r: [0.062, 0.026, 0.016, 0.016] }, { upper: "#b85c27", lower: "#1f1814", foot: "#141110", hoof: false, fur: 0.03 });
       a = { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7 };
       break;
     }
     case "squirrel": {
-      const rig = turnIndex([[0.02, -0.15], [0.1, -0.1], [0.11, 0.02], [0.08, 0.12], [0.02, 0.16]], 20, 1.2, (x, y) => (y < -0.04 ? "#e9dcc7" : "#8e3f1f"));
-      bodyGroup = furryBody(rig, "#8e3f1f", 0.03, [30, 16], 0, 0.16, 0);
-      bodyGroup.rotation.x = -0.5;
+      // red squirrel: an arched back, strong hind legs, tufted ears and a tail as long as the body, carried up over the back
+      bodyGroup = torso;
+      part([[-0.1, 0.07, 0.001, 0.001, 0.001], [-0.08, 0.07, 0.04, 0.045, 0.04], [-0.02, 0.078, 0.05, 0.058, 0.046], [0.05, 0.07, 0.04, 0.042, 0.036], [0.095, 0.07, 0.001, 0.001, 0.001]], "#8e3f1f", (x, y) => blend("#8e3f1f", "#efe3cf", step(0.05, 0.035, y)), 0.022, [34, 18], torso, 16);
       headY = new THREE.Group();
-      headY.position.set(0, 0.26, 0.12);
-      furryBody(new THREE.SphereGeometry(0.07, 16, 12).scale(1, 0.95, 1.15), "#8e3f1f", 0.02, [16, 10], 0, 0, 0, headY);
-      for (const s of [-1, 1]) {
-        eye(s * 0.04, 0.02, 0.05, 0.013, headY);
-        const o = add(new THREE.ConeGeometry(0.02, 0.07, 8), mat("#7a3519"), s * 0.035, 0.075, -0.01, headY);
-        ears.push(o);
+      headY.position.set(0, 0.09, 0.07);
+      headY.rotation.x = -0.05;
+      part([[-0.03, 0, 0.001, 0.001, 0.001], [0, 0, 0.032, 0.034, 0.03], [0.03, 0, 0.033, 0.032, 0.028], [0.06, -0.004, 0.018, 0.016, 0.016], [0.073, -0.004, 0.001, 0.001, 0.001]], "#8e3f1f", (x, y, z) => blend(blend("#8e3f1f", "#efe3cf", step(-0.006, -0.018, y)), "#2a1a12", step(0.062, 0.07, z)), 0.012, [18, 12], headY, 14);
+      for (const sd of [-1, 1]) {
+        eye(sd * 0.026, 0.012, 0.035, 0.011, headY);
+        const tuft = add(new THREE.ConeGeometry(0.012, 0.055, 8), mat("#7a3519", 1), sd * 0.022, 0.05, -0.002, headY);
+        tuft.rotation.z = sd * -0.15;
+        ears.push(tuft);
       }
-      g.add(headY);
+      torso.add(headY);
       tail = new THREE.Group();
-      tail.position.set(0, 0.12, -0.14);
-      furryBody(turnIndex([[0.02, 0], [0.06, 0.1], [0.07, 0.22], [0.05, 0.32], [0.01, 0.36]], 16, 1, () => "#8e3f1f").rotateX(-1.9).translate(0, 0.06, 0), "#8e3f1f", 0.07, [16, 20], 0, 0, 0, tail);
-      g.add(tail);
-      placeLegs("#7a3519", 0.12, 0.015, 0.05, 0.08, -0.06, "#3a1e12");
+      tail.position.set(0, 0.09, -0.085);
+      tail.rotation.set(-1.95, 0, 0);
+      part([[-0.02, 0, 0.001, 0.001, 0.001], [0.01, 0, 0.014, 0.014, 0.014], [0.06, 0.006, 0.04, 0.036, 0.036], [0.12, 0.02, 0.05, 0.042, 0.042], [0.18, 0.045, 0.04, 0.034, 0.034], [0.215, 0.06, 0.001, 0.001, 0.001]], "#8e3f1f", undefined, 0.045, [18, 22], tail, 14);
+      torso.add(tail);
+      placeLegs({ y: 0.055, z: 0.05, x: 0.028, len: [0.025, 0.025, 0.012], r: [0.014, 0.008, 0.006, 0.006] }, { y: 0.06, z: -0.05, x: 0.034, len: [0.035, 0.035, 0.02], r: [0.024, 0.011, 0.007, 0.007] }, { upper: "#8e3f1f", lower: "#7a3519", foot: "#3a1e12", hoof: false, fur: 0.014 });
       a = { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8 };
       break;
     }
     case "badger": {
-      // badger: low and wide, grey, and a white head with two black stripes
-      const rig = turnIndex([[0.02, -0.4], [0.2, -0.32], [0.26, -0.05], [0.25, 0.2], [0.17, 0.36], [0.02, 0.42]], 30, 0.8, (x, y) => (y < -0.1 ? "#2a2a2a" : "#8a867f"));
-      bodyGroup = furryBody(rig, "#8a867f", 0.06, [60, 26], 0, 0.3, 0);
+      // badger: low, wide and flat-backed on short strong legs; grizzled grey above, black below and on the legs,
+      // and a white head with a black stripe through each eye up to the ear
+      const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 40), Math.round(y * 40), Math.round(z * 40)); return blend(blend("#8f8b84", "#6e6a63", n), "#1c1b1a", step(0.17, 0.12, y)); };
+      bodyGroup = torso;
+      part([[-0.37, 0.2, 0.001, 0.001, 0.001], [-0.32, 0.2, 0.12, 0.09, 0.09], [-0.15, 0.2, 0.175, 0.12, 0.1], [0.05, 0.2, 0.175, 0.12, 0.1], [0.2, 0.2, 0.145, 0.11, 0.1], [0.3, 0.2, 0.1, 0.09, 0.09], [0.37, 0.2, 0.001, 0.001, 0.001]], "#8a867f", coat, 0.04, [90, 40], torso, 24);
       headY = new THREE.Group();
-      headY.position.set(0, 0.3, 0.4);
-      furryBody(turnIndex([[0.13, -0.05], [0.13, 0.05], [0.08, 0.16], [0.03, 0.25]], 22, 0.85, (x) => (Math.abs(Math.abs(x) - 0.055) < 0.025 ? "#141414" : "#f2f0ea")), "#f2f0ea", 0.025, [30, 14], 0, 0, 0, headY);
-      for (const s of [-1, 1]) {
-        eye(s * 0.055, 0.03, 0.1, 0.014, headY);
-        ears.push(add(new THREE.SphereGeometry(0.03, 8, 6).scale(1, 0.7, 0.4), mat("#f2f0ea"), s * 0.1, 0.07, -0.02, headY));
+      headY.position.set(0, 0.2, 0.3);
+      headY.rotation.x = 0.18;
+      const stripe: Painter = (x, y, z) => blend(blend("#f2f0ea", "#141414", step(0.022, 0.034, Math.abs(x)) * step(0.085, 0.07, Math.abs(x)) * step(-0.01, 0.01, y) * step(0.2, 0.17, z)), "#1a1716", step(0.225, 0.245, z));
+      part([[-0.07, 0, 0.001, 0.001, 0.001], [0, 0, 0.09, 0.08, 0.07], [0.08, 0, 0.085, 0.07, 0.06], [0.17, -0.01, 0.05, 0.04, 0.04], [0.24, -0.015, 0.03, 0.025, 0.025], [0.262, -0.015, 0.001, 0.001, 0.001]], "#f2f0ea", stripe, 0.02, [32, 16], headY, 20);
+      for (const sd of [-1, 1]) {
+        eye(sd * 0.05, 0.03, 0.105, 0.012, headY);
+        ears.push(add(new THREE.SphereGeometry(0.028, 10, 8).scale(1, 0.8, 0.4), mat("#1c1b1a"), sd * 0.082, 0.062, 0.0, headY));
+        add(new THREE.SphereGeometry(0.012, 8, 6).scale(1, 0.5, 0.3), mat("#f2f0ea"), sd * 0.086, 0.082, 0.003, headY).castShadow = false; // the white rim of the ear
       }
-      g.add(headY);
-      placeLegs("#1f1f1f", 0.2, 0.04, 0.16, 0.24, -0.24, "#111", 0.03);
+      torso.add(headY);
+      tail = add(new THREE.SphereGeometry(0.05, 10, 8).scale(0.8, 0.7, 1.6), mat("#a8a49c", 1), 0, 0.21, -0.38, torso);
+      placeLegs({ y: 0.16, z: 0.2, x: 0.11, len: [0.07, 0.06, 0.03], r: [0.055, 0.034, 0.028, 0.028], rest: [0.15, -0.25, 0.1] }, { y: 0.16, z: -0.22, x: 0.11, len: [0.07, 0.065, 0.035], r: [0.062, 0.036, 0.028, 0.028], rest: [-0.25, 0.7, -0.45] }, { upper: "#1c1b1a", lower: "#141414", foot: "#0f0f0f", hoof: false, fur: 0.03 });
       a = { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5 };
       break;
     }
     case "genet": {
-      // genet: long and thin, light grey with black spots and a ringed tail
-      const paint: Painter = (x, y, z) => (y > -0.02 && noise(Math.round(x * 14), Math.round(y * 14), Math.round(z * 9)) > 0.62 ? "#25211d" : "#c9bda6");
-      const rig = turnIndex([[0.02, -0.38], [0.11, -0.32], [0.13, -0.05], [0.12, 0.2], [0.09, 0.34], [0.02, 0.4]], 26, 1.05, paint);
-      bodyGroup = furryBody(rig, "#c9bda6", 0.03, [56, 24], 0, 0.3, 0);
+      // genet: long and low like a slim cat, pale grey with rows of black spots, a pointed face with big ears,
+      // and a ringed tail as long as the body
+      const coat: Painter = (x, y, z) => { const row = Math.round((y - 0.2) * 34), col = Math.round(z * 17 + (row % 2) * 0.5); const dx = z * 17 + (row % 2) * 0.5 - col, dy = (y - 0.2) * 34 - row; return blend(blend("#c9bda6", "#e4dccb", step(0.17, 0.14, y)), "#25211d", (y > 0.165 ? 1 : 0) * step(0.34, 0.2, Math.hypot(dx, dy)) * (noise(row, col, 3) > 0.25 ? 1 : 0) + step(0.245, 0.26, y) * (Math.abs(x) < 0.02 ? 1 : 0)); };
+      bodyGroup = torso;
+      part([[-0.28, 0.2, 0.001, 0.001, 0.001], [-0.24, 0.2, 0.055, 0.055, 0.055], [-0.1, 0.2, 0.07, 0.06, 0.065], [0.05, 0.195, 0.07, 0.06, 0.065], [0.17, 0.2, 0.06, 0.055, 0.06], [0.26, 0.2, 0.001, 0.001, 0.001]], "#c9bda6", coat, 0.02, [60, 28], torso, 22);
       headY = new THREE.Group();
-      headY.position.set(0, 0.36, 0.4);
-      furryBody(turnIndex([[0.08, -0.04], [0.08, 0.03], [0.05, 0.12], [0.02, 0.19]], 18, 0.9, (x, y, z) => (z > 0.14 ? "#1d1815" : "#c9bda6")), "#c9bda6", 0.015, [20, 10], 0, 0, 0, headY);
-      for (const s of [-1, 1]) {
-        eye(s * 0.04, 0.03, 0.06, 0.016, headY);
-        ears.push(add(new THREE.SphereGeometry(0.035, 10, 8).scale(0.9, 1.1, 0.35), mat("#b7aa92"), s * 0.055, 0.075, -0.02, headY));
-      }
-      g.add(headY);
+      headY.position.set(0, 0.22, 0.2);
+      headY.rotation.x = 0.1;
+      part([[-0.05, 0, 0.001, 0.001, 0.001], [0, 0, 0.05, 0.05, 0.045], [0.05, 0, 0.05, 0.045, 0.04], [0.1, -0.005, 0.03, 0.027, 0.025], [0.15, -0.01, 0.015, 0.014, 0.014], [0.166, -0.01, 0.001, 0.001, 0.001]], "#c9bda6", (x, y, z) => blend(blend("#c9bda6", "#f0ebe0", step(0.09, 0.12, z) * step(0.0, -0.012, y)), "#1d1815", step(0.14, 0.155, z)), 0.012, [22, 12], headY, 14);
+      for (const sd of [-1, 1]) eye(sd * 0.032, 0.022, 0.065, 0.013, headY);
+      leafEar(headY, "#b7aa92", "#dcc9bb", 0.035, 0.035, -0.005, 0.07, 0.05, 0.3, 0.05);
+      torso.add(headY);
       tail = new THREE.Group();
-      tail.position.set(0, 0.32, -0.36);
-      tail.rotation.x = -0.15;
-      furryBody(turnIndex([[0.01, -0.62], [0.04, -0.55], [0.05, -0.25], [0.04, 0]], 14, 1, (x, y, z) => (Math.floor((z + 1) * 14) % 2 ? "#25211d" : "#c9bda6")), "#c9bda6", 0.035, [16, 30], 0, 0, 0, tail);
-      g.add(tail);
-      placeLegs("#3a332c", 0.2, 0.02, 0.07, 0.26, -0.24, "#2b2622", 0.015);
+      tail.position.set(0, 0.21, -0.25);
+      tail.rotation.set(-0.12, Math.PI, 0);
+      part([[-0.02, 0, 0.001, 0.001, 0.001], [0.02, 0, 0.03, 0.03, 0.03], [0.15, 0, 0.04, 0.04, 0.04], [0.35, 0, 0.036, 0.036, 0.036], [0.45, 0, 0.022, 0.022, 0.022], [0.47, 0, 0.001, 0.001, 0.001]], "#c9bda6", (x, y, z) => (Math.floor(z * 16) % 2 ? "#25211d" : "#d6cbb5"), 0.03, [16, 34], tail, 14);
+      torso.add(tail);
+      placeLegs({ y: 0.165, z: 0.15, x: 0.045, len: [0.07, 0.07, 0.03], r: [0.03, 0.016, 0.012, 0.012] }, { y: 0.17, z: -0.2, x: 0.045, len: [0.075, 0.075, 0.04], r: [0.04, 0.018, 0.012, 0.012] }, { upper: "#bdb19a", lower: "#3a332c", foot: "#25211d", hoof: false, fur: 0.015 });
       a = { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6 };
       break;
     }
@@ -2248,32 +2349,52 @@ export function buildAnimal(species: Species): Animal {
     }
   }
 
+  if (torso.children.length) g.add(torso);
+  // the two you can ride are drawn a third bigger than life, so they can carry you
+  const bigger = species === "roeDeer" ? 1.35 : species === "goat" ? 1.3 : 1;
+  if (bigger !== 1) { g.scale.setScalar(bigger); reach *= bigger; }
   let gaze = 0;
+  const eat = { on: false };
   function animate(t: number, moving: boolean, fast: boolean, nearby = true) {
     for (const p of furs) {
       const layers = p.userData.layers as THREE.InstancedMesh | undefined;
       if (layers) layers.visible = nearby; // the fur is only drawn up close: from afar it isn't noticed and it is costly
       (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.006, moving ? -0.02 : 0);
     }
-    const f = fast ? 13 : 6;
-    for (const pt of legs) {
-      const s = moving ? Math.sin(t * f + pt.phase) : 0;
-      pt.thigh.rotation.x = s * (fast ? 0.7 : 0.4);
-      pt.cane.rotation.x = moving ? Math.max(0, -Math.cos(t * f + pt.phase)) * (fast ? -0.9 : -0.5) : 0; // the knee bends when the leg lifts
+    // strides a second: the faster it goes and the shorter its legs, the quicker the steps
+    const rate = Math.min(4.2, (fast ? a.fleeSpeed : a.speed) / (reach * (fast ? 3.4 : 2.2)));
+    const cycle = t * rate;
+    for (const leg of legs) {
+      // walking, the four feet land one after another (left hind, left fore, right hind, right fore); running, in diagonal pairs
+      const th = (cycle + (fast ? leg.run : leg.walk)) * Math.PI * 2;
+      const swing = moving ? Math.sin(th) : 0, lift = moving ? Math.max(0, Math.cos(th)) : 0;
+      const reachA = fast ? 0.55 : 0.3, fold = fast ? 0.95 : 0.6;
+      leg.parts[0]!.rotation.x = leg.rest[0]! - swing * reachA; // the whole leg swings from the shoulder or the hip
+      if (leg.rear) { leg.parts[1]!.rotation.x = leg.rest[1]! + lift * fold * 0.7; leg.parts[2]!.rotation.x = leg.rest[2]! - lift * fold * 0.9; } // the hock folds
+      else { leg.parts[1]!.rotation.x = leg.rest[1]! + lift * fold; leg.parts[2]!.rotation.x = leg.rest[2]! + lift * fold * 0.6; } // the knee folds back
     }
-    if (bodyGroup && !a.flies && !a.aquatic) bodyGroup.position.y = (bodyGroup.userData.y0 ??= bodyGroup.position.y) + (moving ? Math.abs(Math.sin(t * f)) * (fast ? 0.04 : 0.015) : Math.sin(t * 1.5) * 0.004);
+    if (bodyGroup && !a.flies && !a.aquatic) {
+      const y0 = (bodyGroup.userData.y0 ??= bodyGroup.position.y) as number;
+      bodyGroup.position.y = y0 + (moving ? Math.abs(Math.sin(cycle * Math.PI * 2)) * reach * (fast ? 0.07 : 0.02) : Math.sin(t * 1.5) * 0.004);
+      if (legs.length) bodyGroup.rotation.x = moving && fast ? Math.sin(cycle * Math.PI * 2) * 0.05 : 0;
+    }
     if (headY) {
       // standing still, it looks around; now and then it lowers its head to eat
-      if (!moving && Math.sin(t * 0.3 + g.id) > 0.6) gaze = THREE.MathUtils.lerp(gaze, 0.5, 0.03);
-      else gaze = THREE.MathUtils.lerp(gaze, 0, 0.08);
-      headY.rotation.y = moving ? 0 : Math.sin(t * 0.5 + g.id) * 0.5;
-      headY.rotation.x = (headY.userData.x0 ??= headY.rotation.x) + gaze;
+      const down = eat.on ? 1 : !moving && Math.sin(t * 0.3 + g.id) > 0.6 ? 0.6 : 0;
+      gaze = THREE.MathUtils.lerp(gaze, down, down > gaze ? 0.05 : 0.08);
+      const chew = eat.on ? Math.sin(t * 13) * 0.05 * gaze : 0;
+      headY.rotation.y = moving || eat.on ? 0 : Math.sin(t * 0.5 + g.id) * 0.5 * (1 - gaze);
+      if (neck) {
+        // the neck comes down from the shoulders and the head stays in line with it
+        neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) + gaze * 1.15 + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
+        headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) - gaze * 0.55 + chew;
+      } else headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) + gaze * 0.55 + chew;
     }
-    ears.forEach((o, i) => (o.rotation.x = Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0)); // they twitch now and then
-    if (tail) tail.rotation.y = Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.25);
+    ears.forEach((o, i) => { const x0 = (o.userData.x0 ??= o.rotation.x) as number; o.rotation.x = x0 + (Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0); }); // they twitch now and then
+    if (tail) tail.rotation.y = ((tail.userData.y0 ??= tail.rotation.y) as number) + Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.2);
     wings.forEach((al, i) => (al.rotation.z = (i ? -1 : 1) * Math.sin(t * 2.5) * 0.15));
   }
-  return { species, group: g, ...a, animate };
+  return { species, group: g, ...a, animate, eat };
 }
 
 /* ---------- house interior ---------- */
