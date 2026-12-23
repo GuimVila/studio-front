@@ -79,6 +79,22 @@ export function wind(level: number) {
   gale.filter.frequency.rampTo(400 + level * 1400, 0.25);
 }
 
+/* ---------- the ball rolling on the ground ---------- */
+let roller: { filter: Tone.Filter; gain: Tone.Gain } | null = null;
+/** How fast the ball turns on the ground, 0..1 (0 fades it out): louder and higher with the speed. */
+export function rumble(level: number) {
+  if (!started) return;
+  if (!roller) {
+    if (level <= 0) return;
+    const gain = new Tone.Gain(0).toDestination();
+    const filter = new Tone.Filter(120, "lowpass").connect(gain);
+    new Tone.Noise("brown").connect(filter).start();
+    roller = { filter, gain };
+  }
+  roller.gain.gain.rampTo(level <= 0 ? 0 : 0.25 + level * 0.45, 0.15);
+  roller.filter.frequency.rampTo(110 + level * 520, 0.15);
+}
+
 /* ---------- one-off sounds ---------- */
 export async function bell(freq = 660) {
   await startSound();

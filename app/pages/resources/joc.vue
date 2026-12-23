@@ -10,6 +10,7 @@
       @contextmenu.prevent
     />
 
+    <div v-if="speedLines > 0" class="game__speed" :style="{ opacity: speedLines * 0.55 }" aria-hidden="true" />
     <p v-if="mouseHeld" class="game__mouse" aria-live="polite"><kbd>Esc</kbd> deixa anar el ratolí</p>
 
     <!-- minimap (the full map opens with M) -->
@@ -110,7 +111,7 @@
       <div class="game__pads" aria-label="Moviments">
         <button v-if="fishView" type="button" class="game__pad game__pad--main" @pointerdown.prevent="fishKey(true)" @pointerup="fishKey(false)" @pointercancel="fishKey(false)" @pointerleave="fishKey(false)">Estira</button>
         <button v-else type="button" class="game__pad game__pad--main" @pointerdown.prevent="jumpRequested = true">Salta</button>
-        <button type="button" class="game__pad" :aria-pressed="rolling" @pointerdown.prevent="touchRoll">Bola</button>
+        <button type="button" class="game__pad" :aria-pressed="rolling" @pointerdown.prevent="touchRoll" @pointerup="touchRollEnd" @pointercancel="touchRollEnd" @pointerleave="touchRollEnd">Bola</button>
         <button type="button" class="game__pad" :aria-pressed="lampOn" @pointerdown.prevent="touchLamp">Llum</button>
         <button type="button" class="game__pad" @click="eat">Menja</button>
       </div>
@@ -731,7 +732,8 @@ function stickUp(e?: PointerEvent) {
   if (e && e.pointerId !== stick.id) return;
   stick.id = null; stick.x = 0; stick.y = 0; stick.run = false;
 }
-function touchRoll() { if (roll) stopRoll(); else startRoll(); }
+function touchRoll() { if (roll) stopRoll(); else if (Math.hypot(stick.x, stick.y) > 0.2) startRoll(); else { chargeHeld = true; startCharge(); } }
+function touchRollEnd() { chargeHeld = false; }
 const lampOn = ref(false);
 function touchLamp() { lampOn.value = !lampOn.value; lightOn = lampOn.value; }
 function turnPlacing() { placeTurnGoal += Math.PI / 12; }
@@ -821,7 +823,7 @@ let fish: THREE.Group | null = null;
 const fishLeap = { t: -1, side: 1, next: 0, bit: false };
 const surfing = ref(false);
 // rolling downhill as a ball of fur: gravity along the real slope, bounces like a pinball
-type Roll = { vx: number; vz: number; angle: number; slow: number; groundVy: number; pulse: number };
+type Roll = { vx: number; vz: number; angle: number; slow: number; groundVy: number; pulse: number; charge: number; air: number; fall: number; puff: number };
 let roll: Roll | null = null;
 const rolling = ref(false);
 const canSurf = ref(false);
@@ -2280,7 +2282,7 @@ function startRoll() {
   if (roll || surf || mount || inside.value || sleeping.value || asleep.value || fainting || !player.grounded) return;
   // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
   const speed = Math.hypot(moveX, moveZ) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
-  roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0 };
+  roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0, air: 0, fall: 0, puff: 0 };
   rolling.value = true;
   airJump.vx = 0; airJump.vz = 0;
   if (!rollExplained) {
@@ -2290,6 +2292,17 @@ function startRoll() {
   }
 }
 let rollExplained = false;
+// standing still: curl up and spin on the spot while the key is held; letting go shoots the ball off
+let chargeHeld = false;
+function startCharge() {
+  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || fainting || !player.grounded) return;
+  roll = { vx: 0, vz: 0, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0.001, air: 0, fall: 0, puff: 0 };
+  rolling.value = true;
+  airJump.vx = 0; airJump.vz = 0;
+  if (!chargeExplained) { chargeExplained = true; say(touch.value ? "Mantén «Bola» per agafar embranzida i deixa anar per sortir disparat." : "Mantén C per agafar embranzida i deixa anar per sortir disparat."); }
+}
+let chargeExplained = false;
+const GRASS_BITS = ["#6f8f3a", "#86a548", "#5d7a33", "#7a6a48"];
 function stopRoll() {
   if (!roll) return;
   // uncurls with a little hop, carrying on in the direction it was rolling
@@ -2314,6 +2327,26 @@ function updateRoll(dt: number, forward: number, right: number) {
     return;
   }
   const r = roll;
+  // gathering speed on the spot: the fur spins faster and faster, and grass flies out behind
+  if (r.charge > 0) {
+    if (chargeHeld && player.grounded) {
+      r.charge = Math.min(1, r.charge + dt / 1.1);
+      r.angle += (10 + 45 * r.charge) * dt;
+      r.pulse = 0.25 + 0.2 * Math.sin(time * 30) * r.charge;
+      r.puff -= dt;
+      if (r.puff <= 0) { r.puff = 0.07; spawnDebris(player.x - Math.sin(player.dir) * 0.5, player.y + 0.1, player.z - Math.cos(player.dir) * 0.5, 2, { colors: GRASS_BITS, speed: 3 + 4 * r.charge, up: 2.5, size: 0.09, dir: [-Math.sin(player.dir), -Math.cos(player.dir)], flat: true }); }
+      // you can aim while it spins
+      const wx = -Math.sin(azimuth) * forward + Math.cos(azimuth) * right, wz = -Math.cos(azimuth) * forward - Math.sin(azimuth) * right;
+      if (Math.hypot(wx, wz) > 0.3) player.dir = Math.atan2(wx, wz);
+      return;
+    }
+    const v = 6 + 14 * r.charge;
+    r.vx = Math.sin(player.dir) * v; r.vz = Math.cos(player.dir) * v;
+    r.charge = 0; r.pulse = 1;
+    camShake = Math.max(camShake, 0.12);
+    spawnDebris(player.x, player.y + 0.1, player.z, 14, { colors: GRASS_BITS, speed: 5, up: 3.5, size: 0.1, dir: [-Math.sin(player.dir), -Math.cos(player.dir)], flat: true });
+    if (sound.value && soundModule) void soundModule.noise(-14, 0.25);
+  }
   // the slope of the real ground pulls the ball downhill (a rolling ball takes about 5/7 of gravity)
   const e = 0.6;
   const gx = (rollGround(player.x + e, player.z) - rollGround(player.x - e, player.z)) / (2 * e);
@@ -2367,8 +2400,13 @@ function updateRoll(dt: number, forward: number, right: number) {
     const ux = pushX / push, uz = pushZ / push;
     const vn = r.vx * ux + r.vz * uz;
     if (vn < 0) {
-      r.vx -= 1.5 * vn * ux; r.vz -= 1.5 * vn * uz; // bounces back with half the speed: lively but controllable
-      if (-vn > 3) { r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; } }
+      r.vx -= 1.85 * vn * ux; r.vz -= 1.85 * vn * uz; // a bumper: it gives back most of the speed, so a hit turns you instead of stopping you
+      if (-vn > 3) {
+        r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; }
+        spawnDebris(player.x - ux * 0.6, player.y + 0.6, player.z - uz * 0.6, 8, { colors: ["#8a6a48", "#6b5238", "#9a7a55"], speed: 3, up: 2.5, size: 0.08, dir: [ux, uz] });
+        if (-vn > 8) camShake = Math.max(camShake, 0.1);
+        if (sound.value && soundModule) { void soundModule.noise(-12, 0.07); void soundModule.to(90 + Math.min(60, -vn * 3), "sine", -12, 0.12); }
+      }
     }
   }
   const before = rollGround(player.x, player.z);
@@ -2379,11 +2417,30 @@ function updateRoll(dt: number, forward: number, right: number) {
     if (player.y + r.groundVy * dt - 16 * dt * dt > after + 0.06 && r.groundVy > -40) { player.grounded = false; player.vy = r.groundVy; }
     r.groundVy = (after - before) / Math.max(dt, 1e-3);
   }
+  // landing: it squashes, and a landing on ground that falls away ahead turns the fall into speed
+  if (!player.grounded) { r.air += dt; r.fall = Math.min(r.fall, player.vy); }
+  else if (r.air > 0.12) {
+    const e2 = 1.2, ahead = (rollGround(player.x + dx * e2, player.z + dz * e2) - rollGround(player.x - dx * e2, player.z - dz * e2)) / (2 * e2);
+    const drop = Math.max(0, -r.fall);
+    if (ahead < -0.08 && speed > 2) {
+      const gain = Math.min(7, drop * Math.min(1, -ahead * 1.6)), k = Math.min(26, speed + gain) / speed;
+      r.vx *= k; r.vz *= k;
+    }
+    r.pulse = Math.max(r.pulse, Math.min(1, drop / 10));
+    if (drop > 4) spawnDebris(player.x, player.y + 0.1, player.z, Math.min(12, Math.round(drop)), { colors: GRASS_BITS, speed: 3, up: 2.5, size: 0.09, flat: true });
+    if (drop > 6 && sound.value && soundModule) void soundModule.noise(-16, 0.09);
+    r.air = 0; r.fall = 0;
+  } else { r.air = 0; r.fall = 0; }
+  // grass and earth fly out behind the ball when it goes fast
+  if (player.grounded && speed > 8) {
+    r.puff -= dt;
+    if (r.puff <= 0) { r.puff = Math.max(0.045, 0.6 / speed); spawnDebris(player.x - dx * 0.5, player.y + 0.08, player.z - dz * 0.5, 1, { colors: GRASS_BITS, speed: 1.5 + speed * 0.08, up: 1.5 + speed * 0.06, size: 0.08, dir: [-dx * 0.6, -dz * 0.6], flat: true }); }
+  }
   r.angle += (speed * dt) / ROLL_R;
   r.pulse = Math.max(0, r.pulse - dt * 4);
   if (speed > 0.3) player.dir = Math.atan2(r.vx, r.vz);
   // once it has come to a stop on its own (or you braked it), it gets up by itself
-  r.slow = player.grounded && speed < 0.8 ? r.slow + dt : 0;
+  r.slow = player.grounded && speed < 0.8 ? r.slow + dt : 0; // (while gathering speed on the spot this line is never reached)
   if (r.slow > 0.5) stopRoll();
 }
 function setupRaces() {
@@ -3376,6 +3433,7 @@ function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key.toLowerCase();
+  if (e.type === "keyup" && k === "c") chargeHeld = false;
   if (e.type === "keydown" && choosingStation.value) {
     const n = stationChoices.value.length;
     if (k === "arrowdown" || k === "s") stationPick.value = (stationPick.value + 1) % n;
@@ -3395,6 +3453,7 @@ function onKey(e: KeyboardEvent) {
     if (k === "c" && !e.repeat) {
       if (roll) stopRoll();
       else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].some((m) => keys.has(m))) startRoll();
+      else { chargeHeld = true; startCharge(); }
     }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
     if (k === " ") { if (!e.repeat) jumpRequested = true; // holding space must not keep bouncing
@@ -4365,7 +4424,8 @@ let lastLightNotice = -10;
 let padBefore: boolean[] = [];
 let prev = performance.now();
 let time = 0;
-let windLevel = 0;
+let windLevel = 0, rumbleLevel = 0;
+const speedLines = ref(0);
 let reduced = false;
 
 const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
@@ -4552,7 +4612,7 @@ function loop(now: number, manual = false) {
   coyote = player.grounded ? 0.15 : Math.max(0, coyote - dt);
   if (jumpBuffer > 0 && (player.grounded || coyote > 0) && canJump) {
     // rolling, the ball bounces up higher: it carries momentum, and a jump that barely shows feels like no jump
-    player.vy = roll ? 11 : 8.6; player.grounded = false; airJump.used = false; coyote = 0; jumpBuffer = 0;
+    player.vy = roll ? 11 + Math.min(5, Math.max(0, roll.groundVy) * 0.5) : 8.6; // off a rise the ball flies further player.grounded = false; airJump.used = false; coyote = 0; jumpBuffer = 0;
     bodyEnergy.value = Math.max(0, bodyEnergy.value - 0.8);
   }
   else if (jumpRequested && !player.grounded && !airJump.used && !mount && !inside.value && canJump) {
@@ -5003,15 +5063,22 @@ function loop(now: number, manual = false) {
   } else camShake = 0;
   // surfing: the faster you go, the wider the view and the more the camera trembles
   {
-    const v = surf ? surf.v : raceV;
+    const rollV = roll && !roll.charge ? Math.hypot(roll.vx, roll.vz) : 0;
+    const v = surf ? surf.v : rollV;
     const fov = 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
     if (raceV && !reduced) {
       const k = Math.max(0, raceV - 14) * 0.0025;
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
     }
     // the wind in your ears grows with the speed
-    const gust = raceV ? Math.min(1, Math.max(0, (raceV - 6) / 16)) : 0;
+    const gust = rollV ? Math.min(1, Math.max(0, (rollV - 8) / 16)) * (raceV ? 1 : 0.7) : 0;
     if (sound.value && soundModule && Math.abs(gust - windLevel) > 0.02) { windLevel = gust; soundModule.wind(gust); }
+    // the ball on the ground: a rumble that rises in pitch with the speed (and the whirr of gathering speed on the spot)
+    const turn = roll ? (roll.charge ? 6 + 20 * roll.charge : player.grounded ? rollV : 0) : 0;
+    if (sound.value && soundModule && Math.abs(turn - rumbleLevel) > 0.4) { rumbleLevel = turn; soundModule.rumble(turn / 26); }
+    // lines at the edges of the screen from 15 m/s
+    const lines = reduced ? 0 : Math.round(Math.min(1, Math.max(0, (rollV - 15) / 9)) * 10) / 10;
+    if (speedLines.value !== lines) speedLines.value = lines;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * perFrame(0.06); camera.updateProjectionMatrix(); }
     if (surf && !reduced) {
       const k = Math.max(0, v - 10) * 0.004;
@@ -5245,7 +5312,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5570,6 +5637,15 @@ onBeforeUnmount(() => {
 .game__editor > .game__btn { margin-top: 1.1rem; }
 
 /* ---------- notices and transitions ---------- */
+/* going fast: thin lines streaming at the edges of the screen, the centre stays clear */
+.game__speed {
+  position: absolute; inset: -10%; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgb(255 255 255 / 0) 0deg 2.2deg, rgb(255 255 255 / 0.55) 2.2deg 2.5deg, rgb(255 255 255 / 0) 2.5deg 5.3deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 46%, #000 78%); mask-image: radial-gradient(ellipse at center, transparent 46%, #000 78%);
+  animation: game-speed 0.24s steps(4) infinite;
+}
+@keyframes game-speed { to { transform: rotate(5.3deg); } }
+@media (prefers-reduced-motion: reduce) { .game__speed { display: none; } }
 .game__notice {
   /* below the bar of buttons and the place tab, above the character: nothing covers it */
   position: absolute; left: 50%; top: max(8.5rem, 18vh); z-index: 12; transform: translateX(-50%); background: var(--glass-strong); color: var(--text);
