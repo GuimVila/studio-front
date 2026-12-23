@@ -2,7 +2,7 @@
 // around the character and laid out again as they move; where each plant stands depends only on the place,
 // so the same fern is always in the same spot.
 import * as THREE from "three";
-import { heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
 import { lightPlant } from "./plantLight";
 
 const FERNS = 1500, FERN_CELL = 1.7, FERN_R = 46;
@@ -152,6 +152,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
       if (d > radius) continue;
       const wood = where(px, pz);
       if (wood < 0.2 || hash(gx, gz, k + 3) > wood) continue;
+      if (builtNear(px, pz)) continue; // not against a building
       const water = waterSurfaceAt(px, pz);
       if (water !== null && heightAt(px, pz) < water + 0.05) continue; // not in the water
       // plants shrink towards the edge of the laid-out circle, so they do not pop in at full size

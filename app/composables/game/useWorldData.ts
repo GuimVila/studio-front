@@ -68,7 +68,9 @@ function buildPlaces(): Place[] {
     const zl = places.filter((l) => l.zone === z.slug);
     zl.forEach((l, i) => {
       const a = -Math.PI * 0.85 + (i / Math.max(1, zl.length - 1)) * Math.PI * 1.1;
-      const r = z.slug === "fonaments" ? 48 : 34; // the masies of Fonaments are 13 m wide plus a shed: they need more room between them
+      // buildings at their real size need room between them (the masies of Fonaments are 13 m wide plus a shed);
+      // a region with many places sets them in two rows
+      const r = z.slug === "fonaments" ? 48 : zl.length > 7 ? (i % 2 ? 62 : 42) : 46;
       l.pos = [z.centre[0] + Math.cos(a) * r, z.centre[1] + Math.sin(a) * r * 0.8];
     });
   }
