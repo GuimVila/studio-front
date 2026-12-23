@@ -521,6 +521,7 @@
     <p class="sr-only" aria-live="polite">{{ notice }}</p>
     <p v-if="notice" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
     <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
+    <div class="game__blackout" :style="{ opacity: black }" :aria-hidden="!blackText"><p v-if="blackText" role="status">{{ blackText }}</p></div>
     <div class="game__sleep" :style="{ opacity: sleeping ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping">Zzz…</span></div>
   </div>
 </template>
@@ -4824,7 +4825,7 @@ function loop(now: number, manual = false) {
     character.run.on = player.running && !surf && !swimming && !roll && !ride;
     // getting on the train: the ride moves and turns the character itself
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
-    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, energy.value, ride ? "normal" : asleep.value || sleeping.value ? "asleep" : dazed.value ? "dazed" : "normal");
+    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, energy.value, ride ? "normal" : asleep.value || sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal");
   }
   updateFriends(dt, time);
   updateSafety();
@@ -5223,48 +5224,63 @@ function drawWaterMirror() {
 }
 
 /* ---------- fainting ----------
-   If knowledge or energy reach zero you shrink, fall asleep, everything turns white and you wake up at home
-   with a little of both. Nothing you learned is lost. */
-type Fainting = { t: number; done: boolean };
+   If knowledge or energy reach zero you get dizzy, stop, and keel over on your side. The screen goes dark, a line says
+   what happened, and you wake up lying in the bed at home with a little of both. Nothing you learned is lost. */
+type Fainting = { t: number; done: boolean; pose: "dazed" | "asleep"; bed: BedSpot | null; fell: boolean };
 let fainting: Fainting | null = null;
 const white = ref(0);
+const black = ref(0);
+const blackText = ref("");
 const questionMarks = new THREE.Group();
+const FAINT = { dizzy: 1.4, down: 2.8, dark: 3.8, carried: 5.6, light: 6.8, up: 8.2 };
 function startFainting() {
   if (fainting || !scene) return;
   player.goal = null;
-  fainting = { t: 0, done: false };
-  say("T'has quedat sense energia. Et desmaies.");
+  fainting = { t: 0, done: false, pose: "dazed", bed: null, fell: false };
+  say("T'has quedat sense energia. Et mareges.");
 }
 function updateFainting(dt: number) {
   if (!fainting || !character) return;
   const o = fainting;
   o.t += dt;
   const t = o.t;
-  if (t < 4.8) {
-    character.group.scale.y = PLAYER_SCALE * Math.max(0.4, 1 - t / 3.4);
-    if (energy.value > 0) spend(Math.min(energy.value, dt * 30));
+  if (t < FAINT.dark && energy.value > 0) spend(Math.min(energy.value, dt * 30));
+  // dizzy on your feet, then down on your side (the character does both itself: "dazed" wobbles, "asleep" lies down)
+  o.pose = t < FAINT.dizzy ? "dazed" : "asleep";
+  if (t >= FAINT.dizzy + 0.45 && !o.fell) {
+    o.fell = true;
+    camShake = Math.max(camShake, 0.1);
+    spawnDebris(player.x, player.y + 0.1, player.z, 10, { colors: ["#cdbf9c", "#a89a7a"], speed: 1.6, up: 0.8, size: 0.04 });
   }
-  // everything turns white
-  if (t > 4.8 && t < 5.6) white.value = Math.min(1, (t - 4.8) / 0.7);
-  if (t >= 5.6 && !o.done) {
+  // the screen goes dark and says what happened
+  if (t > FAINT.down && t < FAINT.dark) black.value = Math.min(1, (t - FAINT.down) / (FAINT.dark - FAINT.down));
+  if (t >= FAINT.dark && !o.done) {
     o.done = true;
+    black.value = 1;
+    blackText.value = "T'has desmaiat. T'han portat a casa.";
     const house_ = lastHouse || PLACES.reduce((m, l) => (Math.hypot(l.pos[0] - player.x, l.pos[1] - player.z) < Math.hypot(m.pos[0] - player.x, m.pos[1] - player.z) ? l : m), PLACES[0]!);
     enter(house_);
-    character.group.scale.setScalar(PLAYER_SCALE);
-    character.group.rotation.z = 0;
+    o.bed = bedSpot(); // the bed of the room
     setEnergy(25);
     bodyEnergy.value = Math.max(bodyEnergy.value, 60);
-    dazedUntil.value = Date.now() + 12_000; // dazed
-    scene.add(questionMarks);
     saveGame();
   }
-  if (t >= 5.6) {
-    white.value = Math.max(0, 1 - (t - 5.6) / 1.6);
-    if (t > 6.2) {
-      say("T'has desmaiat per falta d'energia i t'has despertat a casa. Menja o dorm abans de quedar-te a zero.");
-      fainting = null;
-      white.value = 0;
-    }
+  // lying in the bed until you get up
+  if (o.bed && t < FAINT.up) { player.x = o.bed.x; player.z = o.bed.z; player.y = o.bed.y; player.dir = o.bed.dir; player.vy = 0; }
+  if (t >= FAINT.carried) {
+    black.value = Math.max(0, 1 - (t - FAINT.carried) / (FAINT.light - FAINT.carried));
+    if (black.value < 0.5) blackText.value = "";
+  }
+  character.group.position.set(player.x, player.y, player.z);
+  if (t >= FAINT.up) {
+    // up and beside the bed, still dizzy for a while
+    if (o.bed) { player.x = o.bed.x + o.bed.hz * 1.1; player.z = o.bed.z - o.bed.hx * 1.1; player.y = o.bed.y - 0.6; }
+    dazedUntil.value = Date.now() + 12_000;
+    scene.add(questionMarks);
+    say("T'has desmaiat per falta d'energia i t'has despertat a casa. Menja o dorm abans de quedar-te a zero.");
+    fainting = null;
+    black.value = 0; blackText.value = "";
+    saveGame();
   }
 }
 // question marks spinning around the head while you're dazed
@@ -5727,6 +5743,8 @@ onBeforeUnmount(() => {
 /* under the race clock, not on top of it */
 .game__notice--low { top: 13.2rem; }
 .game__whiteout { position: absolute; inset: 0; background: #fbfaf6; pointer-events: none; z-index: 16; }
+.game__blackout { position: absolute; inset: 0; background: #0b0a09; pointer-events: none; z-index: 16; display: grid; place-items: center; padding: 1.5rem; }
+.game__blackout p { margin: 0; color: #f1ead9; font-size: clamp(1.1rem, 2.4vw, 1.5rem); text-align: center; max-width: 28ch; }
 .game__sleep { position: absolute; inset: 0; background: #0b0d12; pointer-events: none; transition: opacity 1.2s; z-index: 15; display: grid; place-items: center; color: #e9e4d8; font-size: 1.1rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
