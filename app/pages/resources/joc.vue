@@ -1195,6 +1195,8 @@ const mapOpen = ref(false);
 const miniEl = ref<HTMLCanvasElement>();
 const mapEl = ref<HTMLCanvasElement>();
 let mapBackdrop: HTMLCanvasElement | null = null;
+// contour lines (world units, origin at the map's corner): thin every 5 m of height, thick every 25 m
+let mapContours: { thin: Path2D; thick: Path2D } | null = null;
 const MW = WORLD.W, MD = WORLD.D; // world size
 function prepareMapBackdrop() {
   // a relief image painted with the terrain colours, one pixel per unit
@@ -1217,6 +1219,48 @@ function prepareMapBackdrop() {
   }
   x2.imageSmoothingEnabled = true; x2.imageSmoothingQuality = "high";
   x2.drawImage(small, -STEP / 2, -STEP / 2, small.width * STEP, small.height * STEP);
+  // the shape of the land: heights read every 8 m give a shading (light from the north-west) and the contour lines
+  const G = 8, gw = Math.floor(MW / G) + 1, gh = Math.floor(MD / G) + 1, hs = new Float32Array(gw * gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) hs[j * gw + i] = heightAt(i * G - MW / 2, j * G - MD / 2);
+  const shade = document.createElement("canvas");
+  shade.width = gw; shade.height = gh;
+  const xh = shade.getContext("2d")!, img = xh.createImageData(gw, gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const at = (a: number, b: number) => hs[Math.max(0, Math.min(gh - 1, b)) * gw + Math.max(0, Math.min(gw - 1, a))]!;
+    // slopes over 48 m: the big shapes, not every small ridge
+    const dx = (at(i + 3, j) - at(i - 3, j)) / (6 * G), dz = (at(i, j + 3) - at(i, j - 3)) / (6 * G);
+    const lit = (-dx * -0.6 + 1 * 0.55 - dz * -0.6) / Math.hypot(dx, 1, dz); // normal (-dx, 1, -dz) · light
+    const v = Math.max(0, Math.min(255, 128 + (lit - 0.55) * 150)), k = (j * gw + i) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = v; img.data[k + 3] = 255;
+  }
+  xh.putImageData(img, 0, 0);
+  x2.globalCompositeOperation = "overlay";
+  x2.drawImage(shade, -G / 2, -G / 2, gw * G, gh * G);
+  x2.globalCompositeOperation = "source-over";
+  const thin = new Path2D(), thick = new Path2D();
+  let top = 0;
+  for (const h of hs) top = Math.max(top, h);
+  for (let level = 5; level < top; level += 5) {
+    const path = level % 25 === 0 ? thick : thin;
+    for (let j = 0; j < gh - 1; j++) for (let i = 0; i < gw - 1; i++) {
+      const a = hs[j * gw + i]!, b = hs[j * gw + i + 1]!, c2 = hs[(j + 1) * gw + i + 1]!, d = hs[(j + 1) * gw + i]!;
+      const code = (a > level ? 1 : 0) | (b > level ? 2 : 0) | (c2 > level ? 4 : 0) | (d > level ? 8 : 0);
+      if (code === 0 || code === 15) continue;
+      // where the level crosses each side of the cell: top, right, bottom, left
+      const x0 = i * G, z0 = j * G, f = (p: number, q: number) => ((level - p) / (q - p)) * G;
+      const T: [number, number] = [x0 + f(a, b), z0], R: [number, number] = [x0 + G, z0 + f(b, c2)], B: [number, number] = [x0 + f(d, c2), z0 + G], L: [number, number] = [x0, z0 + f(a, d)];
+      const seg = (p: [number, number], q: [number, number]) => { path.moveTo(p[0], p[1]); path.lineTo(q[0], q[1]); };
+      if (code === 1 || code === 14) seg(L, T);
+      else if (code === 2 || code === 13) seg(T, R);
+      else if (code === 4 || code === 11) seg(R, B);
+      else if (code === 8 || code === 7) seg(B, L);
+      else if (code === 3 || code === 12) seg(L, R);
+      else if (code === 6 || code === 9) seg(T, B);
+      else if (code === 5) { seg(L, T); seg(R, B); }
+      else { seg(T, R); seg(B, L); }
+    }
+  }
+  mapContours = { thin, thick };
   mapBackdrop = c;
 }
 const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
@@ -1234,6 +1278,14 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   const px = (x: number) => ox + (x + MW / 2) * scale, pz = (z: number) => oz + (z + MD / 2) * scale;
   x2.fillStyle = "#cfd8c4"; x2.fillRect(0, 0, W, H);
   x2.drawImage(mapBackdrop, ox, oz, MW * scale, MD * scale);
+  // contour lines, drawn as lines so the shape of the land stays sharp however close the map is
+  if (mapContours && mode !== "mini") {
+    x2.save();
+    x2.translate(ox, oz); x2.scale(scale, scale);
+    x2.strokeStyle = "rgba(60, 46, 28, 0.38)"; x2.lineWidth = 0.8 / scale; x2.stroke(mapContours.thin);
+    x2.strokeStyle = "rgba(60, 46, 28, 0.6)"; x2.lineWidth = 1.4 / scale; x2.stroke(mapContours.thick);
+    x2.restore();
+  }
   // rivers, pools and paths are drawn as lines every time, so they stay sharp however close the map is
   x2.strokeStyle = "#4d97c0"; x2.lineCap = "round"; x2.lineJoin = "round";
   rivers().forEach((r, k) => {
