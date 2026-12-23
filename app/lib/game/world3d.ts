@@ -2152,14 +2152,20 @@ function woolCheckTexture() {
   t.repeat.set(2, 2);
   return t;
 }
-export const INTERIOR = { x: 2000, y: 0, z: 2000, wide: 9, backdrop: 7, alt: 3.2 };
-export const HEARTH_FIRE = { x: INTERIOR.x + 2.2, y: INTERIOR.y + 0.3, z: INTERIOR.z - INTERIOR.backdrop / 2 + 0.5 };
+// the room is drawn 9 x 7 m and stretched on the floor plane by `scale`, so that room, door and furniture
+// keep the same proportion to the body (1.22 m wide) that a person's furniture has to a person
+export const INTERIOR = { x: 2000, y: 0, z: 2000, wide: 12.15, backdrop: 9.45, alt: 3.2, scale: 1.35, door: 2.5, doorAlt: 2.9 };
+export const HEARTH_FIRE = { x: INTERIOR.x + 2.2 * INTERIOR.scale, y: INTERIOR.y + 0.3, z: INTERIOR.z - INTERIOR.backdrop / 2 + 0.5 * INTERIOR.scale };
+export const INTERIOR_BED = { x: INTERIOR.x + INTERIOR.wide / 2 - 0.7 * INTERIOR.scale, z: INTERIOR.z + 1.6 * INTERIOR.scale };
 // the furniture as rectangles (x from, x to, z from, z to), so the body stops at its edges instead of sinking into the corners
 export type Box = [number, number, number, number];
 export function buildInterior(): { group: THREE.Group; solids: [number, number, number][]; boxes: Box[] } {
   const g = new THREE.Group();
   g.position.set(INTERIOR.x, INTERIOR.y, INTERIOR.z);
-  const { wide: A, backdrop: F, alt: H } = INTERIOR;
+  const S = INTERIOR.scale, H = INTERIOR.alt;
+  const A = INTERIOR.wide / S, F = INTERIOR.backdrop / S; // drawn size, before the stretch
+  const D = INTERIOR.door / S, DH = INTERIOR.doorAlt;
+  g.scale.set(S, 1, S);
   const BOOK_MATS = bookMaterials();
   const stone = new THREE.MeshStandardMaterial({ color: "#c9bfae", roughness: 0.95 });
   const wood = new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.8 });
@@ -2185,12 +2191,12 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   add(new THREE.BoxGeometry(A, H, 0.4), stone, 0, H / 2, -F / 2 - 0.2, "wall");
   add(new THREE.BoxGeometry(0.4, H, F), stone, -A / 2 - 0.2, H / 2, 0, "wall");
   add(new THREE.BoxGeometry(0.4, H, F), stone, A / 2 + 0.2, H / 2, 0, "wall");
-  add(new THREE.BoxGeometry(A / 2 - 0.6, H, 0.4), stone, -(A / 4 + 0.3), H / 2, F / 2 + 0.2, "wall");
-  add(new THREE.BoxGeometry(A / 2 - 0.6, H, 0.4), stone, A / 4 + 0.3, H / 2, F / 2 + 0.2, "wall");
-  add(new THREE.BoxGeometry(1.2, H - 2.1, 0.4), stone, 0, 2.1 + (H - 2.1) / 2, F / 2 + 0.2, "wall");
+  add(new THREE.BoxGeometry(A / 2 - D / 2, H, 0.4), stone, -(A / 4 + D / 4), H / 2, F / 2 + 0.2, "wall");
+  add(new THREE.BoxGeometry(A / 2 - D / 2, H, 0.4), stone, A / 4 + D / 4, H / 2, F / 2 + 0.2, "wall");
+  add(new THREE.BoxGeometry(D, H - DH, 0.4), stone, 0, DH + (H - DH) / 2, F / 2 + 0.2, "wall");
   // open door: daylight from outside
   // the door shows what's outside: the page puts a picture of the world taken from the door
-  const hole = add(new THREE.PlaneGeometry(1.2, 2.1), new THREE.MeshBasicMaterial({ color: "#f4efe2" }), 0, 1.05, F / 2 + 0.41);
+  const hole = add(new THREE.PlaneGeometry(D, DH), new THREE.MeshBasicMaterial({ color: "#f4efe2" }), 0, DH / 2, F / 2 + 0.41);
   hole.rotation.y = Math.PI;
   hole.castShadow = hole.receiveShadow = false;
   g.userData.door = hole;
@@ -2230,7 +2236,8 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   const ceiling = new THREE.PointLight("#ffe6c4", 2.5, 12, 1.8);
   ceiling.position.set(-1.5, 2.6, 0.5);
   g.add(ceiling);
-  // table and benches
+  // table and benches (with what stands on them), lowered afterwards to the height of the body
+  const tableFrom = g.children.length;
   add(new THREE.BoxGeometry(2.2, 0.1, 1.0), wood, -1.3, 0.78, 0.2, "wood");
   for (const [px, pz] of [[-2.25, -0.2], [-0.35, -0.2], [-2.25, 0.6], [-0.35, 0.6]]) add(new THREE.BoxGeometry(0.1, 0.78, 0.1), dark, px!, 0.39, pz!, "wood");
   for (const bz of [-0.55, 0.95]) add(new THREE.BoxGeometry(2.0, 0.08, 0.32), wood, -1.3, 0.45, bz, "wood");
@@ -2281,6 +2288,12 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
     };
     g.add(flame, glow);
   }
+  {
+    const low = new THREE.Group();
+    low.scale.y = 0.8;
+    for (const m of g.children.slice(tableFrom)) low.add(m);
+    g.add(low);
+  }
   // bookshelves
   for (let k = 0; k < 3; k++) {
     add(new THREE.BoxGeometry(1.8, 0.06, 0.32), wood, -2.6, 0.9 + k * 0.6, -F / 2 + 0.2, "wood");
@@ -2305,12 +2318,53 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   add(new THREE.BoxGeometry(1.0, 0.14, 1.9), new THREE.MeshStandardMaterial({ color: "#d9cfbd", roughness: 1 }), A / 2 - 0.7, 0.5, 1.6);
   add(new RoundedBoxGeometry(1.12, 0.07, 1.45, 4, 0.03), new THREE.MeshStandardMaterial({ map: woolCheckTexture(), roughness: 1 }), A / 2 - 0.7, 0.585, 1.85);
   add(new RoundedBoxGeometry(0.78, 0.15, 0.4, 5, 0.07), new THREE.MeshStandardMaterial({ color: "#ece4d4", roughness: 1 }), A / 2 - 0.7, 0.64, 0.86);
-  const at = (x0: number, x1: number, z0: number, z1: number): Box => [INTERIOR.x + x0, INTERIOR.x + x1, INTERIOR.z + z0, INTERIOR.z + z1];
+  // a chest at the foot of the bed
+  add(new THREE.BoxGeometry(0.9, 0.4, 0.5), wood, 3.9, 0.2, 2.97, "wood");
+  add(new THREE.BoxGeometry(0.94, 0.07, 0.54), dark, 3.9, 0.435, 2.97, "wood");
+  for (const sx of [-0.3, 0.3]) add(new THREE.BoxGeometry(0.05, 0.42, 0.52), dark, 3.9 + sx, 0.21, 2.97, "wood");
+  // firewood stacked beside the fireplace
+  for (let row = 0; row < 4; row++) for (let k = 0; k < 5 - (row % 2); k++) {
+    const log = add(new THREE.CylinderGeometry(0.065, 0.07, 0.5, 8).rotateX(Math.PI / 2), row % 2 ? wood : dark, 0.26 + k * 0.145 + (row % 2) * 0.07, 0.07 + row * 0.125, -F / 2 + 0.28, "trunk");
+    log.rotation.z = (k * 7 + row * 3) % 5 * 0.3;
+  }
+  // a wardrobe against the right wall
+  add(new THREE.BoxGeometry(0.55, 1.9, 1.2), dark, A / 2 - 0.275, 0.95, -1.9, "wood");
+  for (const dz of [-0.29, 0.29]) add(new THREE.BoxGeometry(0.04, 1.6, 0.52), wood, A / 2 - 0.565, 0.98, -1.9 + dz, "wood");
+  for (const dz of [-0.05, 0.05]) add(new THREE.SphereGeometry(0.025, 10, 8), stone, A / 2 - 0.6, 1.0, -1.9 + dz);
+  add(new THREE.BoxGeometry(0.62, 0.07, 1.28), wood, A / 2 - 0.3, 1.93, -1.9, "wood");
+  // a bench under the window
+  add(new THREE.BoxGeometry(0.36, 0.07, 1.8), wood, -A / 2 + 0.2, 0.36, -0.8, "wood");
+  for (const dz of [-0.75, 0.75]) add(new THREE.BoxGeometry(0.3, 0.33, 0.07), dark, -A / 2 + 0.2, 0.165, -0.8 + dz, "wood");
+  // a low cupboard by the door, with clay jugs on top
+  add(new THREE.BoxGeometry(1.4, 0.8, 0.42), dark, -3.2, 0.4, F / 2 - 0.22, "wood");
+  add(new THREE.BoxGeometry(1.48, 0.06, 0.48), wood, -3.2, 0.83, F / 2 - 0.24, "wood");
+  for (const dx of [-0.34, 0.34]) add(new THREE.BoxGeometry(0.6, 0.62, 0.03), wood, -3.2 + dx, 0.4, F / 2 - 0.445, "wood");
+  {
+    const clay = new THREE.MeshStandardMaterial({ color: "#9a5a3c", roughness: 0.85 });
+    const profile = [[0.001, 0], [0.07, 0], [0.11, 0.08], [0.115, 0.16], [0.08, 0.24], [0.045, 0.28], [0.06, 0.32]].map(([r, y]) => new THREE.Vector2(r!, y!));
+    for (const [jx, k] of [[-3.65, 1], [-3.3, 0.75], [-2.8, 1.15]] as const) {
+      const jug = add(new THREE.LatheGeometry(profile, 18), clay, jx, 0.86, F / 2 - 0.24);
+      jug.scale.set(k / S, k, k / S); // round and upright in the stretched room
+    }
+  }
+  // a wool rug and two stools in front of the fire
+  add(new THREE.BoxGeometry(2.0, 0.02, 1.3), new THREE.MeshStandardMaterial({ map: woolCheckTexture(), color: "#b9a58a", roughness: 1 }), 2.2, 0.012, -1.35);
+  for (const [sx, sz] of [[1.25, -1.55], [3.1, -1.25]] as const) {
+    add(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 18), wood, sx, 0.34, sz, "wood");
+    for (let k = 0; k < 3; k++) add(new THREE.CylinderGeometry(0.025, 0.03, 0.32, 6), dark, sx + Math.cos(k * 2.1) * 0.13, 0.16, sz + Math.sin(k * 2.1) * 0.13, "wood");
+  }
+  const at = (x0: number, x1: number, z0: number, z1: number): Box => [INTERIOR.x + x0 * S, INTERIOR.x + x1 * S, INTERIOR.z + z0 * S, INTERIOR.z + z1 * S];
   const boxes: Box[] = [
     at(-2.4, -0.2, -0.71, 1.11), // table and its two benches
     at(1.07, 3.33, -F / 2, -F / 2 + 1.0), // fireplace
     at(-3.5, -1.7, -F / 2, -F / 2 + 0.36), // bookshelves
     at(A / 2 - 1.26, A / 2, 0.6, 2.6), // bed
+    at(3.43, 4.37, 2.7, 3.24), // chest
+    at(0.18, 0.92, -F / 2, -F / 2 + 0.55), // firewood
+    at(A / 2 - 0.6, A / 2, -2.52, -1.28), // wardrobe
+    at(-A / 2, -A / 2 + 0.38, -1.7, 0.1), // bench under the window
+    at(-3.94, -2.46, F / 2 - 0.48, F / 2), // cupboard
+    at(1.05, 1.45, -1.75, -1.35), at(2.9, 3.3, -1.45, -1.05), // stools
   ];
   return { group: g, solids: [], boxes };
 }
