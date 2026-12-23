@@ -546,7 +546,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SCALE, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -3803,11 +3803,11 @@ function updateTrain(dt: number) {
   if (train.t > train.arrive + 34) { scene.remove(train.g); train = null; }
 }
 let rtDoor: THREE.WebGLRenderTarget | null = null;
-const doorCam = new THREE.PerspectiveCamera(55, 1.2 / 2.1, 0.3, 1600);
+const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt, 0.3, 1600);
 // picture of what you see from the door, looking out; the room's door shows it
 function photoOfOutside(l: Place) {
   if (!renderer || !house) return;
-  rtDoor ||= new THREE.WebGLRenderTarget(384, 672, { samples: 4 });
+  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4 });
   const [px, pz] = doorOf(l);
   const y = heightAt(px, pz) + 1.6;
   doorCam.position.set(px, y, pz - 0.6);
@@ -4125,7 +4125,7 @@ const cooking = ref(false);
 type CookMat = { m: THREE.MeshStandardMaterial; from: THREE.Color; to: THREE.Color };
 let cookAnim: { stick: THREE.Group; food: THREE.Object3D; mats: CookMat[]; t: number; fx: number; fz: number } | null = null;
 function fireSpot(): [number, number] {
-  if (inside.value) return [INTERIOR.x + 2.2, INTERIOR.z - INTERIOR.backdrop / 2 + 0.5];
+  if (inside.value) return [HEARTH_FIRE.x, HEARTH_FIRE.z];
   let best: [number, number] = [player.x + Math.sin(player.dir) * 2, player.z + Math.cos(player.dir) * 2], bd = 1e9;
   const v = new THREE.Vector3();
   for (const st of sites) {
@@ -4207,7 +4207,7 @@ function updateCooking(dt: number) {
   for (const c of a.mats) c.m.color.copy(c.from).lerp(c.to, k);
 }
 function fireNearby(): boolean {
-  if (inside.value) return Math.hypot(player.x - (INTERIOR.x + 2.2), player.z - (INTERIOR.z - INTERIOR.backdrop / 2 + 0.5)) < 2.6;
+  if (inside.value) return Math.hypot(player.x - HEARTH_FIRE.x, player.z - HEARTH_FIRE.z) < 3.2;
   return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 3)
     || sites.some((st) => st.bp === "hearth" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.2)
     || sites.some((st) => st.bp === "campfire" && st.fire?.group.visible && Math.hypot(player.x - st.x, player.z - st.z) < 2.6);
@@ -4251,7 +4251,7 @@ function eatOne(k: Dish) {
   saveGame();
 }
 function bedNearby(): boolean {
-  if (inside.value) return Math.hypot(player.x - (INTERIOR.x + INTERIOR.wide / 2 - 0.7), player.z - (INTERIOR.z + 1.6)) < 2.2;
+  if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
   return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
     || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 1.8);
 }
@@ -4278,7 +4278,7 @@ function bedSpot(): BedSpot | null {
   // centre of the bed, height of the top of the mattress and the direction of the pillow
   let cx: number, cz: number, y: number, hx: number, hz: number;
   if (inside.value) {
-    cx = INTERIOR.x + INTERIOR.wide / 2 - 0.7; cz = INTERIOR.z + 1.6; y = INTERIOR.y + 0.62; hx = 0; hz = -1;
+    cx = INTERIOR_BED.x; cz = INTERIOR_BED.z; y = INTERIOR.y + 0.62; hx = 0; hz = -1;
   } else {
     const st = sites.find((b) => b.bp === "bed" && siteDone(b) && Math.hypot(player.x - b.x, player.z - b.z) < 1.8);
     if (!st) return null;
