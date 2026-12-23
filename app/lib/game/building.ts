@@ -21,11 +21,11 @@ export type Blueprint = {
 };
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
-  { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 2.8, shelters: true },
+  { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 3.7, shelters: true },
   { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false },
-  { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 3.2, shelters: false },
-  { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 5 per 6 metres per viure-hi.", radius: 4.1, shelters: true, home: { w: 5, d: 6 } },
-  { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 7 per 8 metres, amb finestres i terra de fusta.", radius: 5.5, shelters: true, home: { w: 7, d: 8 } },
+  { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
+  { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
+  { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
   { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
@@ -34,10 +34,10 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "midGate", move: true, inWater: "may", name: "Porta de pas", what: "Una porta intermèdia per a una cursa teva: si és entre la sortida i l'arribada, s'hi ha de passar. També es pot plantar dins d'un riu, per passar-hi amb la taula.", radius: 2.4, shelters: false },
   { id: "chute", move: true, name: "Canal per a la bola", what: "Un canal de fusta de 2 per 8 metres amb baranes als costats, estès sobre el pendent. La bola hi baixa sense sortir-se'n. Se'n poden posar uns quants de seguits.", radius: 4.4, shelters: false },
   { id: "waterRamp", move: true, inWater: "must", name: "Rampa d'aigua", what: "Una rampa de fusta que flota dins del riu, encarada riu avall. Passa-hi per sobre amb la taula i surts volant.", radius: 3, shelters: false },
-  { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.1, shelters: false, furniture: true },
-  { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 0.9, shelters: false, furniture: true },
-  { id: "bench", name: "Banc", what: "Per seure.", radius: 0.8, shelters: false, furniture: true },
-  { id: "shelf", name: "Prestatge", what: "Per tenir-hi les coses a mà.", radius: 0.8, shelters: false, furniture: true },
+  { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.5, shelters: false, furniture: true },
+  { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 1.2, shelters: false, furniture: true },
+  { id: "bench", name: "Banc", what: "Per seure.", radius: 1.05, shelters: false, furniture: true },
+  { id: "shelf", name: "Prestatge", what: "Per tenir-hi les coses a mà.", radius: 1.05, shelters: false, furniture: true },
   { id: "hearth", name: "Foc a terra", what: "Un rotlle de pedres amb foc per escalfar-te i torrar castanyes.", radius: 0.8, shelters: false, furniture: true },
 ];
 export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])) as Record<BlueprintId, Blueprint>;
@@ -147,6 +147,9 @@ function chequer() {
   return t;
 }
 
+// what you build is sized to the body (a ball 1.22 m wide), as a person's house and furniture are to a person:
+// floor plans and doors are 1.35 times those of a person, tables and seats 0.8 times as high
+export const SHELTER_R = 3.4;
 export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
@@ -278,8 +281,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "shelter") {
-    // tall enough to stand in (4 m at the top, 5 m across), open at the front; fire ring outside the door
-    const R = 2.5, H = 4.2, gap = 1.1; // the opening faces +Z
+    // sized to the body (1.22 m wide): 4 m at the top, 6.8 m across, a door 2.7 m wide; fire ring outside the door
+    const R = SHELTER_R, H = 4.2, gap = 0.82; // the opening faces +Z
     for (let k = 0; k < 3; k++) {
       const ring = new THREE.Group();
       for (let j = 0; j < 3; j++) {
@@ -346,8 +349,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "porch") {
-    // open shed: six posts, two beams and a lean-to roof, 5 by 3.6 m, 2.8 m high at the front
-    const W = 5, D = 3.6;
+    // open shed: six posts, two beams and a lean-to roof, 6.75 by 4.9 m, 2.8 m high at the front
+    const W = 6.75, D = 4.9;
     for (const [x, z] of [[-W / 2, -D / 2], [0, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [0, D / 2], [W / 2, D / 2]] as [number, number][]) {
       add(post(m, z < 0 ? 2.4 : 2.8, 0.14, x, z), "log");
     }
@@ -375,8 +378,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "cabin") {
-    // log cabin, 5 by 6 m, door (1.8 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and a branch roof
-    const W = 5, D = 6, r = 0.17, step = r * 2, door = 1.8;
+    // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and a branch roof
+    const W = 6.75, D = 8.1, r = 0.17, step = r * 2, door = 2.4;
     for (const [x, z] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2], [-W / 2, 0], [W / 2, 0]] as [number, number][]) {
       add(stone(m, 0.36, x, 0.12, z, x * 7 + z), "stone");
     }
@@ -401,7 +404,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       add(frontL, "log", 1, first ? [-edge, D / 2, -door / 2 - 0.05, D / 2] : undefined);
       if (level < 3) add(frontR, "log", 1, first ? [door / 2 + 0.05, D / 2, edge, D / 2] : undefined);
     }
-    const top = 0.3 + 8 * step, ridge = 1.9, half = W / 2 + 0.55;
+    const top = 0.3 + 8 * step, ridge = 2.5, half = W / 2 + 0.55;
     for (const zz of [-D / 2, D / 2]) {
       const gable = new THREE.Group();
       for (let k = 0; ; k++) {
@@ -421,8 +424,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "house") {
-    // stone house, 7 by 8 m inside walls half a metre thick, 3.2 m high, two windows a side, plank floor
-    const W = 7, D = 8, t = 0.5, ch = 0.8, door = 1.8, win = 1.3;
+    // stone house, 9.45 by 10.8 m inside walls half a metre thick, 3.2 m high, two windows a side, plank floor
+    const W = 9.45, D = 10.8, t = 0.5, ch = 0.8, door = 2.4, win = 1.75;
     const wall = m.masonry;
     // plinth: the house sits on the highest point of the ground; the stone base reaches 2 m down the slope
     add(box(wall, W + t * 2 + 0.3, 2.2, t + 0.3, 0, -1.0, -D / 2), "stone", 2);
@@ -457,7 +460,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         add(over, "stone", 2);
       }
     }
-    const top = ch * 4 + 0.15, ridge = 2.4, half = W / 2 + t + 0.6;
+    const top = ch * 4 + 0.15, ridge = 3.2, half = W / 2 + t + 0.6;
     for (const zz of [-D / 2, D / 2]) {
       const gs = gableStone(wall, W / 2 + t, ridge - 0.15, top, zz, t);
       gs.userData.roof = true;
@@ -478,33 +481,33 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   /* furniture: built in one or two pieces inside a finished home */
   if (id === "bed") {
     const frame = new THREE.Group();
-    frame.add(box(m.planks, 1.3, 0.12, 2.2, 0, 0.42, 0));
-    for (const [x, z] of [[-0.6, -1.05], [0.6, -1.05], [-0.6, 1.05], [0.6, 1.05]] as [number, number][]) frame.add(box(m.planks, 0.12, 0.42, 0.12, x, 0.21, z));
-    frame.add(box(m.planks, 1.3, 0.5, 0.1, 0, 0.7, -1.1)); // headboard
+    frame.add(box(m.planks, 1.75, 0.12, 2.6, 0, 0.42, 0));
+    for (const [x, z] of [[-0.82, -1.25], [0.82, -1.25], [-0.82, 1.25], [0.82, 1.25]] as [number, number][]) frame.add(box(m.planks, 0.12, 0.42, 0.12, x, 0.21, z));
+    frame.add(box(m.planks, 1.75, 0.5, 0.1, 0, 0.7, -1.3)); // headboard
     add(frame, "log", 2);
     const mattress = new THREE.Group();
-    const straw = box(m.leaf, 1.2, 0.18, 2.0, 0, 0.57, 0.05);
+    const straw = box(m.leaf, 1.63, 0.18, 2.4, 0, 0.57, 0.05);
     mattress.add(straw);
-    const pillow = box(new THREE.MeshStandardMaterial({ color: "#e9e0cc", roughness: 1 }), 0.8, 0.14, 0.4, 0, 0.72, -0.75);
+    const pillow = box(new THREE.MeshStandardMaterial({ color: "#e9e0cc", roughness: 1 }), 1.1, 0.14, 0.45, 0, 0.72, -0.9);
     mattress.add(pillow);
     add(mattress, "branch", 3);
   }
   if (id === "table") {
     const t = new THREE.Group();
-    t.add(box(m.planks, 1.6, 0.08, 0.9, 0, 0.78, 0));
-    for (const [x, z] of [[-0.7, -0.35], [0.7, -0.35], [-0.7, 0.35], [0.7, 0.35]] as [number, number][]) t.add(box(m.planks, 0.09, 0.76, 0.09, x, 0.38, z));
+    t.add(box(m.planks, 2.15, 0.08, 1.2, 0, 0.62, 0));
+    for (const [x, z] of [[-0.95, -0.48], [0.95, -0.48], [-0.95, 0.48], [0.95, 0.48]] as [number, number][]) t.add(box(m.planks, 0.11, 0.6, 0.11, x, 0.3, z));
     add(t, "log", 2);
   }
   if (id === "bench") {
     const b = new THREE.Group();
-    b.add(log(m, 1.4, 0.16, 0, 0.42, 0));
-    for (const x of [-0.5, 0.5]) b.add(box(m.planks, 0.12, 0.34, 0.3, x, 0.17, 0));
+    b.add(log(m, 1.9, 0.18, 0, 0.36, 0));
+    for (const x of [-0.68, 0.68]) b.add(box(m.planks, 0.14, 0.27, 0.4, x, 0.135, 0));
     add(b, "log");
   }
   if (id === "shelf") {
     const s2 = new THREE.Group();
-    for (const x of [-0.55, 0.55]) s2.add(box(m.planks, 0.06, 1.6, 0.32, x, 0.8, 0));
-    for (const y of [0.3, 0.8, 1.3]) s2.add(box(m.planks, 1.16, 0.05, 0.32, 0, y, 0));
+    for (const x of [-0.75, 0.75]) s2.add(box(m.planks, 0.06, 1.6, 0.43, x, 0.8, 0));
+    for (const y of [0.3, 0.8, 1.3]) s2.add(box(m.planks, 1.56, 0.05, 0.43, 0, y, 0));
     add(s2, "log", 2);
   }
   if (id === "campfire") {
