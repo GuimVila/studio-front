@@ -153,13 +153,19 @@ const WORLD_PATHS: Path[] = (() => {
   const items: Path[] = [];
   const hub: Record<string, THREE.Vector2> = Object.fromEntries(ZONES.map((z) => [z.slug, new THREE.Vector2(z.centre[0], z.centre[1])]));
   for (const [a, b] of TRACKS) items.push({ points: meander(hub[a]!, hub[b]!, R, 28), wide: 2.6, track: true });
-  for (const l of PLACES) items.push({ points: meander(hub[l.zone]!, new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false });
+  for (let k = 0; k < PLACES.length; k++) R(); // the paths to the places are laid further down, once the places have their final spot
   for (const w of Object.values(WONDERS)) items.push({ points: meander(hub[w.from]!, new THREE.Vector2(w.end[0], w.end[1]), R, 30), wide: 2.2, track: true });
   // the outer land: a track from the nearest village out to each far station, and on to the two lakes
   for (const [from, x, z] of OUTER_TRACKS) items.push({ points: meander(typeof from === "string" ? hub[from]! : new THREE.Vector2(from[0], from[1]), new THREE.Vector2(x, z), R, 34), wide: 2.2, track: true });
   return items;
 })();
 export const worldPaths = () => WORLD_PATHS;
+/** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
+export function builtNear(x: number, z: number) {
+  for (const l of PLACES) if (Math.abs(l.pos[0] - x) < 14 && Math.hypot(l.pos[0] - x, l.pos[1] - z) < (l.zone === "fonaments" ? 14 : 10.5)) return true;
+  for (const m of MARKERS) if (Math.hypot(m.x - x, m.z - z) < 13) return true;
+  return false;
+}
 export const POLES = ZONES.map((z) => z.centre); // signposts at the crossroads
 
 /* ---------- precomputed grids (1 unit per cell) ---------- */
@@ -257,8 +263,46 @@ function keepOffRivers(p: { x: number; z: number }, clear: number) {
     p.x = bx + (ox / od) * (clear + 0.5); p.z = bz + (oz / od) * (clear + 0.5);
   }
 }
-for (const l of PLACES) { const p = { x: l.pos[0], z: l.pos[1] }; keepOffRivers(p, 15); l.pos = [p.x, p.z]; }
 for (const m of MARKERS) keepOffRivers(m, 26);
+// buildings at their real size need a street between them: push apart the ones that are too close, off the rivers,
+// away from the landmark and the signpost of their region
+{
+  const fixed: [number, number, number][] = [
+    ...MARKERS.map((m) => [m.x, m.z, 13.5] as [number, number, number]),
+    ...ZONES.map((z) => [z.centre[0] + 4, z.centre[1] + 4, 2.5] as [number, number, number]),
+  ];
+  const rails = WORLD_PATHS.filter((c) => c.track).flatMap((c) => c.points.filter((_, k) => k % 3 === 0));
+  const offRails = (a: { x: number; z: number }, clear: number) => {
+    let best = Infinity, bx = 0, bz = 0;
+    for (const q of rails) { const d = Math.hypot(a.x - q.x, a.z - q.y); if (d < best) { best = d; bx = q.x; bz = q.y; } }
+    if (best >= clear) return;
+    const ox = a.x - bx, oz = a.z - bz, od = Math.hypot(ox, oz) || 1;
+    a.x = bx + (ox / od) * (clear + 0.5); a.z = bz + (oz / od) * (clear + 0.5);
+  };
+  // the room each building needs around its middle: a masia with its shed, or one of the other buildings
+  const loose = PLACES.map((l) => ({ l, x: l.pos[0], z: l.pos[1], r: l.zone === "fonaments" ? 15 : 10.5 }));
+  for (let pass = 0; pass < 150; pass++) {
+    for (let i = 0; i < loose.length; i++) {
+      const a = loose[i]!;
+      for (let j = i + 1; j < loose.length; j++) {
+        const b = loose[j]!, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 0.01, need = a.r + b.r;
+        if (d >= need) continue;
+        const push = (need - d) / 2 + 0.05;
+        a.x -= (dx / d) * push; a.z -= (dz / d) * push; b.x += (dx / d) * push; b.z += (dz / d) * push;
+      }
+      for (const [fx, fz, fr] of fixed) {
+        const dx = a.x - fx, dz = a.z - fz, d = Math.hypot(dx, dz) || 0.01;
+        if (d < fr + a.r) { a.x = fx + (dx / d) * (fr + a.r + 0.05); a.z = fz + (dz / d) * (fr + a.r + 0.05); }
+      }
+      offRails(a, a.r + 3.5);
+      keepOffRivers(a, 15);
+    }
+  }
+  for (const a of loose) a.l.pos = [a.x, a.z];
+  // a path from the middle of each region to every one of its places
+  const R = rng(57);
+  for (const l of PLACES) { const z = ZONES.find((o) => o.slug === l.zone)!; WORLD_PATHS.push({ points: meander(new THREE.Vector2(z.centre[0], z.centre[1]), new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false }); }
+}
 
 /* ---------- caves: on the slopes, facing downhill ---------- */
 export type Cave = { x: number; z: number; dir: number };
@@ -282,7 +326,19 @@ export function caves(): Cave[] {
   return out;
 }
 
-export const PLACE_SCALE = 1.15;
+/** The landmark of each region is its building, a little bigger. */
+export const MARKER_SCALE = 1.3;
+/** The buildings of each region at their real size, for a body 1.22 m wide: how far the door is from the middle (towards +z),
+ *  how tall they are, and the circles that make them solid. */
+export const PLACE_SIZE: Record<string, { front: number; top: number; solids: [number, number, number][] }> = {
+  "llenguatge-musical": { front: 2.5, top: 20.5, solids: [[0, 0, 3.1]] }, // bell tower
+  harmonia: { front: 1.6, top: 4.4, solids: [[0, 0, 1.3], ...Array.from({ length: 9 }, (_, k) => { const a = Math.PI / 2 + ((k + 0.5) / 9) * Math.PI * 2; return [Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0.75] as [number, number, number]; })] }, // standing stones
+  produccio: { front: 3.25, top: 7, solids: [[-2.8, 0, 3.3], [0, 0, 3.3], [2.8, 0, 3.3]] }, // workshop
+  gravacio: { front: 4.1, top: 7, solids: [[0, -1.2, 4.3], [-4.5, 0.5, 2.5], [4.3, 0.2, 2.3], [-1.9, 2.9, 1], [1.9, 2.9, 1]] }, // cave
+  edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3]] }, // mill
+  mescla: { front: 3.3, top: 19.5, solids: [[0, 0, 3.4]] }, // lighthouse
+  "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // observatory
+};
 /** The masia of Fonaments: half its depth (the door is on the +z front), and the circles that make it solid (house and side shed). */
 export const MASIA = { frontZ: 5.5 };
 // small circles along the walls, so the outline is straight to within a few centimetres
@@ -787,11 +843,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
   for (const l of PLACES) {
     const g = buildPlace(l.zone, zoneColor[l.zone]!, R);
-    g.scale.setScalar(g.userData.realSize ? 1 : PLACE_SCALE); // real size: 2 m doors, 3 m floors
     g.position.set(l.pos[0], heightAt(l.pos[0], l.pos[1]), l.pos[1]);
     g.userData.placeId = l.id;
-    const target = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 5, 10), new THREE.MeshBasicMaterial({ visible: false }));
-    target.position.y = 2;
+    const size = PLACE_SIZE[l.zone];
+    const target = new THREE.Mesh(new THREE.CylinderGeometry(size ? 5 : 3, size ? 5 : 3, size ? size.top : 5, 10), new THREE.MeshBasicMaterial({ visible: false }));
+    target.position.y = size ? size.top / 2 : 2;
     target.userData.placeId = l.id;
     g.add(target);
     targets.push(target);
@@ -802,7 +858,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // landmarks of each region, big so they're visible from afar
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
-    fg.scale.setScalar(3.2);
+    fg.scale.setScalar(MARKER_SCALE);
     fg.position.set(f.x, heightAt(f.x, f.z) - 0.3, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
@@ -839,7 +895,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   function update(t: number) {
     for (const g of Object.values(places)) {
       const orb = g.getObjectByName("orb");
-      if (orb?.visible) orb.position.y = 4.4 + Math.sin(t * 2 + g.position.x) * 0.25;
+      if (orb?.visible) orb.position.y = (orb.userData.baseY as number) + Math.sin(t * 2 + g.position.x) * 0.25;
+      const blades = g.userData.blades as THREE.Object3D | undefined;
+      if (blades) blades.rotation.x = t * 0.45 + g.position.z;
       const note = g.getObjectByName("note");
       if (note?.visible) note.rotation.y = t * 0.8;
     }
@@ -913,8 +971,8 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     ...treePositions.map(([x, z]) => [x, z, 0.35] as [number, number, number]),
     ...firs.map((mm) => { const v = new THREE.Vector3().setFromMatrixPosition(mm); return [v.x, v.z, 0.3] as [number, number, number]; }),
     ...rockPositions.map(([x, z, r]) => [x, z, r * 0.85] as [number, number, number]),
-    ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS.map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number]) : [[l.pos[0], l.pos[1], 2.2] as [number, number, number]])),
-    ...MARKERS.map((f) => [f.x, f.z, 6] as [number, number, number]),
+    ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number])),
+    ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
     ...caveSolids,
   ];
   return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse) }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
@@ -1016,46 +1074,161 @@ function buildPlace(zone: string, color: string, R: () => number) {
     add(new THREE.BoxGeometry(2.2, 2.4, 0.08), wood, -W / 2 - SW / 2, 1.2, -1 + SL / 2 + 0.03);
     for (let k = 0; k < 15; k++) { const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, W / 2 + 0.45, 0.15 + Math.floor(k / 5) * 0.26, -2 + (k % 5) * 0.28); ll.userData.kind = "trunk"; }
   } else
-  switch (zone) {
-    case "llenguatge-musical": // bell tower
-      add(new THREE.BoxGeometry(1.6, 4, 1.6), stone, 0, 2, 0);
-      add(new THREE.ConeGeometry(1.25, 1.6, 4).rotateY(Math.PI / 4), tile, 0, 4.8, 0);
-      add(new THREE.SphereGeometry(0.35, 24, 16), accent, 0, 3.3, 0.8);
-      break;
-    case "harmonia": // circle of standing stones
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        add(new THREE.BoxGeometry(0.6, 1.6 + R() * 0.8, 0.5), stone, Math.cos(a) * 1.8, 0.9, Math.sin(a) * 1.8).rotation.y = -a;
+  {
+    // the other regions: each building at its real size, for a body 1.22 m wide (doors 2.4 m wide and 2.9 m high)
+    const render = new THREE.MeshStandardMaterial({ color: "#e6d8bc", roughness: 1 });
+    render.userData.realKind = "render";
+    const ashlar = new THREE.MeshStandardMaterial({ color: "#cfc3ab", roughness: 0.9 });
+    ashlar.userData.realKind = "ashlar";
+    const rock = new THREE.MeshStandardMaterial({ color: "#8f8a80", roughness: 1 });
+    rock.userData.realKind = "rock";
+    const dark = new THREE.MeshStandardMaterial({ color: "#17130f", roughness: 1 });
+    const iron = new THREE.MeshStandardMaterial({ color: "#2a2826", roughness: 0.6, metalness: 0.6 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: "#161f26", roughness: 0.08, metalness: 0.2, clearcoat: 1 });
+    const box = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+    const cyl = (mat: THREE.Material, top: number, bottom: number, h: number, y: number, sides = 24) => add(new THREE.CylinderGeometry(top, bottom, h, sides), mat, 0, y, 0);
+    // a doorway on the front (+z): dressed stone jambs and lintel, a dark recess and a two-leaf plank door set back in it
+    const doorway = (z: number, w = 2.4, h = 2.9) => {
+      for (const sx of [-1, 1]) box(ashlar, 0.5, h, 1.1, sx * (w / 2 + 0.25), h / 2, z - 0.15);
+      box(ashlar, w + 1.3, 0.55, 1.1, 0, h + 0.27, z - 0.15);
+      box(dark, w, h, 0.9, 0, h / 2, z - 0.4);
+      for (const sx of [-1, 1]) box(wood, w / 2 - 0.03, h - 0.06, 0.08, sx * w / 4, h / 2, z + 0.12);
+      for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.09, 0.018, 6, 14), iron, sx * 0.2, 1.2, z + 0.18);
+      box(ashlar, w + 1.6, 0.16, 1.0, 0, 0.08, z + 0.6); // doorstep
+    };
+    // a window on the front (z is the face of the wall): glass, a dressed stone frame and a sill that sticks out
+    const windowAt = (x: number, y: number, z: number, w: number, h: number) => {
+      box(glass, w, h, 0.3, x, y + h / 2, z - 0.1);
+      box(wood, 0.06, h, 0.06, x, y + h / 2, z + 0.07);
+      box(ashlar, w + 0.5, 0.26, 0.5, x, y + h + 0.13, z - 0.1);
+      for (const sx of [-1, 1]) box(ashlar, 0.2, h, 0.5, x + sx * (w / 2 + 0.1), y + h / 2, z - 0.1);
+      box(ashlar, w + 0.6, 0.14, 0.6, x, y - 0.07, z - 0.05);
+    };
+    const boulder = (sx: number, sy: number, sz: number, x: number, y: number, z: number, seed: number) => add(lumpyGeometry(1, 0.2, 3, 1, seed).scale(sx, sy, sz), rock, x, y, z);
+    switch (zone) {
+      case "llenguatge-musical": { // bell tower: 5 m square, 20 m to the tip, an open belfry with its bell
+        const W = 5, SHAFT = 13, BELFRY = 4;
+        box(stone, W + 0.6, 0.9, W + 0.6, 0, 0.45, 0);
+        box(stone, W, SHAFT, W, 0, SHAFT / 2, 0);
+        for (const y of [4.6, 8.8, SHAFT]) box(ashlar, W + 0.24, 0.26, W + 0.24, 0, y, 0);
+        for (const y of [6, 10.2]) windowAt(0, y, W / 2, 0.5, 1.5);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(stone, 1.2, BELFRY, 1.2, sx * (W / 2 - 0.6), SHAFT + BELFRY / 2, sz * (W / 2 - 0.6)); // piers of the belfry
+        box(stone, W, 0.9, W, 0, SHAFT + BELFRY - 0.45, 0);
+        box(wood, W - 1.4, 0.24, 0.24, 0, SHAFT + BELFRY - 1.05, 0); // the beam the bell hangs from
+        { const profile = [[0.12, 0], [0.3, -0.12], [0.5, -0.5], [0.62, -0.95], [0.8, -1.25], [0.92, -1.32]].map(([r, y]) => new THREE.Vector2(r!, y!));
+          const bell = add(new THREE.LatheGeometry(profile, 24), accent, 0, SHAFT + BELFRY - 1.15, 0); (bell.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide; }
+        box(ashlar, W + 0.5, 0.3, W + 0.5, 0, SHAFT + BELFRY + 0.15, 0);
+        add(new THREE.ConeGeometry((W + 0.6) / Math.SQRT2, 3.2, 4).rotateY(Math.PI / 4), tile, 0, SHAFT + BELFRY + 1.9, 0);
+        doorway(W / 2);
+        break;
       }
-      add(new THREE.CylinderGeometry(0.6, 0.7, 0.4, 28), accent, 0, 0.2, 0);
-      break;
-    case "produccio": // workshop with chimney
-      add(new THREE.BoxGeometry(3.4, 1.8, 2.4), wood, 0, 0.9, 0);
-      add(new THREE.BoxGeometry(3.6, 0.3, 2.8), tile, 0, 1.95, 0).rotation.z = 0.08;
-      add(new THREE.CylinderGeometry(0.25, 0.3, 1.4, 6), stone, 1.1, 2.6, 0.4);
-      break;
-    case "gravacio": // cave in the rock
-      add(new THREE.DodecahedronGeometry(2.4, 0).scale(1.2, 0.85, 1), stone, 0, 1.4, -0.4);
-      add(new THREE.CircleGeometry(0.9, 10), new THREE.MeshStandardMaterial({ color: "#2b2a28" }), 0, 0.9, 1.45);
-      break;
-    case "edicio": // mill
-      add(new THREE.CylinderGeometry(1.2, 1.5, 3, 8), stone, 0, 1.5, 0);
-      add(new THREE.ConeGeometry(1.4, 1.2, 8), tile, 0, 3.6, 0);
-      { const blades = add(new THREE.BoxGeometry(0.2, 3.6, 0.5), wood, 0, 2.6, 1.3); blades.name = "blades"; }
-      break;
-    case "mescla": // lighthouse
-      add(new THREE.CylinderGeometry(0.8, 1.1, 4.4, 8), stone, 0, 2.2, 0);
-      add(new THREE.CylinderGeometry(0.9, 0.9, 0.9, 32), accent, 0, 4.85, 0);
-      add(new THREE.ConeGeometry(1.0, 0.9, 8), tile, 0, 5.75, 0);
-      break;
-    default: // observatory
-      add(new THREE.CylinderGeometry(1.6, 1.8, 1.8, 10), stone, 0, 0.9, 0);
-      add(new THREE.SphereGeometry(1.6, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, 1.8, 0);
+      case "harmonia": { // circle of nine standing stones, 11 m across, around a flat stone
+        for (let k = 0; k < 9; k++) {
+          const a = Math.PI / 2 + ((k + 0.5) / 9) * Math.PI * 2, h = 2.7 + R() * 1.2;
+          const st = boulder(0.7, h / 2 + 0.2, 0.45, Math.cos(a) * 5.6, h / 2 - 0.2, Math.sin(a) * 5.6, k * 3.7 + 1);
+          st.rotation.y = -a + Math.PI / 2 + (R() - 0.5) * 0.3; st.rotation.z = (R() - 0.5) * 0.08;
+        }
+        boulder(1.5, 0.42, 1.15, 0, 0.3, 0, 40);
+        add(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 28), accent, 0, 0.72, 0);
+        break;
+      }
+      case "produccio": { // workshop: 9 by 6.5 m, plank walls on a stone plinth, a tiled roof and a stone chimney
+        const W = 9, D = 6.5, WALL = 3.2, RISE = 2.2, FRONT = D / 2;
+        box(stone, W + 0.2, 0.7, D + 0.2, 0, 0.35, 0);
+        box(wood, W, WALL - 0.7, D, 0, 0.7 + (WALL - 0.7) / 2, 0);
+        for (let x = -W / 2; x <= W / 2 + 0.01; x += W / 6) box(wood, 0.2, WALL, 0.14, x, WALL / 2, FRONT + 0.05); // posts of the frame
+        for (const sx of [-1, 1]) { // gables
+          const tri = new THREE.Shape(); tri.moveTo(-D / 2, 0); tri.lineTo(D / 2, 0); tri.lineTo(0, RISE); tri.lineTo(-D / 2, 0);
+          add(new THREE.ExtrudeGeometry(tri, { depth: 0.14, bevelEnabled: false }).rotateY(Math.PI / 2), wood, sx * (W / 2) - (sx > 0 ? 0.14 : 0), WALL, 0);
+        }
+        const OVER = 0.6, run = D / 2 + OVER, drop = RISE * run / (D / 2), slope = Math.hypot(run, drop), tilt = Math.atan2(drop, run);
+        for (const sz of [-1, 1]) {
+          const slab = box(tile, W + OVER * 2, 0.14, slope, 0, WALL + RISE - drop / 2 + 0.05, sz * run / 2);
+          slab.rotation.x = sz * tilt;
+          for (let x = -W / 2 - OVER + 0.15; x < W / 2 + OVER; x += 0.3) { const row = add(new THREE.CylinderGeometry(0.1, 0.12, slope + 0.1, 7).rotateX(Math.PI / 2), tile, x, WALL + RISE - drop / 2 + 0.12, sz * run / 2); row.rotation.x = sz * tilt; }
+        }
+        add(new THREE.CylinderGeometry(0.17, 0.17, W + OVER * 2 + 0.1, 9).rotateZ(Math.PI / 2), tile, 0, WALL + RISE + 0.14, 0);
+        box(stone, 1.3, 7, 1.3, 3, 3.5, -1.6); // chimney
+        box(ashlar, 1.5, 0.2, 1.5, 3, 7.1, -1.6);
+        doorway(FRONT, 2.6, 2.9);
+        for (const x of [-3.1, 3.1]) {
+          windowAt(x, 1.3, FRONT, 1.2, 1.2);
+          for (const sx of [-1, 1]) box(accent, 0.6, 1.2, 0.06, x + sx * 1.12, 1.9, FRONT + 0.06); // shutters
+        }
+        for (let k = 0; k < 18; k++) { const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, -W / 2 - 0.5, 0.15 + Math.floor(k / 6) * 0.26, -2 + (k % 6) * 0.28); ll.rotation.y = Math.PI / 2; }
+        break;
+      }
+      case "gravacio": { // cave: an outcrop 11 m wide with a mouth 2.6 m wide between two boulders
+        boulder(5.5, 4.2, 4.2, 0, 2.6, -1.2, 3);
+        boulder(2.7, 2.5, 2.7, -4.5, 1.5, 0.5, 11);
+        boulder(2.5, 2.1, 2.5, 4.3, 1.3, 0.2, 19);
+        boulder(1.0, 2.1, 1.3, -1.95, 1.6, 2.9, 27);
+        boulder(1.0, 2.1, 1.3, 1.95, 1.6, 2.9, 31);
+        boulder(3.1, 0.85, 1.5, 0, 3.7, 2.8, 37);
+        box(dark, 3.2, 3.4, 1.6, 0, 1.6, 2.3);
+        add(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 20), accent, 0, 3.0, 4.32).rotation.x = Math.PI / 2; // the mark painted on the lintel
+        break;
+      }
+      case "edicio": { // windmill: a tower 6 m across and 8.5 m high, a conical cap and four sails 11 m across
+        const H = 8.5;
+        cyl(stone, 3.25, 3.3, 0.8, 0.4);
+        cyl(render, 2.5, 3.1, H, H / 2);
+        cyl(ashlar, 2.62, 2.62, 0.3, H);
+        add(new THREE.ConeGeometry(3, 2.8, 24), tile, 0, H + 1.5, 0);
+        doorway(3.15);
+        windowAt(0, 4.6, 2.78, 0.7, 1.0);
+        const blades = new THREE.Group();
+        blades.name = "blades";
+        blades.position.set(3.15, 7, 0);
+        const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => { const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z); me.castShadow = true; if (mat.userData.realKind) me.userData.kind = mat.userData.realKind; return me; };
+        blades.add(part(new THREE.CylinderGeometry(0.28, 0.28, 1.6, 12).rotateZ(Math.PI / 2), wood, -0.4, 0, 0));
+        for (let k = 0; k < 4; k++) {
+          const sail = new THREE.Group();
+          sail.rotation.x = (k / 4) * Math.PI * 2;
+          sail.add(part(new THREE.BoxGeometry(0.16, 5.6, 0.16), wood, 0.25, 2.8, 0));
+          sail.add(part(new THREE.BoxGeometry(0.04, 4.2, 1.25), accent, 0.25, 3.4, 0.7));
+          for (let y = 1.4; y <= 5.5; y += 0.82) sail.add(part(new THREE.BoxGeometry(0.07, 0.07, 1.3), wood, 0.25, y, 0.7));
+          sail.add(part(new THREE.BoxGeometry(0.07, 4.2, 0.07), wood, 0.25, 3.4, 1.33));
+          blades.add(sail);
+        }
+        g.add(blades);
+        g.userData.blades = blades;
+        break;
+      }
+      case "mescla": { // lighthouse: 5.4 m across at the foot, 19 m to the tip, a gallery and a lantern
+        const H = 14, Y0 = 1, at = (y: number) => 2.7 - 0.8 * (y - Y0) / H; // the tower's radius at a height
+        cyl(stone, 3.3, 3.4, Y0, Y0 / 2);
+        cyl(render, at(Y0 + H), at(Y0), H, Y0 + H / 2);
+        for (const y of [6, 11]) cyl(accent, at(y + 1) + 0.03, at(y - 1) + 0.03, 2, y);
+        cyl(ashlar, 2.75, 2.45, 0.35, Y0 + H + 0.17);
+        add(new THREE.TorusGeometry(2.6, 0.04, 6, 32).rotateX(Math.PI / 2), iron, 0, Y0 + H + 1.4, 0);
+        for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; add(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 5), iron, Math.cos(a) * 2.6, Y0 + H + 0.87, Math.sin(a) * 2.6); }
+        const lamp = new THREE.MeshStandardMaterial({ color: "#fff1c4", emissive: "#ffd98a", emissiveIntensity: 1.4, roughness: 0.3 });
+        cyl(lamp, 1.45, 1.45, 2.3, Y0 + H + 1.5, 16);
+        for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; add(new THREE.BoxGeometry(0.1, 2.3, 0.1), iron, Math.cos(a) * 1.47, Y0 + H + 1.5, Math.sin(a) * 1.47).rotation.y = -a; }
+        add(new THREE.ConeGeometry(1.8, 1.5, 16), iron, 0, Y0 + H + 3.4, 0);
+        add(new THREE.SphereGeometry(0.22, 12, 8), iron, 0, Y0 + H + 4.25, 0);
+        doorway(3.3);
+        for (const y of [5.4, 9.4, 12.6]) windowAt(0, y, at(y + 0.5), 0.6, 1.0);
+        break;
+      }
+      default: { // observatory: a stone drum 9 m across and a metal dome with its slit
+        cyl(stone, 4.5, 4.6, 3.8, 1.9, 32);
+        cyl(ashlar, 4.72, 4.72, 0.3, 3.95, 32);
+        const metal = accent.clone(); metal.metalness = 0.55; metal.roughness = 0.42;
+        add(new THREE.SphereGeometry(4.45, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2), metal, 0, 4.1, 0);
+        add(new THREE.SphereGeometry(4.48, 8, 20, Math.PI / 2 - 0.13, 0.26, 0, Math.PI / 2 - 0.12), dark, 0, 4.1, 0); // the slit, towards the front
+        cyl(iron, 4.5, 4.5, 0.12, 4.12, 32);
+        doorway(4.6);
+        for (const x of [-2.6, 2.6]) windowAt(x, 1.5, Math.sqrt(4.55 * 4.55 - x * x), 0.7, 1.1);
+      }
+    }
   }
   // orb: the place has something to learn right now
   const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshStandardMaterial({ color: "#e2a35c", emissive: "#e2a35c", emissiveIntensity: 1.6, flatShading: true }));
   orb.name = "orb";
-  orb.position.y = g.userData.realSize ? 10.4 : 4.4;
+  const top = g.userData.realSize ? 8.9 : PLACE_SIZE[zone]?.top ?? 3;
+  orb.position.y = orb.userData.baseY = top + 1.5;
   g.add(orb);
   // note: the place sounds again
   const note = new THREE.Group();
@@ -1065,7 +1238,7 @@ function buildPlace(zone: string, color: string, R: () => number) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6), nm);
   pole.position.set(0.32, 0.55, 0);
   note.add(headY, pole);
-  note.position.y = 4.6;
+  note.position.y = top + 1.7;
   note.visible = false;
   g.add(note);
   return g;
