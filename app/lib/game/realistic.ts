@@ -78,6 +78,10 @@ float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1
 float wPath = clamp(vPath, 0.0, 1.0), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 float grain = readAt(tLeaf, p, 0.61).g; // fine grain up close, so the ground is not a blur under your feet
 vec3 c = sampleGrid(tGrass, p, 1.0) * vec3(0.92, 1.0, 0.85);
+// a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
+// between blades read as shade instead of as bare pale ground
+float macro = readAt(tRock, p, 0.011).r * 0.6 + readAt(tLeaf, p, 0.047).g * 0.4;
+c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
 vec3 litter = vec3(0.0);
 if (wWood > 0.0 || wPath > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
 if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
