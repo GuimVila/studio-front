@@ -6,7 +6,10 @@ import type { Look } from "./useCharacter";
 
 export type FriendState = {
   x: number; y: number; z: number; dir: number;
-  walking: boolean; running: boolean; inside: boolean;
+  walking: boolean; running: boolean;
+  inside: string; // id of the place whose house they are in, "" when outside
+  bed?: string; // the bed they are asleep in, "" when awake
+  nest?: number; // asleep next to someone: which way they lean (-1 or 1), 0 when alone
   look: Look;
 };
 export type Friend = { id: number; name: string; state: FriendState | null; seen: number };
