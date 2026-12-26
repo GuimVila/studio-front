@@ -1487,7 +1487,16 @@ export function buildCharacter(a: Look): Character3D {
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 5), black);
     stem.position.set(0, 0.35, 0);
     stem.rotation.z = inc;
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), light.clone());
+    // the light has one shape per gender, none of them a cliché: the meaning is learnt on the choice screen
+    let bulbGeo: THREE.BufferGeometry = new THREE.SphereGeometry(0.13, 10, 8);
+    if (a.sex === "male") bulbGeo = new THREE.BoxGeometry(0.23, 0.23, 0.23);
+    if (a.sex === "female") bulbGeo = new THREE.TorusGeometry(0.125, 0.05, 10, 24);
+    if (a.sex === "nonbinary") {
+      const star = new THREE.Shape();
+      for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.085 : 0.19, an = (k / 10) * Math.PI * 2 + Math.PI / 2; if (k) star.lineTo(Math.cos(an) * r, Math.sin(an) * r); else star.moveTo(Math.cos(an) * r, Math.sin(an) * r); }
+      bulbGeo = new THREE.ExtrudeGeometry(star, { depth: 0.09, bevelEnabled: false }).translate(0, 0, -0.045);
+    }
+    const b = new THREE.Mesh(bulbGeo, light.clone());
     b.position.set(-Math.sin(inc) * 0.38, 0.71, 0);
     base.add(stem, b);
     rig.add(base);

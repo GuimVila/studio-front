@@ -57,8 +57,8 @@
       </div>
       <p class="game__line">
         <template v-if="sleeping">Dormint…</template>
-        <template v-else-if="dazed">Estàs desorientat.</template>
-        <template v-else-if="bodyEnergy < 12">Estàs esgotat: no pots córrer. Menja o dorm en un llit.</template>
+        <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
+        <template v-else-if="bodyEnergy < 12">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}: no pots córrer. Menja o dorm en un llit.</template>
         <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
         <template v-else>Articles trobats: {{ foundCount }} de {{ findTotal }}</template>
       </p>
@@ -493,7 +493,7 @@
 
     <!-- character editor -->
     <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
-      <h2 id="editor-title">{{ created ? "El teu personatge" : "Ets un viatger curiós" }}</h2>
+      <h2 id="editor-title">{{ created ? "El teu personatge" : byGender("Ets un viatger curiós", "Ets una viatgera curiosa", "Viatges per curiositat") }}</h2>
       <p v-if="!created" class="game__sub">
         Culls materials, construeixes i trobes articles pel món.
       </p>
@@ -507,6 +507,14 @@
           <input :checked="look[o.key] === v[0]" type="radio" :name="o.key" :value="v[0]" @change="pick(o.key, v[0])">
           <span>{{ v[1] }}</span>
         </label>
+      </fieldset>
+      <fieldset class="game__option">
+        <legend>Gènere</legend>
+        <label v-for="v in GENDERS" :key="v[1]" class="game__chip game__chip--shape">
+          <input :checked="(look.sex || '') === v[0]" type="radio" name="sex" :value="v[0]" @change="pickGender(v[0])">
+          <span><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path :d="v[2]" fill="currentColor" fill-rule="evenodd" /></svg>{{ v[1] }}</span>
+        </label>
+        <p class="game__hint">Canvia la forma de la llum de l'antena i com et parla el joc. El cos és el mateix.</p>
       </fieldset>
       <fieldset class="game__option">
         <legend>Color</legend>
@@ -1141,8 +1149,8 @@ network.on("hideFound", (d) => {
   const { id, name, why } = d as { id: number; name: string; why?: string };
   if (!hide || hide.found.has(id)) return;
   hide.found.add(id);
-  if (id === network.me()) say(why === "out" ? "Has sortit de la zona: compta com a trobat." : `${hide.seekerName} t'ha trobat.`);
-  else say(why === "out" ? `${name} ha sortit de la zona: compta com a trobat.` : `${amSeeker() ? "Has trobat" : `${hide.seekerName} ha trobat`} ${name}.`);
+  if (id === network.me()) say(why === "out" ? byGender("Has sortit de la zona: compta com a trobat.", "Has sortit de la zona: compta com a trobada.", "Has sortit de la zona: compta com si t'haguessin trobat.") : `${hide.seekerName} t'ha trobat.`);
+  else say(why === "out" ? `${name} ha sortit de la zona: compta com si l'haguessin trobat.` : `${amSeeker() ? "Has trobat" : `${hide.seekerName} ha trobat`} ${name}.`);
 });
 network.on("hideEnd", (d) => { if (hide && !hide.over) finishHide((d as { why: string }).why, false); });
 network.on("left", (id) => { if (hide && id === hide.seeker && !hide.over) finishHide("gone", false); });
@@ -1185,7 +1193,7 @@ function updateHide() {
     const out = Math.hypot(player.x - h.x, player.z - h.z) > HIDE_AREA;
     if (!h.found.has(me) && !counting && out) {
       h.outSince ||= now;
-      if (now - h.outSince > 5000) { h.found.add(me); network.emit("hideFound", { id: me, name: myName(), why: "out" }); say("Has sortit de la zona: compta com a trobat."); }
+      if (now - h.outSince > 5000) { h.found.add(me); network.emit("hideFound", { id: me, name: myName(), why: "out" }); say(byGender("Has sortit de la zona: compta com a trobat.", "Has sortit de la zona: compta com a trobada.", "Has sortit de la zona: compta com si t'haguessin trobat.")); }
     } else h.outSince = 0;
     hideView.value = { role: h.found.has(me) ? "T'han trobat" : counting ? "Amaga't" : "Amagat", line: counting ? `${h.seekerName} comença a buscar en ${counting}` : out && !h.found.has(me) ? `Torna a la zona · ${mmss}` : `${h.seekerName} busca · ${mmss}`, counting: 0 };
   }
@@ -1995,6 +2003,21 @@ function refillPickups(initial = false) {
 
 const P = palette(currentSeason());
 
+// gender: three named options, all equal, and not choosing is allowed; the body is the same for everyone
+const GENDERS = [
+  ["male", "Home", "M3 3h14v14H3z"],
+  ["female", "Dona", "M10 2a8 8 0 1 0 0 16a8 8 0 0 0 0-16zm0 4.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 0 1 0-7z"],
+  ["nonbinary", "No binari", "M10 1.5l2.5 5.6 6 .6-4.5 4 1.3 6-5.3-3.1-5.3 3.1 1.3-6-4.5-4 6-.6z"],
+  ["", "Sense triar", "M10 2a8 8 0 1 0 0 16a8 8 0 0 0 0-16z"],
+] as const;
+function pickGender(value: string) {
+  if (value) look.sex = value as Look["sex"]; else delete look.sex;
+  rebuildCharacter();
+}
+// wording for the player: masculine, feminine, and one without gender (non-binary, or not chosen)
+const byGender = (m: string, f: string, n: string) => (look.sex === "male" ? m : look.sex === "female" ? f : n);
+// own place in a race: "1r de 3", "1a de 3" or "en posició 1 de 3"
+const placeOf = (n: number, total: number) => byGender(`${ordinal(n)} de ${total}`, `${n}a de ${total}`, `en posició ${n} de ${total}`);
 function pick(key: string, value: string) {
   (look as Record<string, string>)[key] = value;
   rebuildCharacter();
@@ -2341,7 +2364,7 @@ function startRoll() {
   if (!rollExplained) {
     rollExplained = true;
     const pad = !!navigator.getGamepads?.().find((g) => g);
-    say(touch.value ? "Bola! La palanca la dirigeix i enrere frena. Prem «Bola» un altre cop per aixecar-te." : pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sol).");
+    say(touch.value ? "Bola! La palanca la dirigeix i enrere frena. Prem «Bola» un altre cop per aixecar-te." : pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sense prémer res).");
   }
 }
 let rollExplained = false;
@@ -2645,7 +2668,7 @@ function updateRace() {
       const mark = c.marks ? c.marks.findIndex((m) => t <= m) : -1;
       const marks = c.marks ? (mark >= 0 ? ` Has fet la ${mark + 1}a marca (${clock(c.marks[mark]!)}).` : ` Cap marca: la 3a és ${clock(c.marks[2])}.`) : "";
       const misses = r.missed ? ` ${r.missed} ${r.missed === 1 ? "porta fallada" : "portes fallades"} (+${r.missed * MISS_PENALTY} s).` : "";
-      say(`Arribada! ${place ? `Has arribat ${ordinal(place)} de ${group!.racers.size + 1}. ` : ""}${c.name}: ${clock(t)}.${misses}${marks}${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
+      say(`Arribada! ${place ? `Has arribat ${placeOf(place, group!.racers.size + 1)}. ` : ""}${c.name}: ${clock(t)}.${misses}${marks}${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
       network.emit("race", { name: look.name || "Un amic", id: c.id, time: t, from: network.me() });
       saveGame();
       endRace();
@@ -2672,7 +2695,7 @@ function updateRace() {
   raceView.value = {
     name: c.name,
     time: r.next === 0 && !group ? "0:00,0" : clock(time - (r.next === 0 ? time + wait / 1000 : r.t0) + r.penalty),
-    gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (r.note ? ` · ${r.note}` : "") + (group ? ` · vas ${ordinal(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length)} de ${group.racers.size + 1}` : ""),
+    gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (r.note ? ` · ${r.note}` : "") + (group ? ` · vas ${placeOf(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length, group.racers.size + 1)}` : ""),
     best: [best ? `Rècord ${clock(best)}` : "", c.marks ? `Marques ${c.marks.map(clock).join(" · ")}` : "", room && room.name !== (look.name || "Tu") ? `${room.name} ${clock(room.time)}` : ""].filter(Boolean).join(" · "),
   };
 }
@@ -5452,7 +5475,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5750,6 +5773,8 @@ onBeforeUnmount(() => {
 .game__placeTab-name { font-weight: 800; font-size: 0.95rem; }
 .game__placeTab-hint { font-size: 0.8rem; color: var(--muted); }
 .game__panel h3 { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; color: var(--muted); }
+.game__chip--shape span { gap: 0.45rem; }
+.game__hint { flex-basis: 100%; margin: 0.2rem 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
 .game__sub { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.92rem; line-height: 1.45; }
 .game__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .game__levels li { padding: 0.65rem 0.8rem; border-radius: 0.8rem; background: var(--slot); border: 1px solid transparent; }
