@@ -3152,8 +3152,10 @@ function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
   const c = Math.cos(best.rot), sn = Math.sin(best.rot), dx = placeAt.x - best.x, dz = placeAt.z - best.z;
   let lx = dx * c - dz * sn, lz = dx * sn + dz * c;
   const gx = Math.abs(lx) - (th[0] + hw), gz = Math.abs(lz) - (th[1] + hd);
-  const align = (v: number, t: number, m: number) => { let out = v, near = 0.7; for (const cand of [0, t - m, m - t]) if (Math.abs(v - cand) < near) { near = Math.abs(v - cand); out = cand; } return out; };
-  if (gx > gz) { if (gx > 2.6) return false; lx = Math.sign(lx || 1) * (th[0] + hw); lz = align(lz, th[1], hd); }
+  // two runs (fences, walls, paths, gateways) meeting end to end line up even from further off: that is what they are for
+  const runs = !!bp.half && !!blueprintById[best.bp].half && !odd;
+  const align = (v: number, t: number, m: number, wide = false) => { let out = v, near = 0.7; if (wide && Math.abs(v) < 1.7) return 0; for (const cand of [0, t - m, m - t]) if (Math.abs(v - cand) < near) { near = Math.abs(v - cand); out = cand; } return out; };
+  if (gx > gz) { if (gx > 2.6) return false; lx = Math.sign(lx || 1) * (th[0] + hw); lz = align(lz, th[1], hd, runs); }
   else { if (gz > 2.6) return false; lz = Math.sign(lz || 1) * (th[1] + hd); lx = align(lx, th[0], hw); }
   placeAt.x = best.x + lx * c + lz * sn; placeAt.z = best.z - lx * sn + lz * c; placeAt.rot = best.rot + k * (Math.PI / 2);
   return true;
@@ -3360,6 +3362,21 @@ network.on("work", (d) => {
   }
   shareSites();
 });
+// gateway doors stand shut and swing open when you, a friend or a pet comes near
+function updateGates(dt: number) {
+  for (const st of sites) {
+    if ((st.bp !== "gateWood" && st.bp !== "gateStone") || !st.s || Math.abs(st.x - player.x) > 60 || Math.abs(st.z - player.z) > 60) continue;
+    let near = Math.hypot(st.x - player.x, st.z - player.z) < 3.4;
+    if (!near) for (const a of network.friends.value.values()) if (a.state && !a.state.inside && Math.hypot(st.x - a.state.x, st.z - a.state.z) < 3.4) { near = true; break; }
+    if (!near) near = fauna.some((f) => Math.hypot(st.x - f.x, st.z - f.z) < 2.6);
+    for (const pc of st.s.pieces) {
+      const leaf = pc.obj;
+      if (!leaf.userData.leaf) continue;
+      const open = (leaf.userData.open ??= leaf.rotation.y) as number, goal = near ? open : 0;
+      leaf.rotation.y = reduced ? goal : leaf.rotation.y + (goal - leaf.rotation.y) * Math.min(1, dt * 5);
+    }
+  }
+}
 function updateBuilding(dt: number) {
   // nearest unfinished site
   let best: Site | null = null, bd = 2.2;
@@ -5318,6 +5335,7 @@ function loop(now: number, manual = false) {
     }
   }
   updatePlacing(dt);
+  updateGates(dt);
   updateBuilding(dt);
   updateRoofs();
   updateRace();
