@@ -1458,6 +1458,20 @@ export function buildCharacter(a: Look): Character3D {
     return e;
   };
   const eyesMade = a.eyes === "single" ? [eye(0, 0.36)] : [eye(-0.28, 0.24), eye(0.28, 0.24)];
+  // closed eyes for sleeping: a lid in the colour of the fur over each eye and a dark curved line, instead of a white slit
+  const lids = new THREE.Group();
+  for (const e of eyesMade) {
+    const r = (e.geometry as THREE.SphereGeometry).parameters.radius;
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 20, 14), skin);
+    lid.position.copy(e.position);
+    const line = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, r * 0.075, 6, 18, Math.PI).rotateZ(Math.PI), black);
+    line.position.set(0, r * 0.22, r * 0.93);
+    line.rotation.x = -0.25;
+    lid.add(line);
+    lids.add(lid);
+  }
+  lids.visible = false;
+  eyes.add(lids);
   // rosy cheeks, only when it is shy
   const blush = [-0.46, 0.46].map((x) => {
     const yb = -0.2, zb = Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : (yEye + yb) ** 2))) + 0.2;
@@ -1688,6 +1702,8 @@ export function buildCharacter(a: Look): Character3D {
     // the fur moves with the air and, when walking, sweeps back
     for (const p of furs) (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.015, (walking ? -0.05 : 0) + Math.cos(t * 1.1) * 0.01);
     stars.visible = state === "dazed";
+    lids.visible = asleep;
+    for (const e of eyesMade) e.visible = !asleep;
     if (asleep && nest.on) {
       // two in one bed: each a ball of fur, breathing out of step, the antenna drooped and its light going on and off slowly
       const breath = Math.sin(t * 1.6 + nest.phase);
@@ -1696,7 +1712,7 @@ export function buildCharacter(a: Look): Character3D {
       rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, 0.08);
       rig.position.y = THREE.MathUtils.lerp(rig.position.y, -0.28, 0.08);
       rig.scale.set(1 + breath * 0.035, 0.86 - breath * 0.05, 1 + breath * 0.035);
-      eyes.scale.y = 0.05;
+      eyes.scale.y = 1;
       antennas.forEach((an) => (an.rotation.z = THREE.MathUtils.lerp(an.rotation.z, 1.0, 0.06)));
       bulbs.forEach((b) => ((b.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.1 + Math.max(0, breath) * 1.3));
       return;
@@ -1708,7 +1724,7 @@ export function buildCharacter(a: Look): Character3D {
       rig.rotation.x = 0;
       rig.position.y = THREE.MathUtils.lerp(rig.position.y, 0.55, 0.08);
       rig.position.x = THREE.MathUtils.lerp(rig.position.x, -0.9, 0.08);
-      eyes.scale.y = 0.12;
+      eyes.scale.y = 1;
       return;
     }
     rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, 0.15);
