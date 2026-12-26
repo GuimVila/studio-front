@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -19,6 +19,7 @@ export type Blueprint = {
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
+  steps?: boolean; // a flight that climbs whichever way the ground rises: each tread sits level, at the height of the ground under it
   drape?: boolean; // lies on the ground and takes its shape, point by point
   flat?: boolean; // a floor to walk on: other pieces may stand on it or cross it
   clears?: [number, number]; // half length and half width of the floor no grass grows through
@@ -27,6 +28,7 @@ export type Blueprint = {
 };
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
 export const PATH = { l: 4.8, w: 1.8 };
+export const STEPS = { l: 2.4, n: 6 };
 const GATE_WOOD = 2.5, GATE_STONE = 3.42, GATE_OPEN = 2.1; // length of each gateway piece, and the opening you walk through
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
@@ -40,6 +42,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
   { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
   { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
+  { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
+  { id: "stepsStone", name: "Graons de pedra", what: "Sis graons de lloses sobre obra de pedra. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
   { id: "pathDirt", name: "Camí de terra", what: "Un tram de 4,8 metres de terra trepitjada, d'1,8 d'ample.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "pathGravel", name: "Camí de grava", what: "Un tram de 4,8 metres de grava amb una vora de pedres.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "pathCobble", name: "Camí empedrat", what: "Un tram de 4,8 metres de pedres planes encaixades.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
@@ -434,6 +438,30 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         part.add(stones(m.paving, list.filter(([cx]) => cx > x0 + 0.02 && cx < x1 - 0.02)));
         add(part, "stone", 8);
       }
+    }
+  }
+  if (id === "stepsLog" || id === "stepsStone") {
+    // six treads climbing towards +X (the piece is mirrored when the ground rises the other way). Each tread is
+    // marked `sitX`: seated, it goes to the height of the ground at its uphill edge, so it lies level, cut into the slope
+    const W = PATH.w, d = STEPS.l / STEPS.n;
+    for (const range of [[0, 3], [3, 6]] as [number, number][]) {
+      const part = new THREE.Group();
+      for (let k = range[0]; k < range[1]; k++) {
+        const x0 = -STEPS.l / 2 + k * d, step = new THREE.Group();
+        if (id === "stepsLog") {
+          step.add(box(m.earth, d, 0.7, W - 0.1, x0 + d / 2, -0.35, 0)); // packed earth behind the log
+          const riser = log(m, W + 0.15, 0.085, x0 + 0.05, -0.07, 0, true);
+          riser.rotation.y = Math.sin(k * 2.1) * 0.03;
+          step.add(riser);
+          for (const z of [-W / 2 + 0.12, W / 2 - 0.12]) { const stake = post(m, 0.5, 0.035, x0 - 0.05, z); stake.position.y = -0.2; step.add(stake); }
+        } else {
+          step.add(box(m.masonry, d, 0.8, W, x0 + d / 2, -0.47, 0));
+          for (let j = 0; j < 3; j++) step.add(box(m.paving, d + 0.05, 0.075, W / 3 - 0.015 + 0.03, x0 + d / 2 - 0.025 + ((k + j) % 2) * 0.012, -0.035, -W / 2 + (j + 0.5) * (W / 3)));
+        }
+        step.userData.sitX = x0 + d; // the uphill edge
+        part.add(step);
+      }
+      add(part, id === "stepsLog" ? "log" : "stone", id === "stepsLog" ? 2 : 6);
     }
   }
   if (id === "gateWood") {
