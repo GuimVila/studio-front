@@ -3023,7 +3023,7 @@ function pushPlacing(d: number) { placeDist = Math.min(8, Math.max(-1.2, placeDi
 // half width and half depth of a piece as built, measured once per kind
 const halfOf = new Map<BlueprintId, [number, number]>();
 function footprint(id: BlueprintId, built?: Structure): [number, number] {
-  let h = halfOf.get(id);
+  let h = halfOf.get(id) ?? blueprintById[id].half;
   if (!h) {
     const g = (built ?? buildStructure(id, buildMaterials())).group;
     g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
