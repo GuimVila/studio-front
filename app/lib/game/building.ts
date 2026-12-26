@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -19,10 +19,14 @@ export type Blueprint = {
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
+  drape?: boolean; // lies on the ground and takes its shape, point by point
+  flat?: boolean; // a floor to walk on: other pieces may stand on it or cross it
+  clears?: [number, number]; // half length and half width of the floor no grass grows through
   attaches?: boolean; // only stands against the wall of a home
   half?: [number, number]; // half length and half depth for snapping, when it is not the outline (fence runs share their end posts)
 };
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
+export const PATH = { l: 4.8, w: 1.8 };
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
@@ -33,9 +37,12 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fenceTurned", name: "Tanca de balustres", what: "Un tram de 4,8 metres amb balustres tornejats i pilars amb capçal.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "wallMortar", name: "Mur de pedra amb morter", what: "Un tram de 4,8 metres de mur de pedra lligada, d'un metre vint d'alt.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
+  { id: "pathDirt", name: "Camí de terra", what: "Un tram de 4,8 metres de terra trepitjada, d'1,8 d'ample.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
+  { id: "pathGravel", name: "Camí de grava", what: "Un tram de 4,8 metres de grava amb una vora de pedres.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
+  { id: "pathCobble", name: "Camí empedrat", what: "Un tram de 4,8 metres de pedres planes encaixades.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
-  { id: "porchAttached", attaches: true, name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
-  { id: "cabin", wallHalf: [3.545, 4.22], name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
+  { id: "porchAttached", attaches: true, clears: [PORCH.w / 2, PORCH.d / 2], name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
+  { id: "cabin", wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
   { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
@@ -43,7 +50,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "startGate", move: true, name: "Porta de sortida", what: "La sortida d'una cursa teva. Amb una porta d'arribada a menys de 500 metres, el rellotge compta el temps entre l'una i l'altra. Els amics de la partida també la poden córrer.", radius: 2.4, shelters: false },
   { id: "finishGate", move: true, name: "Porta d'arribada", what: "L'arribada d'una cursa teva. Va amb la porta de sortida més propera.", radius: 2.4, shelters: false },
   { id: "midGate", move: true, inWater: "may", name: "Porta de pas", what: "Una porta intermèdia per a una cursa teva: si és entre la sortida i l'arribada, s'hi ha de passar. També es pot plantar dins d'un riu, per passar-hi amb la taula.", radius: 2.4, shelters: false },
-  { id: "chute", move: true, name: "Canal per a la bola", what: "Un canal de fusta de 2 per 8 metres amb baranes als costats, estès sobre el pendent. La bola hi baixa sense sortir-se'n. Se'n poden posar uns quants de seguits.", radius: 4.4, shelters: false },
+  { id: "chute", move: true, clears: [1.42, 4.1], name: "Canal per a la bola", what: "Un canal de fusta de 2 per 8 metres amb baranes als costats, estès sobre el pendent. La bola hi baixa sense sortir-se'n. Se'n poden posar uns quants de seguits.", radius: 4.4, shelters: false },
   { id: "waterRamp", move: true, inWater: "must", name: "Rampa d'aigua", what: "Una rampa de fusta que flota dins del riu, encarada riu avall. Passa-hi per sobre amb la taula i surts volant.", radius: 3, shelters: false },
   { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.5, shelters: false, furniture: true },
   { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 1.2, shelters: false, furniture: true },
@@ -55,7 +62,7 @@ export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])
 
 export const MATERIAL_NAME: Record<Material, [string, string]> = { branch: ["branca", "branques"], stone: ["pedra", "pedres"], log: ["tronc", "troncs"] };
 
-export type BuildMaterials = { wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material };
+export type BuildMaterials = { wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
 export function defaultBuildMaterials(): BuildMaterials {
   return {
     wood: new THREE.MeshStandardMaterial({ color: "#7d5b3e", roughness: 0.95 }),
@@ -63,6 +70,9 @@ export function defaultBuildMaterials(): BuildMaterials {
     leaf: new THREE.MeshStandardMaterial({ color: "#56703f", roughness: 1, side: THREE.DoubleSide }),
     masonry: new THREE.MeshStandardMaterial({ color: "#9c9286", roughness: 0.95 }),
     planks: new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.9 }),
+    earth: new THREE.MeshStandardMaterial({ color: "#9a7d5c", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    gravel: new THREE.MeshStandardMaterial({ color: "#b9b2a6", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    paving: new THREE.MeshStandardMaterial({ color: "#a39c90", roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
   };
 }
 
@@ -360,6 +370,69 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     }
   }
 
+  if (id === "pathDirt" || id === "pathGravel" || id === "pathCobble") {
+    // a strip lying on the ground, in two halves. Every mesh is marked `drape`: when it is seated, each point
+    // takes the height of the ground under it. The long sides are a little ragged; the ends are straight, to join
+    const L = PATH.l, W = PATH.w, cobble = id === "pathCobble";
+    const jag = (x: number, side: number) => (Math.sin(x * 3.7 + side * 1.3) * 0.5 + Math.sin(x * 9.1 + side) * 0.5) * (cobble ? 0.03 : 0.1);
+    const strip = (mat: THREE.Material, x0: number, x1: number, w: number, y: number, uvSize = 1.6) => {
+      const nx = 8, nz = 4, P: number[] = [], UV: number[] = [], I: number[] = [];
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+        const x = x0 + (x1 - x0) * (i / nx), t = j / nz - 0.5;
+        const z = t * w + (j === 0 || j === nz ? jag(x, j) : 0);
+        P.push(x, y, z); UV.push(x / uvSize, z / uvSize);
+      }
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = i * (nz + 1) + j, b2 = a + nz + 1; I.push(a, a + 1, b2, a + 1, b2 + 1, b2); }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2));
+      geo.setIndex(I); geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.drape = true;
+      return mesh;
+    };
+    // flat stones as one mesh: each a low dome of a few triangles
+    const stones = (mat: THREE.Material, list: [number, number, number, number, number][]) => {
+      const P: number[] = [], UV: number[] = [];
+      for (const [cx, cz, rx, rz, turn] of list) {
+        const n = 7, ring = (k: number, f: number, y: number) => { const a = turn + (k / n) * Math.PI * 2, wob = 1 + Math.sin(k * 2.3 + cx * 5 + cz * 3) * 0.12; return [cx + Math.cos(a) * rx * f * wob, y, cz + Math.sin(a) * rz * f * wob] as const; };
+        for (let k = 0; k < n; k++) {
+          const a0 = ring(k, 1, 0.005), a1 = ring(k + 1, 1, 0.005), b0 = ring(k, 0.86, 0.045), b1 = ring(k + 1, 0.86, 0.045), top = [cx, 0.05, cz] as const;
+          for (const v of [a0, b0, a1, a1, b0, b1, b0, top, b1]) { P.push(v[0], v[1], v[2]); UV.push(v[0] / 0.9 + cx, v[2] / 0.9 + cz); }
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.drape = true;
+      return mesh;
+    };
+    for (const side of [-1, 1]) {
+      const x0 = side < 0 ? -L / 2 : 0, x1 = x0 + L / 2;
+      if (id === "pathDirt") add(strip(m.earth, x0, x1, W, 0.03, 5), "stone", 1);
+      else if (id === "pathGravel") {
+        const part = new THREE.Group(), kerb: [number, number, number, number, number][] = [];
+        part.add(strip(m.gravel, x0, x1, W - 0.25, 0.035));
+        for (let k = 0; k < 8; k++) for (const e of [-1, 1]) kerb.push([x0 + (k + 0.5) * 0.3, e * (W / 2 - 0.06) + Math.sin(k * 2.1 + e) * 0.03, 0.17, 0.11, k * 1.3 + e]);
+        const edge = stones(m.paving, kerb);
+        edge.scale.y = 1.6; // kerb stones stand a little higher
+        part.add(edge);
+        add(part, "stone", 4);
+      } else {
+        const part = new THREE.Group(), list: [number, number, number, number, number][] = [];
+        part.add(strip(m.gravel, x0, x1, W, 0.02, 2.4));
+        const rows = 6, cols = 8;
+        for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+          const sx = (L / 2) / cols, sz = (W - 0.1) / rows, seed = r * 13 + c * 7 + (side > 0 ? 5 : 0);
+          list.push([x0 + (c + 0.5 + (r % 2 ? 0.25 : -0.25) * 0.9) * sx, -W / 2 + 0.05 + (r + 0.5) * sz + Math.sin(seed) * 0.02, sx * 0.5 * (0.9 + (seed % 3) * 0.06), sz * 0.52, seed * 0.7]);
+        }
+        part.add(stones(m.paving, list.filter(([cx]) => cx > x0 + 0.02 && cx < x1 - 0.02)));
+        add(part, "stone", 8);
+      }
+    }
+  }
   if (id === "fenceBranch") {
     // wattle: posts every 60 cm and thin branches woven in front of one and behind the next
     const L = FENCE_L, N = 8, posts = new THREE.Group();

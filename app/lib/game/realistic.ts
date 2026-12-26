@@ -112,6 +112,9 @@ diffuseColor.rgb *= c;`);
       rock: new THREE.MeshStandardMaterial({ map: rock.color, normalMap: rock.normal, roughness: 0.9 }),
       trunk: new THREE.MeshStandardMaterial({ map: bark.color, normalMap: bark.normal, roughness: 0.95 }),
       path: new THREE.MeshStandardMaterial({ map: leaf.color, normalMap: leaf.normal, roughness: 1, color: "#c9a77c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      earth: new THREE.MeshStandardMaterial({ map: riverbed.color, roughness: 1, color: "#d2b38c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), // trodden earth: the pebbly texture, stretched and browned
+      paving: new THREE.MeshStandardMaterial({ normalMap: rock.normal, roughness: 0.85, color: "#a8a297", polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), // flat stones laid on a path
+      gravel: new THREE.MeshStandardMaterial({ map: riverbed.color, normalMap: riverbed.normal, roughness: 1, color: "#e6e1d8", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       water: liveWater(waterNormal),
       // buildings: texture projected by world position, so stones and tiles have a real size
       wall: triplanar(wall, 0.45, "#ffffff", 0, true),
