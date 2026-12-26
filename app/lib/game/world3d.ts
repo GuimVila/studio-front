@@ -1285,6 +1285,7 @@ export type Character3D = {
   grip: THREE.Object3D; // the inside of the right hand, where a torch or a rod is held
   holding: { on: boolean }; // while true, the right arm stays raised in front instead of swinging
   curled: { on: boolean }; // while true, arms and feet are tucked in: a ball of fur with its clothes on
+  nest: { on: boolean; phase: number; side: number }; // asleep next to someone: curled into a ball that breathes, the light pulsing slowly
   balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
   swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
   run: { on: boolean }; // running: a slow, clumsy, bouncing run
@@ -1457,6 +1458,20 @@ export function buildCharacter(a: Look): Character3D {
     return e;
   };
   const eyesMade = a.eyes === "single" ? [eye(0, 0.36)] : [eye(-0.28, 0.24), eye(0.28, 0.24)];
+  // closed eyes for sleeping: a lid in the colour of the fur over each eye and a dark curved line, instead of a white slit
+  const lids = new THREE.Group();
+  for (const e of eyesMade) {
+    const r = (e.geometry as THREE.SphereGeometry).parameters.radius;
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 20, 14), skin);
+    lid.position.copy(e.position);
+    const line = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, r * 0.075, 6, 18, Math.PI).rotateZ(Math.PI), black);
+    line.position.set(0, r * 0.22, r * 0.93);
+    line.rotation.x = -0.25;
+    lid.add(line);
+    lids.add(lid);
+  }
+  lids.visible = false;
+  eyes.add(lids);
   // rosy cheeks, only when it is shy
   const blush = [-0.46, 0.46].map((x) => {
     const yb = -0.2, zb = Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : (yEye + yb) ** 2))) + 0.2;
@@ -1629,6 +1644,7 @@ export function buildCharacter(a: Look): Character3D {
   const grip = new THREE.Object3D();
   const holding = { on: false };
   const curled = { on: false };
+  const nest = { on: false, phase: 0, side: 1 }; // side: which way it leans, towards the other one
   const balance = { on: false, lean: 0, shake: 0 };
   const run = { on: false };
   const wave = { on: false, k: 0, glance: 0 };
@@ -1679,20 +1695,36 @@ export function buildCharacter(a: Look): Character3D {
     const k = Math.max(0.05, energy / 100);
     const asleep = state === "asleep";
     // curled into a ball for the double jump and the roll: limbs tucked away
-    for (const o of [...arms, ...feet]) o.visible = !curled.on;
+    for (const o of [...arms, ...feet]) o.visible = !curled.on && !(asleep && nest.on);
     const pack = group.userData.pack as THREE.Object3D | undefined;
     if (pack) pack.position.z = pack.userData.baseZ * (curled.on ? 0.82 : 1);
     bulbs.forEach((b) => ((b.material as THREE.MeshStandardMaterial).emissiveIntensity = asleep ? 0.05 : 0.3 + k * 2));
     // the fur moves with the air and, when walking, sweeps back
     for (const p of furs) (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.015, (walking ? -0.05 : 0) + Math.cos(t * 1.1) * 0.01);
     stars.visible = state === "dazed";
+    lids.visible = asleep;
+    for (const e of eyesMade) e.visible = !asleep;
+    if (asleep && nest.on) {
+      // two in one bed: each a ball of fur, breathing out of step, the antenna drooped and its light going on and off slowly
+      const breath = Math.sin(t * 1.6 + nest.phase);
+      rig.rotation.z = THREE.MathUtils.lerp(rig.rotation.z, 0.3 * nest.side + breath * 0.02, 0.08);
+      rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0.22, 0.08);
+      rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, 0.08);
+      rig.position.y = THREE.MathUtils.lerp(rig.position.y, -0.28, 0.08);
+      rig.scale.set(1 + breath * 0.035, 0.86 - breath * 0.05, 1 + breath * 0.035);
+      eyes.scale.y = 1;
+      antennas.forEach((an) => (an.rotation.z = THREE.MathUtils.lerp(an.rotation.z, 1.0, 0.06)));
+      bulbs.forEach((b) => ((b.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.1 + Math.max(0, breath) * 1.3));
+      return;
+    }
+    rig.scale.set(1, 1, 1);
     if (asleep) {
       // lying on the ground, on its side, without sinking into it
       rig.rotation.z = THREE.MathUtils.lerp(rig.rotation.z, 1.45, 0.08);
       rig.rotation.x = 0;
       rig.position.y = THREE.MathUtils.lerp(rig.position.y, 0.55, 0.08);
       rig.position.x = THREE.MathUtils.lerp(rig.position.x, -0.9, 0.08);
-      eyes.scale.y = 0.12;
+      eyes.scale.y = 1;
       return;
     }
     rig.position.x = THREE.MathUtils.lerp(rig.position.x, 0, 0.15);
@@ -1851,7 +1883,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, bulbs, antennas, grip, holding, curled, balance, swim, chop, run, wave, animate: animateAll };
+  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, run, wave, animate: animateAll };
 }
 
 

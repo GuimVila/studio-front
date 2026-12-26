@@ -530,7 +530,7 @@
     <p v-if="notice" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
     <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
     <div class="game__blackout" :style="{ opacity: black }" :aria-hidden="!blackText"><p v-if="blackText" role="status">{{ blackText }}</p></div>
-    <div class="game__sleep" :style="{ opacity: sleeping ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping">Zzz…</span></div>
+    <div class="game__sleep" :style="{ opacity: sleeping && !together ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping && !together">Zzz…</span></div>
   </div>
 </template>
 
@@ -712,6 +712,7 @@ function makePlanPictures() {
 }
 const bodyEnergy = ref(100); // body energy: spent by doing things, recovered by sleeping in a bed
 const sleeping = ref(false);
+const together = ref(false); // asleep in a bed a friend is asleep in: the screen stays clear, to see the two of you
 const chopped = new Map<string, number>(); // chopped tree → when; they grow back after three days
 const shelters = ref<[number, number][]>([]);
 const dazedUntil = ref(0);
@@ -1087,7 +1088,7 @@ let playerBefore = [0, 0];
 function updateFriends(dt: number, time: number) {
   const isWalking = Math.hypot(player.x - playerBefore[0]!, player.z - playerBefore[1]!) > dt * 0.5;
   playerBefore = [player.x, player.z];
-  network.send({ x: player.x, y: player.y, z: player.z, dir: player.dir, walking: isWalking, running: player.running, inside: inside.value, look: { ...look } as Look }, performance.now());
+  network.send({ x: player.x, y: player.y, z: player.z, dir: player.dir, walking: isWalking, running: player.running, inside: inside.value?.id ?? "", bed: sleeping.value ? bedKey : "", nest: character?.nest.on ? character.nest.side : 0, look: { ...look } as Look }, performance.now());
   const tNow = performance.now();
   for (const id of visibleFriends.keys()) if (!network.friends.value.has(id)) removeFriend(id);
   for (const a of network.friends.value.values()) {
@@ -1106,16 +1107,18 @@ function updateFriends(dt: number, time: number) {
       applyStyle();
     }
     // visible if both of us are outside (or both inside the house); if they haven't said anything for a while, hide them
-    const visible = s.inside === inside.value && tNow - a.seen < 8000;
+    const visible = (s.inside || "") === (inside.value?.id ?? "") && tNow - a.seen < 8000;
     v.p.group.visible = visible;
-    v.label.visible = visible && !(hide && amSeeker() && !hide.found.has(a.id)); // the seeker gets no name floating over a hiding place
+    v.label.visible = visible && !s.nest && !(hide && amSeeker() && !hide.found.has(a.id)); // the seeker gets no name floating over a hiding place
     const k = Math.min(1, dt * 10);
     v.x += (s.x - v.x) * k; v.y += (s.y - v.y) * k; v.z += (s.z - v.z) * k;
     let dg = s.dir - v.dir; dg = Math.atan2(Math.sin(dg), Math.cos(dg)); v.dir += dg * k;
     v.p.group.position.set(v.x, v.y, v.z);
     v.p.group.rotation.y = v.dir;
     v.p.group.scale.setScalar(PLAYER_SCALE);
-    v.p.animate(time * (s.running ? 1.6 : 1), s.walking, 100, "normal");
+    // asleep in a bed; next to someone, a ball of fur (the one by the pillow breathes out of step with the other)
+    v.p.nest.on = !!s.nest; v.p.nest.side = s.nest || 1; v.p.nest.phase = (s.nest || 0) < 0 ? Math.PI : 0;
+    v.p.animate(time * (s.running ? 1.6 : 1), s.walking, 100, s.bed ? "asleep" : "normal");
     v.label.position.set(v.x, v.y + 2.6, v.z);
   }
 }
@@ -4540,23 +4543,62 @@ function bedSpot(): BedSpot | null {
   // and place it so its body sits on the middle of the mattress
   return { x: cx - hx * 0.36, z: cz - hz * 0.36, y, dir: Math.atan2(hz, -hx), hx, hz };
 }
+// two in one bed: each one is a ball of fur, in a row along the mattress. Whoever has the lower id takes the pillow end,
+// so both players work out the same places without talking about it.
+let bedKey = ""; // the bed I'm asleep in: friends asleep in the same one are next to me
+let wakeAt = 0, sleepTillDawn = false;
+let camBeforeBed: [number, number, number] | null = null;
+const bedKeyOf = (b: BedSpot) => (inside.value ? `in:${inside.value.id}` : `out:${Math.round(b.x + b.hx * 0.36)}:${Math.round(b.z + b.hz * 0.36)}`);
+function bedMate() {
+  if (!bedKey) return null;
+  const tNow = performance.now();
+  for (const a of network.friends.value.values()) if (a.state?.bed === bedKey && tNow - a.seen < 8000) return a;
+  return null;
+}
+function bedPlace(): { x: number; z: number; dir: number } | null {
+  if (!sleepAt) return null;
+  const mate = bedMate();
+  if (!mate) {
+    if (together.value) { together.value = false; character!.nest.on = false; }
+    return sleepAt;
+  }
+  const slot = network.me() < mate.id ? 1 : -1; // 1: pillow end
+  if (!together.value) {
+    together.value = true;
+    // the camera comes round to the front of the bed, to see the two of you; it goes back when you wake up
+    camBeforeBed = [azimuth, tilt, camDistance];
+    azimuth = Math.atan2(-sleepAt.hz, sleepAt.hx) + Math.PI; tilt = 0.22; camDistance = 5.2;
+    wakeAt = Math.max(wakeAt, performance.now() + 7000); // long enough to see it
+    say(sleepTillDawn ? "Dormiu junts fins que es fa de dia." : "Dormiu junts una estona.");
+  }
+  character!.nest.on = true; character!.nest.side = -slot; character!.nest.phase = slot > 0 ? Math.PI : 0;
+  const cx = sleepAt.x + sleepAt.hx * 0.08, cz = sleepAt.z + sleepAt.hz * 0.08;
+  return { x: cx + sleepAt.hx * 0.6 * slot, z: cz + sleepAt.hz * 0.6 * slot, dir: Math.atan2(-sleepAt.hz, sleepAt.hx) + Math.PI };
+}
 function sleep() {
   if (sleeping.value) return;
   sleeping.value = true;
   player.goal = null;
   sleepAt = bedSpot();
+  bedKey = sleepAt ? bedKeyOf(sleepAt) : "";
   // asleep after dark (from half an hour before the last light): you wake up at dawn, the night is skipped
-  const tillDawn = gameHour !== null && night.span > 0.5 && (gameHour >= night.from - 0.5 || gameHour < night.to);
-  say(tillDawn ? "Dorms fins que es fa de dia." : "Dorms una estona.");
-  setTimeout(() => {
-    bodyEnergy.value = 100;
-    sleeping.value = false;
-    if (tillDawn) { gameHour = night.to + 0.4; updateSky(true); }
-    // you get up beside the bed
-    if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1; player.z = sleepAt.z - sleepAt.hx * 1.1; player.y = sleepAt.y - 0.6; sleepAt = null; }
-    say(tillDawn ? "S'ha fet de dia. T'has despertat amb energia." : "T'has despertat amb energia.");
-    saveGame();
-  }, 5000);
+  sleepTillDawn = gameHour !== null && night.span > 0.5 && (gameHour >= night.from - 0.5 || gameHour < night.to);
+  say(sleepTillDawn ? "Dorms fins que es fa de dia." : "Dorms una estona.");
+  wakeAt = performance.now() + 5000;
+}
+function wakeUp() {
+  const slot = together.value && character!.nest.side < 0 ? 1 : together.value ? -1 : 0;
+  bodyEnergy.value = 100;
+  sleeping.value = false;
+  together.value = false;
+  if (camBeforeBed) { [azimuth, tilt, camDistance] = camBeforeBed; camBeforeBed = null; }
+  character!.nest.on = false;
+  bedKey = "";
+  if (sleepTillDawn) { gameHour = night.to + 0.4; updateSky(true); }
+  // you get up beside the bed (two of you: one towards each end)
+  if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1 + sleepAt.hx * 0.6 * slot; player.z = sleepAt.z - sleepAt.hx * 1.1 + sleepAt.hz * 0.6 * slot; player.y = sleepAt.y - 0.6; sleepAt = null; }
+  say(sleepTillDawn ? "S'ha fet de dia. T'has despertat amb energia." : "T'has despertat amb energia.");
+  saveGame();
 }
 function leaveHouse() {
   const l = inside.value;
@@ -4747,7 +4789,8 @@ function loop(now: number, manual = false) {
   else if (!onFloor) lieDir = null;
   if (lieDir !== null) player.dir = lieDir;
   // asleep in a bed: on the mattress, not on the floor
-  if (sleeping.value && sleepAt) { player.x = sleepAt.x; player.z = sleepAt.z; player.dir = sleepAt.dir; player.y = sleepAt.y; player.vy = 0; }
+  if (sleeping.value && performance.now() >= wakeAt) wakeUp();
+  if (sleeping.value && sleepAt) { const at = bedPlace()!; player.x = at.x; player.z = at.z; player.dir = at.dir; player.y = sleepAt.y; player.vy = 0; }
   // swimming, you float with your back and head out of the water
   const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 + surfDeck : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(heightAt(player.x, player.z), floorAt(player.x, player.z));
   // you can't jump out of deep water: only a hop where the bank is right in front of you
@@ -5475,7 +5518,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
