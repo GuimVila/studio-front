@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -20,6 +20,7 @@ export type Blueprint = {
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   half?: [number, number]; // half length and half depth for snapping, when it is not the outline (fence runs share their end posts)
 };
+export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
@@ -30,7 +31,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fenceTurned", name: "Tanca de balustres", what: "Un tram de 4,8 metres amb balustres tornejats i pilars amb capçal.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "wallMortar", name: "Mur de pedra amb morter", what: "Un tram de 4,8 metres de mur de pedra lligada, d'un metre vint d'alt.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
-  { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
+  { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
+  { id: "porchAttached", name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
   { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
   { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
@@ -450,19 +452,19 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "porch") {
-    // open shed: six posts, two beams and a lean-to roof, 6.75 by 4.9 m, 2.8 m high at the front
-    const W = 6.75, D = 4.9;
+    // open shed: six posts, two beams and a lean-to roof, 6.75 by 4.9 m, 3.3 m high at the front and 2.1 m at the back
+    const W = 6.75, D = 4.9, lo = 2.1, hi = 3.3;
     for (const [x, z] of [[-W / 2, -D / 2], [0, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [0, D / 2], [W / 2, D / 2]] as [number, number][]) {
-      add(post(m, z < 0 ? 2.4 : 2.8, 0.14, x, z), "log");
+      add(post(m, z < 0 ? lo : hi, 0.14, x, z), "log");
     }
-    add(log(m, W + 0.6, 0.13, 0, 2.4, -D / 2), "log");
-    add(log(m, W + 0.6, 0.13, 0, 2.8, D / 2), "log");
-    const slope = Math.hypot(D + 0.8, 0.4), ang = Math.atan2(0.4, D + 0.8);
+    add(log(m, W + 0.6, 0.13, 0, lo, -D / 2), "log");
+    add(log(m, W + 0.6, 0.13, 0, hi, D / 2), "log");
+    const rise = (hi - lo) * (D + 0.8) / D, slope = Math.hypot(D + 0.8, rise), ang = Math.atan2(rise, D + 0.8);
     for (let s = 0; s < 3; s++) {
       const len = (W + 0.8) / 3, x = -(W + 0.8) / 2 + len * (s + 0.5);
       const strip = new THREE.Group();
       const pivot = new THREE.Group();
-      pivot.position.set(x, 2.95, D / 2 + 0.4);
+      pivot.position.set(x, hi + 0.15 + (hi - lo) * 0.4 / D, D / 2 + 0.4);
       pivot.rotation.x = -ang;
       const thatch = new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.12, slope), m.leaf);
       thatch.position.z = -slope / 2;
@@ -476,6 +478,57 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       strip.add(pivot);
       add(strip, "branch", 2);
     }
+  }
+
+  if (id === "porchAttached") {
+    // a porch against a wall: the wall is at −Z. A ledger on the wall at 3 m, three posts at the front at 2.05 m,
+    // a lean-to roof between them, a plank deck and a rail on each side; the front stays open
+    const W = PORCH.w, D = PORCH.d, hi = 3.0, lo = 2.05, front = D / 2 - 0.2;
+    const deck = new THREE.Group();
+    for (let k = 0; k < 8; k++) deck.add(box(m.planks, W / 8 - 0.02, 0.08, D, -W / 2 + (k + 0.5) * (W / 8), 0.09 + (k % 2) * 0.004, 0));
+    for (const z of [-D / 2 + 0.15, 0, front]) deck.add(log(m, W, 0.07, 0, 0.0, z)); // joists
+    add(deck, "log", 3);
+    const posts = new THREE.Group();
+    for (const x of [-W / 2 + 0.12, 0, W / 2 - 0.12]) {
+      if (x !== 0) posts.add(box(m.planks, 0.16, lo + 1.6, 0.16, x, (lo - 1.6) / 2, front)); // they reach down a slope
+      if (x !== 0) posts.add(box(m.planks, 0.16, hi + 1.6, 0.16, x, (hi - 1.6) / 2, -D / 2 + 0.1));
+    }
+    add(posts, "log", 2);
+    const beams = new THREE.Group();
+    beams.add(box(m.planks, W + 0.3, 0.16, 0.14, 0, hi, -D / 2 + 0.1), box(m.planks, W + 0.3, 0.16, 0.14, 0, lo, front));
+    for (const x of [-W / 2 + 0.12, W / 2 - 0.12]) {
+      // a brace from each front post up to the beam
+      const brace = box(m.planks, 0.6, 0.09, 0.09, x - Math.sign(x) * 0.26, lo - 0.3, front);
+      brace.rotation.z = Math.sign(x) * Math.PI / 4;
+      beams.add(brace);
+    }
+    add(beams, "log", 2);
+    const run = Math.hypot(D + 0.35, hi - lo + 0.1), ang = Math.atan2(hi - lo, D);
+    for (let sct = 0; sct < 2; sct++) {
+      const len = (W + 0.5) / 2, x = -(W + 0.5) / 2 + len * (sct + 0.5);
+      const strip = new THREE.Group(), pivot = new THREE.Group();
+      pivot.position.set(x, hi + 0.16, -D / 2 + 0.05);
+      pivot.rotation.x = ang;
+      const thatch = new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.12, run), m.leaf);
+      thatch.position.set(0, 0.07, run / 2);
+      pivot.add(thatch);
+      for (let k = 0; k < 4; k++) {
+        const rafter = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, run, 6), m.wood);
+        rafter.rotation.x = Math.PI / 2;
+        rafter.position.set(-len / 2 + (k + 0.5) * (len / 4), -0.03, run / 2);
+        pivot.add(rafter);
+      }
+      strip.add(pivot);
+      strip.userData.roof = true;
+      add(strip, "branch", 3);
+    }
+    const rails = new THREE.Group(), segs: Segment[] = [];
+    for (const x of [-W / 2 + 0.12, W / 2 - 0.12]) {
+      rails.add(box(m.planks, 0.07, 0.07, D - 0.4, x, 0.95, -0.05), box(m.planks, 0.06, 0.06, D - 0.4, x, 0.5, -0.05));
+      for (let k = 1; k < 6; k++) rails.add(box(m.planks, 0.045, 0.82, 0.045, x, 0.54, -D / 2 + 0.1 + k * ((D - 0.3) / 6)));
+      segs.push([x, -D / 2, x, front]);
+    }
+    add(rails, "log", 1, segs);
   }
 
   if (id === "cabin") {
