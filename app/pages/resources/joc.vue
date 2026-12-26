@@ -3014,6 +3014,13 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     const gy = heightAt(x, z), c = Math.cos(rot), s = Math.sin(rot);
     g.position.set(x, gy, z);
     g.rotation.set(0, rot, 0);
+    if (blueprintById[bp].steps) {
+      // the flight climbs towards whichever end is higher; each tread goes level, at the height of the ground at its uphill edge
+      const h = blueprintById[bp].half![0], up = heightAt(x + c * h, z - s * h) >= heightAt(x - c * h, z + s * h) ? 1 : -1;
+      g.scale.x = up;
+      g.traverse((o) => { const lx = o.userData.sitX as number | undefined; if (lx !== undefined) o.position.y = heightAt(x + lx * up * c, z - lx * up * s) - gy + 0.02; });
+      return;
+    }
     g.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.userData.drape) return;
