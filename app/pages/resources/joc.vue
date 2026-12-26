@@ -338,14 +338,18 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="canSkip || canPen || canFind || placing || siteNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
       <div v-if="placing" class="game__row">
         <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
         <button v-if="touch" type="button" class="game__btn" @click="turnPlacing">Gira</button>
+        <button v-if="touch" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
+        <button v-if="touch" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
+        <button type="button" class="game__btn" :aria-pressed="snapOn" @click="snapOn = !snapOn">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
         <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
+      <p v-if="placing && !touch" class="game__line game__line--keys">Roda: gira · Maj + roda: gira fi · Alt + roda: més lluny o més a prop{{ snapped ? " · Encaixat" : "" }}</p>
       <div v-else-if="siteNear" class="game__row">
         <button
           type="button"
@@ -386,6 +390,8 @@
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="canRace && !canPick && !canStation && friendList.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
         <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
+        <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
+        <button v-if="doneNear && !placing" type="button" class="game__btn" @click="undoSite(doneNear)">{{ undoAsk === doneNear.id ? "Segur? Desfés i recupera el material" : "Desfés" }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
@@ -3006,12 +3012,103 @@ function restoreSites() {
   for (const st of sites) if (!st.s && !blueprintById[st.bp].furniture) addSite(st);
   for (const st of sites) if (!st.s) addSite(st);
 }
+/* ---------- placing tools: snap, fine turn, distance, move and undo ---------- */
+let placeDist = 0; // metres further (or nearer) than the usual spot in front of you
+const snapOn = ref(true);
+const snapped = ref(false); // right now the piece is held against another one
+const doneNear = shallowRef<Site | null>(null); // a finished piece of yours right beside you: it can be moved or undone
+const undoAsk = ref(""); // the site whose "undo" was pressed once: the second press does it
+let movingFrom: SiteLite | null = null; // the piece being moved: where it was, to put it back on cancel
+function pushPlacing(d: number) { placeDist = Math.min(8, Math.max(-1.2, placeDist + d)); }
+// half width and half depth of a piece as built, measured once per kind
+const halfOf = new Map<BlueprintId, [number, number]>();
+function footprint(id: BlueprintId, built?: Structure): [number, number] {
+  let h = halfOf.get(id);
+  if (!h) {
+    const g = (built ?? buildStructure(id, buildMaterials())).group;
+    g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(g);
+    h = [Math.max(Math.abs(b.min.x), Math.abs(b.max.x)), Math.max(Math.abs(b.min.z), Math.abs(b.max.z))];
+    halfOf.set(id, h);
+  }
+  return h;
+}
+// do two turned rectangles overlap (with a margin between them; negative lets them touch)?
+function boxesOverlap(ax: number, az: number, ar: number, ah: [number, number], bx: number, bz: number, br: number, bh: [number, number], margin: number) {
+  const axes = [[Math.cos(ar), -Math.sin(ar)], [Math.sin(ar), Math.cos(ar)], [Math.cos(br), -Math.sin(br)], [Math.sin(br), Math.cos(br)]] as const;
+  const dx = bx - ax, dz = bz - az;
+  for (const [ux, uz] of axes) {
+    const ra = ah[0] * Math.abs(ux * axes[0][0] + uz * axes[0][1]) + ah[1] * Math.abs(ux * axes[1][0] + uz * axes[1][1]);
+    const rb = bh[0] * Math.abs(ux * axes[2][0] + uz * axes[2][1]) + bh[1] * Math.abs(ux * axes[3][0] + uz * axes[3][1]);
+    if (Math.abs(dx * ux + dz * uz) > ra + rb + margin) return false;
+  }
+  return true;
+}
+// hold the piece against the nearest one: same direction (or a quarter turn), side by side, centred or flush at a corner
+function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
+  let best: Site | null = null, bd = Infinity;
+  for (const o of sites) {
+    if (blueprintById[o.bp].furniture) continue;
+    const d = Math.hypot(placeAt.x - o.x, placeAt.z - o.z);
+    if (d < bd && d < blueprintById[o.bp].radius + bp.radius + 3) { bd = d; best = o; }
+  }
+  if (!best) return false;
+  const mh = footprint(bp.id), th = footprint(best.bp);
+  const k = Math.round((placeAt.rot - best.rot) / (Math.PI / 2));
+  const odd = Math.abs(k) % 2 === 1, hw = odd ? mh[1] : mh[0], hd = odd ? mh[0] : mh[1];
+  const c = Math.cos(best.rot), sn = Math.sin(best.rot), dx = placeAt.x - best.x, dz = placeAt.z - best.z;
+  let lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+  const gx = Math.abs(lx) - (th[0] + hw), gz = Math.abs(lz) - (th[1] + hd);
+  const align = (v: number, t: number, m: number) => { let out = v, near = 0.7; for (const cand of [0, t - m, m - t]) if (Math.abs(v - cand) < near) { near = Math.abs(v - cand); out = cand; } return out; };
+  if (gx > gz) { if (gx > 2) return false; lx = Math.sign(lx || 1) * (th[0] + hw); lz = align(lz, th[1], hd); }
+  else { if (gz > 2) return false; lz = Math.sign(lz || 1) * (th[1] + hd); lx = align(lx, th[0], hw); }
+  placeAt.x = best.x + lx * c + lz * sn; placeAt.z = best.z - lx * sn + lz * c; placeAt.rot = best.rot + k * (Math.PI / 2);
+  return true;
+}
+// a finished piece, put in place at once (a moved piece, or one put back)
+function putBuilt(l: SiteLite) {
+  const st: Site = { ...l, s: null, solids: [], fire: null };
+  st.s = buildStructure(st.bp, buildMaterials());
+  st.built = st.s.pieces.length;
+  sites.push(st);
+  addSite(st, st.s);
+}
+function blocked(st: Site): string {
+  const bp = blueprintById[st.bp];
+  if (bp.home && sites.some((o) => blueprintById[o.bp].furniture && Math.hypot(o.x - st.x, o.z - st.z) < bp.radius)) return "Treu primer els mobles de dins.";
+  if (st.bp === "pen" && fauna.some((f) => f.pen === st.id)) return "Treu primer els animals del tancat.";
+  return "";
+}
+function moveSite(st: Site) {
+  const why = blocked(st);
+  if (why) { say(why); return; }
+  const from: SiteLite = { id: st.id, bp: st.bp, x: st.x, z: st.z, rot: st.rot, built: st.built };
+  dropSite(st);
+  doneNear.value = null;
+  startPlacing(from.bp);
+  movingFrom = from;
+  say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
+}
+function undoSite(st: Site) {
+  const why = blocked(st);
+  if (why) { say(why); return; }
+  if (undoAsk.value !== st.id) { undoAsk.value = st.id; return; }
+  undoAsk.value = "";
+  const back: Record<string, number> = {};
+  for (const pc of st.s?.pieces.slice(0, st.built) ?? []) { haveOf(pc.needs).value += pc.qty; back[pc.needs] = (back[pc.needs] || 0) + pc.qty; }
+  dropSite(st);
+  doneNear.value = null;
+  say(`Desfet. Recuperes ${Object.entries(back).map(([m, n]) => matText(m as Parameters<typeof matText>[0], n)).join(", ") || "el lloc"}.`);
+  saveGame();
+  shareSites();
+}
 function startPlacing(id: BlueprintId) {
   buildOpen.value = false;
   cancelPlace();
   placing.value = id;
-  placeAt.turn = 0; placeTurnGoal = 0;
+  placeAt.turn = 0; placeTurnGoal = 0; placeDist = 0;
   placeStruct = buildStructure(id, buildMaterials());
+  footprint(id, placeStruct);
   scene.add(placeStruct.group);
   placeWhy.value = "?";
 }
@@ -3019,6 +3116,8 @@ function cancelPlace() {
   if (placeStruct) scene.remove(placeStruct.group);
   placeStruct = null;
   placing.value = null;
+  snapped.value = false;
+  if (movingFrom) { const from = movingFrom; movingFrom = null; putBuilt(from); saveGame(); shareSites(); }
 }
 function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): string {
   if (inside.value) return "Aquí dins no s'hi pot construir.";
@@ -3049,12 +3148,22 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   }
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
-  if (sites.some((o) => !blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius + 0.4) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  // pieces may stand side by side; held against another one, they touch
+  if (sites.some((o) => !blueprintById[o.bp].furniture && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  const ownSolids = new Set(sites.flatMap((o) => o.solids)), fp = footprint(bp.id), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
-    for (const [ox, oz, r] of grid.get(`${cx + i},${cz + j}`) || []) {
-      if (Math.hypot(x - ox, z - oz) < r + (bp.overWater ? 1.3 : bp.radius) + (r > 2 ? 2 : 0)) return r > 2 ? "Massa a prop d'un edifici." : "Hi ha arbres o roques al mig.";
+    for (const solid of grid.get(`${cx + i},${cz + j}`) || []) {
+      if (ownSolids.has(solid)) continue; // other pieces are checked above, as rectangles
+      const [ox, oz, r] = solid;
+      if (bp.overWater || r > 2) {
+        if (Math.hypot(x - ox, z - oz) < r + (bp.overWater ? 1.3 : bp.radius) + (r > 2 ? 2 : 0)) return r > 2 ? "Massa a prop d'un edifici." : "Hi ha arbres o roques al mig.";
+      } else {
+        // a tree or a rock inside the piece's rectangle (not its circle: a long wall can run close past a trunk)
+        const lx = (ox - x) * pc - (oz - z) * ps, lz = (ox - x) * ps + (oz - z) * pc;
+        if (Math.abs(lx) < fp[0] + r + 0.25 && Math.abs(lz) < fp[1] + r + 0.25) return "Hi ha arbres o roques al mig.";
+      }
     }
   }
   return "";
@@ -3063,10 +3172,12 @@ function updatePlacing(dt = 0.016) {
   if (!placing.value || !placeStruct) return;
   placeAt.turn += reduced ? placeTurnGoal - placeAt.turn : (placeTurnGoal - placeAt.turn) * Math.min(1, dt * 12);
   const bp = blueprintById[placing.value];
-  const d = bp.radius + (bp.furniture ? 0.7 : 1.4);
+  const d = bp.radius + (bp.furniture ? 0.7 : 1.4) + placeDist;
   const x = player.x + Math.sin(player.dir) * d, z = player.z + Math.cos(player.dir) * d;
   const river = riverSeat(placing.value, x, z);
   Object.assign(placeAt, river || { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
+  const held = !river && !bp.furniture && snapOn.value && snapPlacing(bp);
+  if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
   if (why !== placeWhy.value) {
@@ -3077,6 +3188,20 @@ function updatePlacing(dt = 0.016) {
 function confirmPlace() {
   if (!placing.value || !placeStruct) return;
   if (placeWhy.value) { say(placeWhy.value); return; }
+  snapped.value = false;
+  if (movingFrom) {
+    // a moved piece arrives finished: nothing to pay again
+    const from = movingFrom;
+    movingFrom = null;
+    scene.remove(placeStruct.group);
+    placeStruct = null;
+    placing.value = null;
+    putBuilt({ ...from, x: placeAt.x, z: placeAt.z, rot: placeAt.rot });
+    say("Col·locada.");
+    saveGame();
+    shareSites();
+    return;
+  }
   const st: Site = { id: Date.now().toString(36), bp: placing.value, x: placeAt.x, z: placeAt.z, rot: placeAt.rot, built: 0, s: null, solids: [], fire: null };
   sites.push(st);
   addSite(st, placeStruct);
@@ -3148,6 +3273,16 @@ function updateBuilding(dt: number) {
     if (d < (blueprintById[st.bp].furniture ? 1.2 : bd) && d < bd) { bd = d; best = st; }
   }
   if (siteNear.value !== best) { siteNear.value = best; workProgress.value = 0; }
+  // nearest finished piece of yours, to move or undo
+  let done: Site | null = null, dd = 1.6;
+  if (!best && !placing.value) for (const st of sites) {
+    if (!st.s || st.owner || st.built < st.s.pieces.length) continue;
+    const furniture = !!blueprintById[st.bp].furniture;
+    // inside a home the furniture comes first: the home itself is always "near"
+    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (furniture ? 100 : 0);
+    if (d < (furniture ? -98.8 : dd) && d < dd) { dd = d; done = st; }
+  }
+  if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
   if (working.value && best && best.s && !asleep.value && !sleeping.value) {
     const p = best.s.pieces[best.built]!;
     const have = haveOf(p.needs);
@@ -3204,7 +3339,7 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
-  if (placing.value) return placeWhy.value || `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`;
+  if (placing.value) return placeWhy.value || (touch.value ? `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho i col·loca-ho amb els botons.` : `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`);
   const st = siteNear.value;
   if (!st || !st.s) return "";
   const p = st.s.pieces[st.built];
@@ -3492,7 +3627,12 @@ function onPointerUp(e: PointerEvent) {
 }
 function onWheel(e: WheelEvent) {
   e.preventDefault();
-  if (placing.value) { placeTurnGoal += Math.sign(e.deltaY) * (Math.PI / 12); return; } // turns what you are placing
+  if (placing.value) {
+    // the wheel turns what you are placing (Shift: one degree at a time); with Alt it pushes it away or pulls it in
+    if (e.altKey) pushPlacing(-Math.sign(e.deltaY) * 0.5);
+    else placeTurnGoal += Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? Math.PI / 180 : Math.PI / 12);
+    return;
+  }
   camDistance = Math.min(60, Math.max(2.5, camDistance - e.deltaY * 0.02)); // up zooms in, down zooms out
 }
 // focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead, so
@@ -3538,6 +3678,7 @@ function onKey(e: KeyboardEvent) {
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
     if (k === " ") { if (!e.repeat) jumpRequested = true; // holding space must not keep bouncing
       e.preventDefault(); }
+    if (k === "n" && !e.repeat && placing.value) snapOn.value = !snapOn.value;
     if (k === "g") lightOn = true;
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
     if (k === "x" && !e.repeat) lightTorch();
@@ -5518,7 +5659,7 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -5818,6 +5959,7 @@ onBeforeUnmount(() => {
 .game__panel h3 { margin: 1.1rem 0 0.5rem; font-size: 0.95rem; color: var(--muted); }
 .game__chip--shape span { gap: 0.45rem; }
 .game__hint { flex-basis: 100%; margin: 0.2rem 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
+.game__line--keys { font-size: 0.82rem; color: var(--muted); }
 .game__sub { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.92rem; line-height: 1.45; }
 .game__levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .game__levels li { padding: 0.65rem 0.8rem; border-radius: 0.8rem; background: var(--slot); border: 1px solid transparent; }
