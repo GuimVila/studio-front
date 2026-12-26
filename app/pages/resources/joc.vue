@@ -2876,6 +2876,9 @@ function buildMaterials() {
     rock: m?.rock || new THREE.MeshStandardMaterial({ color: "#8a847a", roughness: 0.95 }),
     leaf: leafMat,
     masonry: m?.wall || new THREE.MeshStandardMaterial({ color: "#9c9286", roughness: 0.95 }),
+    paving: m?.paving || new THREE.MeshStandardMaterial({ color: "#a39c90", roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
+    earth: m?.earth || new THREE.MeshStandardMaterial({ color: "#9a7d5c", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    gravel: m?.gravel || new THREE.MeshStandardMaterial({ color: "#b9b2a6", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     planks: shadeLit("wood", m?.wood) || new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.9 }),
   };
 }
@@ -3007,6 +3010,24 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.rotation.set(-Math.atan2(a - b, CHUTE.l), rot, 0);
     return;
   }
+  if (blueprintById[bp].drape) {
+    const gy = heightAt(x, z), c = Math.cos(rot), s = Math.sin(rot);
+    g.position.set(x, gy, z);
+    g.rotation.set(0, rot, 0);
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.userData.drape) return;
+      const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const base = (mesh.userData.base ||= Float32Array.from(pos.array as Float32Array)) as Float32Array;
+      for (let i = 0; i < pos.count; i++) {
+        const lx = base[i * 3]!, lz = base[i * 3 + 2]!;
+        pos.setY(i, base[i * 3 + 1]! + heightAt(x + lx * c + lz * s, z - lx * s + lz * c) - gy);
+      }
+      pos.needsUpdate = true;
+      mesh.geometry.computeBoundingSphere();
+    });
+    return;
+  }
   if (blueprintById[bp].attaches) {
     const host = hostOf(x, z, rot);
     // level with the home's floor, and never buried: where the ground in front is higher, the deck sits on it
@@ -3120,7 +3141,7 @@ function attachPlacing(): boolean {
 function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
   let best: Site | null = null, bd = Infinity;
   for (const o of sites) {
-    if (blueprintById[o.bp].furniture) continue;
+    if (blueprintById[o.bp].furniture || !!blueprintById[o.bp].flat !== !!bp.flat) continue; // paths join paths; the rest, the rest
     const d = Math.hypot(placeAt.x - o.x, placeAt.z - o.z);
     if (d < bd && d < blueprintById[o.bp].radius + bp.radius + 3) { bd = d; best = o; }
   }
@@ -3224,7 +3245,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
   // pieces may stand side by side; held against another one, they touch
-  if (sites.some((o) => !blueprintById[o.bp].furniture && o !== host && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  if (!bp.flat && sites.some((o) => !blueprintById[o.bp].furniture && !blueprintById[o.bp].flat && o !== host && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const ownSolids = new Set(sites.flatMap((o) => o.solids)), fp = footprint(bp.id), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
@@ -5168,10 +5189,10 @@ function loop(now: number, manual = false) {
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) {
       grass.update(player.x, player.z, time);
-      // no grass through the chutes near you (the six nearest)
+      // no grass through the floors near you: paths, decks, chutes, cabins (the sixteen nearest)
       if (time - grassCleared > 1) {
         grassCleared = time;
-        grass.clear(sites.filter((st) => st.bp === "chute" && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 6).map((st) => [st.x, st.z, st.rot]));
+        grass.clear(sites.filter((st) => blueprintById[st.bp].clears && st.built > 0 && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 16).map((st) => [st.x, st.z, st.rot, ...blueprintById[st.bp].clears!]));
       }
     }
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
