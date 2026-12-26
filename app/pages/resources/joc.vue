@@ -3277,8 +3277,10 @@ function updateBuilding(dt: number) {
   let done: Site | null = null, dd = 1.6;
   if (!best && !placing.value) for (const st of sites) {
     if (!st.s || st.owner || st.built < st.s.pieces.length) continue;
-    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
-    if (d < dd) { dd = d; done = st; }
+    const furniture = !!blueprintById[st.bp].furniture;
+    // inside a home the furniture comes first: the home itself is always "near"
+    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (furniture ? 100 : 0);
+    if (d < (furniture ? -98.8 : dd) && d < dd) { dd = d; done = st; }
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
   if (working.value && best && best.s && !asleep.value && !sleeping.value) {
@@ -3337,7 +3339,7 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
-  if (placing.value) return placeWhy.value || `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`;
+  if (placing.value) return placeWhy.value || (touch.value ? `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho i col·loca-ho amb els botons.` : `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`);
   const st = siteNear.value;
   if (!st || !st.s) return "";
   const p = st.s.pieces[st.built];
