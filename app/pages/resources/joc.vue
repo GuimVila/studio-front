@@ -550,7 +550,7 @@ import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/ga
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
@@ -3007,6 +3007,13 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.rotation.set(-Math.atan2(a - b, CHUTE.l), rot, 0);
     return;
   }
+  if (blueprintById[bp].attaches) {
+    const host = hostOf(x, z, rot);
+    // level with the home's floor, and never buried: where the ground in front is higher, the deck sits on it
+    g.position.set(x, host?.s ? Math.max(host.s.group.position.y + (FLOOR_Y[host.bp] ? FLOOR_Y[host.bp]! - 0.13 : 0), heightAt(x, z) - 0.03) : baseY(bp, x, z), z);
+    g.rotation.set(0, rot, 0);
+    return;
+  }
   const run = blueprintById[bp].half;
   if (run) {
     // a fence or wall run follows the ground: each end sits at its own height and the uprights stay upright (a shear, not a tilt)
@@ -3080,6 +3087,36 @@ function boxesOverlap(ax: number, az: number, ar: number, ah: [number, number], 
   return true;
 }
 // hold the piece against the nearest one: same direction (or a quarter turn), side by side, centred or flush at a corner
+// the home a porch at (x, z, rot) leans on: the one right behind it
+function hostOf(x: number, z: number, rot: number): Site | null {
+  return homeAt(x - Math.sin(rot) * (PORCH.d / 2 + 1), z - Math.cos(rot) * (PORCH.d / 2 + 1), 0);
+}
+// a porch goes to the nearest wall of the nearest home of yours: centred on the door wall, free to slide along the others
+function attachPlacing(): boolean {
+  let host: Site | null = null, bd = Infinity;
+  for (const o of sites) {
+    const wh = blueprintById[o.bp].wallHalf;
+    if (!wh || o.owner || !o.s || !siteDone(o)) continue;
+    const d = Math.hypot(placeAt.x - o.x, placeAt.z - o.z);
+    if (d < bd && d < Math.max(wh[0], wh[1]) + PORCH.d + 4) { bd = d; host = o; }
+  }
+  if (!host) return false;
+  const [hx, hz] = blueprintById[host.bp].wallHalf!;
+  const c = Math.cos(host.rot), sn = Math.sin(host.rot), dx = placeAt.x - host.x, dz = placeAt.z - host.z;
+  let lx = dx * c - dz * sn, lz = dx * sn + dz * c, turn = 0;
+  const slide = (v: number, half: number) => Math.max(-Math.max(0, half - PORCH.w / 2), Math.min(Math.max(0, half - PORCH.w / 2), v));
+  if (Math.abs(lz) - hz > Math.abs(lx) - hx) {
+    turn = lz > 0 ? 0 : Math.PI;
+    lx = lz > 0 ? 0 : slide(lx, hx); // the door is in the middle of the front wall
+    lz = Math.sign(lz) * (hz + PORCH.d / 2);
+  } else {
+    turn = lx > 0 ? Math.PI / 2 : -Math.PI / 2;
+    lz = slide(lz, hz);
+    lx = Math.sign(lx) * (hx + PORCH.d / 2);
+  }
+  placeAt.x = host.x + lx * c + lz * sn; placeAt.z = host.z - lx * sn + lz * c; placeAt.rot = host.rot + turn;
+  return true;
+}
 function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
   let best: Site | null = null, bd = Infinity;
   for (const o of sites) {
@@ -3111,6 +3148,7 @@ function putBuilt(l: SiteLite) {
 function blocked(st: Site): string {
   const bp = blueprintById[st.bp];
   if (bp.home && sites.some((o) => blueprintById[o.bp].furniture && Math.hypot(o.x - st.x, o.z - st.z) < bp.radius)) return "Treu primer els mobles de dins.";
+  if (bp.home && sites.some((o) => blueprintById[o.bp].attaches && hostOf(o.x, o.z, o.rot) === st)) return "Treu primer el porxo.";
   if (st.bp === "pen" && fauna.some((f) => f.pen === st.id)) return "Treu primer els animals del tancat.";
   return "";
 }
@@ -3163,6 +3201,8 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     return "";
   }
   if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) return "Massa a la vora del mapa.";
+  const host = bp.attaches ? (snapped.value ? hostOf(x, z, placeAt.rot) : null) : undefined;
+  if (host === null) return "El porxo va contra la paret d'una cabana o d'una casa teva acabada. Acosta-t'hi.";
   if (bp.overWater) {
     const far = [x - Math.sin(placeAt.rot) * (bp.radius - 0.4), z - Math.cos(placeAt.rot) * (bp.radius - 0.4)], near = [x + Math.sin(placeAt.rot) * (bp.radius - 0.4), z + Math.cos(placeAt.rot) * (bp.radius - 0.4)];
     if (waterSurfaceAt(far[0]!, far[1]!) === null) return "L'extrem de la passera ha de quedar sobre l'aigua. Posa't a la riba mirant el riu.";
@@ -3172,7 +3212,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   } else if (bp.inWater === "must") {
     return "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
   } else {
-  if (bp.id !== "chute" && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
+  if (bp.id !== "chute" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
   if (bp.id === "chute") {
     // the chute is straight: the ground under it must be about straight too
@@ -3184,7 +3224,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
   // pieces may stand side by side; held against another one, they touch
-  if (sites.some((o) => !blueprintById[o.bp].furniture && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  if (sites.some((o) => !blueprintById[o.bp].furniture && o !== host && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const ownSolids = new Set(sites.flatMap((o) => o.solids)), fp = footprint(bp.id), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
@@ -3211,7 +3251,7 @@ function updatePlacing(dt = 0.016) {
   const x = player.x + Math.sin(player.dir) * d, z = player.z + Math.cos(player.dir) * d;
   const river = riverSeat(placing.value, x, z);
   Object.assign(placeAt, river || { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
-  const held = !river && !bp.furniture && snapOn.value && snapPlacing(bp);
+  const held = bp.attaches ? attachPlacing() : !river && !bp.furniture && snapOn.value && snapPlacing(bp);
   if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
