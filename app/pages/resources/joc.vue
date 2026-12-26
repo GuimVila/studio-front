@@ -3060,8 +3060,8 @@ function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
   let lx = dx * c - dz * sn, lz = dx * sn + dz * c;
   const gx = Math.abs(lx) - (th[0] + hw), gz = Math.abs(lz) - (th[1] + hd);
   const align = (v: number, t: number, m: number) => { let out = v, near = 0.7; for (const cand of [0, t - m, m - t]) if (Math.abs(v - cand) < near) { near = Math.abs(v - cand); out = cand; } return out; };
-  if (gx > gz) { if (gx > 2) return false; lx = Math.sign(lx || 1) * (th[0] + hw); lz = align(lz, th[1], hd); }
-  else { if (gz > 2) return false; lz = Math.sign(lz || 1) * (th[1] + hd); lx = align(lx, th[0], hw); }
+  if (gx > gz) { if (gx > 2.6) return false; lx = Math.sign(lx || 1) * (th[0] + hw); lz = align(lz, th[1], hd); }
+  else { if (gz > 2.6) return false; lz = Math.sign(lz || 1) * (th[1] + hd); lx = align(lx, th[0], hw); }
   placeAt.x = best.x + lx * c + lz * sn; placeAt.z = best.z - lx * sn + lz * c; placeAt.rot = best.rot + k * (Math.PI / 2);
   return true;
 }
