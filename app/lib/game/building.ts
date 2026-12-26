@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -18,11 +18,18 @@ export type Blueprint = {
   inWater?: "must" | "may"; // stands in a river, lined up with its flow
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
+  half?: [number, number]; // half length and half depth for snapping, when it is not the outline (fence runs share their end posts)
 };
+const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
   { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 3.7, shelters: true },
   { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false },
+  { id: "fenceBranch", name: "Tanca de branques", what: "Un tram de 4,8 metres de pals amb branques teixides.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
+  { id: "fencePlank", name: "Tanca de taulons", what: "Un tram de 4,8 metres de taulons drets entre pals.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
+  { id: "fenceTurned", name: "Tanca de balustres", what: "Un tram de 4,8 metres amb balustres tornejats i pilars amb capçal.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
+  { id: "wallMortar", name: "Mur de pedra amb morter", what: "Un tram de 4,8 metres de mur de pedra lligada, d'un metre vint d'alt.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
+  { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
   { id: "porch", name: "Porxo de fusta", what: "Un cobert obert per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
   { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
   { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
@@ -345,6 +352,100 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         }
         add(half, "stone", 3, row === 0 ? [0, 0, side * L / 2, 0] : undefined);
       }
+    }
+  }
+
+  if (id === "fenceBranch") {
+    // wattle: posts every 60 cm and thin branches woven in front of one and behind the next
+    const L = FENCE_L, N = 8, posts = new THREE.Group();
+    for (let k = 0; k <= N; k++) { const pst = post(m, 1.05 + (k % 3) * 0.05, 0.045, -L / 2 + (k / N) * L, 0); pst.rotation.z = ((k * 7) % 5 - 2) * 0.012; posts.add(pst); }
+    add(posts, "branch", 3, [-L / 2, 0, L / 2, 0]);
+    for (const [from, to] of [[0, 5], [5, 10]] as [number, number][]) {
+      const weave = new THREE.Group();
+      for (let row = from; row < to; row++) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= N * 2; k++) {
+          const x = -L / 2 + (k / (N * 2)) * L, atPost = k % 2 === 0;
+          pts.push(new THREE.Vector3(x, 0.14 + row * 0.085 + Math.sin(k * 1.7 + row) * 0.008, atPost ? ((k / 2 + row) % 2 ? 0.06 : -0.06) : 0));
+        }
+        weave.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.024 + (row % 3) * 0.004, 5), m.wood));
+      }
+      add(weave, "branch", 4);
+    }
+  }
+  if (id === "fencePlank") {
+    // square posts at the ends and the middle, two rails, and upright boards with a pointed top
+    const L = FENCE_L, posts = new THREE.Group(), rails = new THREE.Group();
+    for (const x of [-L / 2, 0, L / 2]) posts.add(box(m.planks, 0.13, 1.25, 0.13, x, 0.625, 0));
+    add(posts, "log", 1, [-L / 2, 0, L / 2, 0]);
+    for (const y of [0.38, 0.92]) rails.add(box(m.planks, L, 0.1, 0.045, 0, y, -0.05));
+    add(rails, "log", 1);
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.055, 0); shape.lineTo(0.055, 0); shape.lineTo(0.055, 1.02); shape.lineTo(0, 1.1); shape.lineTo(-0.055, 1.02); shape.closePath();
+    const board = new THREE.ExtrudeGeometry(shape, { depth: 0.028, bevelEnabled: false });
+    for (const side of [-1, 1]) {
+      const run = new THREE.Group();
+      for (let k = 0; k < 14; k++) {
+        const b = new THREE.Mesh(board, m.planks);
+        b.position.set(side * (0.13 + k * 0.165), 0.06 + ((k * 5) % 3) * 0.008, -0.022);
+        run.add(b);
+      }
+      add(run, "log", 1);
+    }
+  }
+  if (id === "fenceTurned") {
+    // posts with a cap and a ball, moulded rails and lathe-turned balusters
+    const L = FENCE_L, posts = new THREE.Group(), rails = new THREE.Group();
+    for (const x of [-L / 2, 0, L / 2]) {
+      posts.add(box(m.planks, 0.17, 1.28, 0.17, x, 0.64, 0));
+      posts.add(box(m.planks, 0.23, 0.05, 0.23, x, 1.3, 0));
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), m.planks);
+      ball.position.set(x, 1.4, 0);
+      posts.add(ball);
+    }
+    add(posts, "log", 2, [-L / 2, 0, L / 2, 0]);
+    rails.add(box(m.planks, L, 0.07, 0.13, 0, 1.08, 0), box(m.planks, L, 0.035, 0.17, 0, 1.13, 0), box(m.planks, L, 0.09, 0.11, 0, 0.2, 0));
+    add(rails, "log", 2);
+    const prof = [[0.03, 0], [0.045, 0.03], [0.03, 0.08], [0.055, 0.2], [0.06, 0.3], [0.035, 0.42], [0.028, 0.5], [0.04, 0.56], [0.03, 0.62], [0.045, 0.72], [0.03, 0.8]].map(([r, y]) => new THREE.Vector2(r!, y!));
+    const baluster = new THREE.LatheGeometry(prof, 12);
+    for (const side of [-1, 1]) {
+      const run = new THREE.Group();
+      for (let k = 0; k < 11; k++) {
+        const b = new THREE.Mesh(baluster, m.planks);
+        b.position.set(side * (0.2 + k * 0.2), 0.245, 0);
+        run.add(b);
+      }
+      add(run, "log", 2);
+    }
+  }
+  if (id === "wallMortar" || id === "wallCapped") {
+    // stone set in mortar: a solid body with stones standing a little proud of both faces
+    const L = FENCE_L, tall = id === "wallCapped", H = tall ? 1.45 : 1.2, T = tall ? 0.5 : 0.44;
+    for (const side of [-1, 1]) {
+      const half = new THREE.Group();
+      half.add(box(m.masonry, L / 2, H, T, side * L / 4, H / 2, 0));
+      for (let row = 0; row < Math.floor(H / 0.24); row++) for (let k = 0; k < 7; k++) for (const face of [-1, 1]) {
+        const seed = row * 70 + k * 6 + (side > 0 ? 3 : 0) + (face > 0 ? 1 : 0);
+        const x = side * (0.2 + k * 0.33 + (row % 2) * 0.15);
+        if (Math.abs(x) > L / 2 - 0.12 || seed % 4 === 0) continue;
+        const st = stone(m, 0.17, x, 0.14 + row * 0.24, face * (T / 2 - 0.04), seed);
+        st.scale.set(1.0 + (seed % 3) * 0.15, 0.6, 0.4);
+        half.add(st);
+      }
+      add(half, "stone", tall ? 6 : 5, side < 0 ? [-L / 2, 0, L / 2, 0] : undefined);
+    }
+    if (tall) {
+      // flat slabs on top, a little wider than the wall, and a pillar with a cap at each end
+      const coping = new THREE.Group(), pillars = new THREE.Group();
+      for (let k = 0; k < 8; k++) coping.add(box(m.rock, L / 8 - 0.015, 0.09, T + 0.16, -L / 2 + (k + 0.5) * (L / 8), H + 0.045 + (k % 2) * 0.006, 0));
+      add(coping, "stone", 4);
+      for (const x of [-L / 2, L / 2]) {
+        pillars.add(box(m.masonry, 0.66, 1.8, 0.66, x, 0.9, 0), box(m.rock, 0.8, 0.1, 0.8, x, 1.85, 0));
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.26, 4), m.rock);
+        cap.rotation.y = Math.PI / 4; cap.position.set(x, 2.03, 0);
+        pillars.add(cap);
+      }
+      add(pillars, "stone", 6);
     }
   }
 
