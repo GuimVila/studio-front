@@ -18,6 +18,8 @@ export type Blueprint = {
   inWater?: "must" | "may"; // stands in a river, lined up with its flow
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
+  wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
+  attaches?: boolean; // only stands against the wall of a home
   half?: [number, number]; // half length and half depth for snapping, when it is not the outline (fence runs share their end posts)
 };
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
@@ -32,9 +34,9 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "wallMortar", name: "Mur de pedra amb morter", what: "Un tram de 4,8 metres de mur de pedra lligada, d'un metre vint d'alt.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
   { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
-  { id: "porchAttached", name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
-  { id: "cabin", name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
-  { id: "house", plinth: true, name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
+  { id: "porchAttached", attaches: true, name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
+  { id: "cabin", wallHalf: [3.545, 4.22], name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
+  { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
   { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
@@ -139,6 +141,7 @@ export function waterRampTop(lx: number, lz: number) {
 export const PEN_R = 3.6;
 /** How high you stand on a finished piece at this point of its own floor plan, or −Infinity off it. */
 export const SURFACES: Partial<Record<BlueprintId, (lx: number, lz: number) => number>> = {
+  porchAttached: (lx, lz) => (Math.abs(lx) < PORCH.w / 2 && Math.abs(lz) < PORCH.d / 2 ? 0.13 : -Infinity), // its plank deck
   ramp: (lx, lz) => {
     if (Math.abs(lx) > RAMP.w / 2 || Math.abs(lz) > RAMP.l / 2) return -Infinity;
     const t = (RAMP.l / 2 - lz) / RAMP.l;
