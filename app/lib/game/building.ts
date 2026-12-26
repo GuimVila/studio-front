@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -27,6 +27,7 @@ export type Blueprint = {
 };
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
 export const PATH = { l: 4.8, w: 1.8 };
+const GATE_WOOD = 2.5, GATE_STONE = 3.42, GATE_OPEN = 2.1; // length of each gateway piece, and the opening you walk through
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
@@ -37,6 +38,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fenceTurned", name: "Tanca de balustres", what: "Un tram de 4,8 metres amb balustres tornejats i pilars amb capçal.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "wallMortar", name: "Mur de pedra amb morter", what: "Un tram de 4,8 metres de mur de pedra lligada, d'un metre vint d'alt.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
+  { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
+  { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
   { id: "pathDirt", name: "Camí de terra", what: "Un tram de 4,8 metres de terra trepitjada, d'1,8 d'ample.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "pathGravel", name: "Camí de grava", what: "Un tram de 4,8 metres de grava amb una vora de pedres.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "pathCobble", name: "Camí empedrat", what: "Un tram de 4,8 metres de pedres planes encaixades.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
@@ -431,6 +434,64 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         part.add(stones(m.paving, list.filter(([cx]) => cx > x0 + 0.02 && cx < x1 - 0.02)));
         add(part, "stone", 8);
       }
+    }
+  }
+  if (id === "gateWood") {
+    // two tall posts, a beam across and a plank leaf hung on the left post, standing open
+    const half = GATE_WOOD / 2, px = GATE_OPEN / 2 + 0.1, posts = new THREE.Group(), beam = new THREE.Group(), leaf = new THREE.Group();
+    for (const x of [-px, px]) posts.add(box(m.planks, 0.2, 2.75, 0.2, x, 1.375, 0));
+    add(posts, "log", 2, [[-half, 0, -GATE_OPEN / 2, 0], [GATE_OPEN / 2, 0, half, 0]]);
+    beam.add(box(m.planks, GATE_WOOD + 0.5, 0.18, 0.22, 0, 2.66, 0));
+    for (const sx of [-1, 1]) { const brace = box(m.planks, 0.62, 0.1, 0.1, sx * (px - 0.3), 2.36, 0); brace.rotation.z = -sx * Math.PI / 4; beam.add(brace); }
+    add(beam, "log", 1);
+    const w = GATE_OPEN - 0.1;
+    for (let k = 0; k < 9; k++) leaf.add(box(m.planks, w / 9 - 0.015, 1.25 + Math.sin((k / 8) * Math.PI) * 0.18, 0.035, (k + 0.5) * (w / 9), 0.72 + Math.sin((k / 8) * Math.PI) * 0.09, 0));
+    for (const y of [0.35, 1.1]) leaf.add(box(m.planks, w, 0.1, 0.05, w / 2, y, 0.04));
+    const diag = box(m.planks, Math.hypot(w, 0.75), 0.09, 0.05, w / 2, 0.725, 0.04);
+    diag.rotation.z = Math.atan2(0.75, w);
+    leaf.add(diag);
+    leaf.position.set(-GATE_OPEN / 2 + 0.02, 0.06, 0.02);
+    leaf.rotation.y = -1.05; // open towards +Z
+    leaf.userData.leaf = true;
+    add(leaf, "log", 2);
+  }
+  if (id === "gateStone") {
+    // two pillars like the capped wall's, a round arch of wedge stones between them and two plank leaves, open
+    const half = GATE_STONE / 2, r = GATE_OPEN / 2, px = r + 0.33, spring = 1.65, pillars = new THREE.Group(), arch = new THREE.Group();
+    for (const x of [-px, px]) {
+      pillars.add(box(m.masonry, 0.66, spring + 0.5, 0.66, x, (spring + 0.5) / 2, 0), box(m.rock, 0.8, 0.1, 0.8, x, spring + 0.02, 0));
+    }
+    add(pillars, "stone", 8, [[-half, 0, -r, 0], [r, 0, half, 0]]);
+    const n = 11;
+    for (let k = 0; k < n; k++) {
+      const a = Math.PI * ((k + 0.5) / n), stone = box(m.rock, (Math.PI * (r + 0.24)) / n - 0.025, 0.48 + (k === (n - 1) / 2 ? 0.12 : 0), 0.62, Math.cos(a) * (r + 0.24), spring + 0.07 + Math.sin(a) * (r + 0.24), 0);
+      stone.rotation.z = a - Math.PI / 2;
+      arch.add(stone);
+    }
+    // the wall above the arch, up to a flat top with slabs
+    const topY = spring + r + 0.75;
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Shape();
+      sh.moveTo(sx * (px + 0.33), spring + 0.07); sh.lineTo(sx * (px + 0.33), topY); sh.lineTo(0, topY); sh.lineTo(0, spring + 0.07 + r + 0.4);
+      for (let k = 1; k <= 8; k++) { const a = Math.PI / 2 - (k / 8) * (Math.PI / 2); sh.lineTo(sx * Math.cos(a) * (r + 0.4), spring + 0.07 + Math.sin(a) * (r + 0.4)); }
+      sh.closePath();
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.5, bevelEnabled: false });
+      geo.translate(0, 0, -0.25);
+      arch.add(new THREE.Mesh(geo, m.masonry));
+    }
+    for (let k = 0; k < 6; k++) arch.add(box(m.rock, (GATE_STONE + 0.1) / 6 - 0.015, 0.09, 0.66, -(GATE_STONE + 0.1) / 2 + (k + 0.5) * ((GATE_STONE + 0.1) / 6), topY + 0.045, 0));
+    add(arch, "stone", 10);
+    for (const sx of [-1, 1]) {
+      const leaf = new THREE.Group(), w = r - 0.04;
+      for (let k = 0; k < 5; k++) {
+        const x = (k + 0.5) * (w / 5), h = spring + 0.02 + Math.sqrt(Math.max(0, r * r - (r - x) * (r - x))) - 0.12;
+        leaf.add(box(m.planks, w / 5 - 0.012, h, 0.05, sx * x, h / 2, 0));
+      }
+      for (const y of [0.4, 1.3]) leaf.add(box(m.rock, w, 0.07, 0.02, sx * w / 2, y, 0.035)); // iron straps
+      leaf.position.set(-sx * (r - 0.02), 0.06, 0.2);
+      leaf.rotation.y = -sx * 1.05;
+      leaf.userData.leaf = true;
+      add(leaf, "log", 2);
     }
   }
   if (id === "fenceBranch") {
