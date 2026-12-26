@@ -11,6 +11,7 @@ export type Look = {
   eyes: "round" | "sleepy" | "single";
   antenna: "one" | "two" | "none";
   complement: "scarf" | "backpack" | "hat" | "none";
+  sex?: "male" | "female" | "nonbinary"; // same body for everyone: it only changes the shape of the antenna light and the wording; not choosing is allowed
 };
 
 export const COLORS = ["#e8a25c", "#7fb6e0", "#8fd18f", "#e58bb0", "#b9a2e8", "#f0d36a", "#e07a6a", "#9fd6cf"];
