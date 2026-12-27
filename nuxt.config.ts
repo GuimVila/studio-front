@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { gameCalendar } from "./scripts/game-calendar";
 import { readFileSync } from "node:fs";
 
 const roadmap: { nodes: { categorySlug: string; path: string }[] } = JSON.parse(
@@ -118,6 +120,7 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+    gameCalendar: gameCalendar(fileURLToPath(new URL("./content/resources/", import.meta.url))),
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || "https://api.guillemvila.com/api",
       // temps real del joc (Laravel Reverb); es poden canviar amb NUXT_PUBLIC_REVERB_*

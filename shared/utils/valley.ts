@@ -8,14 +8,14 @@ export function isReleased(date: string | undefined, day: string) {
   return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === date;
 }
 
-type Entry = { path: string; canonicalPath?: string | null; publishedAt?: string | null; body?: { value?: unknown[] } | null };
+type Entry = { path: string; canonicalPath?: string | null; publishedAt?: string | null; };
 
 export function publishedPaths(entries: Entry[], day: string) {
   const paths = new Map<string, string>();
   for (const entry of entries) {
     const path = entry.canonicalPath || entry.path;
     const date = entry.publishedAt;
-    if (!date || !isReleased(date, day) || !Array.isArray(entry.body?.value) || !entry.body.value.length) continue;
+    if (!date || !isReleased(date, day)) continue;
     // Publishing another translation does not create another collectible.
     if (!paths.has(path) || date < paths.get(path)!) paths.set(path, date);
   }

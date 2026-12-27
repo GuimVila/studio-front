@@ -1,4 +1,5 @@
 // Run with node --experimental-strip-types --test test/valley.test.mjs
+import { calendarEntry } from "../scripts/game-calendar.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { editorialDay, publishedPaths, recentRelease } from "../shared/utils/valley.ts";
@@ -36,14 +37,22 @@ test("calendar uses Madrid time, including midnight in summer and winter", () =>
   assert.equal(recentRelease("2026-12-01", "2026-12-08"), false);
   assert.equal(recentRelease("2026-12-09", "2026-12-08"), false);
 });
-test("index skips templates, invalid dates and future releases, with one item per canonical path", () => {
-  const entry = { body: { value: ["text"] }, path: "/ft-01", publishedAt: "2026-12-03" };
+test("index skips invalid dates and future releases, with one item per canonical path", () => {
+  const entry = { path: "/ft-01", publishedAt: "2026-12-03" };
   assert.deepEqual(publishedPaths([
     { ...entry, path: "/en/ft-01", canonicalPath: entry.path, publishedAt: "2026-12-07" },
     entry, { ...entry, path: "/future", publishedAt: "2026-12-09" },
     { ...entry, path: "/bad", publishedAt: "2026-11-31" },
-    { ...entry, path: "/draft", body: { value: [] } },
     { ...entry, path: "/empty", publishedAt: undefined },
     { ...entry, path: "/ft-02", publishedAt: "2026-12-08" },
   ], "2026-12-08"), [{ path: "/ft-02", date: "2026-12-08" }, { path: "/ft-01", date: "2026-12-03" }]);
+});
+test("build index discards empty templates, comments and bodies but keeps scheduled articles server-side", () => {
+  const front = "---\r\ncanonicalPath: /resources/one\r\npublishedAt: 2027-01-03\r\n---\r\n";
+  const entry = calendarEntry(front + "Body text", "/resources/uno");
+  assert.deepEqual(entry, { path: "/resources/one", publishedAt: "2027-01-03" });
+  assert.equal(calendarEntry(front + "  ", "/resources/uno"), undefined);
+  assert.equal(calendarEntry(front + "<!-- draft -->", "/resources/uno"), undefined);
+  assert.deepEqual(publishedPaths([entry], "2027-01-02"), []);
+  assert.deepEqual(publishedPaths([entry], "2027-01-03"), [{ path: entry.path, date: entry.publishedAt }]);
 });
