@@ -1325,3 +1325,32 @@ test("relocating a clump supersedes pending swaps and uploads only the populated
     assert.deepEqual(attr.updateRanges,[{ start:0, count:6*attr.itemSize }]);
   }
 });
+
+test("sunlight keeps PCF depth precision, comparison and filtering with a single colour channel", async () => {
+  const { setSunShadow } = await import("../app/lib/game/outdoorLight.ts");
+  const shadow = new THREE.DirectionalLight().shadow;
+  const renderer = { shadowMap: { type: THREE.PCFShadowMap }, capabilities: { reversedDepthBuffer: false } };
+  setSunShadow(shadow, 2048, renderer);
+  const map = shadow.map, depth = map.depthTexture;
+  assert.equal(map.texture.format, THREE.RedFormat);
+  assert.equal(map.texture.type, THREE.UnsignedByteType);
+  assert.equal(depth.format, THREE.DepthFormat);
+  assert.equal(depth.type, THREE.UnsignedIntType);
+  assert.equal(depth.compareFunction, THREE.LessEqualCompare);
+  assert.equal(depth.minFilter, THREE.LinearFilter);
+  assert.equal(depth.magFilter, THREE.LinearFilter);
+  let disposed = 0;
+  map.addEventListener("dispose", () => disposed++);
+  setSunShadow(shadow, 2048, renderer);
+  assert.equal(shadow.map, map);
+  assert.equal(disposed, 0);
+  renderer.capabilities.reversedDepthBuffer = true;
+  setSunShadow(shadow, 1024, renderer);
+  assert.equal(disposed, 1);
+  assert.equal(shadow.map.depthTexture.compareFunction, THREE.GreaterEqualCompare);
+  assert.deepEqual(shadow.mapSize.toArray(), [1024, 1024]);
+  assert.deepEqual([shadow.map.width, shadow.map.height], [1024, 1024]);
+  renderer.shadowMap.type = THREE.VSMShadowMap;
+  setSunShadow(shadow, 1024, renderer);
+  assert.equal(shadow.map, null);
+});

@@ -643,7 +643,7 @@ import { frameScenery, SUN_LAYER } from "~/lib/game/frameScenery";
 import type { TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
-import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
+import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
@@ -1611,7 +1611,7 @@ function setQuality(level: number) {
   const reach = quality.shadow >= 2048 ? 29 : 21;
   Object.assign(shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
   shadow.camera.updateProjectionMatrix();
-  if (shadow.mapSize.x !== quality.shadow) { shadow.mapSize.set(quality.shadow, quality.shadow); shadow.map?.dispose(); shadow.map = null; }
+  setSunShadow(shadow, quality.shadow, renderer);
   renderer.shadowMap.autoUpdate = false; // the loop asks for the shadows every few frames
   renderer.shadowMap.needsUpdate = true;
   onResize();

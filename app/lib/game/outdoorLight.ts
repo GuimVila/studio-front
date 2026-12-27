@@ -13,6 +13,23 @@ const cloud = new THREE.Color("#c0c6d0");
 const right = new THREE.Vector3(),
   up = new THREE.Vector3();
 
+// Three keeps a colour attachment on its PCF target, but both the
+// sunlight and the haze sample depth. R8 saves 12 MiB at 2048².
+export function setSunShadow(shadow: THREE.DirectionalLightShadow, size: number, renderer: THREE.WebGLRenderer) {
+  const resized = shadow.mapSize.x !== size || shadow.mapSize.y !== size;
+  shadow.mapSize.set(size, size);
+  const pcf = renderer.shadowMap.type === THREE.PCFShadowMap;
+  const previous = shadow.map;
+  if (previous && !resized && pcf === (previous.texture.format === THREE.RedFormat)) return;
+  previous?.dispose();
+  shadow.map = null;
+  if (!pcf) return; // Let Three allocate targets for other shadow types.
+  const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+  depth.compareFunction = renderer.capabilities.reversedDepthBuffer ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+  depth.minFilter = depth.magFilter = THREE.LinearFilter;
+  shadow.map = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, depthTexture: depth });
+}
+
 // Anchor the directional shadow camera on a whole texel in the light's
 // coordinate system. Rounding world x/z drags the penumbra over the terrain.
 export function followLight(light: THREE.DirectionalLight, dir: THREE.Vector3, p: { x: number; y: number; z: number }, scrollDepth = false) {
