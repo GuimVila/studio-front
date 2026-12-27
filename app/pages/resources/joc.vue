@@ -6050,23 +6050,27 @@ function loop(now: number, manual = false) {
 // the rivers show the trees and banks upside down: one more small drawing of the world, every other frame,
 // only near a river, outdoors and on the stronger quality levels
 let waterMirror: import("~/lib/game/waterMirror").WaterMirror | null = null, waterMirrorAsked = false;
-const waterMeshes: THREE.Object3D[] = [];
+const waterMeshes: THREE.Mesh[] = [];
 function drawWaterMirror() {
   if (!postProcess || quality.trees < 42 || inside.value) { waterMirror?.off(); return; } // the two lowest levels go without the mirror
   const y = riverSurfaceNear(player.x, player.z);
   if (y === null || camera.position.y < y + 0.1) { waterMirror?.off(); return; }
   if (!waterMirror) {
-    if (!waterMirrorAsked) { waterMirrorAsked = true; void import("~/lib/game/waterMirror").then((m) => { waterMirror = m.createWaterMirror(touch.value ? 384 : 640); }); }
+    if (!waterMirrorAsked) {
+      waterMirrorAsked = true;
+      scene.traverse(o => { if (o instanceof THREE.Mesh && o.userData.kind === "water") waterMeshes.push(o); });
+      void import("~/lib/game/waterMirror").then(m => {
+        waterMirror = m.createWaterMirror(waterMeshes, touch.value ? 384 : 640);
+      });
+    }
     return;
   }
-  if (frameCount % 2) return;
-  if (!waterMirror.visible(camera, y)) { waterMirror.off(); return; }
-  if (!waterMeshes.length) scene.traverse((o) => { if (o.userData.kind === "water") waterMeshes.push(o); });
+  if (!waterMirror.needsDraw(camera, y, frameCount % 2 === 1)) return;
   // small plants and the water itself are left out of the picture
-  const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Object3D => !!o && o.visible);
+  const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
   for (const o of hidden) o.visible = false;
-  waterMirror.draw(renderer!, scene, camera, y);
-  for (const o of hidden) o.visible = true;
+  try { waterMirror.draw(renderer!, scene, camera, y); }
+  finally { for (const o of hidden) o.visible = true; }
 }
 
 /* ---------- fainting ----------

@@ -914,3 +914,72 @@ test("the grass visibility cache invalidates for new terrain and a relocated wal
   draw(2);
   assert.equal(count,0);
 });
+
+test("river crops cover all wave offsets at the true mirror height and track camera motion", async () => {
+  const { RiverView } = await import("../app/lib/game/riverView.ts");
+  const { Reflector } = await import("three/examples/jsm/objects/Reflector.js");
+  const plane = new Reflector(new THREE.PlaneGeometry(1,1));
+  plane.rotation.x = -Math.PI/2;
+  plane.updateMatrixWorld(true);
+  const renderer = {
+    xr: {}, shadowMap: {}, state: { buffers: { depth: { setMask() {} } } },
+    getRenderTarget() { return null; }, setRenderTarget() {}, render() {},
+  };
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(8, 6, 4, 3));
+  water.rotation.x = -Math.PI/2;
+  water.position.set(-4, .75, -24);
+  const eye = new THREE.PerspectiveCamera(54, 1.6, .1, 200);
+  eye.position.set(-2, 5, 0);
+  eye.lookAt(-4, .75, -24);
+  eye.updateMatrixWorld(true);
+  for (const size of [384, 640]) {
+    const view = new RiverView([water], size);
+    for (const shift of [0, .08, -.12]) {
+      eye.setViewOffset(1440, 900, shift * 1440, 0, 1440, 900);
+      assert.equal(view.select(eye, 0), "draw");
+      const {x, y, z: width, w: height} = view.rect;
+      assert.ok(width * height < .5 * size * size);
+      plane.onBeforeRender(renderer, new THREE.Scene(), eye);
+      const matrix = plane.material.uniforms.textureMatrix.value.clone().multiply(plane.matrixWorld.clone().invert());
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) {
+        const sample = new THREE.Vector3(i-8, 0, -27+j).applyMatrix4(matrix);
+        for (const wave of [-.042, .042]) {
+          const u = (sample.x+wave)*size, v = (sample.y+wave)*size;
+          assert.ok(u >= x+1 && u <= x+width-1 && v >= y+1 && v <= y+height-1);
+        }
+      }
+      assert.equal(view.select(eye, 0, true), "reuse");
+      assert.equal(view.select(eye, 3.1), "off");
+      assert.equal(view.select(eye, -2), "off");
+    }
+    eye.clearViewOffset();
+  }
+  eye.lookAt(-2, 5, 1);
+  eye.updateMatrixWorld(true);
+  assert.equal(new RiverView([water], 640).select(eye, 0), "off");
+  plane.dispose();
+});
+
+test("a fast turn outside a cached reflection requests a new view", async () => {
+  const { RiverView } = await import("../app/lib/game/riverView.ts");
+  const eye = new THREE.PerspectiveCamera(40, 1, .1, 90);
+  eye.position.y = 3;
+  const pools = [-10,10].map(x => {
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 12).toNonIndexed());
+    pool.rotation.x = -Math.PI/2;
+    pool.position.set(x,0,-18);
+    return pool;
+  });
+  const view = new RiverView(pools, 640);
+  for (const [i, pool] of pools.entries()) {
+    eye.lookAt(pool.position);
+    eye.updateMatrixWorld(true);
+    if (i) assert.equal(view.select(eye, 0, true), "refresh");
+    assert.equal(view.select(eye, 0), "draw");
+    assert.equal(view.select(eye, 0, true), "reuse");
+  }
+  eye.position.z = 63;
+  eye.lookAt(pools[0].position);
+  eye.updateMatrixWorld(true);
+  assert.equal(view.select(eye, 0), "off");
+});

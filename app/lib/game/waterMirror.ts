@@ -4,47 +4,29 @@
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { mirror } from "./realistic";
-import { riverCourses, POOLS, waterLevel } from "./world3d";
+import { RiverView } from "./riverView";
 
-const view = new THREE.Frustum(), vp = new THREE.Matrix4();
-// Include both banks and the bend between samples. These bounds are in
-// world space, just like the surface projected by the water material.
-function waterBounds() {
-  const segments = POOLS.map(([x, z, r]) => new THREE.Sphere(new THREE.Vector3(x, waterLevel(x, z) + .3, z), r + 1));
-  for (const { points, alt, halfWidth } of riverCourses()) {
-    for (let i = 0; i + 2 < points.length; i += 4) {
-      const bounds = new THREE.Box3();
-      for (let j = i; j <= i + 4 && j < points.length; j += 2) {
-        const p = points[j]!;
-        bounds.expandByPoint(new THREE.Vector3(p.x, alt[j]! - .4, p.y));
-      }
-      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      sphere.radius += halfWidth(i + 4) + .4;
-      segments.push(sphere);
-    }
-  }
-  return segments;
-}
+export type WaterMirror = ReturnType<typeof createWaterMirror>;
 
-
-export type WaterMirror = { visible: (camera: THREE.Camera, y: number) => boolean; draw: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, y: number) => void; off: () => void };
-
-export function createWaterMirror(size = 512): WaterMirror {
+export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
   const plane = new Reflector(new THREE.PlaneGeometry(1, 1), { textureWidth: size, textureHeight: size, clipBias: 0.05, multisample: 0 });
   plane.rotation.x = -Math.PI / 2;
   const inverse = new THREE.Matrix4();
   mirror.tex.value = plane.getRenderTarget().texture;
-  const water = waterBounds();
+  const water = new RiverView(meshes, size);
+  const target = plane.getRenderTarget();
   return {
-    visible(camera, y) {
-      view.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const s of water) {
-        if (s.center.distanceToSquared(camera.position) > (46 + s.radius) ** 2) continue;
-        if (Math.abs(s.center.y - y) <= s.radius + 2.2 && view.intersectsSphere(s)) return true;
+    needsDraw(camera: THREE.Camera, y: number, reuse: boolean) {
+      if (reuse && mirror.on.value && water.select(camera, mirror.y.value, true) === "reuse") return false;
+      if (water.select(camera, y) === "off") {
+        mirror.on.value = 0;
+        return false;
       }
-      return false;
+      target.scissor.copy(water.rect);
+      target.scissorTest = water.rect.z < size || water.rect.w < size;
+      return true;
     },
-    draw(renderer, scene, camera, y) {
+    draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, y: number) {
       plane.position.set(camera.position.x, y, camera.position.z);
       plane.updateMatrixWorld(true);
       (plane.onBeforeRender as unknown as (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void)(renderer, scene, camera);
