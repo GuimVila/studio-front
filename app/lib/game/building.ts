@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -19,6 +19,7 @@ export type Blueprint = {
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
+  bridge?: { l: number; w: number; rise: number }; // spans a river from bank to bank; you walk over its humped deck
   steps?: boolean; // a flight that climbs whichever way the ground rises: each tread sits level, at the height of the ground under it
   drape?: boolean; // lies on the ground and takes its shape, point by point
   flat?: boolean; // a floor to walk on: other pieces may stand on it or cross it
@@ -29,12 +30,15 @@ export type Blueprint = {
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
 export const PATH = { l: 4.8, w: 1.8 };
 export const STEPS = { l: 2.4, n: 6 };
+const BRIDGE_WOOD = { l: 13, w: 2, rise: 0.75 }, BRIDGE_STONE = { l: 15, w: 2.8, rise: 1.4 };
+// how high the deck of a bridge is over the line between its two ends, `lx` metres from the middle
+export const bridgeRise = (b: { l: number; rise: number }, lx: number) => b.rise * Math.max(0, 1 - (lx / (b.l / 2)) ** 2);
 const GATE_WOOD = 2.5, GATE_STONE = 3.42, GATE_OPEN = 2.1; // length of each gateway piece, and the opening you walk through
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
   { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
   { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 3.7, shelters: true },
-  { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false },
+  { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "fenceBranch", name: "Tanca de branques", what: "Un tram de 4,8 metres de pals amb branques teixides.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "fencePlank", name: "Tanca de taulons", what: "Un tram de 4,8 metres de taulons drets entre pals.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "fenceTurned", name: "Tanca de balustres", what: "Un tram de 4,8 metres amb balustres tornejats i pilars amb capçal.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
@@ -42,6 +46,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
   { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
   { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
+  { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
+  { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
   { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
   { id: "stepsStone", name: "Graons de pedra", what: "Sis graons de lloses sobre obra de pedra. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
   { id: "pathDirt", name: "Camí de terra", what: "Un tram de 4,8 metres de terra trepitjada, d'1,8 d'ample.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
@@ -438,6 +444,98 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         part.add(stones(m.paving, list.filter(([cx]) => cx > x0 + 0.02 && cx < x1 - 0.02)));
         add(part, "stone", 8);
       }
+    }
+  }
+  if (id === "bridgeWood") {
+    // two bowed beams from bank to bank, planks across them and a handrail each side; the ends rest on a sill log
+    const B = BRIDGE_WOOD, h = B.l / 2, y = (x: number) => bridgeRise(B, x), n = 42;
+    const bowed = (z: number, dy: number, th: number, tw: number, mat: THREE.Material) => {
+      const grp = new THREE.Group();
+      for (let k = 0; k < 16; k++) {
+        const x0 = -h + (k / 16) * B.l, x1 = x0 + B.l / 16, seg = box(mat, Math.hypot(x1 - x0, y(x1) - y(x0)) + 0.02, th, tw, (x0 + x1) / 2, (y(x0) + y(x1)) / 2 + dy, z);
+        seg.rotation.z = Math.atan2(y(x1) - y(x0), x1 - x0);
+        grp.add(seg);
+      }
+      return grp;
+    };
+    const beams = new THREE.Group();
+    beams.add(bowed(-B.w / 2 + 0.2, -0.16, 0.24, 0.18, m.planks), bowed(B.w / 2 - 0.2, -0.16, 0.24, 0.18, m.planks));
+    for (const x of [-h + 0.15, h - 0.15]) beams.add(log(m, B.w + 0.4, 0.13, x, -0.2, 0, true));
+    add(beams, "log", 6);
+    // two trestles standing in the river: a pair of splayed posts under a cross beam, with a diagonal brace
+    const trestles = new THREE.Group();
+    for (const x of [-B.l / 6, B.l / 6]) {
+      const top = y(x) - 0.3;
+      for (const sz of [-1, 1]) {
+        const leg = post(m, 3.6, 0.11, x, sz * (B.w / 2 - 0.05));
+        leg.position.y = top - 1.8; leg.rotation.x = sz * 0.09;
+        trestles.add(leg);
+      }
+      trestles.add(log(m, B.w + 0.5, 0.1, x, top, 0, true));
+      const brace = box(m.planks, 0.07, 0.12, B.w + 0.9, x + 0.12, top - 0.9, 0);
+      brace.rotation.x = 0.5;
+      trestles.add(brace);
+    }
+    add(trestles, "log", 6);
+    for (const half of [0, 1]) {
+      const deck = new THREE.Group();
+      for (let k = half * (n / 2); k < (half + 1) * (n / 2); k++) {
+        const x = -h + (k + 0.5) * (B.l / n), plank = box(m.planks, B.l / n - 0.02, 0.07, B.w - 0.06 + ((k * 7) % 3) * 0.03, x, y(x) - 0.035, 0);
+        plank.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
+        deck.add(plank);
+      }
+      add(deck, "log", 3);
+    }
+    for (const sz of [-1, 1]) {
+      const rail = new THREE.Group(), z = sz * (B.w / 2 - 0.08);
+      for (let k = 0; k <= 10; k++) { const x = -h + 0.2 + (k / 10) * (B.l - 0.4); rail.add(box(m.planks, 0.1, 1.05, 0.1, x, y(x) + 0.5, z)); }
+      rail.add(bowed(z, 1.0, 0.08, 0.1, m.planks), bowed(z, 0.55, 0.06, 0.06, m.planks));
+      add(rail, "log", 2);
+    }
+  }
+  if (id === "bridgeStone") {
+    // one arch from bank to bank: the body is a slab of masonry with the arch cut out, a parapet each side and paving on top
+    const B = BRIDGE_STONE, h = B.l / 2, y = (x: number) => bridgeRise(B, x), n = 30, ar = 5.3, ah = 2.4, base = -2.6;
+    const side = new THREE.Shape();
+    side.moveTo(-h, base);
+    side.lineTo(-ar, base);
+    for (let k = 0; k <= 20; k++) { const a = Math.PI - (k / 20) * Math.PI; side.lineTo(Math.cos(a) * ar, base + 1.1 + Math.sin(a) * ah); }
+    side.lineTo(ar, base); side.lineTo(h, base);
+    for (let k = 0; k <= n; k++) { const x = h - (k / n) * B.l; side.lineTo(x, y(x) - 0.08); }
+    side.closePath();
+    const bodyGeo = new THREE.ExtrudeGeometry(side, { depth: B.w, bevelEnabled: false });
+    bodyGeo.translate(0, 0, -B.w / 2);
+    add(new THREE.Mesh(bodyGeo, m.masonry), "stone", 30);
+    // the ring of wedge stones round the arch, on both faces
+    const ring = new THREE.Group();
+    for (const sz of [-1, 1]) for (let k = 0; k < 19; k++) {
+      const a = Math.PI * ((k + 0.5) / 19), st = box(m.rock, 0.62, 0.42, 0.12, Math.cos(a) * (ar + 0.2), base + 1.1 + Math.sin(a) * (ah + 0.2), sz * (B.w / 2 + 0.03));
+      st.rotation.z = Math.atan2(Math.cos(a) * ah, -Math.sin(a) * ar);
+      ring.add(st);
+    }
+    add(ring, "stone", 8);
+    const paving = new THREE.Group();
+    for (let k = 0; k < n; k++) {
+      const x = -h + (k + 0.5) * (B.l / n), slab = box(m.paving, B.l / n - 0.015, 0.09, B.w - 0.6, x, y(x) - 0.045, 0);
+      slab.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
+      paving.add(slab);
+    }
+    add(paving, "stone", 8);
+    for (const sz of [-1, 1]) {
+      const wall = new THREE.Shape();
+      wall.moveTo(-h, y(-h) - 0.1);
+      for (let k = 0; k <= n; k++) { const x = -h + (k / n) * B.l; wall.lineTo(x, y(x) + 0.72); }
+      for (let k = 0; k <= n; k++) { const x = h - (k / n) * B.l; wall.lineTo(x, y(x) - 0.1); }
+      const geo = new THREE.ExtrudeGeometry(wall, { depth: 0.3, bevelEnabled: false });
+      geo.translate(0, 0, sz * (B.w / 2 - 0.15) - 0.15);
+      const parapet = new THREE.Group();
+      parapet.add(new THREE.Mesh(geo, m.masonry));
+      for (let k = 0; k < n; k++) {
+        const x = -h + (k + 0.5) * (B.l / n), cope = box(m.rock, B.l / n - 0.015, 0.08, 0.4, x, y(x) + 0.76, sz * (B.w / 2 - 0.15));
+        cope.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
+        parapet.add(cope);
+      }
+      add(parapet, "stone", 8);
     }
   }
   if (id === "stepsLog" || id === "stepsStone") {

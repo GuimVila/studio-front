@@ -550,7 +550,7 @@ import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/ga
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
@@ -2930,6 +2930,15 @@ function floorAt(x: number, z: number): number {
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
   // slope or landed on top); from the ground beside a tall part, it is a wall
   for (const st of sites) {
+    const span = blueprintById[st.bp].bridge;
+    if (span && st.s && siteDone(st) && Math.abs(x - st.x) < span.l && Math.abs(z - st.z) < span.l) {
+      const bx = x - st.x, bz = z - st.z, bc = Math.cos(st.rot), bs = Math.sin(st.rot), lx = bx * bc - bz * bs, lz = bx * bs + bz * bc;
+      if (Math.abs(lx) <= span.l / 2 && Math.abs(lz) <= span.w / 2) {
+        const top = st.s.group.position.y + (st.s.group.userData.slope || 0) * lx + bridgeRise(span, lx);
+        if (top > y && player.y > top - 0.7) y = top;
+      }
+      continue;
+    }
     const surface = SURFACES[st.bp];
     if (!surface || !st.s || Math.abs(x - st.x) > 5 || Math.abs(z - st.z) > 5 || !siteDone(st)) continue;
     const dx = x - st.x, dz = z - st.z, c = Math.cos(st.rot), sn = Math.sin(st.rot);
@@ -3052,6 +3061,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.matrixAutoUpdate = false;
     g.matrix.makeRotationY(rot).multiply(SHEAR.set(1, 0, 0, 0, (a - b) / (2 * h), 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)).setPosition(x, (a + b) / 2, z);
     g.matrixWorldNeedsUpdate = true;
+    g.userData.slope = (a - b) / (2 * h); // a bridge's deck is walked on: where it is, between its two ends
     return;
   }
   g.position.set(x, baseY(bp, x, z), z);
@@ -3061,6 +3071,12 @@ const SHEAR = new THREE.Matrix4();
 // pieces that stand in a river line up with it: the ramp faces downstream, a gate goes across
 function riverSeat(bp: BlueprintId, x: number, z: number): { x: number; z: number; rot: number } | null {
   const how = blueprintById[bp].inWater;
+  const span = blueprintById[bp].bridge;
+  if (span) {
+    // a bridge goes to the middle of the nearest river and lies across it
+    const rv = nearestRiver(x, z, span.l / 2 + 3);
+    return rv ? { x: rv.x + rv.fz * rv.u, z: rv.z - rv.fx * rv.u, rot: Math.atan2(rv.fx, rv.fz) } : null; // the centre line: `rv.x` is where you stand across it
+  }
   if (!how || waterSurfaceAt(x, z) === null) return null;
   const rv = nearestRiver(x, z, 7);
   if (!rv) return null;
@@ -3238,9 +3254,15 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     if (waterSurfaceAt(far[0]!, far[1]!) === null) return "L'extrem de la passera ha de quedar sobre l'aigua. Posa't a la riba mirant el riu.";
     if (waterSurfaceAt(near[0]!, near[1]!) !== null) return "L'entrada de la passera ha de tocar la riba.";
   } else if (bp.inWater && waterSurfaceAt(x, z) !== null) {
-    if (!nearestRiver(x, z, 8)) return "Aquesta peça va dins d'un riu, no en un llac ni en una bassa.";
+    const rv = nearestRiver(x, z, 8);
+    if (!rv) return "Aquesta peça va dins d'un riu, no en un llac ni en una bassa.";
+    if (bp.bridge) {
+      if (rv.halfW * 2 > bp.bridge.l - 2) return "El riu és massa ample per a aquest pont.";
+      const c = Math.cos(placeAt.rot), sn = Math.sin(placeAt.rot), h = bp.bridge.l / 2;
+      for (const e of [-1, 1]) if (heightAt(x + e * c * h, z - e * sn * h) < rv.y + 0.15) return "Els dos caps del pont han de tocar terra.";
+    }
   } else if (bp.inWater === "must") {
-    return "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
+    return bp.bridge ? "El pont va sobre un riu. Posa't a la riba mirant l'aigua." : "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
   } else {
   if (bp.id !== "chute" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
