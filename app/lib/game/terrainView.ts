@@ -8,6 +8,7 @@ export class TerrainCover {
   private projection = new THREE.Matrix4();
   private view = new THREE.Frustum();
   private eye = new THREE.Vector3();
+  private object = new THREE.Box3();
   private grid?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
   private row = 0;
   private step = 0;
@@ -53,8 +54,21 @@ export class TerrainCover {
     return this.revision > 0 && view.planes.every((p, i) => p.equals(this.view.planes[i]!));
   }
 
+  hidesSphere(bound: THREE.Sphere) {
+    if (this.farm?.hidesSphere(bound)) return true;
+    if (!this.grid) return false;
+    // The first ridge test starts 12 m away. Most nearby plants can
+    // bypass both the bounding box conversion and the grid traversal.
+    const { center, radius } = bound;
+    if (Math.max(Math.abs(center.x - this.eye.x), Math.abs(center.z - this.eye.z)) < 12 + radius) return false;
+    return this.behindRidge(bound.getBoundingBox(this.object));
+  }
+
   hides(box: THREE.Box3) {
-    if (this.farm?.hidesBox(box)) return true;
+    return !!this.farm?.hidesBox(box) || this.behindRidge(box);
+  }
+
+  private behindRidge(box: THREE.Box3) {
     const pos = this.grid;
     if (!pos) return false;
     const { min, max } = box, { eye, step, row } = this;

@@ -505,7 +505,7 @@ export type World = {
   ground: {
     update: (x: number, z: number, most?: number, ms?: number) => number;
     coarse: () => THREE.Mesh[];
-    frame: (camera: THREE.PerspectiveCamera, farm: FarmOcclusion) => void;
+    frame: (camera: THREE.PerspectiveCamera, farm: FarmOcclusion) => TerrainCover;
   };
   forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
   setStates: (e: Record<string, PlaceState>) => void;
@@ -1053,6 +1053,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const { x, z } = camera.position;
     const tile = tiles.find(t => Math.abs(x-t.cx) < GROUND_TILE/2 && Math.abs(z-t.cz) < GROUND_TILE/2);
     cover.update(camera, tile?.fine?.geometry, farm);
+    return cover;
   }
   return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse), frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }

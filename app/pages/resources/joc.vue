@@ -640,6 +640,7 @@ import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, SUN_LAYER } from "~/lib/game/frameScenery";
+import type { TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
@@ -1544,7 +1545,7 @@ let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
 const farmCover = new FarmOcclusion();
-const occlusion = { farm: farmCover, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
+const occlusion = { terrain: undefined as TerrainCover | undefined, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
@@ -6029,7 +6030,7 @@ function loop(now: number, manual = false) {
   const reflectionY = prepareWaterMirror();
   if (!inside.value) {
     farmCover.update(camera.position, farm?.root.position);
-    world.ground.frame(camera, farmCover);
+    occlusion.terrain = world.ground.frame(camera, farmCover);
     if (grass?.mesh.visible) grass.frame(camera, farmCover);
     const reflect = reflectionY !== undefined || !!waterMirror?.active;
     const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);

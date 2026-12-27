@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { ForestDepth } from "./forestDepth";
 import type { ShadowFootprint } from "./shadowFootprint";
-import type { FarmOcclusion } from "./farmOcclusion";
+import type { TerrainCover } from "./terrainView";
 
 // The colour view, the sun and a reflection see different subsets. Keep the
 // full array for reflection cameras and a compact prefix for the player.
@@ -9,7 +9,7 @@ export const SUN_LAYER = 30;
 const projection = new THREE.Matrix4(),
   matrix = new THREE.Matrix4();
 const lastProjection = new THREE.Matrix4();
-let viewRevision = 0, lastFarm: FarmOcclusion | undefined, farmRevision = -1;
+let viewRevision = 0, lastTerrain: TerrainCover | undefined, terrainRevision = -1;
 const frustum = new THREE.Frustum(),
   bounds = new THREE.Sphere();
 const spare = new Float32Array(16);
@@ -91,7 +91,7 @@ function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
   return caster;
 }
 
-type Occlusion = { farm?: FarmOcclusion; shadows?: ShadowFootprint; depth?: ForestDepth };
+type Occlusion = { terrain?: TerrainCover; shadows?: ShadowFootprint; depth?: ForestDepth };
 
 // A sphere around a tall tree covers a lot of empty sky and ground.
 // Test the actual oriented box on borderline instances, without allocating
@@ -139,7 +139,7 @@ function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged
 
 // Three asks for the reflection frustum before uploading attributes.
 // Preserve the entire main prefix and extend it just far enough to include
-// anything the reflected eye alone can see, even behind the farmhouse.
+// anything the reflected eye alone can see, even behind the farmhouse or a ridge.
 // No extra VAO or duplicated transform buffer is needed.
 function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frustum) {
   const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
@@ -226,7 +226,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
         break;
       }
     }
-    if (reuse || !frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.farm?.hidesSphere(bounds)) continue;
+    if (reuse || !frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.terrain?.hidesSphere(bounds)) continue;
     selected[visible++] = i;
   }
   if (caster) {
@@ -264,11 +264,11 @@ export function frameScenery(
     depth?.prepare(sun);
   }
   projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-  const farm = cover?.farm;
-  if (!viewRevision || !projection.equals(lastProjection) || lastFarm !== farm || farmRevision !== (farm?.revision ?? -1)) {
+  const terrain = cover?.terrain;
+  if (!viewRevision || !projection.equals(lastProjection) || lastTerrain !== terrain || terrainRevision !== (terrain?.revision ?? -1)) {
     lastProjection.copy(projection);
-    lastFarm = farm;
-    farmRevision = farm?.revision ?? -1;
+    lastTerrain = terrain;
+    terrainRevision = terrain?.revision ?? -1;
     viewRevision++;
     frustum.setFromProjectionMatrix(projection);
   }

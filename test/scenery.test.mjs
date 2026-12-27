@@ -569,6 +569,10 @@ test("terrain occlusion requires a continuous ridge across the entire patch and 
     const view = frustum(), tile = ridge(axis,sign);
     cover.update(camera,tile);
     assert.ok(cover.hides(bounds));
+    const fern = new THREE.Sphere(point.clone(), 1);
+    assert.ok(cover.hidesSphere(fern));
+    assert.equal(cover.hidesSphere(new THREE.Sphere(eye.clone(), 1)), false);
+    assert.equal(cover.hidesSphere(new THREE.Sphere(point.clone().setY(34), 1)), false);
     assert.equal(draw(view), false);
     const mirror = view.clone();
     mirror.planes[1].constant += .5;
@@ -585,8 +589,10 @@ test("terrain occlusion requires a continuous ridge across the entire patch and 
     bounds.max.y = 42;
     assert.equal(cover.hides(bounds), false);
     cover.update(camera,ridge(axis,sign,true));
+    assert.equal(cover.hidesSphere(fern), false);
     assert.equal(draw(view), true);
     cover.update(camera,undefined);
+    assert.equal(cover.hidesSphere(fern), false);
     assert.equal(draw(view), true);
     camera.position.y = .1;
     cover.update(camera,tile);
@@ -982,4 +988,29 @@ test("a fast turn outside a cached reflection requests a new view", async () => 
   eye.lookAt(pools[0].position);
   eye.updateMatrixWorld(true);
   assert.equal(view.select(eye, 0), "off");
+});
+
+test("ridge visibility changes invalidate the main view without removing reflected plants", () => {
+  const eye = new THREE.PerspectiveCamera(54, 1, .1, 100);
+  eye.updateMatrixWorld();
+  const group = new THREE.Group();
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.4, 12, 10), new THREE.MeshBasicMaterial(), 1);
+  mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0,0,-34));
+  group.add(mesh);
+  const main = new THREE.Frustum().setFromProjectionMatrix(eye.projectionMatrix);
+  const reflected = main.clone();
+  reflected.planes[1].constant += .5;
+  let hidden = true;
+  const terrain = { revision: 1, hidesSphere: () => hidden };
+  frameScenery(eye, undefined, { terrain }, group);
+  assert.equal(mesh.intersectsFrustum(main), false);
+  assert.equal(mesh.intersectsFrustum(reflected), true);
+  mesh.onBeforeRender(null, null, eye.clone());
+  assert.equal(mesh.count, 1);
+  mesh.onAfterRender();
+  assert.equal(mesh.intersectsFrustum(main), false);
+  hidden = false;
+  terrain.revision++;
+  frameScenery(eye, undefined, { terrain }, group);
+  assert.equal(mesh.intersectsFrustum(main), true);
 });
