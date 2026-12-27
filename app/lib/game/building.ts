@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone";
+export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -46,6 +46,14 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "wallCapped", name: "Mur amb coronament i pilars", what: "Un tram de 4,8 metres de mur alt amb lloses a dalt i un pilar a cada extrem.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.35] },
   { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
   { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
+  { id: "torch", name: "Torxa de peu", what: "Un pal clavat a terra amb una torxa encesa a dalt. Fa llum de nit.", radius: 0.5, shelters: false },
+  { id: "lanternPost", name: "Fanal de fusta", what: "Un pal amb un braç i un fanal penjat.", radius: 0.6, shelters: false },
+  { id: "trough", name: "Abeurador", what: "Un tronc buidat ple d'aigua, sobre dos peus.", radius: 1.1, shelters: false },
+  { id: "well", name: "Pou", what: "Un pou de pedra amb dos pals, politja, galleda i un teuladet.", radius: 1.3, shelters: false },
+  { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
+  { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
+  { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
+  { id: "gardenBed", name: "Bancal d'hort", what: "Un rectangle de terra remoguda amb vora de troncs i tres rengles de plantes.", radius: 1.5, shelters: false },
   { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
   { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
   { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
@@ -87,6 +95,27 @@ export function defaultBuildMaterials(): BuildMaterials {
     gravel: new THREE.MeshStandardMaterial({ color: "#b9b2a6", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     paving: new THREE.MeshStandardMaterial({ color: "#a39c90", roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
   };
+}
+
+// materials of the small pieces that no texture set covers
+const CLAY = new THREE.MeshStandardMaterial({ color: "#b0653c", roughness: 0.85 });
+const POND = new THREE.MeshStandardMaterial({ color: "#3f6f7d", roughness: 0.15, metalness: 0.1 });
+const IRON = new THREE.MeshStandardMaterial({ color: "#2e2c2a", roughness: 0.6, metalness: 0.6 });
+const GLOW = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 1.6, roughness: 0.6 });
+const PETALS = ["#d9534f", "#e8c547", "#e9e4f0", "#c76fb5"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+// a small plant: a lump of leaves with a few flowers on it
+function plant(m: BuildMaterials, r: number, x: number, y: number, z: number, seed: number, flowers = 4) {
+  const grp = new THREE.Group();
+  const leaves = new THREE.Mesh(lumpyGeometry(r, 0.35, 2, 0.85, seed), m.leaf);
+  leaves.position.set(x, y + r * 0.6, z);
+  grp.add(leaves);
+  for (let k = 0; k < flowers; k++) {
+    const a = seed * 1.7 + k * 2.4, e = 0.5 + ((k * 37 + seed * 11) % 10) / 25;
+    const f = new THREE.Mesh(new THREE.SphereGeometry(r * 0.17, 6, 5), PETALS[(seed + k) % PETALS.length]!);
+    f.position.set(x + Math.cos(a) * Math.cos(e) * r * 0.9, y + r * 0.6 + Math.sin(e) * r * 0.75, z + Math.sin(a) * Math.cos(e) * r * 0.9);
+    grp.add(f);
+  }
+  return grp;
 }
 
 // solid: a wall segment in local coordinates [x1, z1, x2, z2] (or several, for a curved wall) that blocks walking once this piece is built
@@ -445,6 +474,145 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         add(part, "stone", 8);
       }
     }
+  }
+  if (id === "torch") {
+    const stake = new THREE.Group();
+    stake.add(post(m, 1.75, 0.05, 0, 0));
+    for (let k = 0; k < 3; k++) { const a = k * 2.1 + 0.4; stake.add(stone(m, 0.13, Math.cos(a) * 0.14, 0.05, Math.sin(a) * 0.14, k + 3)); }
+    add(stake, "branch", 2);
+    // the head: a bundle of sticks bound with a strip
+    const head = new THREE.Group();
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2, st = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.022, 0.42, 6), m.wood);
+      st.position.set(Math.cos(a) * 0.045, 1.72, Math.sin(a) * 0.045);
+      st.rotation.set(Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18);
+      head.add(st);
+    }
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 10), IRON);
+    band.position.y = 1.62;
+    head.add(band);
+    add(head, "branch", 2);
+  }
+  if (id === "lanternPost") {
+    const stand = new THREE.Group();
+    stand.add(box(m.planks, 0.13, 2.5, 0.13, 0, 1.25, 0), box(m.planks, 0.34, 0.1, 0.34, 0, 0.05, 0));
+    stand.add(box(m.planks, 0.75, 0.1, 0.1, 0.33, 2.36, 0));
+    const brace = box(m.planks, 0.55, 0.07, 0.07, 0.24, 2.12, 0);
+    brace.rotation.z = 0.8;
+    stand.add(brace);
+    add(stand, "log", 2, [[-0.1, 0, 0.1, 0]]);
+    const lamp = new THREE.Group(), lx = 0.6, ly = 1.92;
+    lamp.add(box(IRON, 0.015, 0.2, 0.015, lx, ly + 0.26, 0)); // the hook it hangs from
+    lamp.add(box(IRON, 0.24, 0.03, 0.24, lx, ly + 0.16, 0), box(IRON, 0.22, 0.03, 0.22, lx, ly - 0.16, 0));
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) lamp.add(box(IRON, 0.022, 0.32, 0.022, lx + dx * 0.1, ly, dz * 0.1));
+    lamp.add(box(GLOW, 0.17, 0.27, 0.17, lx, ly, 0));
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.12, 4), IRON);
+    cap.position.set(lx, ly + 0.23, 0); cap.rotation.y = Math.PI / 4;
+    lamp.add(cap);
+    const light = new THREE.PointLight("#ffb04a", 7, 9, 1.8);
+    light.position.set(lx, ly, 0);
+    lamp.add(light);
+    add(lamp, "stone", 2);
+  }
+  if (id === "trough") {
+    // a hollowed log on two cradles
+    const feet = new THREE.Group();
+    for (const x of [-0.6, 0.6]) feet.add(log(m, 0.7, 0.11, x, 0.11, 0, true));
+    add(feet, "log", 1);
+    const body = new THREE.Group(), L = 1.9;
+    body.add(box(m.wood, L, 0.1, 0.5, 0, 0.27, 0));
+    for (const z of [-0.25, 0.25]) body.add(box(m.wood, L, 0.34, 0.09, 0, 0.42, z));
+    for (const x of [-L / 2 + 0.05, L / 2 - 0.05]) body.add(box(m.wood, 0.1, 0.34, 0.5, x, 0.42, 0));
+    body.add(box(POND, L - 0.18, 0.02, 0.42, 0, 0.52, 0));
+    add(body, "log", 2, [[-0.95, 0, 0.95, 0]]);
+  }
+  if (id === "well") {
+    const R = 0.78, n = 12;
+    for (const course of [0, 1, 2]) {
+      const ring = new THREE.Group();
+      for (let k = 0; k < n; k++) {
+        const a = ((k + course * 0.5) / n) * Math.PI * 2, blk = box(m.masonry, 0.44, 0.3, 0.26, Math.cos(a) * R, 0.15 + course * 0.29, Math.sin(a) * R);
+        blk.rotation.y = -a + Math.PI / 2;
+        ring.add(blk);
+      }
+      if (course === 0) { const water = new THREE.Mesh(new THREE.CircleGeometry(R - 0.1, 18), POND); water.rotation.x = -Math.PI / 2; water.position.y = 0.35; ring.add(water); }
+      add(ring, "stone", 6, course === 0 ? Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * Math.PI * 2, b = ((k + 1) / 8) * Math.PI * 2; return [Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R] as Segment; }) : undefined);
+    }
+    const frame = new THREE.Group();
+    for (const sz of [-1, 1]) frame.add(box(m.planks, 0.13, 2.2, 0.13, 0, 1.1, sz * (R + 0.14)));
+    frame.add(log(m, R * 2 + 0.7, 0.07, 0, 1.75, 0, true)); // the windlass
+    frame.add(box(IRON, 0.02, 0.02, 0.3, 0, 1.75, R + 0.5), box(IRON, 0.02, 0.22, 0.02, 0, 1.64, R + 0.65)); // its crank
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 5), m.wood);
+    rope.position.set(0, 1.36, 0);
+    frame.add(rope);
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.24, 10), m.planks);
+    bucket.position.set(0, 0.94, 0);
+    frame.add(bucket);
+    add(frame, "log", 3);
+    const roof = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const slab = box(m.planks, 0.95, 0.05, R * 2 + 0.9, sx * 0.38, 2.42, 0);
+      slab.rotation.z = -sx * 0.6;
+      roof.add(slab);
+    }
+    roof.add(box(m.planks, 0.1, 0.1, R * 2 + 0.6, 0, 2.2, 0));
+    add(roof, "log", 2);
+  }
+  if (id === "fountain") {
+    const basin = new THREE.Group(), W = 1.2, D = 0.8;
+    basin.add(box(m.masonry, W, 0.14, D, 0, 0.07, 0.35));
+    for (const z of [0.35 - D / 2 + 0.07, 0.35 + D / 2 - 0.07]) basin.add(box(m.masonry, W, 0.44, 0.14, 0, 0.3, z));
+    for (const x of [-W / 2 + 0.07, W / 2 - 0.07]) basin.add(box(m.masonry, 0.14, 0.44, D, x, 0.3, 0.35));
+    basin.add(box(POND, W - 0.26, 0.02, D - 0.26, 0, 0.42, 0.35));
+    add(basin, "stone", 6, [[-0.6, 0.35, 0.6, 0.35]]);
+    const pillar = new THREE.Group();
+    pillar.add(box(m.masonry, 0.62, 1.45, 0.4, 0, 0.72, -0.2), box(m.rock, 0.76, 0.1, 0.52, 0, 1.5, -0.2));
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), m.rock);
+    top.position.set(0, 1.66, -0.2);
+    pillar.add(top);
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), IRON);
+    spout.rotation.x = Math.PI / 2; spout.position.set(0, 0.95, 0.12);
+    pillar.add(spout);
+    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.52, 6), POND); // the thread of water
+    jet.position.set(0, 0.69, 0.27);
+    pillar.add(jet);
+    add(pillar, "stone", 6, [[-0.3, -0.2, 0.3, -0.2]]);
+  }
+  if (id === "pot") {
+    const jar = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.15, 0.34, 14), CLAY);
+    body.position.y = 0.17;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.028, 6, 16), CLAY);
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.34;
+    const soil = new THREE.Mesh(new THREE.CircleGeometry(0.21, 14), m.earth);
+    soil.rotation.x = -Math.PI / 2; soil.position.y = 0.325;
+    jar.add(body, rim, soil);
+    add(jar, "stone", 1);
+    add(plant(m, 0.25, 0, 0.3, 0, 5, 5), "branch", 1);
+  }
+  if (id === "planter") {
+    const W = 1.5, D = 0.5, crate = new THREE.Group();
+    for (const z of [-D / 2, D / 2]) for (const y of [0.13, 0.33]) crate.add(box(m.planks, W, 0.18, 0.045, 0, y, z));
+    for (const x of [-W / 2, W / 2]) for (const y of [0.13, 0.33]) crate.add(box(m.planks, 0.045, 0.18, D, x, y, 0));
+    for (const x of [-W / 2 + 0.03, W / 2 - 0.03]) for (const z of [-D / 2 + 0.03, D / 2 - 0.03]) crate.add(box(m.planks, 0.07, 0.46, 0.07, x, 0.23, z));
+    crate.add(box(m.earth, W - 0.08, 0.04, D - 0.08, 0, 0.38, 0));
+    add(crate, "log", 1, [[-0.75, 0, 0.75, 0]]);
+    const green = new THREE.Group();
+    for (let k = 0; k < 4; k++) green.add(plant(m, 0.2 + (k % 2) * 0.04, -0.52 + k * 0.35, 0.36, ((k * 5) % 3 - 1) * 0.04, k + 2, 4));
+    add(green, "branch", 2);
+  }
+  if (id === "gardenBed") {
+    const W = 2.6, D = 1.4, edge = new THREE.Group();
+    for (const z of [-D / 2, D / 2]) edge.add(log(m, W + 0.1, 0.075, 0, 0.07, z));
+    for (const x of [-W / 2, W / 2]) edge.add(log(m, D + 0.1, 0.075, x, 0.07, 0, true));
+    add(edge, "log", 2);
+    const soil = new THREE.Group();
+    soil.add(box(m.earth, W - 0.1, 0.1, D - 0.1, 0, 0.05, 0));
+    for (let r = 0; r < 3; r++) { const ridge = log(m, W - 0.3, 0.09, 0, 0.09, -0.42 + r * 0.42); (ridge as THREE.Mesh).material = m.earth; soil.add(ridge); }
+    add(soil, "branch", 1);
+    const rows = new THREE.Group();
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) rows.add(plant(m, r === 1 ? 0.16 : 0.12, -1.0 + k * 0.4, 0.13, -0.42 + r * 0.42, r * 6 + k, r === 1 ? 2 : 0));
+    add(rows, "branch", 2);
   }
   if (id === "bridgeWood") {
     // two bowed beams from bank to bank, planks across them and a handrail each side; the ends rest on a sill log

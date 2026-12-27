@@ -2996,10 +2996,10 @@ function refreshSite(st: Site) {
   world.solids.push(...st.solids);
   indexSolids();
   // a finished branch shelter lights its fire
-  if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire") && siteDone(st) && !st.fire) {
-    st.fire = createFire(st.bp === "campfire" ? 0.8 : 0.55);
-    st.fire.group.userData.open = st.bp === "campfire"; // out in the open: heavy rain puts it out
-    st.fire.group.position.set(0, 0.1, st.bp === "shelter" ? SHELTER_R + 1.6 : 0);
+  if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire" || st.bp === "torch") && siteDone(st) && !st.fire) {
+    st.fire = createFire(st.bp === "campfire" ? 0.8 : st.bp === "torch" ? 0.5 : 0.55);
+    st.fire.group.userData.open = st.bp === "campfire" || st.bp === "torch"; // out in the open: heavy rain puts it out
+    st.fire.group.position.set(0, st.bp === "torch" ? 1.9 : 0.1, st.bp === "shelter" ? SHELTER_R + 1.6 : 0);
     st.s.group.add(st.fire.group);
     shelterFires.push(st.fire);
   } else if (st.fire && !siteDone(st)) {
