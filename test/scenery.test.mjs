@@ -847,6 +847,54 @@ test("a change to the last tree batch restores every caster after scrolling", as
   depth.dispose();
 });
 
+test("cached fern and stone shadows track masks, placements, hidden groups and disposal", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera();
+  const groups = [new THREE.Group(), new THREE.Group()];
+  const texture = new THREE.Texture();
+  const [stone, fern] = groups.map((group, i) => {
+    const mat = new THREE.MeshStandardMaterial(i ? { map: texture, alphaTest: .45 } : {});
+    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.25), mat, 1);
+    mesh.userData.fixedShadow = true;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  });
+  const frame = () => frameScenery(camera, light, { depth }, ...groups);
+  frame(); frame(); draw(); frame();
+  const [rockDepth, fernDepth] = depth.trees.children;
+  assert.ok(depth.reusable && !depth.trees.visible);
+  assert.equal(fernDepth.material.map, texture);
+  const redraw = () => {
+    frame();
+    assert.ok(!depth.reusable && depth.trees.visible);
+    draw(); frame();
+    assert.ok(depth.reusable && !depth.trees.visible);
+  };
+  texture.needsUpdate = true;
+  redraw();
+  groups[1].visible = false;
+  redraw();
+  assert.ok(rockDepth.visible && !fernDepth.visible);
+  groups[1].visible = true;
+  stone.visible = false;
+  redraw();
+  assert.ok(!rockDepth.visible && fernDepth.visible);
+  stone.visible = true;
+  stone.setMatrixAt(0, new THREE.Matrix4().makeTranslation(1,0,1));
+  stone.instanceMatrix.needsUpdate = true;
+  redraw();
+  assert.equal(rockDepth.instanceMatrix.array[12], 1);
+  fern.count = 0;
+  redraw();
+  assert.equal(fernDepth.count, 0);
+  fern.removeFromParent();
+  fern.dispose();
+  assert.equal(fernDepth.parent, null);
+  assert.equal(depth.reusable, false);
+  depth.dispose();
+});
+
 test("the forest saves only a repeated sun projection and restores it before moving shadows", () => {
   const { depth, draw, light, writes, targets, depthTexture } = forestLight();
   depth.prepare(light);

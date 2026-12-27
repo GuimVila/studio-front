@@ -50,21 +50,34 @@ function sameInstances(mesh: THREE.InstancedMesh, batch: View) {
 }
 
 function cutoutVersion(mesh: THREE.InstancedMesh) {
-  return (mesh.customDepthMaterial as THREE.MeshDepthMaterial | undefined)?.map?.version;
+  const depth = mesh.customDepthMaterial as THREE.MeshDepthMaterial | undefined;
+  return depth?.map?.version ?? (mesh.material as THREE.MeshStandardMaterial).map?.version;
+}
+
+function fixedShadow(mesh: THREE.Object3D) {
+  return mesh.userData.treeBounds || mesh.userData.fixedShadow;
 }
 
 // A change to the final batch must also repopulate the first one. Check
 // the whole forest before reducing any batch to the two exposed strips.
+// Light-only casters live outside their original groups, so mirror any
+// visibility change even on a frame which already needs a full redraw.
 function forestChanged(groups: (THREE.Group | undefined)[]) {
+  let changed = false;
   for (const group of groups) {
-    if (!group?.visible) continue;
+    if (!group) continue;
     for (const child of group.children) {
-      if (!child.userData.treeBounds) continue;
+      if (!fixedShadow(child)) continue;
       const mesh = child as THREE.InstancedMesh, batch = views.get(mesh);
-      if (!batch?.caster || !sameInstances(mesh, batch) || batch.cutoutVersion !== cutoutVersion(mesh)) return true;
+      const visible = group.visible && mesh.visible;
+      if (batch?.caster && batch.caster.visible !== visible) {
+        batch.caster.visible = visible;
+        changed = true;
+      }
+      if (visible && (!batch?.caster || !sameInstances(mesh, batch) || batch.cutoutVersion !== cutoutVersion(mesh))) changed = true;
     }
   }
-  return false;
+  return changed;
 }
 
 // Three uses the shadow camera's layers when a non-default layer is
@@ -72,6 +85,7 @@ function forestChanged(groups: (THREE.Group | undefined)[]) {
 // Only the transforms need a separate buffer for the light's view.
 function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
   const caster = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.instanceMatrix.count);
+  if (cache) caster.visible = mesh.visible;
   caster.customDepthMaterial = mesh.customDepthMaterial;
   caster.castShadow = true;
   caster.frustumCulled = true;
@@ -189,7 +203,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     };
   }
   batch.camera = camera;
-  const cache = mesh.userData.treeBounds ? cover?.depth : undefined;
+  const cache = fixedShadow(mesh) ? cover?.depth : undefined;
   if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh, cache);
 
   const unchanged = sameInstances(mesh, batch);
@@ -260,7 +274,7 @@ export function frameScenery(
     sun.target.updateWorldMatrix(true, false);
     sun.shadow.updateMatrices(sun);
     const depth = cover?.depth;
-    if (depth?.reusable && forestChanged(groups)) depth.invalidate();
+    if (depth && forestChanged(groups)) depth.invalidate();
     depth?.prepare(sun);
   }
   projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

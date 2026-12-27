@@ -95,6 +95,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     const im = new THREE.InstancedMesh(geo, fernMat, FERNS);
     im.count = 0; im.frustumCulled = false; im.receiveShadow = true; im.castShadow = true;
     im.userData.noAO = true;
+    im.userData.fixedShadow = true;
     group.add(im);
     return im;
   });
@@ -152,7 +153,15 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   const twigs = new THREE.InstancedMesh(shrub.branchesMesh.geometry, shrub.branchesMesh.material as THREE.Material, BUSHES);
   const leaves = new THREE.InstancedMesh(shrub.leavesMesh.geometry, leafMat, BUSHES);
   leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMat.map, alphaTest: 0.5 });
-  for (const im of [twigs, leaves]) { im.count = 0; im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.userData.noAO = true; group.add(im); }
+  // Wind moves the colour pass only. The existing cutout depth shader
+  // depends on the leaf texture and the placement of these instances.
+  for (const im of [twigs, leaves]) {
+    im.count = 0;
+    im.frustumCulled = false;
+    im.castShadow = im.receiveShadow = true;
+    im.userData.noAO = im.userData.fixedShadow = true;
+    group.add(im);
+  }
 
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   let lastX = Infinity, lastZ = Infinity;

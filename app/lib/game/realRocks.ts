@@ -35,6 +35,7 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
       fixedDielectric(m.material as THREE.Material);
       im.count = 0;
       im.castShadow = im.receiveShadow = true;
+      im.userData.fixedShadow = true;
       im.frustumCulled = false;
       group.add(im);
       variants.push({ geo, mat: m.material as THREE.Material, size, im });
