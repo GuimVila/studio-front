@@ -637,6 +637,7 @@ import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout,
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { frameScenery } from "~/lib/game/frameScenery";
+import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
@@ -1538,6 +1539,7 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
 let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
+const farmCover = new FarmOcclusion();
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
@@ -2129,6 +2131,7 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
     m.rotation.y = Math.random() * Math.PI;
     m.receiveShadow = true;
   }
+  if (kind === "chestnut" || kind === "hazelnut") mergeStatic(m, Infinity, m);
   return m;
 }
 function isFruitBush(k: PickupType) { return k === "strawberryTree" || k === "blackberry" || k === "strawberry"; }
@@ -6004,9 +6007,10 @@ function loop(now: number, manual = false) {
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   if (!inside.value) {
-    if (grass?.mesh.visible) grass.frame(camera);
+    farmCover.update(camera.position, farm?.root.position);
+    if (grass?.mesh.visible) grass.frame(camera, farmCover);
     const shadowSun = renderer!.shadowMap.needsUpdate ? world.sun : undefined;
-    frameScenery(camera, shadowSun, realForest?.group, realRocks?.group, forestFloor?.group);
+    frameScenery(camera, shadowSun, farmCover, realForest?.group, realRocks?.group, forestFloor?.group);
   }
   drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);

@@ -1,3 +1,4 @@
+import { surfaceLights } from "./surfaceLight";
 // Light for the generated trees and bushes. Their kind of material ignores the light of the sky picture, which
 // everything else in the scene gets: without this, whatever is in the shade is black.
 import * as THREE from "three";
@@ -59,7 +60,7 @@ export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, gr
     if (leaf) f = f.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
     f = f.replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.72), ${grey.toFixed(2)});`);
     f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= skyLift;");
-    shader.fragmentShader = f;
+    shader.fragmentShader = f.replace("#include <lights_fragment_begin>", surfaceLights);
   };
   const key = material.customProgramCacheKey.bind(material);
   material.customProgramCacheKey = () => `${key()}-plant-${leaf}-${grey}`;

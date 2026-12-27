@@ -63,7 +63,7 @@ test("turning around restores culled trees and keeps colours and shadow counts i
   for (const facing of [-1, 1, -1]) {
     main.lookAt(0, 0, facing);
     main.updateMatrixWorld();
-    frameScenery(main, undefined, group);
+    frameScenery(main, undefined, undefined, group);
     assert.equal(mesh.count, 4);
     mesh.onBeforeRender(null, null, main);
     assert.equal(mesh.count, 2);
@@ -111,10 +111,12 @@ test("shadow batches keep offscreen casters but reject distant rocks", () => {
   group.add(mesh);
   for(const [i,z] of [-7,2,25].entries()) mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,0,z));
   light.position.set(0,20,.001);
-  frameScenery(main,light,group);
-  mesh.onBeforeShadow(null,null,main,light.shadow.camera);
-  assert.equal(mesh.count,2);
-  mesh.onAfterShadow();
+  frameScenery(main,light,undefined,group);
+  const caster = mesh.children[0];
+  assert.ok(caster.castShadow && caster.layers.test(light.shadow.camera.layers));
+  assert.ok(!caster.layers.test(main.layers));
+  assert.equal(caster.count,1); // only z=2 lies inside the sun's +/-5 m square
+  assert.equal(caster.instanceMatrix.array[14],2);
   mesh.onBeforeRender(null,null,main);
   assert.equal(mesh.count,1);
   mesh.onAfterRender();
@@ -157,4 +159,88 @@ test("the grass window retains visible blades across wrap seams and culls empty 
     assert.equal(geo.instanceCount,1);
     assert.equal(geo.getAttribute("aOff").getY(0),s===1?18:72);
   }
+});
+
+test("the farmhouse only occludes objects completely behind solid walls", async () => {
+  const { FarmOcclusion } = await import("../app/lib/game/farmOcclusion.ts");
+  const cover = new FarmOcclusion();
+  const house = new THREE.Vector3(-3, 10, 4);
+  const sphere = (offset, radius) => new THREE.Sphere(house.clone().add(offset), radius);
+  for (const axis of ["x", "z"]) {
+    for (const sign of [-1, 1]) {
+      const along = (meters, y = 3) => new THREE.Vector3(0, y, 0).setComponent(axis === "x" ? 0 : 2, sign * meters);
+      cover.update(house.clone().add(along(12)), house);
+      assert.equal(cover.hidesSphere(sphere(along(-10), .7)), true);
+      assert.equal(cover.hidesSphere(sphere(along(9), .2)), false);
+      assert.equal(cover.hidesSphere(sphere(along(-10, 16), 5)), false);
+      const b = new THREE.Box3().setFromCenterAndSize(house.clone().add(along(-8)), new THREE.Vector3(1, 1, 1));
+      assert.equal(cover.hidesBox(b), true);
+      b.max.y += 15;
+      assert.equal(cover.hidesBox(b), false);
+      cover.update(house);
+      assert.equal(cover.hidesSphere(sphere(along(-10), 1)), false);
+    }
+  }
+});
+
+test("lamp range checks guard local lights without editing Three.js or the sun", async () => {
+  const before = THREE.ShaderChunk.lights_fragment_begin;
+  const { surfaceLights } = await import("../app/lib/game/surfaceLight.ts");
+  assert.equal(THREE.ShaderChunk.lights_fragment_begin, before);
+  for (const lamp of ["pointLight", "spotLight"]) {
+    assert.ok(surfaceLights.includes(lamp + ".distance <= 0.0"));
+  }
+  const sun = "#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )";
+  assert.ok(surfaceLights.endsWith(before.slice(before.indexOf(sun))));
+});
+
+test("one fruit cluster preserves seeds, materials and shared geometry on pickup", async () => {
+  const { mergeStatic } = await import("../app/lib/game/performance.ts");
+  const owner = new THREE.Group(), group = new THREE.Group(), scene = new THREE.Scene();
+  scene.add(owner);
+  owner.add(group);
+  const seed = new THREE.SphereGeometry(.02, 6, 4);
+  const materials = ["#d63917","#ffe268"].map(color => new THREE.MeshPhysicalMaterial({color}));
+  let disposed = 0, freed = 0;
+  seed.addEventListener("dispose", () => disposed++);
+  for (let i=0; i<10; i++) {
+    const m = new THREE.Mesh(seed, materials[i % 2]);
+    m.position.x = i - 5;
+    m.castShadow = true;
+    group.add(m);
+  }
+  mergeStatic(group, Infinity, owner);
+  assert.equal(group.children.length, 2);
+  assert.ok(group.children.every(m=>m.castShadow && m.geometry.index.count === seed.index.count * 5));
+  for (const mesh of group.children) mesh.geometry.addEventListener("dispose", () => freed++);
+  scene.remove(owner);
+  assert.equal(disposed, 0);
+  assert.equal(freed, 2);
+});
+
+test("small batches can repopulate after being empty and retain their mirror and shadow transforms", () => {
+  const eye = new THREE.PerspectiveCamera(54, 1, .1, 80), light = new THREE.DirectionalLight();
+  const group = new THREE.Group();
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.25, 8, 6).toNonIndexed(), new THREE.MeshBasicMaterial(), 2);
+  mesh.count = 0;
+  mesh.castShadow = true;
+  group.add(mesh);
+  light.position.set(0,20,.001);
+  frameScenery(eye, light, undefined, group);
+  assert.equal(mesh.intersectsFrustum(new THREE.Frustum()), false);
+  mesh.count = 2;
+  for (const [i,z] of [2,-17].entries()) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0,0,z));
+  mesh.instanceMatrix.needsUpdate = true;
+  frameScenery(eye, light, undefined, group);
+  assert.equal(mesh.intersectsFrustum(new THREE.Frustum()), true);
+  mesh.onBeforeRender(null,null,eye);
+  assert.equal(mesh.count, 1);
+  assert.equal(mesh.instanceMatrix.array[14], -17);
+  mesh.onAfterRender();
+  assert.equal(mesh.count, 2);
+  assert.equal(mesh.children[0].count, 1);
+  assert.equal(mesh.children[0].instanceMatrix.array[14], 2);
+  mesh.count = 0;
+  frameScenery(eye, light, undefined, group);
+  assert.equal(mesh.children[0].count, 0);
 });

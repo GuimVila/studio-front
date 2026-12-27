@@ -1,3 +1,4 @@
+import { surfaceLights } from "./surfaceLight";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -82,7 +83,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      sh.fragmentShader = sh.fragmentShader
+      sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
         .replace("#include <common>", `#include <common>
 uniform sampler2D nGrass, nLeaf, nRock, nShore;
 uniform sampler2D tSoil, tRelief;
@@ -107,28 +108,11 @@ float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1
 float wPath = smoothstep(0.04, .94, vPath + (readAt(tLeaf, p, .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 float closeDetail = 1.0 - smoothstep(13.0, 40.0, length(vViewPosition));
 float grain = readAt(tLeaf, p, 0.61).g; // fine grain up close, so the ground is not a blur under your feet
-vec3 c = mix(sampleGrid(tGrass, p, 1.0), readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78) * vec3(0.82, 0.98, 0.8);
-// a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
-// between blades read as shade instead of as bare pale ground
 float macro = readAt(tRock, p, 0.011).r * 0.6 + readAt(tLeaf, p, 0.047).g * 0.4;
-c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
-vec3 litter = vec3(0.0);
-if (wWood > 0.0 || wPath > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
-if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
-// Cool moss, tawny grass and mulch stay in separate patches instead of averaging to beige.
-float humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
-c *= mix(vec3(.86,.61,.41),vec3(.69,1.03,.59),humidity);
-c *= 0.77 + 0.73 * grain;
-if (wWet > 0.0) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
-if (wRock > 0.0) c = mix(c, sampleGrid(tRock, p, 0.7), wRock);
-// under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
-if (vBeech > 0.0) {
-  float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
-  c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
-}
 // The packed surface stores normal XY, roughness and height. Offset the
 // colour lookup along the viewing ray close to the camera. The moisture
 // mask follows hollows in the scan, so raised gravel stays matte in rain.
+vec3 dirt = vec3(0.);
 float tread = 0., wetFilm = 0.;
 vec4 relief = vec4(.5,.5,.92,.4);
 if (wPath > 0.0) {
@@ -136,12 +120,35 @@ if (wPath > 0.0) {
   relief = readAt(tRelief,bed,.35);
   vec3 eye = normalize(vViewPosition * mat3(viewMatrix));
   bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43,eye.y);
-  vec3 dirt = readAt(tSoil,bed,.35).rgb;
+  dirt = readAt(tSoil,bed,.35).rgb;
   float pebbles = smoothstep(.34,.62,relief.a);
   tread = smoothstep(.014,.83,wPath+.25*(grain-.28)+(pebbles-.42)*.27);
   wetFilm = uRain * (1.-smoothstep(.26,.55,relief.a)) * tread;
   dirt *= vec3(1.09,1.,.86) * (.79 + .43*macro + .21*pebbles);
-  c=mix(c,dirt,tread);
+}
+// Opaque paths replace the layers below them entirely. Only transitions
+// need both sets of maps. readAt uses the derivatives taken before branching.
+vec3 c = dirt;
+if (tread < 1.) {
+  c = mix(sampleGrid(tGrass, p, 1.0), readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78) * vec3(0.82, 0.98, 0.8);
+  // a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
+  // between blades read as shade instead of as bare pale ground
+  c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
+  vec3 litter = vec3(0.0);
+  if (wWood > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
+  if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
+  // Cool moss, tawny grass and mulch stay in separate patches instead of averaging to beige.
+  float humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
+  c *= mix(vec3(.86,.61,.41),vec3(.69,1.03,.59),humidity);
+  c *= 0.77 + 0.73 * grain;
+  if (wWet > 0.0) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
+  if (wRock > 0.0) c = mix(c, sampleGrid(tRock, p, 0.7), wRock);
+  // under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
+  if (vBeech > 0.0) {
+    float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
+    c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
+  }
+  c = mix(c, dirt, tread);
 }
 wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
 wetFilm *= 1.-max(wSnow,uSnowCover);
@@ -169,12 +176,16 @@ roughnessFactor = mix(roughnessFactor,.24,wetFilm);`)
         .replace("#include <normal_fragment_maps>", `
 // Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
 if (closeDetail > 0.0) {
-  vec2 slope = readAt(nGrass, p, 0.32).rg;
-  float leaves = max(wWood, vBeech);
-  if (leaves > 0.0) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
-  if (wRock > 0.0) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
-  if (wWet > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, wWet);
-  if (tread > 0.0) slope = mix(slope, relief.rg, tread * (1. - .32 * wetFilm));
+  float cover = tread * (1. - .32 * wetFilm);
+  vec2 slope = relief.rg;
+  if (cover < 1.) {
+    slope = readAt(nGrass, p, 0.32).rg;
+    float leaves = max(wWood, vBeech);
+    if (leaves > 0.0) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
+    if (wRock > 0.0) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
+    if (wWet > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, wWet);
+    slope = mix(slope, relief.rg, cover);
+  }
   slope = (slope * 2.0 - 1.0) * closeDetail * (1.0 - max(wSnow, uSnowCover)) * 0.86;
   normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 }`);
@@ -219,7 +230,7 @@ function liveWater(normal: THREE.Texture): THREE.Material {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWaterPos;\nattribute vec2 flow;\nvarying vec2 vFlow;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;");
-    sh.fragmentShader = sh.fragmentShader
+    sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
       .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
       // trees, banks and sky upside down on the water: only near the height the picture was taken at, since rivers run downhill
       .replace("#include <opaque_fragment>", `{
@@ -266,16 +277,26 @@ function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = fa
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
-    sh.fragmentShader = sh.fragmentShader
+    sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
       .replace("#include <common>", "#include <common>\nuniform sampler2D tTri, nTri, armTri; uniform float uRain;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
-vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
+// Normalisation cancels in the ratio. Most walls and floorboards have
+// one or two active projections, so only fetch those maps.
+vec3 w = vNorTri * vNorTri;
+w *= w;
 w /= (w.x + w.y + w.z);
 vec3 p3 = vPosTri * ${scale.toFixed(3)};
-vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
+vec3 dx3 = dFdx(p3), dy3 = dFdy(p3);
+vec3 cTri = vec3(0.);
+if (w.x > 0.) cTri += textureGrad(tTri,p3.zy,dx3.zy,dy3.zy).rgb * w.x;
+if (w.y > 0.) cTri += textureGrad(tTri,p3.xz,dx3.xz,dy3.xz).rgb * w.y;
+if (w.z > 0.) cTri += textureGrad(tTri,p3.xy,dx3.xy,dy3.xy).rgb * w.z;
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
 vec2 surface = vec2(1.0, 0.87);
-${t.arm ? `surface = texture2D(armTri, p3.zy).rg * w.x + texture2D(armTri, p3.xz).rg * w.y + texture2D(armTri, p3.xy).rg * w.z;` : ""}
+${t.arm ? `surface = vec2(0.);
+if (w.x > 0.) surface += textureGrad(armTri,p3.zy,dx3.zy,dy3.zy).rg * w.x;
+if (w.y > 0.) surface += textureGrad(armTri,p3.xz,dx3.xz,dy3.xz).rg * w.y;
+if (w.z > 0.) surface += textureGrad(armTri,p3.xy,dx3.xy,dy3.xy).rg * w.z;` : ""}
 // A second scale of pitting breaks up repeating rows, with higher contrast in the joints.
 vec2 face = vec2(w.z > w.x ? vPosTri.x : vPosTri.z, w.y > .5 ? vPosTri.z : vPosTri.y);
 float patina = texture2D(tTri,face*vec2(.115,.073)).r;
@@ -294,9 +315,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * sm
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(surface.g - .27 * rain, 0.29, 1.0);")
       .replace("#include <normal_fragment_maps>", `
 // Convert the three tangent-space gradients to world axes, then project onto the surface.
-vec2 nx = texture2D(nTri, p3.zy).rg * 2.0 - 1.0;
-vec2 ny = texture2D(nTri, p3.xz).rg * 2.0 - 1.0;
-vec2 nz = texture2D(nTri, p3.xy).rg * 2.0 - 1.0;
+vec2 nx = w.x > 0. ? textureGrad(nTri,p3.zy,dx3.zy,dy3.zy).rg * 2.0 - 1.0 : vec2(0.);
+vec2 ny = w.y > 0. ? textureGrad(nTri,p3.xz,dx3.xz,dy3.xz).rg * 2.0 - 1.0 : vec2(0.);
+vec2 nz = w.z > 0. ? textureGrad(nTri,p3.xy,dx3.xy,dy3.xy).rg * 2.0 - 1.0 : vec2(0.);
 vec3 detail = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz, 0.0) * w.z;
 detail = mat3(viewMatrix) * detail;
 normal = normalize(normal + (detail - normal * dot(normal, detail)) * (1.0 - smoothstep(16.0, 52.0, length(vViewPosition))) * 0.92);`);

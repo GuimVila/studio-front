@@ -1,3 +1,4 @@
+import { surfaceLights } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -601,6 +602,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const m = new THREE.Mesh(geo, like ? like.material : groundMat);
     m.receiveShadow = true;
     m.userData.kind = "ground";
+    // A broad flat tile's enclosing sphere reaches far above and below
+    // the valley. The world-aligned box includes the skirt and all relief.
+    geo.computeBoundingBox();
+    m.intersectsFrustum = (view) => view.intersectsBox(geo.boundingBox!);
     if (like) m.userData.originalMat = like.userData.originalMat; // it wears whatever the land wears now
     m.matrixAutoUpdate = false;
     return m;
@@ -1392,6 +1397,7 @@ transformed.x += uLength * (.14*tuft + .06*sin(18.*position.y)) * layer*layer;
 transformed.y -= uLength * 0.55 * layer * layer; // the fur droops a little under its weight
 transformed.xz += uWind * layer * layer;`);
     sh.fragmentShader = sh.fragmentShader
+      .replace("#include <lights_fragment_begin>", surfaceLights)
       .replace("#include <common>", "#include <common>\nuniform vec2 uDens;\nvarying float vLayer;\nvarying vec2 vFurUv;")
       .replace("#include <color_fragment>", `#include <color_fragment>
 // Two sets of hairs, the second on a slanted grid of another spacing: with a single grid the hairs line up in

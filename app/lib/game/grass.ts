@@ -1,9 +1,11 @@
+import { surfaceLights } from "./surfaceLight";
 // Grass: a Mediterranean mountain meadow, not a uniform lawn (approved by the owner, 17-12-2026).
 // Grass grows in tufts with earth and litter between them; fine and broad blades; about a third of the blades
 // are dry straw; damp green patches and dry yellow patches; tall seed heads above the tufts; a few small flowers.
 // Instances in two overlapping squares (36 and 90 m) that follows the character; ground height and where grass may grow (not on paths,
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
+import type { FarmOcclusion } from "./farmOcclusion";
 import { meadowBatch, meadowView } from "./meadowView";
 import { heightAt, pathDistance, riverDistance, yardDistance, woodedAt, type Station } from "./world3d";
 
@@ -12,7 +14,7 @@ const BLADES = 310000;
 const HEADS = 9200;
 const FLOWERS = 16000;
 
-export type Grass = { mesh: THREE.Group; frame: (camera: THREE.Camera) => void; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
+export type Grass = { mesh: THREE.Group; frame: (camera: THREE.Camera, cover?: FarmOcclusion) => void; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
 
 const SHARED = `
 attribute vec4 aOff;
@@ -52,6 +54,7 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
       .replace("#include <begin_vertex>", vertexBody)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(vec3(-.32 * sin(aOff.w), 1.0, .32 * cos(aOff.w)));");
     sh.fragmentShader = sh.fragmentShader
+      .replace("#include <lights_fragment_begin>", surfaceLights)
       .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
       .replace("#include <color_fragment>", `#include <color_fragment>\n${fragmentBody}`);
@@ -81,6 +84,8 @@ vec2 wxz = placeIn(wxz0, ${pull});
 vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
 vec4 m = texture2D(uMap, tuv);
 float dist = distance(wxz, uCenter);
+// These blades have zero area. Exit before doing the noise, wind and lighting work.
+if (dist >= span * .5 || m.g <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
 vDamp = smoothstep(0.45, 0.75, patchy);
 float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
@@ -226,7 +231,7 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
   let density = 1;
   return {
     mesh: group,
-    frame: (camera) => cull(camera, u.uCenter.value, density),
+    frame: (camera, cover) => cull(camera, u.uCenter.value, density, cover),
     update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
     clear: (boxes) => {

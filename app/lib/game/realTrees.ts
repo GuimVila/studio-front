@@ -168,7 +168,7 @@ function cleanEdges(tex: THREE.Texture) {
       sh.uniforms.uSnowCover = groundLook.snowCover;
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform float uSnowCover;")
-        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  { vec3 leafUp = inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * 0.85 * smoothstep(0.4, 0.8, abs(leafUp.y))); }");
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  if (uSnowCover > 0.) { vec3 leafUp = inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * 0.85 * smoothstep(0.4, 0.8, abs(leafUp.y))); }");
       // Wind travels through the stand. All vertices on a petiole move
       // together, with faster flutter at the tips. Keep Three's instancing,
       // shadow projection and world coordinates on the same displaced branch.

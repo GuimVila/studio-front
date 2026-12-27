@@ -57,7 +57,7 @@ const mergeable = (o: THREE.Object3D): o is THREE.Mesh => {
 };
 
 /** Merges everything that never moves in `root` into one mesh per material and per square of `cell` metres. */
-export function mergeStatic(root: THREE.Object3D, cell = 130): void {
+export function mergeStatic(root: THREE.Object3D, cell = 130, sharedOwner?: THREE.Object3D): void {
   root.updateMatrixWorld(true);
   const back = root.matrixWorld.clone().invert();
   const bins = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]; from: THREE.Mesh[] }>();
@@ -79,7 +79,11 @@ export function mergeStatic(root: THREE.Object3D, cell = 130): void {
     const mesh = new THREE.Mesh(mergeGeometries(b.parts), b.material);
     mesh.castShadow = b.cast; mesh.receiveShadow = b.receive;
     mesh.matrixAutoUpdate = false;
-    for (const m of b.from) { m.removeFromParent(); m.geometry.dispose(); }
+    for (const m of b.from) {
+      m.removeFromParent();
+      if (!sharedOwner) m.geometry.dispose();
+    }
+    sharedOwner?.addEventListener("removed", () => mesh.geometry.dispose());
     root.add(mesh);
   }
 }

@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import type { FarmOcclusion } from "./farmOcclusion";
 
 // Partition the original random offsets once, in the same two repeating
 // squares as the shader. The active prefix of each bin preserves density.
-const N = 10;
+const N = 20;
 const spans = [90, 36];
 const bins = N * N * spans.length;
 
@@ -10,14 +11,14 @@ export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
   const offset = geo.getAttribute("aOff") as THREE.InstancedBufferAttribute;
   const data = offset.array as Float32Array;
   const starts = new Uint32Array(bins + 1);
-  const ids = new Uint8Array(offset.count);
+  const ids = new Uint16Array(offset.count);
   for (let i = 0; i < offset.count; i++) {
     const k = i * 4;
     const phase = Math.fround(data[k + 2]! * Math.fround(11.83));
     const near = phase % 1 >= Math.fround(0.72);
     const id =
-      Math.min(N - 1, Math.floor(data[k]! / 9)) +
-      N * Math.min(N - 1, Math.floor(data[k + 1]! / 9)) +
+      Math.min(N - 1, Math.floor(data[k]! * (N / 90))) +
+      N * Math.min(N - 1, Math.floor(data[k + 1]! * (N / 90))) +
       (near ? N * N : 0);
     ids[i] = id;
     starts[id + 1]!++;
@@ -61,7 +62,11 @@ export function meadowView(
     box = new THREE.Box3();
   const active = new Uint8Array(bins);
   let previous = -1;
-  const visible = (x: number, z: number, width: number) => {
+  const visible = (x: number, z: number, width: number, center: THREE.Vector2, radius: number, cover?: FarmOcclusion) => {
+    const dx = Math.max(0, x - center.x, center.x - x - width);
+    const dz = Math.max(0, z - center.y, center.y - z - width);
+    // The vertex shader pulls a blade up to 1.4 m along either axis.
+    if (dx * dx + dz * dz > (radius + 2) ** 2) return false;
     // Includes tuft displacement, wind and bilinear interpolation between 2 m samples.
     const x0 = Math.max(0, Math.floor((x - 2 - origin.x) / 2));
     const z0 = Math.max(0, Math.floor((z - 2 - origin.y) / 2));
@@ -81,9 +86,9 @@ export function meadowView(
     if (!green) return false;
     box.min.set(x - 2, low - 0.1, z - 2);
     box.max.set(x + width + 2, high + 1.6, z + width + 2);
-    return frustum.intersectsBox(box);
+    return frustum.intersectsBox(box) && !cover?.hidesBox(box);
   };
-  return (camera: THREE.Camera, center: THREE.Vector2, density: number) => {
+  return (camera: THREE.Camera, center: THREE.Vector2, density: number, cover?: FarmOcclusion) => {
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let changed = density !== previous;
     for (let j = 0; j < bins; j++) {
@@ -98,10 +103,10 @@ export function meadowView(
       const wrapX = x + side >= left + span,
         wrapZ = z + side >= bottom + span;
       const draw = Number(
-        visible(x, z, side) ||
-          (wrapX && visible(x - span, z, side)) ||
-          (wrapZ && visible(x, z - span, side)) ||
-          (wrapX && wrapZ && visible(x - span, z - span, side)),
+        visible(x, z, side, center, span / 2, cover) ||
+          (wrapX && visible(x - span, z, side, center, span / 2, cover)) ||
+          (wrapZ && visible(x, z - span, side, center, span / 2, cover)) ||
+          (wrapX && wrapZ && visible(x - span, z - span, side, center, span / 2, cover)),
       );
       if (active[j] !== draw) {
         active[j] = draw;

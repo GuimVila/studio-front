@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import type { FarmOcclusion } from "./farmOcclusion";
 
-// Compact visible instances at the front of each buffer. Only the player's
-// view draws the first prefix. Sun shadows also include off-camera casters,
-// while mirrors and door captures still have the whole grove available.
+// The colour view, the sun and a reflection see different subsets. Keep the
+// full array for reflection cameras and a compact prefix for the player.
+const SUN_LAYER = 30;
 const projection = new THREE.Matrix4(),
   matrix = new THREE.Matrix4();
 const frustum = new THREE.Frustum(),
@@ -23,55 +24,70 @@ function upload(a: THREE.InstancedBufferAttribute, count: number) {
   a.needsUpdate = true;
 }
 
-type View = { camera: THREE.Camera; visible: number; total: number; shadowCount: number; sun?: THREE.Camera };
+type View = { camera: THREE.Camera; visible: number; total: number; caster?: THREE.InstancedMesh };
 const views = new WeakMap<THREE.InstancedMesh, View>();
-function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow) {
+
+// Three uses the shadow camera's layers when a non-default layer is
+// enabled. Share geometry and materials, including alpha-tested cutouts.
+// Only the transforms need a separate buffer for the light's view.
+function sunCaster(mesh: THREE.InstancedMesh) {
+  const caster = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.instanceMatrix.count);
+  caster.customDepthMaterial = mesh.customDepthMaterial;
+  caster.castShadow = true;
+  caster.frustumCulled = true;
+  caster.intersectsFrustum = () => caster.count !== 0;
+  caster.layers.set(SUN_LAYER);
+  caster.matrixAutoUpdate = false;
+  caster.count = 0;
+  caster.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.castShadow = false;
+  mesh.add(caster);
+  mesh.addEventListener("dispose", () => caster.dispose());
+  return caster;
+}
+
+function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: FarmOcclusion) {
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   let batch = views.get(mesh);
   if (!batch) {
-    const state: View = { camera, visible: 0, total: 0, shadowCount: 0 };
+    const state: View = { camera, visible: 0, total: 0 };
     batch = state;
     views.set(mesh, state);
+    // Even an empty instanced draw would bind the textures and uniforms.
+    // Leave all non-empty buffers available to mirrors and secondary views.
+    mesh.frustumCulled = true;
+    mesh.intersectsFrustum = () => mesh.count > 0;
     mesh.onBeforeRender = (_renderer, _scene, eye) => {
       state.total = mesh.count;
       if (eye === state.camera) mesh.count = Math.min(state.visible, state.total);
-    };
-    mesh.onBeforeShadow = (_renderer, _object, _camera, eye) => {
-      state.total = mesh.count;
-      if (eye === state.sun) mesh.count = Math.min(state.shadowCount, state.total);
-    };
-    mesh.onAfterShadow = () => {
-      mesh.count = state.total;
     };
     mesh.onAfterRender = () => {
       mesh.count = state.total;
     };
   }
   batch.camera = camera;
-  let packed = 0,
-    changed = false;
-  const take = (i: number) => {
-    if (i !== packed) {
-      swap(mesh.instanceMatrix, i, packed);
-      if (mesh.instanceColor) swap(mesh.instanceColor, i, packed);
-      changed = true;
-    }
-    packed++;
-  };
-  const inView = (i: number, view: THREE.Frustum) => {
+  if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh);
+  const caster = shadow && batch.caster;
+  const lightView = shadow?.getFrustum();
+  let visible = 0, shadows = 0, changed = false;
+  for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix);
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
-    bounds.radius += 0.42; // wind, fronds and decorative tips
-    return view.intersectsSphere(bounds);
-  };
-  for (let i = 0; i < mesh.count; i++) if (inView(i, frustum)) take(i);
-  batch.visible = packed;
-  batch.sun = shadow?.camera;
-  if (shadow && mesh.castShadow) {
-    const lightView = shadow.getFrustum();
-    for (let i = packed; i < mesh.count; i++) if (inView(i, lightView)) take(i);
+    bounds.radius += 0.42;
+    if (caster && lightView!.intersectsSphere(bounds)) caster.setMatrixAt(shadows++, matrix);
+    if (!frustum.intersectsSphere(bounds) || cover?.hidesSphere(bounds)) continue;
+    if (i !== visible) {
+      swap(mesh.instanceMatrix, i, visible);
+      if (mesh.instanceColor) swap(mesh.instanceColor, i, visible);
+      changed = true;
+    }
+    visible++;
   }
-  batch.shadowCount = packed;
+  batch.visible = visible;
+  if (caster) {
+    caster.count = shadows;
+    if (shadows) upload(caster.instanceMatrix, shadows);
+  }
   if (changed) {
     upload(mesh.instanceMatrix, mesh.count);
     if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
@@ -82,9 +98,11 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
 export function frameScenery(
   camera: THREE.Camera,
   sun: THREE.DirectionalLight | undefined,
+  cover: FarmOcclusion | undefined,
   ...groups: (THREE.Group | undefined)[]
 ) {
   if (sun) {
+    sun.shadow.camera.layers.enable(SUN_LAYER);
     sun.updateWorldMatrix(true, false);
     sun.target.updateWorldMatrix(true, false);
     sun.shadow.updateMatrices(sun);
@@ -95,8 +113,11 @@ export function frameScenery(
     if (!g?.visible) continue;
     for (const child of g.children) {
       const mesh = child as THREE.InstancedMesh;
-      if (mesh.isInstancedMesh && mesh.geometry.index && mesh.geometry.index.count >= 900)
-        compact(mesh, camera, sun?.shadow);
+      if (!mesh.isInstancedMesh) continue;
+      const vertices = mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0;
+      // Include clumps of small leaves and ground debris, not the four-
+      // triangle distant tree cards, which are cheaper to clip in hardware.
+      if (vertices >= 120) compact(mesh, camera, sun?.shadow, cover);
     }
   }
 }

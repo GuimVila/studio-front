@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { BloomField } from "./bloomField";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SunHaze } from "./sunHaze";
 
@@ -17,7 +17,7 @@ uniform vec2 uPixel;
 uniform float uFocal;
 uniform bool uDetail;
 uniform vec3 uRadiance;
-uniform sampler2D uScattering;
+uniform sampler2D uScattering, uBloom;
 float viewZ(vec2 uv) {
   float d = texture2D(tSceneZ, uv).x;
   return uClip.x*uClip.y / (uClip.y - d * (uClip.y - uClip.x));
@@ -83,18 +83,14 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   rays.enabled = false;
   composer.addPass(rays);
   let raysAllowed = true;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.073, 0.33, 1.34);
-  // EffectComposer otherwise overrides the requested half resolution on
-  // construction and every resize, even on a high-density screen.
-  const resizeBloom = bloom.setSize.bind(bloom);
-  bloom.setSize = (w, h) => resizeBloom(Math.ceil(w*.5), Math.ceil(h*.5));
+  const bloom = new BloomField(new THREE.Vector2(w / 2, h / 2), 0.073, 0.33, 1.34);
   composer.addPass(bloom);
   const output = new OutputPass();
   const material = (output as unknown as { material: THREE.RawShaderMaterial }).material;
   const pixel = new THREE.Vector2();
   const focal = { value: 1 }, detail = { value: false };
   Object.assign(material.uniforms, {
-    uScattering: { value: rays.texture }, uRadiance: { value: rays.radiance },
+    uBloom: { value: bloom.texture }, uScattering: { value: rays.texture }, uRadiance: { value: rays.radiance },
     tSceneZ: { value: depth }, uPixel: { value: pixel }, uFocal: focal,
     uDetail: detail, uClip: { value: new THREE.Vector2(camera.near, camera.far) },
   });
@@ -102,6 +98,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace("void main()", DEPTH + "\nvoid main()")
     .replace("// tone mapping", `
       if (uDetail) {
+        gl_FragColor.rgb += texture2D(uBloom, vUv).rgb;
         float path = viewZ(vUv);
         vec4 field = texture2D(uScattering, vUv);
         // Modulate the returned light by the receiver and favour shade.

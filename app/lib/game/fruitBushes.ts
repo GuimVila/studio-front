@@ -4,6 +4,7 @@
 // Bramble: a low, tangled bush with blackberries made of little drupelets.
 // Wild strawberry: a small rosette of leaves on the ground with small red fruit.
 import * as THREE from "three";
+import { mergeStatic } from "./performance";
 import { lightPlant, roundCrown } from "./plantLight";
 
 export type FruitKind = "strawberryTree" | "blackberry" | "strawberry";
@@ -177,6 +178,7 @@ export function fruitBush(kind: FruitKind): THREE.Object3D | null {
   g.add(bush);
   bush.updateMatrix();
   const n = kind === "strawberry" ? 6 : kind === "blackberry" ? 22 : 18;
+  const cluster = new THREE.Group();
   const colours = ["#d3301a", "#e0661d", "#c21d1b", "#e8892a", "#b8191a"]; // strawberry tree fruit ripens from yellow to deep red
   for (let k = 0; k < n; k++) {
     const p = md.spots[Math.floor(Math.random() * md.spots.length)]!.clone().applyMatrix4(bush.matrix);
@@ -187,7 +189,14 @@ export function fruitBush(kind: FruitKind): THREE.Object3D | null {
     f.position.copy(p);
     f.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, 0);
     f.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; });
-    g.add(f);
+    cluster.add(f);
   }
+  // Draw berries in groups by material. Keep the reusable source geometry
+  // alive when a bush is picked or the player moves to another area.
+  mergeStatic(cluster, Infinity, g);
+  for (const piece of cluster.children.slice()) {
+    if (!piece.children.length && !(piece as THREE.Mesh).isMesh) piece.removeFromParent();
+  }
+  g.add(cluster);
   return g;
 }
