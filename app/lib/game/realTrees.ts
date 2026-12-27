@@ -4,6 +4,7 @@
 import { groundLook } from "./groundLook";
 import { treeRoots, weatherBark } from "./treeRoots";
 import { spatialIndex } from "./spatial";
+import { distantTrees } from "./distantTrees";
 import * as THREE from "three";
 import type { Station } from "./world3d";
 import { shapeCanopy } from "./canopy";
@@ -18,7 +19,7 @@ const NEAR_R = 70; // full trees up to this distance (metres); beyond it, the pi
 const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 
 export type ForestSystem = { speciesKey: Species; variant: number; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
-export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number, visibility?: number) => void; refresh: () => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
+export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number, visibility?: number) => void; refresh: (moved?: { speciesKey: string; i: number }) => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
 
 export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }): Promise<RealForest> {
   const { Tree } = await import("@dgreenheck/ez-tree");
@@ -285,14 +286,16 @@ function cleanEdges(tex: THREE.Texture) {
     far.userData.noAO = true;
     group.add(far);
 
-    const pos = Array.from({ length: count }, (_, j) => new THREE.Vector3().setFromMatrixPosition(items[j * 2 + variant]!));
+    const sources = Array.from({ length: count }, (_, j) => items[j * 2 + variant]!);
+    const pos = sources.map(m => new THREE.Vector3().setFromMatrixPosition(m));
     const keys = pos.map((_, j) => `${speciesKey}:${j * 2 + variant}`);
     const colors = pos.map(({ x, z }) => {
       const hue = Math.sin(.042 * x + .087 * z) * .1 + Math.cos(x + z) * .07;
       return new THREE.Color(1 + hue, .97 + hue * .31, .96 - hue * .42);
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
-    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far };
+    const cards = distantTrees(far, sources, colors);
+    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards };
   });
 
   const tmp = new THREE.Matrix4();
@@ -312,11 +315,7 @@ function cleanEdges(tex: THREE.Texture) {
     for (const s of systems) {
       // only the trees around you are looked at: the nearest as full models, the rest as their picture
       close.length = 0;
-      let f = 0;
-      const distant = (j: number) => {
-        s.far.setColorAt(f, s.colors[j]!);
-        s.far.setMatrixAt(f++, s.items[j * 2 + s.variant]!);
-      };
+      const distant = s.cards.include;
       s.index.near(x, z, radius, (i) => {
         const p = s.pos[i]!, d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
         if (d2 > far2 || (anyChopped && chopped.has(s.keys[i]!))) return;
@@ -344,19 +343,27 @@ function cleanEdges(tex: THREE.Texture) {
       s.branches.count = n;
       s.leaves.count = near;
       s.middle.count = mid;
-      s.far.count = f;
-      for (const mesh of [s.leaves, s.middle, s.far]) {
+      s.cards.finish();
+      for (const mesh of [s.leaves, s.middle]) {
         const color = mesh.instanceColor;
         if (!color || !mesh.count) continue;
         color.clearUpdateRanges(); color.addUpdateRange(0, mesh.count * 3); color.needsUpdate = true;
       }
-      for (const [a, c] of [[s.branches.instanceMatrix, n], [s.leaves.instanceMatrix, near], [s.middle.instanceMatrix, mid], [s.far.instanceMatrix, f]] as [THREE.InstancedBufferAttribute, number][]) {
+      for (const [a, c] of [[s.branches.instanceMatrix, n], [s.leaves.instanceMatrix, near], [s.middle.instanceMatrix, mid]] as [THREE.InstancedBufferAttribute, number][]) {
         if (!c) continue;
         a.clearUpdateRanges(); a.addUpdateRange(0, c * 16); a.needsUpdate = true; // send only what is in use
       }
     }
   }
-  return { group, update, systems, dispose: () => cleanup.forEach(fn => fn()), refresh: () => { last = -10; lastX = Infinity; }, reach: (r: number) => { nearR = r; last = -10; lastX = Infinity; } } as RealForest;
+  const refresh: RealForest["refresh"] = moved => {
+    if (moved) {
+      const system = systems.find(s => s.speciesKey === moved.speciesKey && s.variant === moved.i % 2);
+      system?.cards.invalidate(Math.floor(moved.i / 2));
+    }
+    last = -10;
+    lastX = Infinity;
+  };
+  return { group, update, systems, dispose: () => cleanup.forEach(fn => fn()), refresh, reach: (r: number) => { nearR = r; refresh(); } } as RealForest;
 }
 
 function mergeFlats(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {

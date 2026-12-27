@@ -1849,11 +1849,16 @@ function updateShiver(dt: number) {
   if (!s) { shiver = null; return; }
   shiver.t += dt;
   const k = 1 - shiver.t / 0.5;
-  if (k <= 0 || chopped.has(shiver.a.key)) { if (!chopped.has(shiver.a.key)) s.items[shiver.a.i]!.copy(shiver.orig); shiver = null; realForest?.refresh(); return; }
+  if (k <= 0 || chopped.has(shiver.a.key)) {
+    if (!chopped.has(shiver.a.key)) s.items[shiver.a.i]!.copy(shiver.orig);
+    realForest?.refresh(shiver.a);
+    shiver = null;
+    return;
+  }
   const foot = new THREE.Vector3().setFromMatrixPosition(shiver.orig);
   const rot = new THREE.Matrix4().makeRotationAxis(shiver.axis, Math.sin(shiver.t * 34) * 0.022 * k);
   s.items[shiver.a.i]!.copy(new THREE.Matrix4().makeTranslation(foot.x, foot.y, foot.z).multiply(rot).multiply(new THREE.Matrix4().makeTranslation(-foot.x, -foot.y, -foot.z)).multiply(shiver.orig));
-  realForest?.refresh();
+  realForest?.refresh(shiver.a);
 }
 // the notch the axe opens in the trunk, bigger with each blow
 let notch: THREE.Mesh | null = null;

@@ -83,6 +83,58 @@ test("turning around restores culled trees and keeps colours and shadow counts i
     mesh.onAfterRender();
   }
 });
+test("distant trees retain their slots, tint and transform through fog, chopping and deferred draws", async () => {
+  const { distantTrees } = await import("../app/lib/game/distantTrees.ts");
+  const n = 1024;
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial(), n);
+  const source = Array.from({length:n}, (_,i) => new THREE.Matrix4().makeTranslation(i, i/4, -i));
+  const colors = source.map((_,i) => new THREE.Color(i/n,.5,1));
+  const batch = distantTrees(mesh, source, colors);
+  const gpu = [new Float32Array(n*16), new Float32Array(n*3)];
+  const attrs = [mesh.instanceMatrix, mesh.instanceColor];
+  const update = ids => {
+    for (const id of ids) batch.include(id);
+    batch.finish();
+    assert.equal(mesh.count, ids.length);
+  };
+  const draw = ids => {
+    attrs.forEach((attr,k) => {
+      assert.ok(attr.updateRanges.length <= 8);
+      for (const {start,count} of attr.updateRanges) gpu[k].set(attr.array.subarray(start,start+count),start);
+      attr.clearUpdateRanges();
+    });
+    const seen = new Set();
+    for (let i=0; i<ids.length; i++) {
+      const id = gpu[0][i*16+12];
+      assert.deepEqual(gpu[0].subarray(i*16,i*16+16),Float32Array.from(source[id].elements));
+      assert.equal(gpu[1][i*3],colors[id].r);
+      seen.add(id);
+    }
+    assert.deepEqual(seen,new Set(ids));
+  };
+  const all = source.map((_,i) => i);
+  update(all); draw(all);
+  const version = mesh.instanceMatrix.version;
+  update(all.slice().reverse());
+  assert.equal(mesh.instanceMatrix.version,version);
+  const chopped = all.filter(i => i !== 4);
+  update(chopped);
+  assert.deepEqual(mesh.instanceMatrix.updateRanges,[{start:64,count:16}]);
+  draw(chopped);
+  source[50].elements[5] = .94;
+  batch.invalidate(50);
+  update(chopped);
+  assert.equal(mesh.instanceMatrix.updateRanges[0].count,16);
+  draw(chopped);
+  for (let k=0; k<48; k++) {
+    const ids = all.filter(i => ((i * 97 + k * 31) % n) < ((k * 307) % n));
+    update(k % 2 ? ids : ids.reverse());
+    if (k % 3 === 2) draw(ids);
+  }
+  update([]); draw([]);
+  update(all); draw(all);
+});
+
 test("the river extends the visible prefix without changing the main eye, shadow or colours", () => {
   const eye = new THREE.PerspectiveCamera(54, 1, .1, 80), mirror = eye.clone();
   const group = new THREE.Group(), light = new THREE.DirectionalLight();
