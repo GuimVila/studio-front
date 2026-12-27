@@ -1,0 +1,212 @@
+{
+  "campfire": {
+    "branch": 4,
+    "stone": 6,
+    "log": 2
+  },
+  "shelter": {
+    "branch": 12,
+    "stone": 3,
+    "log": 0
+  },
+  "wall": {
+    "branch": 0,
+    "stone": 24,
+    "log": 0
+  },
+  "fenceBranch": {
+    "branch": 11,
+    "stone": 0,
+    "log": 0
+  },
+  "fencePlank": {
+    "branch": 0,
+    "stone": 0,
+    "log": 4
+  },
+  "fenceTurned": {
+    "branch": 0,
+    "stone": 0,
+    "log": 8
+  },
+  "wallMortar": {
+    "branch": 0,
+    "stone": 10,
+    "log": 0
+  },
+  "wallCapped": {
+    "branch": 0,
+    "stone": 22,
+    "log": 0
+  },
+  "gateWood": {
+    "branch": 0,
+    "stone": 0,
+    "log": 5
+  },
+  "gateStone": {
+    "branch": 0,
+    "stone": 18,
+    "log": 4
+  },
+  "torch": {
+    "branch": 4,
+    "stone": 0,
+    "log": 0
+  },
+  "lanternPost": {
+    "branch": 0,
+    "stone": 2,
+    "log": 2
+  },
+  "trough": {
+    "branch": 0,
+    "stone": 0,
+    "log": 3
+  },
+  "well": {
+    "branch": 0,
+    "stone": 18,
+    "log": 5
+  },
+  "fountain": {
+    "branch": 0,
+    "stone": 12,
+    "log": 0
+  },
+  "pot": {
+    "branch": 1,
+    "stone": 1,
+    "log": 0
+  },
+  "planter": {
+    "branch": 2,
+    "stone": 0,
+    "log": 1
+  },
+  "gardenBed": {
+    "branch": 3,
+    "stone": 0,
+    "log": 2
+  },
+  "bridgeWood": {
+    "branch": 0,
+    "stone": 0,
+    "log": 22
+  },
+  "bridgeStone": {
+    "branch": 0,
+    "stone": 62,
+    "log": 0
+  },
+  "stepsLog": {
+    "branch": 0,
+    "stone": 0,
+    "log": 4
+  },
+  "stepsStone": {
+    "branch": 0,
+    "stone": 12,
+    "log": 0
+  },
+  "pathDirt": {
+    "branch": 0,
+    "stone": 2,
+    "log": 0
+  },
+  "pathGravel": {
+    "branch": 0,
+    "stone": 8,
+    "log": 0
+  },
+  "pathCobble": {
+    "branch": 0,
+    "stone": 16,
+    "log": 0
+  },
+  "porch": {
+    "branch": 6,
+    "stone": 0,
+    "log": 8
+  },
+  "porchAttached": {
+    "branch": 6,
+    "stone": 0,
+    "log": 8
+  },
+  "cabin": {
+    "branch": 16,
+    "stone": 6,
+    "log": 23
+  },
+  "house": {
+    "branch": 24,
+    "stone": 52,
+    "log": 7
+  },
+  "pen": {
+    "branch": 16,
+    "stone": 0,
+    "log": 0
+  },
+  "ramp": {
+    "branch": 12,
+    "stone": 0,
+    "log": 3
+  },
+  "jetty": {
+    "branch": 9,
+    "stone": 0,
+    "log": 4
+  },
+  "startGate": {
+    "branch": 2,
+    "stone": 0,
+    "log": 2
+  },
+  "finishGate": {
+    "branch": 2,
+    "stone": 0,
+    "log": 2
+  },
+  "midGate": {
+    "branch": 2,
+    "stone": 0,
+    "log": 2
+  },
+  "chute": {
+    "branch": 12,
+    "stone": 0,
+    "log": 4
+  },
+  "waterRamp": {
+    "branch": 9,
+    "stone": 0,
+    "log": 4
+  },
+  "bed": {
+    "branch": 3,
+    "stone": 0,
+    "log": 2
+  },
+  "table": {
+    "branch": 0,
+    "stone": 0,
+    "log": 2
+  },
+  "bench": {
+    "branch": 0,
+    "stone": 0,
+    "log": 1
+  },
+  "shelf": {
+    "branch": 0,
+    "stone": 0,
+    "log": 2
+  },
+  "hearth": {
+    "branch": 2,
+    "stone": 4,
+    "log": 0
+  }
+}

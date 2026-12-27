@@ -227,7 +227,7 @@
         <ul class="game__plans-grid" role="list">
           <li v-for="b in buildShown" :key="b.id">
             <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
-              <span class="game__plan-pic"><img v-if="planPics[b.id]" :src="planPics[b.id]" alt=""></span>
+              <span class="game__plan-pic"><img :src="`/game/previews/plans/${b.id}.png`" alt="" width="288" height="216" decoding="async"></span>
               <span v-if="b.lockTag" class="game__plan-tag">{{ b.lockTag }}</span>
               <span class="game__plan-name">{{ b.name }}</span>
               <span class="game__plan-cost">
@@ -264,7 +264,7 @@
         <ul class="game__slots">
           <li v-for="o in materials" :key="o.k">
             <button type="button" class="game__slot" :class="{ 'game__slot--empty': !o.n }" :aria-pressed="selected === o.k" @click="selected = o.k">
-              <img v-if="icons[o.k]" :src="icons[o.k]" alt="" width="64" height="64">
+              <img :src="`/game/previews/items/${o.k}.png`" decoding="async" alt="" width="64" height="64">
               <span class="game__slot-name">{{ o.name }}</span>
               <span class="game__quantity" :aria-label="`${o.n} ${o.name.toLowerCase()}`">{{ o.n }}</span>
             </button>
@@ -277,7 +277,7 @@
         <ul class="game__slots">
           <li v-for="k in ALL_FOODS" :key="k">
             <button type="button" class="game__slot" :class="{ 'game__slot--empty': !pantry[k] }" :aria-pressed="selected === k" @click="selected = k">
-              <img v-if="icons[k]" :src="icons[k]" alt="" width="64" height="64">
+              <img :src="`/game/previews/items/${k}.png`" decoding="async" alt="" width="64" height="64">
               <span class="game__slot-name">{{ FOOD_NAME[k][1] }}</span>
               <span class="game__quantity">{{ pantry[k] }}</span>
             </button>
@@ -285,7 +285,7 @@
         </ul>
 
         <div v-if="detail" class="game__detail" aria-live="polite">
-          <img v-if="icons[detail.k]" :src="icons[detail.k]" alt="" width="88" height="88">
+          <img :src="`/game/previews/items/${detail.k}.png`" decoding="async" alt="" width="88" height="88">
           <div>
             <p class="game__detail-name">{{ detail.name }} <span>{{ detail.n }}</span></p>
             <p v-for="(l, i) in detail.lines" :key="i" class="game__detail-line">{{ l }}</p>
@@ -766,65 +766,9 @@ function takeFind() {
 }
 type Item = "branch" | "stone" | "trunk" | Dish;
 const selected = ref<Item | null>(null);
-const icons = ref<Record<string, string>>({});
 function toggleBackpack() {
   backpackOpen.value = !backpackOpen.value;
-  if (backpackOpen.value) { menuOpen.value = false; makeIcons(); }
-}
-// pictures of things, rendered once with the game's own models on a transparent background
-function renderPictures(list: [string, THREE.Object3D][], w: number, h: number, view: { az: number; el: number; fill: number }) {
-  if (!renderer) return {};
-  const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4 });
-  rt.texture.colorSpace = THREE.SRGBColorSpace;
-  const scl = new THREE.Scene();
-  scl.environment = scene.environment;
-  scl.environmentIntensity = 0.5;
-  scl.add(new THREE.HemisphereLight("#f4efe2", "#4a4236", 2.2));
-  const sun = new THREE.DirectionalLight("#fff1dc", 2.8);
-  sun.position.set(2, 4, 3);
-  scl.add(sun);
-  const cam = new THREE.PerspectiveCamera(30, w / h, 0.01, 200);
-  const px = new Uint8Array(w * h * 4);
-  const cv = document.createElement("canvas");
-  cv.width = w; cv.height = h;
-  const cx = cv.getContext("2d")!;
-  const out: Record<string, string> = {};
-  const previous = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
-  for (const [k, m] of list) {
-    scl.add(m);
-    m.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(m);
-    const c = box.getCenter(new THREE.Vector3());
-    const r = Math.max(0.05, box.getSize(new THREE.Vector3()).length() / 2);
-    const d = (r / Math.sin(THREE.MathUtils.degToRad(15))) * view.fill;
-    cam.position.set(c.x + d * Math.sin(view.az) * Math.cos(view.el), c.y + d * Math.sin(view.el), c.z + d * Math.cos(view.az) * Math.cos(view.el));
-    cam.lookAt(c);
-    renderer.setRenderTarget(rt);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear();
-    renderer.render(scl, cam);
-    renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
-    const img = cx.createImageData(w, h);
-    for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
-    cx.clearRect(0, 0, w, h);
-    cx.putImageData(img, 0, 0);
-    out[k] = cv.toDataURL("image/png");
-    scl.remove(m);
-  }
-  renderer.setRenderTarget(previous);
-  renderer.setClearColor(color, alpha);
-  rt.dispose();
-  return out;
-}
-function makeIcons() {
-  if (!renderer || Object.keys(icons.value).length) return;
-  icons.value = renderPictures((["branch", "stone", "trunk", ...ALL_FOODS] as Item[]).map((k) => { const m = pickupMesh(k); m.rotation.y += 0.6; return [k, m]; }), 160, 160, { az: 0.69, el: 0.52, fill: 1.05 });
-}
-// pictures of what you can build, for the build window
-const planPics = ref<Record<string, string>>({});
-function makePlanPictures() {
-  if (!renderer || Object.keys(planPics.value).length) return;
-  planPics.value = renderPictures(BLUEPRINTS.map((b) => [b.id, buildStructure(b.id, buildMaterials()).group]), 288, 216, { az: 0.75, el: 0.42, fill: 0.92 });
+  if (backpackOpen.value) menuOpen.value = false;
 }
 const bodyEnergy = ref(100);
 const health = ref(100);
@@ -3020,7 +2964,6 @@ const sites: Site[] = [];
 const buildOpen = ref(false);
 const buildTab = ref<"works" | "move" | "furniture">("works");
 const buildPick = ref<BlueprintId>("campfire");
-watch(buildOpen, (open) => { if (open) makePlanPictures(); });
 const buildShown = computed(() => buildList.value.filter((b) => (b.furniture ? "furniture" : b.move ? "move" : "works") === buildTab.value));
 const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPick.value) || buildShown.value[0]);
 function pickTab(t: "works" | "move" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
@@ -6292,7 +6235,10 @@ onMounted(() => {
   if (!index.value?.articles.length) void refreshIndex();
   indexTimer = setInterval(checkCalendar, 60_000);
   document.addEventListener("visibilitychange", checkCalendar);
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = {
+    // scripts/game-previews.mjs runs these factories in an isolated dev session.
+    previews: { THREE, pickup: pickupMesh, items: ["branch", "stone", "trunk", ...ALL_FOODS], plans: BLUEPRINTS.map(b => b.id) },
+    shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });

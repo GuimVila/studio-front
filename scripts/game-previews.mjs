@@ -1,0 +1,107 @@
+// Run with the local Nuxt dev server, Chrome and Playwright installed.
+// From studio-front, run node scripts/game-previews.mjs [port] after model changes.
+// The WebGL readbacks and PNG encoding run here, outside the player's frame loop.
+import { createRequire } from "node:module";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const port = Number(process.argv[2] || 3100);
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => localStorage.setItem("game-graphics", "high"));
+  await page.goto(`http://localhost:${port}/resources/joc`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.__game?.previews && !window.__game.loading.value, null, { timeout: 180000 });
+  await page.evaluate(() => {
+    const game = window.__game;
+    game.weather(null);
+    game.snow(0);
+    game.sky(14);
+    game.hour(14);
+  });
+  await page.locator(".game__editor .game__btn--primary").click();
+  await page.waitForFunction(() => window.__game.scene().environment);
+  const { costs, ...pictures } = await page.evaluate(() => {
+    const game = window.__game, renderer = game.gl(), scene = game.scene();
+    const { THREE, pickup, items, plans } = game.previews;
+    let seed = 86546;
+    Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    function renderPictures(keys, make, w, h, view) {
+      const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4 });
+      rt.texture.colorSpace = THREE.SRGBColorSpace;
+      const scl = new THREE.Scene();
+      scl.environment = scene.environment;
+      scl.environmentIntensity = 0.5;
+      scl.add(new THREE.HemisphereLight("#f4efe2", "#4a4236", 2.2));
+      const sun = new THREE.DirectionalLight("#fff1dc", 2.8);
+      sun.position.set(2, 4, 3);
+      scl.add(sun);
+      const cam = new THREE.PerspectiveCamera(30, w / h, 0.01, 200);
+      const px = new Uint8Array(w * h * 4);
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d");
+      const out = {};
+      const previous = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+      for (const k of keys) {
+        const m = make(k);
+        scl.add(m);
+        m.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(m);
+        const c = box.getCenter(new THREE.Vector3());
+        const r = Math.max(0.05, box.getSize(new THREE.Vector3()).length() / 2);
+        const d = (r / Math.sin(THREE.MathUtils.degToRad(15))) * view.fill;
+        cam.position.set(c.x + d * Math.sin(view.az) * Math.cos(view.el), c.y + d * Math.sin(view.el), c.z + d * Math.cos(view.az) * Math.cos(view.el));
+        cam.lookAt(c);
+        renderer.setRenderTarget(rt);
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(scl, cam);
+        renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+        const img = cx.createImageData(w, h);
+        for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+        cx.clearRect(0, 0, w, h);
+        cx.putImageData(img, 0, 0);
+        if (!px.some((x, i) => i % 4 === 3 && x > 0)) throw new Error("Empty preview for " + k);
+        out[k] = cv.toDataURL("image/png").split(",")[1];
+        scl.remove(m);
+      }
+      renderer.setRenderTarget(previous);
+      renderer.setClearColor(color, alpha);
+      rt.dispose();
+      return out;
+    }
+    const costs = {};
+    const result = {
+      costs,
+      items: renderPictures(items, k => {
+        const model = pickup(k);
+        model.rotation.y += .6;
+        return model;
+      }, 160, 160, { az: .69, el: .52, fill: 1.05 }),
+      plans: renderPictures(plans, id => {
+        const { group, pieces } = game.build.structure(id);
+        const total = { branch: 0, stone: 0, log: 0 };
+        for (const { needs, qty } of pieces) total[needs] += qty;
+        costs[id] = total;
+        return group;
+      }, 288, 216, { az: .75, el: .42, fill: .92 }),
+    };
+    const gl = renderer.getContext();
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("WebGL error while rendering the previews");
+    return result;
+  });
+  await writeFile("app/lib/game/buildCosts.json", JSON.stringify(costs, null, 2) + "\n");
+  for (const [kind, entries] of Object.entries(pictures)) {
+    const dir = resolve("public/game/previews", kind);
+    await mkdir(dir, { recursive: true });
+    for (const [key, data] of Object.entries(entries)) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(key)) throw new Error("Invalid preview name");
+      await writeFile(resolve(dir, key + ".png"), Buffer.from(data, "base64"));
+    }
+    console.log(`Rendered ${Object.keys(entries).length} ${kind}`);
+  }
+} finally {
+  await browser.close();
+}

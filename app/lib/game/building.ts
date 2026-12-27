@@ -2,6 +2,7 @@
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
+import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
@@ -1167,11 +1168,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
 }
 
 export function costOf(id: BlueprintId): Record<Material, number> {
-  const s = buildStructure(id, defaultBuildMaterials());
-  const c: Record<Material, number> = { branch: 0, stone: 0, log: 0 };
-  for (const p of s.pieces) c[p.needs] += p.qty;
-  s.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-  return c;
+  // Generated alongside the menu images by scripts/game-previews.mjs.
+  // Tests reconcile every entry with its actual construction pieces.
+  return { ...buildCosts[id] };
 }
 
 // ghost look: the pieces still to build show as a pale outline; the next one a bit stronger
