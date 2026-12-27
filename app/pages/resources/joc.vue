@@ -1944,6 +1944,21 @@ const branchMat = new THREE.MeshStandardMaterial({ color: "#6b4a2e", roughness: 
 const stoneMat = new THREE.MeshStandardMaterial({ color: "#a29b91", roughness: 0.9 });
 function newPickup(kind: PickupType, x: number, z: number) {
   const m = pickupMesh(kind);
+  // The detailed bushes share their prototype and release their own fruit clusters.
+  // Other pickups own their geometry, even when the surface is shared with the world.
+  if (!isFruitBush(kind) || !fruitBushesReady()) {
+    m.addEventListener("removed", () => {
+      const materials = new Set<THREE.Material>();
+      m.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        // mergeStatic already releases the merged nut meshes on removal.
+        if (kind !== "chestnut" && kind !== "hazelnut") child.geometry.dispose();
+        // Rocks can switch to the shared PBR material after the model was spawned.
+        if (kind !== "stone" && kind !== "branch" && child.material !== realistic?.materials.trunk) materials.add(child.material);
+      });
+      for (const material of materials) material.dispose();
+    });
+  }
   m.position.set(x, heightAt(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);
