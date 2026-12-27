@@ -83,6 +83,57 @@ test("turning around restores culled trees and keeps colours and shadow counts i
     mesh.onAfterRender();
   }
 });
+test("the river extends the visible prefix without changing the main eye, shadow or colours", () => {
+  const eye = new THREE.PerspectiveCamera(54, 1, .1, 80), mirror = eye.clone();
+  const group = new THREE.Group(), light = new THREE.DirectionalLight();
+  light.position.set(0, 20, .001);
+  const geo = new THREE.SphereGeometry(.2, 12, 10);
+  geo.computeBoundingBox();
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 6);
+  mesh.userData.treeBounds = geo.boundingBox;
+  mesh.castShadow = true;
+  const places = [[0,-3], [-9,0], [0,4], [8,0], [0,-9], [0,10]];
+  places.forEach(([x,z], i) => {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x,0,z));
+    mesh.setColorAt(i, new THREE.Color(i+1, 0, 0));
+  });
+  group.add(mesh);
+  const view = (cam,x,z) => {
+    cam.lookAt(x,0,z);
+    cam.updateMatrixWorld();
+    return new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  };
+  const main = view(eye,0,-1);
+  const draw = (cam, frustum, wanted) => {
+    assert.ok(mesh.intersectsFrustum(frustum));
+    mesh.onBeforeRender(null,null,cam);
+    const seen = [];
+    for (let i=0; i<mesh.count; i++) {
+      const id = mesh.instanceColor.getX(i)-1;
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(i,m);
+      assert.deepEqual([m.elements[12],m.elements[14]],places[id]);
+      seen.push(id);
+    }
+    assert.deepEqual(seen.sort(), wanted);
+    mesh.onAfterRender();
+    assert.equal(mesh.count, places.length);
+  };
+  for (const [x,z,wanted] of [[0,1,[0,2,4,5]], [1,0,[0,3,4]], [-1,0,[0,1,4]], [0,1,[0,2,4,5]]]) {
+    frameScenery(eye, light, undefined, group);
+    const caster = mesh.children[0];
+    const before = caster.instanceMatrix.array.slice();
+    const reflected = view(mirror,x,z);
+    draw(mirror, reflected, wanted);
+    const version = mesh.instanceMatrix.version;
+    draw(mirror, reflected, wanted);
+    assert.equal(mesh.instanceMatrix.version,version);
+    draw(eye,main,[0,4]);
+    assert.deepEqual(caster.instanceMatrix.array,before);
+  }
+});
+
 test("valley models are self-contained glTF with packed PBR maps and bounded geometry", () => {
   for (const kind of [...plants, "wooden_bucket_01", "wooden_crate_01", "wooden_axe_02"]) {
     const b = readFileSync(new URL("../public/game/models/valley/" + kind + ".glb", import.meta.url));
@@ -259,6 +310,43 @@ test("landscape lighting leaves water normals alone and skips only opaque fog on
   assert.ok(!landscapeLights.includes("hiddenByFog"));
   assert.ok(groundLights.includes("vec4(fogColor, 1.)"));
   assert.ok(groundLights.includes("textureLod( dfgLUT"));
+});
+
+test("PBR only reuses an identical packed texture and keeps the original shader hooks", async () => {
+  const { fixedDielectric } = await import("../app/lib/game/surfacePbr.ts");
+  const texture = new THREE.Texture();
+  const compile = material => {
+    const shader = { fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    const original = material.onBeforeCompile;
+    material.onBeforeCompile = function(sh, renderer) {
+      original.call(this, sh, renderer);
+      sh.fragmentShader += "// vegetation";
+    };
+    material.customProgramCacheKey = () => "leaf";
+    fixedDielectric(material);
+    const key = material.customProgramCacheKey();
+    fixedDielectric(material);
+    assert.equal(material.customProgramCacheKey(), key);
+    material.onBeforeCompile(shader, {});
+    assert.ok(shader.fragmentShader.endsWith("// vegetation"));
+    return { key, source: shader.fragmentShader };
+  };
+  const maps = { roughnessMap: texture, aoMap: texture, metalnessMap: texture };
+  const packed = compile(new THREE.MeshStandardMaterial(maps));
+  assert.ok(packed.source.includes("const float metalnessFactor = 0."));
+  assert.ok(packed.source.includes("texelRoughness.r"));
+  assert.ok(packed.source.includes("computeSpecularOcclusion"));
+  assert.ok(packed.source.includes("#include <lights_physical_fragment>"));
+  const secondUV = texture.clone();
+  secondUV.channel = 1;
+  const separate = compile(new THREE.MeshStandardMaterial({ ...maps, aoMap: secondUV }));
+  assert.notEqual(separate.key, packed.key);
+  assert.ok(separate.source.includes("#include <aomap_fragment>"));
+  for (const mat of [new THREE.MeshStandardMaterial({ ...maps, metalness: .1 }), new THREE.MeshPhysicalMaterial(maps)]) {
+    const { key, source } = compile(mat);
+    assert.equal(key, "leaf");
+    assert.ok(source.includes("#include <metalnessmap_fragment>"));
+  }
 });
 
 test("one fruit cluster preserves seeds, materials and shared geometry on pickup", async () => {

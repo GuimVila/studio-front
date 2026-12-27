@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { heightAt } from "./world3d";
+import { fixedDielectric } from "./surfacePbr";
 
 const MODELS = ["rock_moss_set_01", "rock_moss_set_02"];
 const VISIBLE_RADIUS = 140;
@@ -31,6 +32,7 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
       geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
       const size = Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
       const im = new THREE.InstancedMesh(geo, m.material as THREE.Material, rocks.length);
+      fixedDielectric(m.material as THREE.Material);
       im.count = 0;
       im.castShadow = im.receiveShadow = true;
       im.frustumCulled = false;

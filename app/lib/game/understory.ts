@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
+import { fixedDielectric } from "./surfacePbr";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { placeById } from "~/composables/game/useWorldData";
 import { herbs } from "./herbs";
@@ -152,6 +153,7 @@ export function understory(parent: THREE.Group, season: Station) {
         geo = part.geometry;
       geo.computeBoundingBox();
       if (!log) foliage(mat, geo.boundingBox!.max.y, clock);
+      fixedDielectric(mat);
       if (mat.map) mat.map.anisotropy = 4;
       const mesh = new THREE.InstancedMesh(geo, mat, log ? 8 : capacity);
       // Three allocates this lazily. The first sprout must use the same

@@ -1,4 +1,5 @@
 import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
+import { fixedDielectric } from "./surfacePbr";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -229,6 +230,7 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
       ...Object.fromEntries(["#395044", "#733f2b", "#384e5d", "#64502d"].map((shade, i) =>
         ["shutter" + i, triplanar(wood, .63, shade, .38, false, false, true)])),
     };
+    for (const material of Object.values(materials)) fixedDielectric(material);
     return { materials, sky: hdr, surroundings };
   })();
   return promise;

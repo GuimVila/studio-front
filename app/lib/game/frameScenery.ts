@@ -32,6 +32,7 @@ function upload(a: THREE.InstancedBufferAttribute, count: number) {
 type View = {
   camera: THREE.Camera;
   visible: number;
+  secondary?: number;
   total: number;
   caster?: THREE.InstancedMesh;
   revision?: number;
@@ -109,6 +110,56 @@ function treeVisible(box: THREE.Box3, view: THREE.Frustum) {
   return true;
 }
 
+function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged: boolean) {
+  // Most of the visible prefix survives a small turn. Fill only its
+  // holes with newly visible instances from the tail. Keep both sides
+  // of each swap in sync on the GPU for the full river reflection.
+  let changes = 0;
+  for (let i = base, head = 0, tail = length; i < base + length; i++) {
+    if (selected[head] === i) { head++; continue; }
+    const j = selected[--tail]!;
+    swap(mesh.instanceMatrix, i, j);
+    if (mesh.instanceColor) swap(mesh.instanceColor, i, j);
+    changes++;
+    if (unchanged && changes <= 8) {
+      mesh.instanceMatrix.addUpdateRange(i * 16, 16);
+      mesh.instanceMatrix.addUpdateRange(j * 16, 16);
+      mesh.instanceColor?.addUpdateRange(i * 3, 3);
+      mesh.instanceColor?.addUpdateRange(j * 3, 3);
+    }
+  }
+  if (changes && unchanged && changes <= 8) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  } else if (changes) {
+    upload(mesh.instanceMatrix, mesh.count);
+    if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
+  }
+}
+
+// Three asks for the reflection frustum before uploading attributes.
+// Preserve the entire main prefix and extend it just far enough to include
+// anything the reflected eye alone can see, even behind the farmhouse.
+// No extra VAO or duplicated transform buffer is needed.
+function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frustum) {
+  const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
+  let extra = 0;
+  for (let i = state.visible; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    if (tree) {
+      if (!treeVisible(tree, view)) continue;
+    } else {
+      bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
+      bounds.radius += .42;
+      if (!view.intersectsSphere(bounds)) continue;
+    }
+    selected[extra++] = i;
+  }
+  pack(mesh, state.visible, extra, true);
+  state.version = mesh.instanceMatrix.version;
+  return state.visible + extra;
+}
+
 function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: Occlusion) {
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   let batch = views.get(mesh);
@@ -119,13 +170,22 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     // Even an empty instanced draw would bind the textures and uniforms.
     // Leave all non-empty buffers available to mirrors and secondary views.
     mesh.frustumCulled = true;
-    mesh.intersectsFrustum = () => mesh.count > 0;
+    mesh.intersectsFrustum = (view) => {
+      state.secondary = undefined;
+      if (!mesh.count) return false;
+      if (!(view instanceof THREE.Frustum) || !sameInstances(mesh, state)) return true;
+      if (view.planes.every((p, i) => p.equals(frustum.planes[i]!))) return state.visible > 0;
+      state.secondary = secondaryView(mesh, state, view);
+      return state.secondary > 0;
+    };
     mesh.onBeforeRender = (_renderer, _scene, eye) => {
       state.total = mesh.count;
-      if (eye === state.camera) mesh.count = Math.min(state.visible, state.total);
+      const limit = eye === state.camera ? state.visible : state.secondary;
+      if (limit !== undefined) mesh.count = Math.min(limit, state.total);
     };
     mesh.onAfterRender = () => {
       mesh.count = state.total;
+      state.secondary = undefined;
     };
   }
   batch.camera = camera;
@@ -177,31 +237,9 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     }
   }
   if (reuse) return;
-  // Most of the visible prefix survives a small turn. Fill only its
-  // holes with newly visible instances from the tail. Keep both sides
-  // of each swap in sync on the GPU for the full river reflection.
-  let changes = 0;
-  for (let i = 0, head = 0, tail = visible; i < visible; i++) {
-    if (selected[head] === i) { head++; continue; }
-    const j = selected[--tail]!;
-    swap(mesh.instanceMatrix, i, j);
-    if (mesh.instanceColor) swap(mesh.instanceColor, i, j);
-    changes++;
-    if (unchanged && changes <= 8) {
-      mesh.instanceMatrix.addUpdateRange(i * 16, 16);
-      mesh.instanceMatrix.addUpdateRange(j * 16, 16);
-      mesh.instanceColor?.addUpdateRange(i * 3, 3);
-      mesh.instanceColor?.addUpdateRange(j * 3, 3);
-    }
-  }
+  pack(mesh, 0, visible, unchanged);
   batch.visible = visible;
-  if (changes && unchanged && changes <= 8) {
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  } else if (changes) {
-    upload(mesh.instanceMatrix, mesh.count);
-    if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
-  }
+  batch.secondary = undefined;
   batch.transforms = mesh.instanceMatrix;
   batch.version = mesh.instanceMatrix.version;
   batch.count = mesh.count;
