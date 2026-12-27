@@ -2,6 +2,7 @@
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
 import { groundLook } from "./groundLook";
+import { treeRoots, weatherBark } from "./treeRoots";
 import { spatialIndex } from "./spatial";
 import * as THREE from "three";
 import type { Station } from "./world3d";
@@ -143,7 +144,11 @@ function cleanEdges(tex: THREE.Texture) {
     leavesMat.customProgramCacheKey = () => "instanced-leaves";
     if (t.leavesMesh.geometry.attributes.position?.count) roundCrown(t.leavesMesh.geometry);
     lightPlant(leavesMat, { leaf: true, grey: 0.42 });
-    lightPlant(t.branchesMesh.material as THREE.MeshPhongMaterial, { grey: 0.25 });
+    const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
+    weatherBark(bark);
+    lightPlant(bark, { grey: .21 });
+    const radius = (t.options as { branch: { radius: Record<number, number> } }).branch.radius[0]! * scl;
+    const roots = treeRoots(group, bark, radius, variant, NEARBY);
     const leaves = new THREE.InstancedMesh(t.leavesMesh.geometry, leavesMat, NEARBY);
     // shadow shaped like the leaves, not squares
     leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leavesMat.map, alphaTest: 0.5 });
@@ -222,7 +227,7 @@ function cleanEdges(tex: THREE.Texture) {
       return new THREE.Color(1 + hue, .97 + hue * .31, .96 - hue * .42);
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
-    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, far };
+    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, roots, far };
   });
 
   const tmp = new THREE.Matrix4();
@@ -251,15 +256,19 @@ function cleanEdges(tex: THREE.Texture) {
       });
       close.sort((a, b) => a[0] - b[0]);
       let n = 0;
-      for (const [, i] of close) {
+      s.roots.reset();
+      for (const [d2, i] of close) {
         if (n < NEARBY) {
-          tmp.multiplyMatrices(s.items[i * 2 + s.variant]!, s.base);
+          const tree = s.items[i * 2 + s.variant]!;
+          s.roots.place(tree, d2);
+          tmp.multiplyMatrices(tree, s.base);
           s.leaves.setColorAt(n, s.colors[i]!);
           s.branches.setMatrixAt(n, tmp);
           s.leaves.setMatrixAt(n, tmp);
           n++;
         } else distant(i);
       }
+      s.roots.finish();
       s.branches.count = s.leaves.count = n;
       s.far.count = f;
       for (const mesh of [s.leaves, s.far]) {

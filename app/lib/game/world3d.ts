@@ -1,6 +1,7 @@
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { addIris, scarfEnd } from "./characterDetails";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PLACES, ZONES, type PlaceState } from "~/composables/game/useWorldData";
 import type { Look } from "~/composables/game/useCharacter";
@@ -865,7 +866,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const targets: THREE.Object3D[] = [];
   const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
   for (const l of PLACES) {
-    const g = buildPlace(l.zone, zoneColor[l.zone]!, R);
+    const g = buildPlace(l.zone, zoneColor[l.zone]!, R, l.id);
     g.position.set(l.pos[0], heightAt(l.pos[0], l.pos[1]), l.pos[1]);
     g.userData.placeId = l.id;
     const size = PLACE_SIZE[l.zone];
@@ -893,12 +894,12 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   sun.position.set(-60, 90, 50);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); // the quality level may lower it (performance.ts)
-  sun.shadow.normalBias = 0.018;
+  sun.shadow.normalBias = 0.014;
   sun.shadow.radius = 1.6;
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
   sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 10; sc.far = 300;
   sc.updateProjectionMatrix(); // without this it kept its default 10 m box and there were no shadows at all
-  sun.shadow.bias = -0.00016;
+  sun.shadow.bias = -0.000054;
   group.add(sun, sun.target);
   group.add(new THREE.HemisphereLight(P.sky, "#6b6a55", 1.1));
 
@@ -1003,7 +1004,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */
-function buildPlace(zone: string, color: string, R: () => number) {
+function buildPlace(zone: string, color: string, R: () => number, id = "") {
   const g = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: "#a07a58", flatShading: true });
   const stone = new THREE.MeshStandardMaterial({ color: "#b8b0a4", flatShading: true });
@@ -1032,7 +1033,8 @@ function buildPlace(zone: string, color: string, R: () => number) {
     const W = 13, L = 11, EAVES = 6.4, RISE = 2.35, WALL = 0.5, FRONT = L / 2;
     const outline = () => { const s = new THREE.Shape(); s.moveTo(-W / 2, 0); s.lineTo(-W / 2, EAVES); s.lineTo(0, EAVES + RISE); s.lineTo(W / 2, EAVES); s.lineTo(W / 2, 0); s.lineTo(-W / 2, 0); return s; };
     // openings of the front: [centre x, sill height, width, height, round top]
-    const shutter = new THREE.MeshStandardMaterial({ color: "#395044", roughness: 0.81 });
+    const shade = ["#395044", "#733f2b", "#384e5d", "#64502d"][Number(id.split("/")[1]) % 4] ?? "#395044";
+    const shutter = new THREE.MeshStandardMaterial({ color: shade, roughness: 0.81 });
     const PORTAL = { w: 2.5, spring: 2.3 };
     const OPEN: [number, number, number, number][] = [[-4.2, 1.5, 0.8, 1.0], [4.2, 1.5, 0.8, 1.0], [-4.2, 4.75, 1.1, 1.4], [0, 4.75, 1.1, 1.4], [4.2, 4.75, 1.1, 1.4], [0, 7.3, 0.65, 0.75]];
     const front = outline();
@@ -1073,11 +1075,11 @@ function buildPlace(zone: string, color: string, R: () => number) {
       add(new THREE.ExtrudeGeometry(leaf, { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), wood, 0, 0, FRONT - 0.36);
       for (let x = -R0 + 0.25; x < R0; x += 0.25) add(new THREE.BoxGeometry(0.02, PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x)) - 0.05, 0.02), dark, x, (PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x))) / 2, FRONT - 0.27); // the joints between planks
       add(new THREE.BoxGeometry(0.05, PORTAL.spring + R0 - 0.05, 0.03), dark, 0, (PORTAL.spring + R0) / 2, FRONT - 0.265);
-      for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.09, 0.018, 6, 14), iron, sx * 0.22, 1.25, FRONT - 0.26); }
+      if (id !== "fonaments/0") for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.09, 0.018, 6, 14), iron, sx * 0.22, 1.25, FRONT - 0.26); }
     add(new THREE.BoxGeometry(PORTAL.w + 1.9, 0.18, 0.9), ashlar, 0, 0.09, FRONT + 0.4); // the doorstep
     // windows: glass set back a wall's depth, dressed stone lintel, jambs and a sill that sticks out, a wooden frame
     for (const [x, y, w, h] of OPEN) {
-      add(new THREE.BoxGeometry(w, h, 0.04), glass, x, y + h / 2, FRONT - 0.36);
+      if (id !== "fonaments/0") add(new THREE.BoxGeometry(w, h, 0.04), glass, x, y + h / 2, FRONT - 0.36);
       add(new THREE.BoxGeometry(0.06, h, 0.06), wood, x, y + h / 2, FRONT - 0.33);
       if (h > 1.2) add(new THREE.BoxGeometry(w, 0.06, 0.06), wood, x, y + h * 0.62, FRONT - 0.33);
       add(new THREE.BoxGeometry(w + 0.7, 0.34, WALL + 0.04), ashlar, x, y + h + 0.17, FRONT - WALL / 2 + 0.02);
@@ -1373,7 +1375,11 @@ export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number,
 float layer = (float(gl_InstanceID) + 1.0) / ${FUR_LAYERS}.0;
 vLayer = layer;
 vFurUv = uv;
-transformed += objectNormal * uLength * layer;
+// Give nearby fibres a common direction and vary the length of each tuft.
+float tuft = sin(dot(position,vec3(19.,24.,16.))) * sin(dot(position,vec3(7.,-17.,23.)));
+float lift = 1. + .17 * tuft + .085 * sin(position.x*49. + position.z*27.);
+transformed += objectNormal * uLength * layer * lift;
+transformed.x += uLength * (.14*tuft + .06*sin(18.*position.y)) * layer*layer;
 transformed.y -= uLength * 0.55 * layer * layer; // the fur droops a little under its weight
 transformed.xz += uWind * layer * layer;`);
     sh.fragmentShader = sh.fragmentShader
@@ -1382,7 +1388,7 @@ transformed.xz += uWind * layer * layer;`);
 // Two sets of hairs, the second on a slanted grid of another spacing: with a single grid the hairs line up in
 // rows along the shape's parallels and, seen from above, the rows read as rings.
 float h, a = 0.0;
-float thick = 0.62 * (1.0 - vLayer) + 0.04;
+float thick = 0.60 * (1.0 - vLayer) + 0.068;
 for (int k = 0; k < 2; k++) {
   vec2 gp = k == 0 ? vFurUv * uDens : vec2(vFurUv.x * uDens.x * 1.31 + vFurUv.y * uDens.y * 0.73, vFurUv.y * uDens.y * 0.87 - vFurUv.x * uDens.x * 0.21) + 17.3;
   vec2 cell = floor(gp);
@@ -1394,7 +1400,18 @@ for (int k = 0; k < 2; k++) {
 }
 if (a < 0.03) discard;
 diffuseColor.a *= a;
-diffuseColor.rgb *= mix(0.62, 1.0, vLayer) * (0.92 + h * 0.16); // darker at the root, never brighter than the fur itself`);
+diffuseColor.rgb *= mix(.52, 1.08, vLayer) * (.79 + h*.42);`)
+      .replace("#include <opaque_fragment>", `
+        // Grazing light picks out the fine tips on the sunlit contour.
+        #if NUM_DIR_LIGHTS > 0
+          vec3 toEye = normalize(vViewPosition);
+          vec3 toKey = directionalLights[0].direction;
+          float grazing = pow(1. - clamp(dot(toEye,normal),0.,1.), 3.);
+          float rim = smoothstep(-.46, .52, dot(normal,toKey)) * grazing * vLayer;
+          float transmission = max(0.,dot(-toEye,toKey));
+          outgoingLight += diffuseColor.rgb * directionalLights[0].color * rim * (.072 + .19 * transmission);
+        #endif
+        #include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => (vc ? "fur-colors" : "fur");
   const layers = new THREE.InstancedMesh(geo, mat, FUR_LAYERS);
@@ -1483,7 +1500,7 @@ export function buildCharacter(a: Look): Character3D {
   group.add(rig);
   const skin = new THREE.MeshStandardMaterial({ color: a.color, roughness: 0.9 });
   const furs: THREE.Group[] = [];
-  const white = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.4 });
+  const white = new THREE.MeshStandardMaterial({ color: "#f4ece0", roughness: .34 });
   const black = new THREE.MeshStandardMaterial({ color: "#1d1d20", roughness: 0.3 });
   const light = new THREE.MeshStandardMaterial({ color: "#ffd38a", emissive: "#ffb347", emissiveIntensity: 1.5 });
 
@@ -1507,12 +1524,7 @@ export function buildCharacter(a: Look): Character3D {
     const e = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), white);
     // the eye comes out of the body surface, above the fur
     e.position.set(x, 0, Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : yEye * yEye))) + r * 0.35);
-    const p = new THREE.Mesh(new THREE.SphereGeometry(r * 0.51, 24, 18), black);
-    p.position.set(0, 0, r * 0.62);
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(r * 0.105, 8, 6), new THREE.MeshBasicMaterial({ color: "#fff8ea" }));
-    glint.position.set(-r * 0.16, r * 0.17, r * 0.44);
-    p.add(glint);
-    e.add(p);
+    addIris(e, r);
     eyes.add(e);
     return e;
   };
@@ -1584,13 +1596,15 @@ export function buildCharacter(a: Look): Character3D {
   const tassels: THREE.Mesh[] = [];
   if (a.complement === "scarf") {
     // striped wool scarf: wraps over the fur, just below the eyes, with two fringed ends hanging
-    const wool = (geo: THREE.BufferGeometry, axis: "u" | "y", stripes: number) => {
+    const wool = (geo: THREE.BufferGeometry, stripes: number) => {
       const pos = geo.getAttribute("position") as THREE.BufferAttribute;
       const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
       const cols = new Float32Array(pos.count * 3);
-      const c1 = new THREE.Color("#c4402f"), c2 = new THREE.Color("#efe3c8");
+      const c1 = new THREE.Color("#b53021"), c2 = new THREE.Color("#ffebc9");
       for (let i = 0; i < pos.count; i++) {
-        const t = axis === "u" ? uv.getX(i) : pos.getY(i) * 3;
+        const t = uv.getX(i);
+        const fold = .009 * Math.sin(t * Math.PI * 44) + .019 * Math.cos(t * Math.PI * 6);
+        pos.setZ(i,pos.getZ(i) + fold + .018 * Math.sin(t * Math.PI * 2));
         const c = Math.floor(t * stripes) % 4 === 0 ? c2 : c1; // mostly red, with thin cream stripes
         cols.set([c.r, c.g, c.b], i * 3);
       }
@@ -1603,7 +1617,7 @@ export function buildCharacter(a: Look): Character3D {
     const yB = body.position.y - 0.14;
     const rB = Math.sqrt(radius * radius - 0.14 * 0.14) + 0.123;
     // a knitted band hugging the body: thin, and taller than it is thick (not a ring)
-    const ring = new THREE.Mesh(wool(new THREE.TorusGeometry(rB, 0.105, 18, 192), "u", 48), mat);
+    const ring = new THREE.Mesh(wool(new THREE.TorusGeometry(rB, 0.105, 20, 240), 48), mat);
     ring.rotation.x = Math.PI / 2;
     ring.scale.set(1, 1, 1.7);
     ring.position.y = yB;
@@ -1613,12 +1627,13 @@ export function buildCharacter(a: Look): Character3D {
     knot.position.set(0.32, yB - 0.03, rB * 0.95);
     rig.add(knot);
     [[0.26, -0.08, 0.62], [0.42, 0.12, 0.5]].forEach(([x, turn, len]) => {
-      const tip = new THREE.Mesh(wool(new RoundedBoxGeometry(0.26, len!, 0.07, 2, 0.03).translate(0, -len! / 2, 0), "y", 1), mat);
+      const tip = new THREE.Mesh(scarfEnd(len!), mat);
       tip.position.set(x!, yB - 0.1, rB * 0.97 + 0.04);
       tip.rotation.set(-0.35, 0, turn!);
       for (let k = 0; k < 5; k++) {
         const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 4), new THREE.MeshStandardMaterial({ color: "#efe3c8", roughness: 1 }));
-        thread.position.set(-0.1 + k * 0.05, -len! - 0.05, 0);
+        thread.position.set(-.141 + k*.05, -len!-.036-.011*Math.sin(k*2), .045-k*.012);
+        thread.rotation.z = Math.sin(k*1.7)*.23;
         tip.add(thread);
       }
       rig.add(tip);
@@ -2642,18 +2657,10 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   // beams
   for (let k = -3; k <= 3; k++) add(new THREE.BoxGeometry(0.22, 0.26, F), dark, k * 1.3, H - 0.13, 0, "wood");
   // window with daylight on the left wall
-  // the pane shows a hazy view (sky, far hills, a meadow), in a wooden frame with a cross and a stone sill
-  const view = document.createElement("canvas");
-  view.width = 64; view.height = 128;
-  const vx = view.getContext("2d")!;
-  const sky = vx.createLinearGradient(0, 0, 0, 128);
-  sky.addColorStop(0, "#a9cdea"); sky.addColorStop(0.55, "#e6eef2"); sky.addColorStop(0.62, "#9fb59a"); sky.addColorStop(0.8, "#86a56a"); sky.addColorStop(1, "#6f9455");
-  vx.fillStyle = sky; vx.fillRect(0, 0, 64, 128);
-  vx.fillStyle = "rgb(120 150 140 / 0.55)"; vx.beginPath(); vx.moveTo(0, 80); vx.quadraticCurveTo(18, 58, 34, 72); vx.quadraticCurveTo(50, 62, 64, 76); vx.lineTo(64, 84); vx.lineTo(0, 84); vx.fill();
-  const viewTex = new THREE.CanvasTexture(view);
-  viewTex.colorSpace = THREE.SRGBColorSpace;
-  const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial({ map: viewTex }), -A / 2 + 0.01, 1.7, -0.8);
+  // Both openings share the outdoor capture taken when entering the house.
+  const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial(), -A / 2 + 0.01, 1.7, -0.8);
   fin.rotation.y = Math.PI / 2;
+  g.userData.windowPane = fin.material;
   fin.castShadow = fin.receiveShadow = false;
   for (const dz of [-0.49, 0.49]) add(new THREE.BoxGeometry(0.1, 1.26, 0.09), dark, -A / 2 + 0.05, 1.7, -0.8 + dz, "wood");
   for (const dy of [-0.59, 0.59]) add(new THREE.BoxGeometry(0.1, 0.09, 1.07), dark, -A / 2 + 0.05, 1.7 + dy, -0.8, "wood");
@@ -2691,8 +2698,9 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
       const pos = pg.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + 0.105; pos.setY(i, Math.sin((x / 0.21) * Math.PI * 0.5 + 0.35) * 0.022 * (1 - x / 0.26)); }
       pg.computeVertexNormals();
-      if (side < 0) pg.scale(-1, 1, 1);
+      pg.translate(0.105, 0, 0);
       const page = new THREE.Mesh(pg, pageMat);
+      page.scale.x = side;
       page.position.set(-1.1 + side * 0.003, 0.857, 0.2);
       page.rotation.y = 0.18;
       page.receiveShadow = true;
@@ -2710,7 +2718,7 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
       const drip = add(new THREE.CapsuleGeometry(0.009, 0.04 + (k % 2) * 0.03, 3, 6), wax, cx + Math.cos(a) * 0.036, 0.99 - (k % 2) * 0.02, cz + Math.sin(a) * 0.036);
       drip.castShadow = false;
     }
-    add(new THREE.CylinderGeometry(0.003, 0.003, 0.02, 4), new THREE.MeshBasicMaterial({ color: "#1a120c" }), cx, top + 0.045, cz);
+    add(new THREE.CylinderGeometry(0.003, 0.003, 0.046, 4), new THREE.MeshBasicMaterial({ color: "#1a120c" }), cx, top + 0.024, cz);
     const flame = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8).scale(1, 2.6, 1), new THREE.MeshBasicMaterial({ color: "#ffd27a" }));
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6).scale(1, 2.2, 1), new THREE.MeshBasicMaterial({ color: "#fff6dc" }));
     flame.position.set(cx, top + 0.075, cz);

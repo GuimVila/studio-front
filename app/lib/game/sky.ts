@@ -159,6 +159,8 @@ export function buildDome() {
     glowColor: { value: new THREE.Color("#ffb070") },
     sunDir: { value: new THREE.Vector3(0, 0.1, 1) },
     glow: { value: 0 },
+    solar: { value: 0 },
+    lunar: { value: 0 },
     opacity: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
@@ -171,7 +173,7 @@ export function buildDome() {
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 zenith, horizon, glowColor, sunDir;
-      uniform float glow, opacity;
+      uniform float glow, opacity, solar, lunar;
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir); // interpolated across a triangle it gets shorter: without this the dome shows its facets
@@ -180,7 +182,19 @@ export function buildDome() {
         if (d.y < 0.0) c = horizon * 0.6;
         float s = max(dot(d, normalize(sunDir)), 0.0);
         c += glowColor * (pow(s, 6.0) * 0.55 + pow(s, 90.0) * 1.2) * glow;
-        gl_FragColor = vec4(c, opacity);
+        // Preserve the photographed clouds. Add only the visible disc,
+        // forward scatter and the band of warm air above the horizon.
+        float r = length(d - sunDir);
+        float edge = max(fwidth(r),.0008);
+        float dayDisc = 1. - smoothstep(.009 - edge,.009 + edge,r);
+        float moonDisc = 1. - smoothstep(.014 - edge,.014 + edge,r);
+        float band = .26 * glow * exp(-6. * h);
+        float veil = opacity + (1.-opacity)*band;
+        vec3 radiance = glowColor * solar * (dayDisc * 5. + 1.3 * exp(-30. * r) + .38 * exp(-5. * r));
+        radiance += vec3(.55,.74,1.) * lunar * (moonDisc * 2.6 + exp(-12. * r) * .22);
+        float alpha = min(1., veil + max(solar * dayDisc, lunar * moonDisc) + .42*solar*exp(-6.*r));
+        if (alpha < .001) discard;
+        gl_FragColor = vec4((c * veil + radiance) / alpha, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -193,7 +207,7 @@ export function buildDome() {
 }
 
 const Z_DUSK = new THREE.Color("#2e3f6a"), H_DUSK = new THREE.Color("#ee9758");
-const Z_NIGHT = new THREE.Color("#03060d"), H_NIGHT = new THREE.Color("#0f1a2e");
+const Z_NIGHT = new THREE.Color("#0f1937"), H_NIGHT = new THREE.Color("#2f4669");
 const Z_GREY = new THREE.Color("#7f878f"), H_GREY = new THREE.Color("#aeb4b9");
 // overcast 0..1: a grey, low sky that covers the photographed one by day and hides the stars at night
 export function paintDome(d: ReturnType<typeof buildDome>, s: Daylight, overcast = 0) {
@@ -205,6 +219,9 @@ export function paintDome(d: ReturnType<typeof buildDome>, s: Daylight, overcast
   u.horizon.value.lerp(H_GREY, grey);
   if (overcast > 0 && s.night > 0) { u.zenith.value.lerp(H_NIGHT, overcast * 0.5); }
   u.sunDir.value.copy(s.dir);
+  u.solar.value = s.sun * (1 - overcast) ** 2;
+  u.lunar.value = s.night * (1 - overcast);
+  u.glowColor.value.setRGB(1., .86 - .34 * s.dusk, .62 - .42 * s.dusk);
   u.glow.value = s.dusk * (1 - s.night) * (1 - overcast * 0.85);
   u.opacity.value = Math.min(1, Math.max((1 - s.sun) * 1.15, overcast * 0.9));
 }

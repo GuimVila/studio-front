@@ -5,21 +5,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-
-// shafts of sunlight: the bright sky near the sun is smeared away from it, so trunks and leaves cut it into rays
-const RAYS = {
-  uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.7) }, uStrength: { value: 0 } },
-  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uSun; uniform float uStrength; varying vec2 vUv;
-    void main(){
-      vec4 base = texture2D(tDiffuse, vUv);
-      vec2 stepv = (uSun - vUv) / 28.0 * 0.9; vec2 p = vUv + stepv * fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
-      vec3 acc = vec3(0.0); float decay = 1.0;
-      for (int i = 0; i < 28; i++) { p += stepv; vec3 s = texture2D(tDiffuse, p).rgb; float l = max(s.r, max(s.g, s.b)); acc += min(s, vec3(8.0)) * smoothstep(1.6, 5.0, l) * decay; decay *= 0.95; }
-      gl_FragColor = vec4(base.rgb + acc / 28.0 * uStrength * vec3(1.0, 0.9, 0.66), base.a);
-    }`,
-};
+import { SunHaze } from "./sunHaze";
 
 // the grading goes in the same pass as tone mapping: one full-screen pass instead of two
 // Approximate the horizon on opposite sides of the pixel. Planar slopes cancel out,
@@ -30,6 +16,8 @@ uniform vec2 uClip;
 uniform vec2 uPixel;
 uniform float uFocal;
 uniform bool uDetail;
+uniform vec3 uRadiance;
+uniform sampler2D uScattering;
 float viewZ(vec2 uv) {
   float d = texture2D(tSceneZ, uv).x;
   return uClip.x*uClip.y / (uClip.y - d * (uClip.y - uClip.x));
@@ -62,10 +50,11 @@ const GRADING = `
       if (z < 54.) col *= 1.0 - obscurance(vUv,z)*(1.0-smoothstep(22.,54.,z));
     }
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(l), col, 1.035);
-    col = (col - 0.5) * 1.058 + 0.5;
+    // Retain warm highlights and cool the low midtones without clipping black.
+    col = mix(vec3(l), col, 1.014);
+    col += (.22 * (l - .41)) * col * (1. - col);
     col = mix(col, col * vec3(0.88, 0.98, 1.12), (1.0 - smoothstep(0.0, 0.4, l)) * 0.5); // shade leans cool and green
-    col += vec3(0.015, 0.006, -0.009) * smoothstep(0.02, 0.35, l); // warm light, but not in the dark: the night turned brown
+    col += vec3(.014,.004,-.012)*smoothstep(.38,.76,l)*(1.-col);
     col *= 1.0 - 0.19 * smoothstep(0.45, 0.85, distance(vUv, vec2(0.5)));
     gl_FragColor = vec4(max(col, vec3(0.0)), 1.0); // opaque: the half-transparent leaf edges let the page show through as white dots
   }
@@ -76,8 +65,7 @@ export type PostProcess = {
   dispose: () => void;
   size: (w: number, h: number) => void;
   quality: (pixels: number, samples: number, bloom: boolean) => void;
-  /** Where the sun is on screen (0..1) and how strong its shafts are (0 turns them off). */
-  rays: (x: number, y: number, strength: number) => void;
+  sunlight: (light: THREE.DirectionalLight, density: number) => void;
   prepare: () => Promise<unknown>;
 };
 
@@ -91,7 +79,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   const depth = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);
   const sceneBuffer = composer.renderTarget2;
   composer.addPass(new RenderPass(scene, camera));
-  const rays = new ShaderPass(RAYS);
+  const rays = new SunHaze(camera, depth);
   rays.enabled = false;
   composer.addPass(rays);
   let raysAllowed = true;
@@ -102,15 +90,24 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   const pixel = new THREE.Vector2();
   const focal = { value: 1 }, detail = { value: false };
   Object.assign(material.uniforms, {
+    uScattering: { value: rays.texture }, uRadiance: { value: rays.radiance },
     tSceneZ: { value: depth }, uPixel: { value: pixel }, uFocal: focal,
     uDetail: detail, uClip: { value: new THREE.Vector2(camera.near, camera.far) },
   });
-  material.fragmentShader = material.fragmentShader.replace("void main()", DEPTH + "\nvoid main()").replace(/\}\s*$/, GRADING);
+  material.fragmentShader = material.fragmentShader
+    .replace("void main()", DEPTH + "\nvoid main()")
+    .replace("// tone mapping", `
+      if (uDetail && uRadiance.r > 0.) {
+        float path = min(32., viewZ(vUv));
+        float scatter = texture2D(uScattering, vUv).r;
+        gl_FragColor.rgb += uRadiance * scatter * (1. - exp(-.058 * path));
+      }`)
+    .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
   return {
     render: () => {
-      // The rays pass swaps the buffers. The next frame must start on the MSAA buffer again.
+      // Always start on the multisampled scene buffer with its attached depth.
       composer.readBuffer = sceneBuffer;
       composer.writeBuffer = composer.renderTarget1;
       pixel.set(1/sceneBuffer.width, 1/sceneBuffer.height);
@@ -120,7 +117,10 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     dispose: () => {
       depth.dispose(); bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
     },
-    rays: (x, y, strength) => { rays.enabled = raysAllowed && strength > 0.02; rays.uniforms.uSun!.value.set(x, y); rays.uniforms.uStrength!.value = strength; },
+    sunlight: (light, density) => {
+      rays.enabled = raysAllowed && density > .001;
+      rays.light(light, rays.enabled ? density : 0);
+    },
     size: (w2, h2) => composer.setSize(w2, h2),
     // compiles every shader without stopping the page, for the buffer the scene is really drawn into
     prepare: () => {

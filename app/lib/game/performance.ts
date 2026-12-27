@@ -7,7 +7,7 @@ const NEVER_MERGE = new Set(["orb", "note", "blades"]);
 /** Two materials that draw the same: each house makes its own copies of the same few. */
 function signature(m: THREE.Material): string {
   const s = m as THREE.MeshPhysicalMaterial;
-  if (Object.prototype.hasOwnProperty.call(m, "onBeforeCompile") || s.map || s.normalMap || s.alphaMap) return m.uuid;
+  if (Object.prototype.hasOwnProperty.call(m, "onBeforeCompile") || s.map || s.normalMap || s.alphaMap || s.emissiveMap) return m.uuid;
   return [m.type, s.color?.getHexString(), s.roughness, s.metalness, s.clearcoat, s.flatShading, s.emissive?.getHexString(), s.emissiveIntensity, m.side, m.transparent, m.opacity, m.vertexColors].join("|");
 }
 

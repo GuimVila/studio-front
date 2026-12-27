@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { buildCharacter, heightAt, MASIA } from "./world3d";
 import { buildStructure } from "./building";
+import { fitPorch } from "./porch";
 import { dressFarm } from "./farmDetails";
 import { mergeStatic } from "./performance";
 import type { Valley } from "./valley";
@@ -47,16 +48,12 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
     put(yard, new THREE.CircleGeometry(.112 + Math.sin(i * 2 + row) * .014, 10), end, offset, h, front + .403 + depth / 2);
   }
   dressFarm(yard, materials, origin);
+  const porch = fitPorch(root, yard, oak, front);
   mergeStatic(yard, 60);
 
   const lamp = buildStructure("lanternPost", materials).group;
   root.add(lamp);
   const light = lamp.getObjectByProperty("isPointLight", true) as THREE.PointLight | undefined;
-  const dayPane = new THREE.Color("#645039");
-  const pane = new THREE.MeshBasicMaterial({ color: "#ffcb81", toneMapped: false });
-  const windows = new THREE.Group();
-  root.add(windows);
-  for (const dx of [-4.2, 0, 4.2]) put(windows, new THREE.PlaneGeometry(1.09, 1.38), pane, dx, 5.45, front - .336);
   const flags = new THREE.Group();
   root.add(flags);
   const dyes = ["#993626", "#db9c42", "#4d7163", "#dcc7a5"].map(color => new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide }));
@@ -85,8 +82,7 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
       if (!root.visible) return;
       const elapsed = time - strikeTime;
       swinging.rotation.z = quiet ? 0 : elapsed < 3 ? .61 * Math.sin(elapsed * 8) * Math.exp(-elapsed) : .016 * Math.sin(time);
-      windows.visible = state.repaired;
-      pane.color.set("#ffbd68").lerp(dayPane, THREE.MathUtils.smoothstep(sun, .05, .72));
+      porch(sun, time, quiet, state.repaired);
       if (light) light.intensity = 30 * (1 - .89 * sun);
       flags.visible = state.festival;
       lamp.visible = !!state.lantern;

@@ -625,6 +625,8 @@ import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clo
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
+import { dressRoom } from "~/lib/game/hearthRoom";
+import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
@@ -921,6 +923,8 @@ const canvasEl = ref<HTMLCanvasElement>();
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene, camera: THREE.PerspectiveCamera, world: World;
 let character: Character3D | null = null;
+// Reuse a single practical light for every appearance and energy level.
+const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
 type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
@@ -988,9 +992,8 @@ let weather: Weather | null = null;
 let lastWeather = -1e9;
 let precip: ReturnType<typeof buildPrecipitation> | null = null;
 let flash = 0, nextFlash = 0;
-const SUN_DAY = new THREE.Color("#ffe9c2"), SUN_DUSK = new THREE.Color("#ffad6b"), MOON = new THREE.Color("#7f9ce0");
 const FOG_DAY = new THREE.Color("#b8cadd"), FOG_DUSK = new THREE.Color("#d7a98d"), FOG_NIGHT = new THREE.Color("#0c121c");
-const HEMI_DAY = new THREE.Color("#a9cdf0"), HEMI_NIGHT = new THREE.Color("#56709f"), FOG_GREY = new THREE.Color("#9aa1a8");
+const FOG_GREY = new THREE.Color("#9aa1a8");
 function buildSpinBall(color: string) {
   const group = new THREE.Group();
   const r = 0.62;
@@ -1153,7 +1156,7 @@ const currentWonder = ref<keyof typeof WONDERS | null>(null);
 const wonderTitle = (k: string) => { const n = (WONDERS as Record<string, { name: string }>)[k]?.name ?? k; return n.charAt(0).toUpperCase() + n.slice(1); };
 const MIST_COLOR = new THREE.Color("#d9e0dc");
 let woodHaze = 0;
-const HAZE_COLOR = new THREE.Color("#c9c79a"), sunOnScreen = new THREE.Vector3();
+const HAZE_COLOR = new THREE.Color("#bac7c7");
 const fogBase = { near: 140, far: 950, color: new THREE.Color("#b8cadd") };
 const helpOpen = ref(false);
 
@@ -1612,9 +1615,10 @@ function setQuality(level: number) {
   renderer.setPixelRatio(pixels);
   postProcess?.quality(pixels, quality.samples, quality.bloom);
   grass?.density(quality.grass);
+  if (skyInside) lightRoom?.(sky.sun, sky.dusk, cloudCover, quality.bloom);
   realForest?.reach(quality.trees);
   const shadow = world.sun.shadow;
-  const reach = quality.shadow >= 2048 ? 35 : 23;
+  const reach = quality.shadow >= 2048 ? 29 : 21;
   Object.assign(shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
   shadow.camera.updateProjectionMatrix();
   if (shadow.mapSize.x !== quality.shadow) { shadow.mapSize.set(quality.shadow, quality.shadow); shadow.map?.dispose(); shadow.map = null; }
@@ -2890,31 +2894,24 @@ async function toggleWeather() {
   localStorage.setItem(WEATHER_KEY, JSON.stringify(home));
   await refreshWeather(true);
 }
+let skyInside = false, cloudCover = 0;
 function updateSky(force = false) {
   if (!scene || !world) return;
   const hour = skyHour ?? gameHour ?? undefined;
   // again when the hour has moved enough to see it (the sun a third of a degree), or every 15 s for the weather
   const moved = hour === undefined ? 0 : Math.abs(hour - lastSkyHour);
-  if (!force && time - lastSky < 15 && Math.min(moved, 24 - moved) < 0.02) return;
+  if (!force && skyInside === !!inside.value && time - lastSky < 15 && Math.min(moved, 24 - moved) < 0.006) return;
+  skyInside = !!inside.value;
   lastSky = time;
   lastSkyHour = hour ?? -1;
   sky = daylight(new Date(), hour, home);
   const w = weather;
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
-  const sun = world.sun;
-  if (sky.sun > 0.02) {
-    sun.intensity = 3.5 * sky.sun * (1 - 0.82 * overcast); // strong sun against a dim sky: clear light and shade
-    sun.color.copy(SUN_DAY).lerp(SUN_DUSK, sky.dusk);
-  } else {
-    sun.intensity = 1.3 * sky.night; // moonlight
-    sun.color.copy(MOON);
-  }
-  const hemi = world.group.children.find((o) => (o as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight | undefined;
-  // before sunrise and after sunset neither the sun nor the moon light anything: the sky does
-  if (hemi) { hemi.intensity = (1.9 - 1.1 * sky.sun - 0.5 * sky.night) * (1 - 0.2 * overcast); hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, sky.sun).lerp(FOG_GREY, overcast * 0.5); }
+  cloudCover = overcast;
+  const hemi = world.group.children.find((o): o is THREE.HemisphereLight => !!(o as THREE.HemisphereLight).isHemisphereLight);
+  outdoorLight(scene, world.sun, hemi, sky, overcast, skyInside);
+  if (skyInside) lightRoom?.(sky.sun, sky.dusk, overcast, quality.bloom);
   lightPlants(sky.sun * (1 - 0.35 * overcast), sky.dusk);
-  scene.backgroundIntensity = 0.03 + 0.97 * sky.sun;
-  scene.environmentIntensity = (0.3 + 0.42 * sky.sun) * (1 - 0.45 * overcast);
   shadeLift.value = 0.31 * sky.sun * (1 - 0.45 * overcast);
   if (scene.fog) {
     const f = scene.fog as THREE.Fog;
@@ -2926,7 +2923,7 @@ function updateSky(force = false) {
   }
   if (!stars) { stars = buildStars(); dome = buildDome(); scene.add(dome.mesh, stars.points); }
   paintDome(dome!, sky, overcast);
-  dome!.mesh.visible = sky.sun < 0.98 || overcast > 0.01;
+  dome!.mesh.visible = !skyInside;
   stars.mat.opacity = 0.95 * sky.night * (1 - overcast);
   stars.wordMats[0]!.opacity = sky.night * (1 - overcast); // the "Study!" constellation
   stars.wordMats[1]!.opacity = 0.45 * sky.night * (1 - overcast);
@@ -2936,7 +2933,13 @@ function rebuildCharacter() {
   if (!scene) return;
   if (character) scene.remove(character.group);
   character = buildCharacter(look);
-  character.group.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+  character.group.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    // The opaque undercoat casts the silhouette once, not once per hair shell.
+    mesh.castShadow = !mesh.userData.noAO;
+    mesh.receiveShadow = true;
+  });
   scene.add(character.group);
   if (spinBall) scene.remove(spinBall.group, ...spinBall.trail);
   spinBall = buildSpinBall(look.color);
@@ -4084,6 +4087,7 @@ let camDist = camDistance;
 // entering houses
 let house: ReturnType<typeof buildInterior> | null = null;
 let hearth: Fire | null = null;
+let lightRoom: ReturnType<typeof dressRoom> | undefined;
 const shelterFires: Fire[] = [];
 const inside = shallowRef<Place | null>(null);
 const canEnter = shallowRef<Place | null>(null);
@@ -4507,7 +4511,7 @@ const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt
 // picture of what you see from the door, looking out; the room's door shows it
 function photoOfOutside(l: Place) {
   if (!renderer || !house) return;
-  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4 });
+  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const [px, pz] = doorOf(l);
   const y = heightAt(px, pz) + 1.6;
   doorCam.position.set(px, y, pz - 0.6);
@@ -4521,6 +4525,11 @@ function photoOfOutside(l: Place) {
   if (character) character.group.visible = !!pj;
   const door = house.group.userData.door as THREE.Mesh;
   const m = door.material as THREE.MeshBasicMaterial;
+  const pane = house.group.userData.windowPane as THREE.MeshBasicMaterial;
+  if (pane.map !== rtDoor.texture) {
+    pane.map = rtDoor.texture;
+    pane.needsUpdate = true;
+  }
   m.map = rtDoor.texture;
   m.color.set("#ffffff");
   m.needsUpdate = true;
@@ -5486,7 +5495,10 @@ function loop(now: number, manual = false) {
     if (finds) { const f = finds.update(player.x, player.z, time); if (f !== canFind.value) canFind.value = f; }
   }
   // fires: the hearth (only while you're there) and those of nearby shelters
-  if (hearth && inside.value) hearth.update(dt, time);
+  if (hearth && inside.value) {
+    hearth.update(dt, time);
+    hearth.light.intensity *= 1.3;
+  }
   const pouring = !!weather && (weather.rain > 0.5 || weather.storm);
   for (const f of shelterFires) {
     f.group.visible = !(f.group.userData.open && pouring);
@@ -5706,11 +5718,8 @@ function loop(now: number, manual = false) {
     const haze = woodHaze * (1 - mist);
     f.near = THREE.MathUtils.lerp(f.near, 5, haze * 0.9); f.far = THREE.MathUtils.lerp(f.far, 230, haze * 0.9);
     f.color.lerp(HAZE_COLOR.clone().multiplyScalar(0.12 + 0.88 * sky.sun), haze * 0.7);
-    if (postProcess) {
-      sunOnScreen.set(camera.position.x + sky.dir.x * 400, camera.position.y + sky.dir.y * 400, camera.position.z + sky.dir.z * 400).project(camera);
-      const inView = sunOnScreen.z < 1 ? 1 - Math.min(1, Math.max(0, (Math.max(Math.abs(sunOnScreen.x), Math.abs(sunOnScreen.y)) - 0.9) / 0.7)) : 0;
-      postProcess.rays(sunOnScreen.x * 0.5 + 0.5, sunOnScreen.y * 0.5 + 0.5, inView * sky.sun * (0.25 + 0.5 * haze + 0.5 * mist));
-    }
+    const density = (.34 + .95 * haze + 1.42 * mist + .76 * sky.dusk) * sky.sun * (1 - cloudCover);
+    postProcess?.sunlight(world.sun, inside.value ? 0 : density);
   }
 
   // camera: it is yours; only rolling, surfing and the focus swing turn it
@@ -5760,7 +5769,7 @@ function loop(now: number, manual = false) {
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
-  const gaze = .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
+  const gaze = inside.value ? 1.28 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
   // Show the jump against the terrain. Follow long falls and climbs, but
   // keep most of the first metre of ascent in frame instead of lifting the lens.
@@ -5770,7 +5779,7 @@ function loop(now: number, manual = false) {
   const camTarget = inside.value
     ? new THREE.Vector3(
         Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.3, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.3, cx)),
-        Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(1.3, alt) + 1.1),
+        Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(camera.aspect < .8 ? 1.73 : 1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
     : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
   if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
@@ -5783,7 +5792,9 @@ function loop(now: number, manual = false) {
   {
     const rollV = roll && !roll.charge ? Math.hypot(roll.vx, roll.vz) : 0;
     const v = surf ? surf.v : rollV;
-    const fov = 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
+    // A wall limits the camera to just behind the character at the doorway.
+    const roomFov = 64 + 14 * (1 - THREE.MathUtils.smoothstep(camera.aspect, .48, 1));
+    const fov = inside.value ? roomFov : 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
     if (raceV && !reduced) {
       const k = Math.max(0, raceV - 14) * 0.0025;
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
@@ -5826,12 +5837,18 @@ function loop(now: number, manual = false) {
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
-  // in steps of a metre, so the edges of the shadows don't crawl as you walk
-  const sunX = Math.round(player.x), sunY = Math.round(player.y), sunZ = Math.round(player.z);
-  world.sun.position.set(sunX + sky.dir.x * 110, sunY + sky.dir.y * 110, sunZ + sky.dir.z * 110);
+  followLight(world.sun, sky.dir, player);
+  if (character?.group.visible && character.bulbs[0]) {
+    const bulb = character.bulbs[0];
+    bulb.getWorldPosition(antennaGlow.position);
+    // Offset by the size of the emitter to avoid a hot spot inside its glass.
+    antennaGlow.position.y += .14;
+    const brightness = (bulb.material as THREE.MeshStandardMaterial).emissiveIntensity;
+    antennaGlow.intensity = (inside.value ? .28 : .02 + .61 * (1 - sky.sun)) * brightness;
+  } else antennaGlow.intensity = 0;
   camera.updateMatrixWorld();
   framePlants(camera, player);
-  backlightPlants(sunInView.set(sky.dir.x, sky.dir.y, sky.dir.z).transformDirection(camera.matrixWorldInverse), 1.2 * sky.sun);
+  backlightPlants(sunInView.set(sky.dir.x, sky.dir.y, sky.dir.z).transformDirection(camera.matrixWorldInverse), 1.2 * sky.sun * (1 - cloudCover));
   if (stars) stars.points.position.copy(camera.position);
   if (dome) dome.mesh.position.copy(camera.position);
   if (home && time - lastWeather > 900) void refreshWeather(); // every 15 minutes
@@ -5851,7 +5868,6 @@ function loop(now: number, manual = false) {
     if (time > nextFlash) { flash = 0.18; nextFlash = time + 6 + Math.random() * 16; }
     if (flash > 0) { flash -= dt; scene.backgroundIntensity = flash > 0 ? 1.2 : 0.03 + 0.97 * sky.sun; world.sun.intensity = flash > 0 ? 3 : world.sun.intensity; if (flash <= 0) updateSky(true); }
   }
-  world.sun.target.position.set(sunX, sunY, sunZ);
 
   if (!fainting && !ride && !calm.value && health.value <= 0) startFainting();
   updateFainting(dt);
@@ -6033,7 +6049,7 @@ onMounted(() => {
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
   { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }
   world.ground.update(player.x, player.z, 9); // the fine land where you start, before anything shows
-  scene.add(world.group);
+  scene.add(world.group, antennaGlow);
   house = buildInterior();
   scene.add(house.group);
   hearth = createFire(1);
@@ -6059,7 +6075,12 @@ onMounted(() => {
   styleQueued = applyStyle().then(() => {
     if (!renderer) return;
     restoreSites(); setupRaces(); restorePenned();
-    farm = makeFarmstead(placeById["fonaments/0"]!.pos, buildMaterials());
+    const materials = buildMaterials();
+    if (house) {
+      lightRoom = dressRoom(house.group, materials);
+      lightRoom(sky.sun, sky.dusk, cloudCover, quality.bloom);
+    }
+    farm = makeFarmstead(placeById["fonaments/0"]!.pos, materials);
     scene.add(farm.root);
     farm.update(valley, time, reduced || calm.value, player.x, player.z, sky.sun);
   }); // with the realistic textures already loaded
@@ -6112,6 +6133,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointermove", onPointerMove);
   soundModule?.mute(true);
   realForest?.dispose();
+  rtDoor?.dispose();
   postProcess?.dispose();
   renderer?.dispose();
   renderer = null;
