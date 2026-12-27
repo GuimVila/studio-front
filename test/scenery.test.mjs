@@ -133,7 +133,16 @@ test("canopy has nonuniform light, finite normals and a cheaper middle distance"
   }
   g.setAttribute("position",new THREE.Float32BufferAttribute(pts,3));
   g.setAttribute("normal",new THREE.Float32BufferAttribute(pts,3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(Array.from({length:80}, (_,i)=>i),2));
   const mid=shapeCanopy(g,false,true);
+  for (const attr of Object.values(mid.attributes)) assert.equal(attr.count,20);
+  for (let j=0;j<5;j++) {
+    for (let k=0;k<4;k++) {
+      const i=j*8+(j%2)*4+k;
+      assert.equal(mid.attributes.uv.getX(j*4+k),g.attributes.uv.getX(i));
+      assert.equal(mid.attributes.color.getZ(j*4+k),g.attributes.color.getZ(i));
+    }
+  }
   assert.equal(mid.index.count,5*6);
   assert.ok(Array.from(g.getAttribute("normal").array).every(Number.isFinite));
   assert.ok(new Set(g.getAttribute("color").array).size>5);
@@ -243,4 +252,79 @@ test("small batches can repopulate after being empty and retain their mirror and
   mesh.count = 0;
   frameScenery(eye, light, undefined, group);
   assert.equal(mesh.children[0].count, 0);
+});
+
+test("the sun keeps every tree between the view and the light, including behind the eye", async () => {
+  const { ShadowFootprint } = await import("../app/lib/game/shadowFootprint.ts");
+  const area = new ShadowFootprint(), light = new THREE.DirectionalLight();
+  const camera = new THREE.PerspectiveCamera(50, 1.6, .3, 1600);
+  camera.position.set(1, 5, 2);
+  camera.updateMatrixWorld();
+  const sample = new THREE.Sphere(new THREE.Vector3(), .03);
+  for (const direction of [[0, 1, 0], [1, .2, .5], [0, .1, -1], [0, .09, 1], [-.3, .7, .15]]) {
+    light.position.fromArray(direction).normalize();
+    assert.equal(area.update(camera, light, true, false), true);
+    for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) {
+      const ray = new THREE.Vector3(x, y, 0).unproject(camera).sub(camera.position).normalize();
+      for (const distance of [1, 11, 40, 100]) for (const shadow of [0, 5, 25, 50]) {
+        sample.center.copy(camera.position).addScaledVector(ray, distance).addScaledVector(light.position, shadow);
+        assert.equal(area.intersects(sample), true);
+      }
+    }
+  }
+  light.position.set(0, 1, 0);
+  area.update(camera, light, true, false);
+  sample.center.set(1, 10, 30);
+  assert.equal(area.intersects(sample), false);
+  assert.equal(area.update(camera, light, false, false), false);
+  camera.rotateY(Math.PI);
+  camera.updateMatrixWorld();
+  assert.equal(area.update(camera, light, false, false), true);
+  assert.equal(area.intersects(sample), true);
+  assert.equal(area.update(camera, light, false, true), true);
+  sample.center.set(20, 10, -20);
+  assert.equal(area.intersects(sample), true);
+  assert.equal(area.update(camera, light, false, true), false);
+});
+
+test("fine terrain reuses its index until the view changes and restores all ranges for a second eye", async () => {
+  const { terrainView } = await import("../app/lib/game/terrainView.ts");
+  const mesh = new THREE.BufferGeometry();
+  mesh.setAttribute("position", new THREE.Float32BufferAttribute([
+    -3,0,-12, -3,1,-12, -4,0,-12, 3,0,12, 3,1,12, 4,0,12,
+    -3,-5,-12, -4,-5,-12, 3,-5,12, 4,-5,12
+  ], 3));
+  const indices = [0,1,2, 3,4,5, 0,2,6,6,2,7, 3,5,8,8,5,9];
+  mesh.setIndex(indices);
+  const draw = terrainView(mesh, [3,6,12,18]);
+  const camera = new THREE.PerspectiveCamera(72, 1, .1, 200);
+  const check = (z, expected) => {
+    camera.lookAt(0,0,z);
+    camera.updateMatrixWorld();
+    const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const view = new THREE.Frustum().setFromProjectionMatrix(vp);
+    assert.ok(draw(view));
+    assert.deepEqual([...mesh.index.array.slice(0, mesh.drawRange.count)], expected);
+    const version = mesh.index.version;
+    assert.ok(draw(view));
+    assert.equal(mesh.index.version, version);
+  };
+  check(-12, [0,1,2, 0,2,6,6,2,7]);
+  check(12, [3,4,5, 3,5,8,8,5,9]);
+  camera.position.z = 40;
+  check(-12,indices);
+});
+
+test("landscape shadows retain the five PCF taps and skip only back-facing direct light", async () => {
+  const { landscapeLights, landscapeShadows } = await import("../app/lib/game/surfaceLight.ts");
+  assert.match(landscapeLights, /dot\(geometryNormal, directLight.direction\) > 0.0/);
+  const taps = [...landscapeShadows.matchAll(/diskRotation \* vec2\(([^,]+), ([^)]+)\)/g)];
+  assert.equal(taps.length, 5);
+  for (const [i, [,x,y]] of taps.entries()) {
+    const theta = i * 2.399963229728653;
+    const r = Math.sqrt((i+.5)/5);
+    assert.ok(Math.abs(Number(x) - r * Math.cos(theta)) < 1e-8);
+    assert.ok(Math.abs(Number(y) - r * Math.sin(theta)) < 1e-8);
+  }
+  assert.equal(THREE.ShaderChunk.shadowmap_pars_fragment.includes('diskRotation'), false);
 });

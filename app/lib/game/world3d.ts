@@ -1,3 +1,4 @@
+import { terrainView } from "./terrainView";
 import { surfaceLights } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
@@ -561,8 +562,19 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       weightsB[k * 2] = 1 - smooth(1.2, 3.2, dc);
       weightsB[k * 2 + 1] = beech * smooth(2.4, 5, dc) * smooth(2.4, 6, dr);
     } }
-    const idx: number[] = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * row + i, b = a + 1, c = a + row, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const idx: number[] = [], blocks: number[] = [];
+    // Store fine tiles in 20 m patches. Coarse tiles already have few
+    // triangles, so keep their single static buffer.
+    const patch = step === 2 ? 10 : n;
+    for (let z = 0; z < n; z += patch) {
+      for (let x = 0; x < n; x += patch) {
+        for (let j = z; j < Math.min(n, z + patch); j++) for (let i = x; i < Math.min(n, x + patch); i++) {
+          const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+          idx.push(a, c, b, b, c, d);
+        }
+        if (patch < n) blocks.push(idx.length);
+      }
+    }
     // a skirt all round, hanging below the edge: where a fine tile meets a coarse one their edges don't match exactly,
     // and the skirt closes the slit
     const ring: number[] = [];
@@ -579,6 +591,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       uv[k * 2] = uv[v * 2]!; uv[k * 2 + 1] = uv[v * 2 + 1]!; weightsB[k * 2] = weightsB[v * 2]!; weightsB[k * 2 + 1] = weightsB[v * 2 + 1]!;
       const v2 = ring[(r + 1) % edge]!, k2 = row * row + ((r + 1) % edge);
       idx.push(v, v2, k, v2, k2, k, v, k, v2, v2, k, k2); // both faces: it is seen from either side
+      if (patch < n && ((r + 1) % patch === 0 || r + 1 === edge)) blocks.push(idx.length);
     });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(posA, 3));
@@ -589,6 +602,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 2));
     geo.setIndex(count > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
     geo.computeBoundingSphere();
+    geo.userData.blocks = blocks;
     geo.userData.surface = row * row; // the vertices after these are the skirt
     return geo;
   }
@@ -607,8 +621,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     m.userData.kind = "ground";
     // A broad flat tile's enclosing sphere reaches far above and below
     // the valley. The world-aligned box includes the skirt and all relief.
-    geo.computeBoundingBox();
-    m.intersectsFrustum = (view) => view.intersectsBox(geo.boundingBox!);
+    m.intersectsFrustum = terrainView(geo, geo.userData.blocks as number[]);
     if (like) m.userData.originalMat = like.userData.originalMat; // it wears whatever the land wears now
     m.matrixAutoUpdate = false;
     return m;

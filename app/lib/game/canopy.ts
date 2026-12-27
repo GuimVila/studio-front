@@ -69,20 +69,30 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
 
   // Beyond the first few rows of trees, keep one slightly wider spray
   // per branch tip. Preserve the attachment point and alternate planes.
-  const medium = geo.clone(),
-    p = medium.getAttribute("position");
+  // Keep the referenced vertices consecutively, including the original
+  // UVs, colours and normals. The unused half of the source stays near-only.
+  const medium = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(geo.attributes)) {
+    const dst = new THREE.BufferAttribute(new Float32Array(sprays.length * 4 * attr.itemSize), attr.itemSize);
+    for (let j = 0; j < sprays.length; j++) {
+      const first = (j * 8 + (j % 2) * 4) * attr.itemSize;
+      dst.array.set(attr.array.subarray(first, first + 4 * attr.itemSize), j * 4 * attr.itemSize);
+    }
+    medium.setAttribute(name, dst);
+  }
+  const p = medium.getAttribute("position");
   const indices: number[] = [];
   for (let j = 0; j < sprays.length; j++) {
-    const i = j * 8 + (j % 2) * 4;
+    const i = j * 8 + (j % 2) * 4, base = j * 4;
     for (let k = 0; k < 4; k++) {
       const other = i + 3 - k;
       v.fromBufferAttribute(pos, i + k);
       v.x += 0.15 * (v.x - pos.getX(other));
       v.y += 0.15 * (v.y - pos.getY(other));
       v.z += 0.15 * (v.z - pos.getZ(other));
-      p.setXYZ(i + k, v.x, v.y, v.z);
+      p.setXYZ(base + k, v.x, v.y, v.z);
     }
-    indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
   medium.setIndex(indices);
   medium.computeBoundingSphere();

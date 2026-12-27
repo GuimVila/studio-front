@@ -1,4 +1,4 @@
-import { surfaceLights } from "./surfaceLight";
+import { surfaceLights, landscapeLights, landscapeShadows } from "./surfaceLight";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -83,7 +83,9 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <lights_fragment_begin>", landscapeLights)
+        .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
         .replace("#include <common>", `#include <common>
 uniform sampler2D nGrass, nLeaf, nRock, nShore;
 uniform sampler2D tSoil, tRelief;
@@ -96,8 +98,8 @@ varying vec4 vWeights;
 varying float vPath;
 varying float vBeech;
 varying vec3 vWorldPos;
-// every texture is read with the slopes of the ground position worked out once (gDx, gDy), so a layer can be skipped
-// where its weight is zero (most of a meadow needs 3 readings, not 23) without seams where the skipping starts
+// For conditional layers, capture gradients before branching to keep mip and
+// anisotropic filtering stable across boundaries. Always-on maps use native gradients.
 vec2 gDx, gDy;
 vec4 readAt(sampler2D t, vec2 p, float s) { return textureGrad(t, p * s, gDx * s, gDy * s); }
 vec3 sampleGrid(sampler2D t, vec2 p, float s) { return mix(readAt(t, p, 0.16 * s).rgb, readAt(t, p, 0.041 * s).rgb, 0.45); }`)
@@ -105,10 +107,10 @@ vec3 sampleGrid(sampler2D t, vec2 p, float s) { return mix(readAt(t, p, 0.16 * s
 vec2 p = vWorldPos.xz;
 gDx = dFdx(p); gDy = dFdy(p);
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
-float wPath = smoothstep(0.04, .94, vPath + (readAt(tLeaf, p, .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
+float wPath = smoothstep(0.04, .94, vPath + (texture2D(tLeaf, p * .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 float closeDetail = 1.0 - smoothstep(13.0, 40.0, length(vViewPosition));
-float grain = readAt(tLeaf, p, 0.61).g; // fine grain up close, so the ground is not a blur under your feet
-float macro = readAt(tRock, p, 0.011).r * 0.6 + readAt(tLeaf, p, 0.047).g * 0.4;
+float grain = texture2D(tLeaf, p * .61).g; // fine grain up close, so the ground is not a blur under your feet
+float macro = texture2D(tRock, p * .011).r * 0.6 + texture2D(tLeaf, p * .047).g * 0.4;
 // The packed surface stores normal XY, roughness and height. Offset the
 // colour lookup along the viewing ray close to the camera. The moisture
 // mask follows hollows in the scan, so raised gravel stays matte in rain.
@@ -130,18 +132,22 @@ if (wPath > 0.0) {
 // need both sets of maps. readAt uses the derivatives taken before branching.
 vec3 c = dirt;
 if (tread < 1.) {
-  c = mix(sampleGrid(tGrass, p, 1.0), readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78) * vec3(0.82, 0.98, 0.8);
-  // a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
-  // between blades read as shade instead of as bare pale ground
-  c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
-  vec3 litter = vec3(0.0);
-  if (wWood > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
-  if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
-  // Cool moss, tawny grass and mulch stay in separate patches instead of averaging to beige.
-  float humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
-  c *= mix(vec3(.86,.61,.41),vec3(.69,1.03,.59),humidity);
-  c *= 0.77 + 0.73 * grain;
-  if (wWet > 0.0) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
+  if (wRock < 1. && wWet < 1.) {
+    c = sampleGrid(tGrass, p, 1.0);
+    if (closeDetail > 0.) c = mix(c, readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78);
+    c *= vec3(0.82, 0.98, 0.8);
+    // a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
+    // between blades read as shade instead of as bare pale ground
+    c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
+    vec3 litter = vec3(0.0);
+    if (wWood > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
+    if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
+    // Cool moss, tawny grass and mulch stay in separate patches instead of averaging to beige.
+    float humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
+    c *= mix(vec3(.86,.61,.41),vec3(.69,1.03,.59),humidity);
+    c *= 0.77 + 0.73 * grain;
+  }
+  if (wWet > 0.0 && wRock < 1.) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
   if (wRock > 0.0) c = mix(c, sampleGrid(tRock, p, 0.7), wRock);
   // under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
   if (vBeech > 0.0) {
@@ -175,14 +181,18 @@ float roughnessFactor = mix(.96, clamp(relief.b,.51,1.),tread);
 roughnessFactor = mix(roughnessFactor,.24,wetFilm);`)
         .replace("#include <normal_fragment_maps>", `
 // Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
-if (closeDetail > 0.0) {
+if (closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
   float cover = tread * (1. - .32 * wetFilm);
   vec2 slope = relief.rg;
   if (cover < 1.) {
-    slope = readAt(nGrass, p, 0.32).rg;
-    float leaves = max(wWood, vBeech);
-    if (leaves > 0.0) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
-    if (wRock > 0.0) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
+    if (wWet < 1.) {
+      if (wRock < 1.) {
+        float leaves = max(wWood, vBeech);
+        if (leaves < 1.) slope = readAt(nGrass, p, 0.32).rg;
+        if (leaves > 0.) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
+      }
+      if (wRock > 0.) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
+    }
     if (wWet > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, wWet);
     slope = mix(slope, relief.rg, cover);
   }

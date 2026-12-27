@@ -25,6 +25,10 @@ export async function createRealForest(forests: Forests, station: Station, rende
   const group = new THREE.Group();
   const clock = { value: 0 };
   const cleanup: (() => void)[] = [];
+  // The PCF pass samples a depth texture. Bark needs no colour map and
+  // cutouts need only their original alpha. No packed RGBA copy of depth.
+  const trunkDepth = new THREE.MeshDepthMaterial({ colorWrite: false });
+  cleanup.push(() => trunkDepth.dispose());
 
   const make = (speciesKey: Species, variant: number) => {
     const t = new Tree();
@@ -197,7 +201,17 @@ function cleanEdges(tex: THREE.Texture) {
     middle.frustumCulled = false;
     middle.userData.noAO = true;
     // shadow shaped like the leaves, not squares
-    leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leavesMat.map, alphaTest: 0.5 });
+    const leafDepth = new THREE.MeshDepthMaterial({ colorWrite: false, map: leavesMat.map, alphaTest: .5 });
+    cleanup.push(() => leafDepth.dispose());
+    leaves.customDepthMaterial = leafDepth;
+    branches.customDepthMaterial = trunkDepth;
+    for (const mesh of [branches, leaves, middle]) {
+      // The trunk is fixed. Include the maximum displacement of the
+      // foliage vertex shader before transforming the local bounds.
+      mesh.geometry.computeBoundingBox();
+      mesh.userData.treeBounds = mesh.geometry.boundingBox!.clone();
+      if (mesh !== branches) mesh.userData.treeBounds.expandByVector(new THREE.Vector3(.30, .034, .21));
+    }
     branches.castShadow = leaves.castShadow = true;
     branches.receiveShadow = leaves.receiveShadow = true;
     branches.count = leaves.count = 0;
@@ -263,6 +277,9 @@ function cleanEdges(tex: THREE.Texture) {
     const far = new THREE.InstancedMesh(cross, impostorMat, count);
     // Only the 3D branches and leaves cast shadows. A crossed card makes
     // an implausible solid shadow and costs a second pass over the valley.
+    // Deep stands of crossed planes get the benefit of depth already
+    // written by the foreground trunks and nearby foliage.
+    far.renderOrder = 2;
     far.castShadow = false;
     far.frustumCulled = false;
     far.userData.noAO = true;

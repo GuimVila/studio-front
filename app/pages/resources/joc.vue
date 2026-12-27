@@ -636,6 +636,7 @@ import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clo
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
+import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { frameScenery } from "~/lib/game/frameScenery";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
@@ -1540,6 +1541,7 @@ let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
 const farmCover = new FarmOcclusion();
+const occlusion = { farm: farmCover, shadows: new ShadowFootprint() };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
@@ -6009,8 +6011,10 @@ function loop(now: number, manual = false) {
   if (!inside.value) {
     farmCover.update(camera.position, farm?.root.position);
     if (grass?.mesh.visible) grass.frame(camera, farmCover);
-    const shadowSun = renderer!.shadowMap.needsUpdate ? world.sun : undefined;
-    frameScenery(camera, shadowSun, farmCover, realForest?.group, realRocks?.group, forestFloor?.group);
+    const reflect = !!postProcess && quality.trees >= 42 && riverSurfaceNear(player.x, player.z) !== null;
+    const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);
+    renderer!.shadowMap.needsUpdate = redraw;
+    frameScenery(camera, redraw ? world.sun : undefined, occlusion, realForest?.group, realRocks?.group, forestFloor?.group);
   }
   drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);

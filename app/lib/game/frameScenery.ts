@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ShadowFootprint } from "./shadowFootprint";
 import type { FarmOcclusion } from "./farmOcclusion";
 
 // The colour view, the sun and a reflection see different subsets. Keep the
@@ -46,7 +47,26 @@ function sunCaster(mesh: THREE.InstancedMesh) {
   return caster;
 }
 
-function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: FarmOcclusion) {
+type Occlusion = { farm?: FarmOcclusion; shadows?: ShadowFootprint };
+
+// A sphere around a tall tree covers a lot of empty sky and ground.
+// Test the actual oriented box on borderline instances, without allocating
+// world corners or axis-aligned boxes as the player turns.
+function treeVisible(box: THREE.Box3, view: THREE.Frustum) {
+  const e = matrix.elements;
+  for (const plane of view.planes) {
+    const { x, y, z } = plane.normal;
+    const a = x*e[0] + y*e[1] + z*e[2];
+    const b = x*e[4] + y*e[5] + z*e[6];
+    const c = x*e[8] + y*e[9] + z*e[10];
+    const offset = x*e[12] + y*e[13] + z*e[14] + plane.constant;
+    if (offset + a*(a < 0 ? box.min.x : box.max.x) + b*(b < 0 ? box.min.y : box.max.y)
+        + c*(c < 0 ? box.min.z : box.max.z) < -.02) return false;
+  }
+  return true;
+}
+
+function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: Occlusion) {
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   let batch = views.get(mesh);
   if (!batch) {
@@ -69,13 +89,17 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh);
   const caster = shadow && batch.caster;
   const lightView = shadow?.getFrustum();
+  const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
   let visible = 0, shadows = 0, changed = false;
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix);
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
-    if (caster && lightView!.intersectsSphere(bounds)) caster.setMatrixAt(shadows++, matrix);
-    if (!frustum.intersectsSphere(bounds) || cover?.hidesSphere(bounds)) continue;
+    if (caster && lightView!.intersectsSphere(bounds) && (!tree || treeVisible(tree, lightView!))
+        && (!cover?.shadows || cover.shadows.intersects(bounds))) {
+      caster.setMatrixAt(shadows++, matrix);
+    }
+    if (!frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.farm?.hidesSphere(bounds)) continue;
     if (i !== visible) {
       swap(mesh.instanceMatrix, i, visible);
       if (mesh.instanceColor) swap(mesh.instanceColor, i, visible);
@@ -98,7 +122,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
 export function frameScenery(
   camera: THREE.Camera,
   sun: THREE.DirectionalLight | undefined,
-  cover: FarmOcclusion | undefined,
+  cover: Occlusion | undefined,
   ...groups: (THREE.Group | undefined)[]
 ) {
   if (sun) {
