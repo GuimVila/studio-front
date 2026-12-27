@@ -34,6 +34,7 @@ type View = {
   terrain?: TerrainCover;
   visible: number;
   secondary?: number;
+  reflected?: { view: THREE.Frustum; count: number };
   total: number;
   caster?: THREE.InstancedMesh;
   revision?: number;
@@ -117,10 +118,19 @@ function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
 
 type Occlusion = { terrain?: TerrainCover; shadows?: ShadowFootprint; depth?: ForestDepth };
 
+// The colour pass can sway independently of its fixed shadow. Bound
+// every possible local displacement before applying an instance's
+// rotation and scale. Never expand the shared geometry or shadow box.
+export function boundScenery(mesh: THREE.InstancedMesh, bendX = 0, bendZ = 0) {
+  const geo = mesh.geometry;
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  mesh.userData.colorBounds = geo.boundingBox!.clone().expandByVector(new THREE.Vector3(bendX, 0, bendZ));
+}
+
 // A sphere around a tall tree covers a lot of empty sky and ground.
 // Test the actual oriented box on borderline instances, without allocating
 // world corners or axis-aligned boxes as the player turns.
-function treeVisible(box: THREE.Box3, view: THREE.Frustum) {
+function boxVisible(box: THREE.Box3, view: THREE.Frustum) {
   for (const plane of view.planes) if (!touchesPlane(box, matrix, plane)) return false;
   return true;
 }
@@ -160,13 +170,15 @@ function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged
 // the reflected eye can see, even behind the farmhouse or a ridge.
 // No extra VAO or duplicated transform buffer is needed.
 function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frustum) {
-  const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
+  const cached = state.reflected;
+  if (cached && cached.count >= 0 && view.planes.every((p, i) => p.equals(cached.view.planes[i]!))) return cached.count;
+  const box = (mesh.userData.treeBounds ?? mesh.userData.colorBounds) as THREE.Box3 | undefined;
   let base = state.visible, end = mesh.count, count = 0;
   for (;;) {
     for (let i = base; i < end; i++) {
       mesh.getMatrixAt(i, matrix);
-      if (tree) {
-        if (!treeVisible(tree, view)) continue;
+      if (box) {
+        if (!boxVisible(box, view)) continue;
       } else {
         bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
         bounds.radius += .42;
@@ -180,7 +192,10 @@ function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frust
   }
   pack(mesh, base, count, true);
   state.version = mesh.instanceMatrix.version;
-  return base + count;
+  const reflection = (state.reflected ??= { view: new THREE.Frustum(), count: 0 });
+  reflection.view.copy(view);
+  reflection.count = base + count;
+  return reflection.count;
 }
 
 function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: Occlusion) {
@@ -229,6 +244,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   if (reuse && !caster) return;
   const lightView = shadow?.getFrustum();
   const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
+  const box = (tree ?? mesh.userData.colorBounds) as THREE.Box3 | undefined;
   if (selected.length < mesh.count) selected = new Uint32Array(mesh.instanceMatrix.count);
   // Fern and shrub colour shaders can move in the wind. Their fixed
   // depth pass uses the original geometry, so its tighter box is safe
@@ -245,7 +261,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
     if (caster && (!cache?.reusable || cache.reachesEdge(bounds, shadowBox, matrix))
-        && lightView!.intersectsSphere(bounds) && (!shadowBox || treeVisible(shadowBox, lightView!))
+        && lightView!.intersectsSphere(bounds) && (!shadowBox || boxVisible(shadowBox, lightView!))
         && (cache?.fullMap || !cover?.shadows || cover.shadows.intersects(bounds))) {
       // Moving sunlight changes the shadow map, but often the exact same
       // trees still cast into it. Compare to the last submitted transforms.
@@ -258,7 +274,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
         break;
       }
     }
-    if (reuse || !frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.terrain?.hidesSphere(bounds)) continue;
+    if (reuse || !frustum.intersectsSphere(bounds) || (box && !boxVisible(box, frustum)) || cover?.terrain?.hidesSphere(bounds)) continue;
     selected[visible++] = i;
   }
   if (caster) {
@@ -270,6 +286,9 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   }
   if (reuse) return;
   pack(mesh, 0, visible, unchanged);
+  // A new main prefix or changed source order invalidates the reflection
+  // even when Three supplies exactly the same reflected camera again.
+  if (batch.reflected) batch.reflected.count = -1;
   batch.visible = visible;
   batch.secondary = undefined;
   batch.transforms = mesh.instanceMatrix;

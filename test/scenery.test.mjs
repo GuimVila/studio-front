@@ -1609,3 +1609,58 @@ test("terrain peak selection preserves the exact maximum at edges, ties and frac
   for (let i=0;i<12000;i++) testPoint(380*Math.cos(i*.51),300*Math.sin(i*.17),185+86*Math.sin(i));
   assert.equal(peakField([],200,200)(0,0,140),140);
 });
+
+test("the mirror keeps its previous selection until its camera, source or main prefix changes", () => {
+  const group = new THREE.Group(), eye = new THREE.PerspectiveCamera(54, 1, .1, 200);
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.2),new THREE.MeshBasicMaterial(),3);
+  group.add(mesh);
+  const place = (i,x,z) => mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(x,0,z));
+  place(0,0,-8); place(1,0,9); place(2,7,0);
+  const mirror = new THREE.Frustum().setFromProjectionMatrix(
+    eye.projectionMatrix.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
+  frameScenery(eye,undefined,undefined,group);
+  let queries = 0;
+  const read = mesh.getMatrixAt.bind(mesh);
+  mesh.getMatrixAt = (...args) => {queries++;return read(...args)};
+  assert.ok(mesh.intersectsFrustum(mirror));
+  assert.ok(queries>0);
+  queries=0;
+  assert.ok(mesh.intersectsFrustum(mirror.clone()));
+  assert.equal(queries,0);
+  mirror.planes[1].constant+=.4;
+  assert.ok(mesh.intersectsFrustum(mirror));
+  assert.ok(queries>0);
+  eye.lookAt(1,0,0);
+  eye.updateMatrixWorld();
+  frameScenery(eye,undefined,undefined,group);
+  queries=0;
+  assert.ok(mesh.intersectsFrustum(mirror));
+  assert.ok(queries>0);
+  for (let i=0;i<3;i++) place(i,0,-8);
+  mesh.instanceMatrix.needsUpdate=true;
+  frameScenery(eye,undefined,undefined,group);
+  assert.equal(mesh.intersectsFrustum(mirror),false);
+});
+
+test("plant boxes retain bent tips across the frustum edge without expanding fixed shadow geometry", async () => {
+  const { boundScenery } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
+  const eye = new THREE.OrthographicCamera(-1,1,1,-1,.1,100);
+  const view = new THREE.Frustum().setFromProjectionMatrix(eye.projectionMatrix);
+  const group = new THREE.Group(), geo = new THREE.BoxGeometry(.04,1.8,.1,3,3,3);
+  geo.computeBoundingBox();
+  const original = geo.boundingBox.clone();
+  const mesh = new THREE.InstancedMesh(geo,new THREE.MeshBasicMaterial(),2);
+  mesh.userData.fixedShadow=true;
+  group.add(mesh);
+  mesh.setMatrixAt(0,new THREE.Matrix4().makeTranslation(1.6,0,-5));
+  mesh.setMatrixAt(1,new THREE.Matrix4().makeTranslation(1.17,0,-5));
+  boundScenery(mesh,.25,.12);
+  frameScenery(eye,undefined,undefined,group);
+  assert.ok(mesh.intersectsFrustum(view));
+  mesh.onBeforeRender(null,null,eye);
+  assert.equal(mesh.count,1);
+  assert.ok(Math.abs(mesh.instanceMatrix.array[12]-1.17)<1e-5);
+  mesh.onAfterRender();
+  assert.ok(geo.boundingBox.equals(original));
+  assert.equal(mesh.count,2);
+});

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { boundScenery } from "./frameScenery";
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
 import { fixedDielectric } from "./surfacePbr";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -23,6 +24,12 @@ const essential: Plant[] = ["fern_02", "shrub_03", "periwinkle_plant", "weed_pla
 
 // Keep the stems rooted. The canopy bends coherently in a gust, while
 // smaller blade movements and the amount of translucency vary by plant.
+// gust is bounded by 1.5, stem by 1. Account for the additional
+// 0.019 flutter in both axes of the vertex shader below.
+function boundFoliage(mesh: THREE.InstancedMesh, height: number) {
+  boundScenery(mesh, .143 * Math.abs(height), .087 * Math.abs(height));
+}
+
 function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUniform<number>) {
   m.alphaToCoverage = true;
   m.alphaTest = 0.28;
@@ -124,7 +131,9 @@ export function understory(parent: THREE.Group, season: Station) {
       new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 }),
       36,
     );
-    foliage(mesh.material, tall ? 0.72 : 0.49, clock);
+    const height = tall ? .72 : .49;
+    foliage(mesh.material, height, clock);
+    boundFoliage(mesh, height);
     mesh.name = tall ? "Valley sage" : "Valley herbs";
     mesh.count = 0;
     mesh.receiveShadow = true;
@@ -161,6 +170,8 @@ export function understory(parent: THREE.Group, season: Station) {
       // shader variant as the empty batch prepared while the GLB loads.
       mesh.setColorAt(0, color);
       mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      if (log) boundScenery(mesh);
+      else boundFoliage(mesh, geo.boundingBox!.max.y);
       mesh.name = "Valley " + part.name;
       mesh.count = 0;
       mesh.castShadow = log;

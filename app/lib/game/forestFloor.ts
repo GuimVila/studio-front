@@ -2,6 +2,7 @@
 // around the character and laid out again as they move; where each plant stands depends only on the place,
 // so the same fern is always in the same spot.
 import * as THREE from "three";
+import { boundScenery } from "./frameScenery";
 import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
 import { hash, plantScatter } from "./plantScatter";
 import { understory } from "./understory";
@@ -96,6 +97,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     im.count = 0; im.frustumCulled = false; im.receiveShadow = true; im.castShadow = true;
     im.userData.noAO = true;
     im.userData.fixedShadow = true;
+    boundScenery(im);
     group.add(im);
     return im;
   });
@@ -124,6 +126,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   const reeds = new THREE.InstancedMesh(reedGeo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), REEDS);
   reeds.count = 0; reeds.frustumCulled = false; reeds.receiveShadow = true;
   reeds.userData.noAO = true;
+  boundScenery(reeds);
   group.add(reeds);
 
   // bushes: one generated shrub, many copies
@@ -152,6 +155,9 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   lightPlant(shrub.branchesMesh.material as THREE.MeshPhongMaterial, { grey: 0.25 });
   const twigs = new THREE.InstancedMesh(shrub.branchesMesh.geometry, shrub.branchesMesh.material as THREE.Material, BUSHES);
   const leaves = new THREE.InstancedMesh(shrub.leavesMesh.geometry, leafMat, BUSHES);
+  boundScenery(twigs);
+  // The shrub wind shader adds 0.5 * uv.y in X and Z at full gust.
+  boundScenery(leaves, .51, .51);
   leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafMat.map, alphaTest: 0.5 });
   // Wind moves the colour pass only. The existing cutout depth shader
   // depends on the leaf texture and the placement of these instances.

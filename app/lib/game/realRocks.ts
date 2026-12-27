@@ -1,6 +1,7 @@
 // Scanned rocks from Poly Haven (CC0) for the realistic style. The nearest ones are drawn with the
 // full model (instanced); far ones aren't needed: loose rocks are small and can't be seen from afar.
 import * as THREE from "three";
+import { boundScenery } from "./frameScenery";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { heightAt } from "./world3d";
 import { fixedDielectric } from "./surfacePbr";
@@ -36,6 +37,7 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
       im.count = 0;
       im.castShadow = im.receiveShadow = true;
       im.userData.fixedShadow = true;
+      boundScenery(im);
       im.frustumCulled = false;
       group.add(im);
       variants.push({ geo, mat: m.material as THREE.Material, size, im });
