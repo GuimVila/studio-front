@@ -121,7 +121,7 @@ export function meadowView(
       green = 0;
     for (let j = z0; j <= z1; j++) {
       for (let i = x0; i <= x1; i++) {
-        const a = 4 * (j * size + i);
+        const a = 2 * (j * size + i);
         low = Math.min(low, terrain[a]!);
         high = Math.max(high, terrain[a]!);
         green = Math.max(green, terrain[a + 1]!);

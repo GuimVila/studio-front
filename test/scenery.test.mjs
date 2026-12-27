@@ -280,7 +280,7 @@ test("the grass window retains visible blades across wrap seams and culls empty 
   const {meadowView,meadowBatch}=await import("../app/lib/game/meadowView.ts");
   const geo=new THREE.InstancedBufferGeometry();
   geo.setAttribute("aOff",new THREE.InstancedBufferAttribute(new Float32Array([0,72,0,0,0,18,0,0]),4));
-  const origin=new THREE.Vector2(-160,-160),terrain=new Float32Array(160*160*4);
+  const origin=new THREE.Vector2(-160,-160),terrain=new Float32Array(160*160*2);
   const cull=meadowView(terrain,160,origin,[meadowBatch(geo)]);
   const camera=new THREE.PerspectiveCamera(56,1,.1,80);
   const center=new THREE.Vector2(0,0);
@@ -288,7 +288,7 @@ test("the grass window retains visible blades across wrap seams and culls empty 
   camera.updateMatrixWorld();
   cull(camera,center,1);
   assert.equal(geo.instanceCount,0);
-  for(let i=1;i<terrain.length;i+=4)terrain[i]=1;
+  for(let i=1;i<terrain.length;i+=2)terrain[i]=1;
   for(const s of [-1,1,-1]){
     camera.lookAt(0,0,s*18);
     camera.updateMatrixWorld();
@@ -940,7 +940,7 @@ test("geometry preloading deduplicates shared buffers, tracks streamed terrain a
 test("the grass visibility cache invalidates for new terrain and a relocated wall", async () => {
   const { meadowView } = await import("../app/lib/game/meadowView.ts");
   const { FarmOcclusion } = await import("../app/lib/game/farmOcclusion.ts");
-  const map = new Float32Array(80*80*4);
+  const map = new Float32Array(80*80*2);
   const camera = new THREE.PerspectiveCamera(54,1,.1,90);
   camera.position.set(0,1,13);
   camera.updateMatrixWorld();
@@ -954,7 +954,7 @@ test("the grass visibility cache invalidates for new terrain and a relocated wal
   const draw = version=>frame(camera,center,1,cover,version);
   draw(0);
   assert.equal(count,0);
-  for (let i=1;i<map.length;i+=4) map[i]=1;
+  for (let i=1;i<map.length;i+=2) map[i]=1;
   draw(1);
   assert.ok(queries>0 && count>0);
   const prev = queries;
@@ -1062,4 +1062,40 @@ test("ridge visibility changes invalidate the main view without removing reflect
   terrain.revision++;
   frameScenery(eye, undefined, { terrain }, group);
   assert.equal(mesh.intersectsFrustum(main), true);
+});
+
+test("the moving meadow reuses common rows and always covers the complete visible disk", async () => {
+  const { meadowMap } = await import("../app/lib/game/meadowMap.ts");
+  let samples = 0;
+  const map = meadowMap((x,z,buf,k) => {
+    samples++;
+    buf[k] = x + 2048*z;
+    buf[k+1] = Math.sin(x*.15+z);
+  });
+  const { data, texture, origin, size, follow } = map;
+  assert.equal(texture.format, THREE.RGFormat);
+  assert.equal(texture.type, THREE.FloatType);
+  assert.equal(texture.image.data, data);
+  const check = (x,z) => {
+    follow(x,z);
+    assert.ok(x-origin.x >= 56 && origin.x+(size-1)*2-x >= 56);
+    assert.ok(z-origin.y >= 56 && origin.y+(size-1)*2-z >= 56);
+    for (let j=0; j<size; j++) for (let i=0; i<size; i++) {
+      const px=origin.x+i*2, pz=origin.y+j*2, k=2*(j*size+i);
+      assert.equal(data[k], px+2048*pz);
+      assert.equal(data[k+1], Math.fround(Math.sin(px*.15+pz)));
+    }
+  };
+  check(0,0);
+  assert.equal(samples,size*size);
+  const version = texture.version;
+  check(6,-4);
+  assert.equal(texture.version,version);
+  for (const [x,z] of [[30,-24],[0,0],[-36,-42],[-12,0],[385,-502],[-620,533]]) {
+    const overlap = Math.max(0,size-Math.abs(x-origin.x-size)/2) * Math.max(0,size-Math.abs(z-origin.y-size)/2);
+    samples=0;
+    check(x,z);
+    assert.equal(samples,size*size-overlap);
+  }
+  for (const [x,z] of [[-604,534],[-640,535],[-605,528],[0,0],[18,16],[-18,-20]]) check(x,z);
 });
