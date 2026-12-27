@@ -3,7 +3,8 @@
 // so the same fern is always in the same spot.
 import * as THREE from "three";
 import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
-import { lightPlant } from "./plantLight";
+import { woodlandDebris } from "./woodlandDebris";
+import { lightPlant, roundCrown } from "./plantLight";
 
 const FERNS = 1500, FERN_CELL = 1.7, FERN_R = 46;
 const BUSHES = 170, BUSH_CELL = 4.6, BUSH_R = 60;
@@ -20,16 +21,30 @@ function frondTexture(station: Station) {
   const c = document.createElement("canvas"); c.width = 128; c.height = 512;
   const g = c.getContext("2d")!;
   const dry = station === "winter" ? 0.3 : station === "autumn" ? 0.2 : 0;
-  g.translate(64, 500);
-  for (let i = 0; i < 46; i++) {
-    const t = i / 46, y = -t * 480, len = 58 * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08)) * (1 - t * 0.35) + 3;
-    for (const s of [-1, 1]) {
-      const brown = rnd() < dry;
-      g.fillStyle = brown ? `hsl(${34 + rnd() * 10}, ${26 + rnd() * 10}%, ${14 + t * 6 + rnd() * 4}%)` : `hsl(${92 + rnd() * 16}, ${30 + rnd() * 12}%, ${11 + t * 7 + rnd() * 4}%)`;
-      g.beginPath(); g.moveTo(0, y); g.quadraticCurveTo(s * len * 0.55, y - 13, s * len, y - 4); g.quadraticCurveTo(s * len * 0.5, y + 3, 0, y + 5); g.fill();
+  g.translate(64, 505);
+  for (let i = 0; i < 31; i++) {
+    const t = i / 31, y = -42 - t * 443;
+    const spread = 58 * Math.pow(Math.sin(Math.PI * Math.pow(t + .014, .73)), .66);
+    for (const side of [-1, 1]) {
+      const brown = rnd() < dry, len = spread * (.81 + rnd() * .23);
+      const lift = 9 + 12 * t + rnd() * 9;
+      const shade = g.createLinearGradient(0, y, side * len, y - lift);
+      const hue = brown ? 39 : 86 + rnd() * 16;
+      shade.addColorStop(0, `hsl(${hue}, 39%, ${13 + t * 7}%)`);
+      shade.addColorStop(.8, `hsl(${hue}, 42%, ${22 + t * 10 + rnd() * 6}%)`);
+      shade.addColorStop(1, `hsl(${hue - 9}, 43%, 37%)`);
+      g.fillStyle = shade;
+      g.beginPath();
+      for (const edge of [-1, 1]) for (let k = 0; k <= 22; k++) {
+        const u = edge < 0 ? k / 22 : 1 - k / 22;
+        const w = Math.sin(Math.PI * Math.pow(u, .7)) * (k % 2 ? 6.7 : 4.7);
+        g.lineTo(side * u * len, y + side * 3 - lift * u * u - 4 * u + edge * w);
+      }
+      g.fill();
     }
   }
-  g.fillStyle = "#5a6b2a"; g.fillRect(-1.3, -480, 2.6, 480);
+  g.fillStyle = "#829245";
+  g.beginPath(); g.moveTo(-2, 0); g.lineTo(0, -504); g.lineTo(2, 0); g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   return tex;
@@ -46,11 +61,13 @@ function fernGeometry(FRONDS: number, length: number, rise: number) {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [], nor: number[] = [];
   const SEG = 5;
   for (let f = 0; f < FRONDS; f++) {
-    const ang = (f / FRONDS) * 6.2832 + rnd() * 0.7, L = length * (0.7 + rnd() * 0.5), W = 0.19 * length, droop = (0.6 + rnd() * 0.5) * (1.5 - rise), base = pos.length / 3;
+    const ang = (f / FRONDS) * 6.2832 + rnd() * 0.7, L = length * (0.7 + rnd() * 0.5), W = (.11 + rnd() * .052) * L, curl = rnd() * .62 - .31, reach = rise * .75 + rnd() * .25, base = pos.length / 3;
     for (let i = 0; i <= SEG; i++) {
-      const t = i / SEG, out = L * t * (1.05 - 0.45 * rise), up = L * ((0.45 + 0.6 * rise) * Math.sin(t * 1.9) - droop * t * t * 0.55);
+      const t = i / SEG, out = L * t * (.3 + .7 * t) * (1.03 - .52 * reach);
+      const up = L * ((.44 - .22 * reach) * Math.sin(t * 2.92) + .77 * t * reach);
+      const yaw = ang + curl * t;
       for (const s of [-1, 1]) {
-        pos.push(Math.cos(ang) * out - Math.sin(ang) * s * W, up + 0.02, Math.sin(ang) * out + Math.cos(ang) * s * W);
+        pos.push(Math.cos(yaw) * out - Math.sin(yaw) * s * W, up + s * curl * t * W, Math.sin(yaw) * out + Math.cos(yaw) * s * W);
         uv.push(s * 0.5 + 0.5, t);
         nor.push(Math.cos(ang) * 0.35, 1, Math.sin(ang) * 0.35);
       }
@@ -67,11 +84,12 @@ function fernGeometry(FRONDS: number, length: number, rise: number) {
 
 export async function createForestFloor(station: Station): Promise<ForestFloor> {
   const group = new THREE.Group();
+  const scatter = woodlandDebris(group, station);
 
   const fernMat = new THREE.MeshPhongMaterial({ map: frondTexture(station), alphaTest: 0.45, side: THREE.DoubleSide });
   lightPlant(fernMat, { leaf: true });
   // three shapes: a big open one, a young upright one and a small low one
-  const ferns = [fernGeometry(11, 1.15, 0.25), fernGeometry(7, 0.9, 0.95), fernGeometry(6, 0.6, 0.1)].map((geo) => {
+  const ferns = [fernGeometry(11, 1.15, 0.25), fernGeometry(9, .88, .7), fernGeometry(6, 0.6, 0.1)].map((geo) => {
     const im = new THREE.InstancedMesh(geo, fernMat, FERNS);
     im.count = 0; im.frustumCulled = false; im.receiveShadow = true; im.castShadow = true;
     im.userData.noAO = true;
@@ -115,9 +133,11 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   for (const i of [0, 1, 2, 3]) { if (o.branch.sections?.[i]) o.branch.sections[i] = Math.max(3, Math.round(o.branch.sections[i] * 0.6)); if (o.branch.segments?.[i]) o.branch.segments[i] = Math.max(3, Math.round(o.branch.segments[i] * 0.6)); }
   shrub.generate();
   shrub.branchesMesh.geometry.computeBoundingBox();
-  const box = shrub.branchesMesh.geometry.boundingBox!, shrubScale = 2.1 / Math.max(1, box.max.y - box.min.y);
+  const box = shrub.branchesMesh.geometry.boundingBox!, shrubScale = 1.54 / Math.max(1, box.max.y - box.min.y);
   const leafMat = shrub.leavesMesh.material as THREE.MeshPhongMaterial;
   leafMat.alphaTest = 0.25;
+  leafMat.alphaToCoverage = true;
+  roundCrown(shrub.leavesMesh.geometry);
   const original = leafMat.onBeforeCompile.bind(leafMat);
   leafMat.onBeforeCompile = (sh, r) => {
     original(sh, r);
@@ -163,13 +183,14 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   }
 
   function update(x: number, z: number, time: number) {
+    scatter(x, z);
     shrub.update(time); // wind in the bush leaves
     if (Math.hypot(x - lastX, z - lastZ) < 7) return;
     lastX = x; lastZ = z;
     const counts = [0, 0, 0];
     lay(x, z, FERN_CELL, FERN_R, FERNS, 0.9, 1, fernPatch, (_i, px, pz, size, turn, pick) => {
-      const kind = pick < 0.4 ? 0 : pick < 0.72 ? 1 : 2, big = size * (1.1 + pick * 0.9);
-      ferns[kind]!.setMatrixAt(counts[kind]!++, m.compose(v.set(px, heightAt(px, pz), pz), q.setFromAxisAngle(up, turn), s.set(big, big * (0.85 + pick * 0.4), big)));
+      const kind = pick < .52 ? 0 : pick < .7 ? 1 : 2, big = size * (.84 + pick * .78);
+      ferns[kind]!.setMatrixAt(counts[kind]!++, m.compose(v.set(px, heightAt(px, pz), pz), q.setFromAxisAngle(up, turn), s.set(big, big * (.68 + pick * .26 + .22 * Math.sin(turn)), big * (.9 + .18 * Math.cos(turn)))));
     });
     ferns.forEach((im, k) => { im.count = counts[k]!; im.instanceMatrix.needsUpdate = true; });
     reeds.count = lay(x, z, REED_CELL, REED_R, REEDS, 0.8, 21, onBank, (i, px, pz, size, turn) => {
@@ -179,7 +200,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     reeds.instanceMatrix.needsUpdate = true;
     const n = lay(x, z, BUSH_CELL, BUSH_R, BUSHES, 0.5, 11, inWood, (i, px, pz, size, turn) => {
       const k = size * 1.7 * shrubScale;
-      m.compose(v.set(px, heightAt(px, pz) - 0.1, pz), q.setFromAxisAngle(up, turn), s.set(k, k, k));
+      m.compose(v.set(px, heightAt(px, pz) - 0.1, pz), q.setFromAxisAngle(up, turn), s.set(k, k * (.7 + turn * .09), k * 1.13));
       twigs.setMatrixAt(i, m); leaves.setMatrixAt(i, m);
     });
     twigs.count = leaves.count = n;

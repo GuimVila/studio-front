@@ -45,6 +45,13 @@
         <p v-if="currentWonder" class="game__line game__region">{{ wonderTitle(currentWonder) }}</p>
         <p v-else-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
         <div class="game__energy">
+          <span id="health-label">Salut</span>
+          <div class="game__bar" role="meter" aria-labelledby="health-label" :aria-valuenow="health" aria-valuemin="0" aria-valuemax="100">
+            <span class="game__health" :style="{ width: health + '%' }" />
+          </div>
+          <span class="game__amount">{{ health }}</span>
+        </div>
+        <div class="game__energy">
           <span id="body-label">Energia</span>
           <div
             class="game__bar"
@@ -57,12 +64,14 @@
           >
             <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ low: bodyEnergy < 20 }" />
           </div>
+          <span class="game__amount">{{ Math.round(bodyEnergy) }}</span>
         </div>
         <p class="game__line">
           <template v-if="sleeping">Dormint…</template>
           <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
-          <template v-else-if="bodyEnergy < 12">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}: no pots córrer. Menja o dorm en un llit.</template>
-          <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
+          <template v-else-if="!calm && health < 30">Poca salut. Menja o dorm en un llit o un refugi.</template>
+          <template v-else-if="!calm && bodyEnergy < RUN_MINIMUM">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}. Atura’t un moment per recuperar forces.</template>
+          <template v-else-if="!calm && bodyEnergy < 20">Poca energia. Descansa un moment o menja.</template>
           <template v-else-if="newThisWeek && !found.has(newThisWeek.id)">Novetat · Col·lecció</template>
           <template v-else-if="valley.festival">Festa a la vall</template>
         </p>
@@ -263,6 +272,8 @@
         </ul>
 
         <h3>Menjar</h3>
+        <p class="game__note">Salut {{ health }}/100 · Energia {{ Math.round(bodyEnergy) }}/100</p>
+        <p class="game__note">Si t’atures, recuperes energia fins a {{ REST_LIMIT }}. Menjar et dona salut i energia. Dormir és opcional i t’omple les dues barres.</p>
         <ul class="game__slots">
           <li v-for="k in ALL_FOODS" :key="k">
             <button type="button" class="game__slot" :class="{ 'game__slot--empty': !pantry[k] }" :aria-pressed="selected === k" @click="selected = k">
@@ -279,9 +290,9 @@
             <p class="game__detail-name">{{ detail.name }} <span>{{ detail.n }}</span></p>
             <p v-for="(l, i) in detail.lines" :key="i" class="game__detail-line">{{ l }}</p>
             <div class="game__row">
-              <button v-if="detail.edible" type="button" class="game__btn game__btn--primary" :disabled="!detail.n" @click="eatOne(detail.k as Food | 'roastedChestnuts')">Menja</button>
+              <button v-if="detail.edible" type="button" class="game__btn game__btn--primary" :disabled="!detail.n || full || sleeping || cooking" @click="eatOne(detail.k as Dish)">Menja</button>
               <button v-if="detail.giveable" type="button" class="game__btn" @click="feedAnimal(detail.k as Food)">Dona-li a {{ nameWithArticle(canFeed!.f) }}</button>
-              <button v-if="detail.k === 'chestnut' && canCook" type="button" class="game__btn" :disabled="cooking || !detail.n" @click="cook">Torra-les al foc</button>
+              <button v-if="(detail.k === 'chestnut' || detail.k === 'trout') && canCook" type="button" class="game__btn" :disabled="cooking || !detail.n" @click="cook">Cuina al foc</button>
             </div>
           </div>
         </div>
@@ -407,7 +418,7 @@
         <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt{{ hint(" (E)") }}</button>
         <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
-        <button v-else-if="canSleep" type="button" class="game__btn game__btn--primary" :disabled="sleeping" @click="sleep">Dorm{{ hint(" (E)") }}</button>
+        <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
           v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
@@ -460,6 +471,8 @@
     <div v-if="helpOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="help-title" @click.self="helpOpen = false">
       <div class="game__map-box game__help-box">
         <h2 id="help-title">Controls</h2>
+        <p class="game__note">Caminar no gasta energia. Córrer, saltar, nedar i talar gasten energia. Si s’acaba, encara pots caminar. Atura’t per recuperar-ne fins a {{ REST_LIMIT }}.</p>
+        <p class="game__note">Els cops forts rodolant i les caigudes de la taula et treuen salut. Menjar recupera salut i energia, sobretot si cuines. Un llit o un refugi et restaura tots dos indicadors. A la nit també et permet avançar fins a l’alba.</p>
         <dl v-if="touch" class="game__controls">
           <dt>Palanca</dt><dd>Caminar. Fins al límit, córrer</dd>
           <dt>Arrossegar el paisatge</dt><dd>Girar la càmera</dd>
@@ -467,14 +480,14 @@
           <dt>Salta</dt><dd>Saltar. Un altre cop a l'aire, doble salt</dd>
           <dt>Bola</dt><dd>Fer la bola i rodolar; la palanca la dirigeix. Un altre cop, aixecar-se</dd>
           <dt>Llum</dt><dd>Encendre o apagar la llum de l'antena</dd>
-          <dt>Menja</dt><dd>Menjar el que més alimenta</dd>
+          <dt>Menja</dt><dd>Menjar el que et recuperi més salut i energia</dd>
           <dt>Botó del centre</dt><dd>El que pots fer on ets: agafar un article, recollir, entrar, talar, pescar, surfejar, muntar…</dd>
           <dt>Minimapa</dt><dd>Obrir el mapa</dd>
         </dl>
         <dl v-else class="game__controls">
           <dt>WASD o fletxes</dt><dd>Caminar</dd>
           <dt>Majúscules</dt><dd>Córrer</dd>
-          <dt>Espai</dt><dd>Saltar</dd>
+          <dt>Espai</dt><dd>Saltar. Torna’l a prémer a l’aire per fer el doble salt.</dd>
           <dt>C</dt><dd>Quiet: ajupir-se mentre la mantens. Caminant o corrent: fer la bola i rodolar; W A S D la dirigeixen, S frena i C un altre cop t'aixeca. Amb comandament, mantén RB</dd>
           <dt>E</dt><dd>Agafar un article, recollir, entrar, torrar castanyes, dormir, donar menjar a un animal; mantenint-la, talar</dd>
           <dt>G o clic dret</dt><dd>Llum de l'antena</dd>
@@ -482,7 +495,8 @@
           <dt>T mantinguda, davant de l'aigua</dt><dd>Fer saltirons amb una pedra: deixa anar quan la barra sigui a dalt</dd>
           <dt>Saltar a l'aigua des d'un lloc alt</dt><dd>Compta els metres de caiguda i les voltes del segon salt</dd>
           <dt>Caminar cap a les cabres</dt><dd>S'aparten: així les portes fins a un tancat teu</dd>
-          <dt>F</dt><dd>Menjar el que més alimenta</dd>
+          <dt>Z</dt><dd>Dormir a prop d’un llit o en un refugi</dd>
+          <dt>F</dt><dd>Menjar el que et recuperi més salut i energia</dd>
           <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts i la pluja forta l'apaga</dd>
           <dt>P</dt><dd>A la vora d'un riu, pescar (la primera vegada et fas una canya amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
           <dt>I</dt><dd>Motxilla</dd>
@@ -589,6 +603,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
+import { chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -605,7 +620,7 @@ import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
-import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
+import { lightPlants, backlightPlants, framePlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
@@ -624,7 +639,7 @@ const localePath = useLocalePath();
 const catLabel = (c: string) => resourceCategoryLabel(c, t);
 const { completed, setCompleted } = useRoadmapProgress();
 const { nodes, states, placeState, zonePlaying } = useWorldData(completed);
-const { look, created, energy, asleep, hunger, feed, spend, setEnergy, saveLook } = useCharacter();
+const { look, created, saveLook } = useCharacter();
 
 const COLOR_NAMES = ["Taronja", "Blau", "Verd", "Rosa", "Lila", "Groc", "Vermell", "Turquesa"];
 const STATE: Record<string, string> = { done: "Après", ready: "Ho pots aprendre", near: "Encara no", fog: "Encara no" };
@@ -792,7 +807,18 @@ function makePlanPictures() {
   if (!renderer || Object.keys(planPics.value).length) return;
   planPics.value = renderPictures(BLUEPRINTS.map((b) => [b.id, buildStructure(b.id, buildMaterials()).group]), 288, 216, { az: 0.75, el: 0.42, fill: 0.92 });
 }
-const bodyEnergy = ref(100); // body energy: spent by doing things, recovered by sleeping in a bed
+const bodyEnergy = ref(100);
+const health = ref(100);
+const full = computed(() => metersFull(bodyEnergy.value, health.value));
+let lastImpact = -Infinity;
+function takeHit(points: number) {
+  if (calm.value || fainting || sleeping.value || time - lastImpact < 2.5) return 0;
+  lastImpact = time;
+  const lost = Math.min(points, health.value);
+  health.value -= lost;
+  if (health.value > 0) saveGame();
+  return lost;
+}
 const sleeping = ref(false);
 const together = ref(false); // asleep in a bed a friend is asleep in: the screen stays clear, to see the two of you
 const chopped = new Map<string, number>(); // chopped tree → when; they grow back after three days
@@ -879,7 +905,7 @@ function say(txt: string) {
 function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     valley,
-    branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
+    branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
@@ -1041,7 +1067,8 @@ function outOfFurniture(x: number, z: number): [number, number] {
 let jumpRequested = false;
 // forgiving jumps, as in platform games: a press just before landing still counts (buffer), and so does one just
 // after leaving the ground, e.g. when the ball flies off a bump on a descent (coyote time)
-let jumpBuffer = 0, coyote = 0;
+const jump = makeJump();
+let takeoffY = 0;
 let lightOn = false; // G, right click or right trigger
 let beamLight: THREE.Mesh | null = null;
 let focusLight: THREE.SpotLight | null = null;
@@ -1201,7 +1228,8 @@ function updateFriends(dt: number, time: number) {
     v.p.group.scale.setScalar(PLAYER_SCALE);
     // asleep in a bed; next to someone, a ball of fur (the one by the pillow breathes out of step with the other)
     v.p.nest.on = !!s.nest; v.p.nest.side = s.nest || 1; v.p.nest.phase = (s.nest || 0) < 0 ? Math.PI : 0;
-    v.p.animate(time * (s.running ? 1.6 : 1), s.walking, 100, s.bed ? "asleep" : "normal");
+    v.p.run.on = s.running;
+    v.p.animate(time, s.walking, 100, s.bed ? "asleep" : "normal");
     v.label.position.set(v.x, v.y + 2.6, v.z);
   }
 }
@@ -1610,7 +1638,6 @@ const FOOD_NAME: Record<Dish, [string, string]> = {
   roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
   trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
 };
-const FOOD_ENERGY: Record<Dish, number> = { strawberry: 4, blackberry: 5, strawberryTree: 6, chestnut: 6, hazelnut: 7, mushroom: 8, roastedChestnuts: 16, trout: 6, grilledTrout: 22 };
 const PICKUP_NAME: Record<PickupType, string> = {
   branch: "Una branca.", stone: "Una pedra.", trunk: "Un tronc.", mushroom: "Un bolet.", strawberryTree: "Cireres d'arboç.", chestnut: "Castanyes.",
   blackberry: "Mores.", strawberry: "Maduixes de bosc.", hazelnut: "Avellanes.",
@@ -1748,22 +1775,23 @@ function updateDebris(dt: number) {
 }
 let camShake = 0;
 // the system (species model and placement) of a tree in the real forest
-const systemOf = (a: WorldTree) => realForest?.systems.find((x) => x.speciesKey === a.speciesKey) || null;
+const systemOf = (a: WorldTree) => realForest?.systems.find((x) => x.speciesKey === a.speciesKey && x.variant === a.i % 2) || null;
 const trunkRadiusCache: Record<string, number> = {};
 function trunkRadius(a: WorldTree): number {
   const s = systemOf(a);
   if (!s) return 0.3;
   const scl = s.base.elements[0]!;
-  if (trunkRadiusCache[a.speciesKey] === undefined) {
+  const model = a.speciesKey + s.variant;
+  if (trunkRadiusCache[model] === undefined) {
     // the trunk's radius at chest height, measured on the model itself
     const pos = s.t.branchesMesh.geometry.attributes.position as THREE.BufferAttribute;
     const ds: number[] = [];
     for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) * scl; if (y > 0.5 && y < 1.1) ds.push(Math.hypot(pos.getX(i), pos.getZ(i)) * scl); }
     ds.sort((p, q) => p - q);
-    trunkRadiusCache[a.speciesKey] = ds.length ? ds[Math.floor(ds.length * 0.6)]! : 0.3;
+    trunkRadiusCache[model] = ds.length ? ds[Math.floor(ds.length * 0.6)]! : 0.3;
   }
   const m = s.items[a.i]!.elements;
-  return trunkRadiusCache[a.speciesKey]! * Math.hypot(m[0]!, m[1]!, m[2]!);
+  return trunkRadiusCache[model]! * Math.hypot(m[0]!, m[1]!, m[2]!);
 }
 // the tree shivers with each blow (the instance is tilted for a moment around its foot)
 let shiver: { a: WorldTree; t: number; orig: THREE.Matrix4; axis: THREE.Vector3 } | null = null;
@@ -2137,7 +2165,7 @@ function pick(key: string, value: string) {
   rebuildCharacter();
 }
 function startSurf() {
-  if (surf || mount || inside.value || sleeping.value || asleep.value) return;
+  if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 6);
   if (!r) return;
   if (!board) { board = buildBoard(buildMaterials().planks); fish = buildFish(); scene.add(board.group, fish); }
@@ -2388,9 +2416,9 @@ function updateObstacles() {
         player.vy = 10; player.grounded = false;
         crash = { t: 0, landed: false, squash: 0, side: Math.random() < 0.5 ? -1 : 1 };
         tNow.value = Date.now(); dazedUntil.value = Date.now() + 2600;
-        bodyEnergy.value = Math.max(0, bodyEnergy.value - 1.5);
+        const lost = takeHit(6);
         splash(player.x, surf.y + 0.3, player.z, 40, 1.4);
-        say(OBSTACLE_HIT[o.kind]);
+        say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
       }
     }
     o.along = along;
@@ -2405,7 +2433,7 @@ function updateObstacles() {
 }
 function updateSurf(dt: number, forward: number, right: number) {
   if (!surf || !board) return;
-  if (sleeping.value || asleep.value || fainting) { stopSurf(); return; }
+  if (sleeping.value || fainting) { stopSurf(); return; }
   if (!rideRiver(surf, dt, forward, right)) { say("S'ha acabat el riu."); stopSurf(); return; }
   player.x = surf.x; player.z = surf.z;
   player.dir = Math.atan2(surf.fx, surf.fz);
@@ -2469,7 +2497,7 @@ function updateSurf(dt: number, forward: number, right: number) {
   }
 }
 function startRoll() {
-  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || fainting || !player.grounded) return;
+  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded) return;
   // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
   const speed = Math.hypot(moveX, moveZ) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
   roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0, air: 0, fall: 0, puff: 0 };
@@ -2485,7 +2513,7 @@ let rollExplained = false;
 // standing still: curl up and spin on the spot while the key is held; letting go shoots the ball off
 let chargeHeld = false;
 function startCharge() {
-  if (roll || surf || mount || inside.value || sleeping.value || asleep.value || fainting || !player.grounded) return;
+  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded) return;
   roll = { vx: 0, vz: 0, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0.001, air: 0, fall: 0, puff: 0 };
   rolling.value = true;
   airJump.vx = 0; airJump.vz = 0;
@@ -2504,7 +2532,7 @@ function stopRoll() {
 const ROLL_R = 0.62;
 function updateRoll(dt: number, forward: number, right: number) {
   if (!roll) return;
-  if (sleeping.value || asleep.value || fainting || mount || inside.value) { stopRoll(); return; }
+  if (sleeping.value || fainting || mount || inside.value) { stopRoll(); return; }
   // into deep water: it uncurls and swims (a ball doesn't roll along a river bed)
   const wTop = waterSurfaceAt(player.x, player.z);
   // (only once it touches the water: a ball jumping over a river carries on flying)
@@ -2595,6 +2623,10 @@ function updateRoll(dt: number, forward: number, right: number) {
         r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; }
         spawnDebris(player.x - ux * 0.6, player.y + 0.6, player.z - uz * 0.6, 8, { colors: ["#8a6a48", "#6b5238", "#9a7a55"], speed: 3, up: 2.5, size: 0.08, dir: [ux, uz] });
         if (-vn > 8) camShake = Math.max(camShake, 0.1);
+        if (-vn > 16 && !racing.value) {
+          const lost = takeHit(8);
+          if (lost) say(`Quina topada! Salut −${lost}.`);
+        }
         if (sound.value && soundModule) { void soundModule.noise(-12, 0.07); void soundModule.to(90 + Math.min(60, -vn * 3), "sine", -12, 0.12); }
       }
     }
@@ -3531,7 +3563,7 @@ function updateBuilding(dt: number) {
     if (d < (furniture ? -98.8 : dd) && d < dd) { dd = d; done = st; }
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
-  if (working.value && best && best.s && !asleep.value && !sleeping.value) {
+  if (working.value && best && best.s && !sleeping.value) {
     const p = best.s.pieces[best.built]!;
     const have = haveOf(p.needs);
     if (have.value < p.qty) {
@@ -3976,7 +4008,7 @@ function focusOn(on: boolean) {
   }
 }
 const focusing = () => focusHeld && !surf && !roll && !mount && !inside.value;
-function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
+function releaseKeys() { jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
@@ -3998,7 +4030,7 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
     return;
   }
-  if (e.type === "keydown" && ride) return;
+  if (e.type === "keydown" && (ride || sleeping.value || fainting)) return;
   if (e.type === "keydown") {
     if (player.goal && k !== "shift") player.goal = null; // any key stops walking on your own
     if (e.metaKey && k !== "meta") return; // with Cmd held, macOS never sends the key's release
@@ -4010,8 +4042,10 @@ function onKey(e: KeyboardEvent) {
       else { chargeHeld = true; startCharge(); }
     }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
-    if (k === " ") { if (!e.repeat) jumpRequested = true; // holding space must not keep bouncing
-      e.preventDefault(); }
+    if (k === " " || e.code === "Space") {
+      if (!e.repeat) jumpRequested = true;
+      e.preventDefault();
+    }
     if (k === "n" && !e.repeat && placing.value) snapOn.value = !snapOn.value;
     if (k === "g") lightOn = true;
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
@@ -4031,6 +4065,7 @@ function onKey(e: KeyboardEvent) {
     if (k === "o" && !e.repeat && safe.value) safeOpen.value = !safeOpen.value;
 
     if (k === "f" && !e.repeat) eat();
+    if (k === "z" && !e.repeat && canSleep.value) sleep();
     if (k === "escape") { if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (collectionOpen.value) collectionOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
   } else {
     keys.delete(k);
@@ -4501,6 +4536,7 @@ function enter(l: Place) {
   lastSafe = "";
 }
 const canSleep = shallowRef(false);
+const sleepToDawn = ref(false);
 // what each animal likes to eat
 const LIKES: Partial<Record<Species, Food[]>> = {
   boar: ["chestnut", "hazelnut", "mushroom", "strawberryTree"],
@@ -4569,11 +4605,15 @@ const materials = computed(() => [
 const detail = computed(() => {
   const k = selected.value;
   if (!k) return null;
-  if (k === "branch") return { k, name: "Branques", n: branches.value, lines: ["Un refugi costa 6 branques i 3 pedres."], edible: false, giveable: false };
-  if (k === "stone") return { k, name: "Pedres", n: stones.value, lines: ["Un refugi costa 6 branques i 3 pedres.", "Amb la T en llences una."], edible: false, giveable: false };
+  if (k === "branch") return { k, name: "Branques", n: branches.value, lines: ["Un refugi costa 12 branques i 3 pedres."], edible: false, giveable: false };
+  if (k === "stone") return { k, name: "Pedres", n: stones.value, lines: ["Un refugi costa 12 branques i 3 pedres.", "Amb la T en llences una."], edible: false, giveable: false };
   if (k === "trunk") return { k, name: "Troncs", n: logs.value, lines: ["Els aconsegueixes talant arbres (mantén la E)."], edible: false, giveable: false };
   const animals = (Object.keys(LIKES) as Species[]).filter((e) => (LIKES[e] as Dish[]).includes(k)).map((e) => ANIMAL_NAME[e]);
-  const lines = [`Dona +${FOOD_ENERGY[k]} d'energia.`, SEASON_NOTE[k]];
+  const [fuel, healing] = meals[k];
+  const gain = serving(k, bodyEnergy.value, health.value);
+  const lines = [`Aporta fins a ${fuel} d’energia i ${healing} de salut.`, SEASON_NOTE[k]];
+  if (pantry[k] > 0) lines.unshift(full.value ? "Ja tens les dues barres plenes." :
+    `Si menges ara · Energia ${Math.round(bodyEnergy.value + gain.energy)}/100 · Salut ${health.value + gain.health}/100`);
   if (animals.length) lines.push(`Els agrada a: ${animals.join(", ")}.`);
   const giveable = !!canFeed.value && ((LIKES[canFeed.value.f.a.species] || []) as Dish[]).includes(k) && pantry[k] > 0;
   return { k, name: FOOD_NAME[k][1], n: pantry[k], lines, edible: true, giveable };
@@ -4943,15 +4983,16 @@ function fireNearby(): boolean {
     || sites.some((st) => st.bp === "campfire" && st.fire?.group.visible && Math.hypot(player.x - st.x, player.z - st.z) < 2.6);
 }
 function cook() {
-  if (cooking.value || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
+  if (sleeping.value || fainting || cooking.value || !fireNearby() || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
   cooking.value = true;
   startCookAnim(pantry.trout > 0 ? "trout" : "chestnut");
-  const both = pantry.chestnut > 0 && pantry.trout > 0;
+  const chestnuts = pantry.chestnut, trout = pantry.trout;
+  const both = chestnuts > 0 && trout > 0;
   say(both ? "Les castanyes es torren i les truites es fan a la brasa…" : pantry.trout > 0 ? "Les truites es fan a la brasa…" : "Les castanyes es torren al foc…");
   setTimeout(() => {
-    const n = pantry.chestnut, t = pantry.trout;
-    pantry.roastedChestnuts += n; pantry.chestnut = 0;
-    pantry.grilledTrout += t; pantry.trout = 0;
+    const n = Math.min(chestnuts, pantry.chestnut), t = Math.min(trout, pantry.trout);
+    pantry.roastedChestnuts += n; pantry.chestnut -= n;
+    pantry.grilledTrout += t; pantry.trout -= t;
     cooking.value = false;
     endCookAnim(t > 0 ? "grilledTrout" : "roastedChestnuts");
     const parts = [n ? (n === 1 ? "una castanya torrada" : `${n} castanyes torrades`) : "", t ? (t === 1 ? "una truita a la brasa" : `${t} truites a la brasa`) : ""].filter(Boolean);
@@ -4961,23 +5002,21 @@ function cook() {
   }, 3000);
 }
 const cookLabel = computed(() => (cooking.value ? "Cuinant…" : pantry.chestnut > 0 && pantry.trout > 0 ? "Cuina al foc (E)" : pantry.trout > 0 ? "Fes les truites a la brasa (E)" : "Torra les castanyes (E)"));
-const hasFood = computed(() => Object.values(pantry).some((v) => v > 0));
-const foodYouHave = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0));
 function eat() {
-  // F: eats whatever feeds you most
-  const order = (Object.keys(FOOD_ENERGY) as Dish[]).sort((a, b) => FOOD_ENERGY[b] - FOOD_ENERGY[a]);
-  const k = order.find((f) => pantry[f] > 0);
-  if (!k) { say("No tens res per menjar. Busca bolets i fruits del bosc."); return; }
+  if (full.value) { say("Ja tens tota la salut i l’energia. Guarda el menjar per a més tard."); return; }
+  const k = chooseMeal(pantry, bodyEnergy.value, health.value);
+  if (!k) { say("No et queda menjar. Busca fruits del bosc o pesca al riu."); return; }
   eatOne(k);
 }
 function eatOne(k: Dish) {
-  if (sleeping.value || pantry[k] <= 0) return;
-  let gain = 0, txt = "";
+  if (sleeping.value || fainting || cooking.value || pantry[k] <= 0 || full.value) return;
+  const gain = serving(k, bodyEnergy.value, health.value);
+  if (!gain.energy && !gain.health) return;
   pantry[k]--;
-  gain = FOOD_ENERGY[k];
-  txt = `${FOOD_NAME[k][0]}. Energia +${gain}.${k === "chestnut" ? " Torrada al foc t'hauria alimentat més." : k === "trout" ? " Feta a la brasa t'hauria alimentat molt més." : ""}`;
-  bodyEnergy.value = Math.min(100, bodyEnergy.value + gain);
-  say(txt);
+  bodyEnergy.value += gain.energy;
+  health.value += gain.health;
+  const parts = [gain.energy && `energia +${gain.energy < .1 ? "<0,1" : Number(gain.energy.toFixed(1)).toLocaleString("ca")}`, gain.health && `salut +${gain.health}`].filter(Boolean);
+  say(`${FOOD_NAME[k][0]} · ${parts.join(" · ")}`);
   saveGame();
 }
 function bedNearby(): boolean {
@@ -5051,20 +5090,25 @@ function bedPlace(): { x: number; z: number; dir: number } | null {
   const cx = sleepAt.x + sleepAt.hx * 0.08, cz = sleepAt.z + sleepAt.hz * 0.08;
   return { x: cx + sleepAt.hx * 0.6 * slot, z: cz + sleepAt.hz * 0.6 * slot, dir: Math.atan2(-sleepAt.hz, sleepAt.hx) + Math.PI };
 }
+function canSkipNight() {
+  return gameHour !== null && night.span > .5 && (gameHour >= night.from - .5 || gameHour < night.to);
+}
 function sleep() {
-  if (sleeping.value) return;
+  if (!canSleep.value || sleeping.value || cooking.value || fainting || !player.grounded || !bedNearby()) return;
+  releaseKeys();
   sleeping.value = true;
   player.goal = null;
   sleepAt = bedSpot();
   bedKey = sleepAt ? bedKeyOf(sleepAt) : "";
   // asleep after dark (from half an hour before the last light): you wake up at dawn, the night is skipped
-  sleepTillDawn = gameHour !== null && night.span > 0.5 && (gameHour >= night.from - 0.5 || gameHour < night.to);
+  sleepTillDawn = canSkipNight();
   say(sleepTillDawn ? "Dorms fins que es fa de dia." : "Dorms una estona.");
   wakeAt = performance.now() + 5000;
 }
 function wakeUp() {
   const slot = together.value && character!.nest.side < 0 ? 1 : together.value ? -1 : 0;
-  bodyEnergy.value = 100;
+  bodyEnergy.value = health.value = 100;
+  dazedUntil.value = 0;
   sleeping.value = false;
   together.value = false;
   if (camBeforeBed) { [azimuth, tilt, camDistance] = camBeforeBed; camBeforeBed = null; }
@@ -5073,7 +5117,7 @@ function wakeUp() {
   if (sleepTillDawn) { gameHour = night.to + 0.4; updateSky(true); }
   // you get up beside the bed (two of you: one towards each end)
   if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1 + sleepAt.hx * 0.6 * slot; player.z = sleepAt.z - sleepAt.hx * 1.1 + sleepAt.hz * 0.6 * slot; player.y = sleepAt.y - 0.6; sleepAt = null; }
-  say(sleepTillDawn ? "S'ha fet de dia. T'has despertat amb energia." : "T'has despertat amb energia.");
+  say("Has descansat. Salut i energia al màxim.");
   saveGame();
 }
 function leaveHouse() {
@@ -5103,7 +5147,7 @@ function loop(now: number, manual = false) {
     if (world.group.visible === inn) world.group.visible = !inn;
     if (house.group.visible !== inn) house.group.visible = hearth.group.visible = inn;
     // the near trees, rocks and grass live outside the valley group: hide them too while inside
-    for (const o of [realForest?.group, realRocks?.group, grass?.mesh]) {
+    for (const o of [realForest?.group, realRocks?.group, grass?.mesh, forestFloor?.group]) {
       if (!o) continue;
       if (inn && o.visible) { o.visible = false; o.userData.hiddenInside = true; }
       else if (!inn && o.userData.hiddenInside) { o.visible = true; o.userData.hiddenInside = false; }
@@ -5120,7 +5164,7 @@ function loop(now: number, manual = false) {
   // gamepad (Gamepad API)
   let gx = stick.x, gz = stick.y;
   const pad = navigator.getGamepads?.().find((g) => g);
-  if (pad) {
+  if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
@@ -5135,7 +5179,7 @@ function loop(now: number, manual = false) {
       if (b(0) && !padBefore[0]) pickStation(stationChoices.value[stationPick.value]!);
       if (b(1) && !padBefore[1]) choosingStation.value = false;
     }
-    if (b(0)) jumpRequested = true; // A: jump
+    if (b(0) && !padBefore[0] && !choosingStation.value) jumpRequested = true; // A: jump
     player.running = b(1); // B: run
     if (b(2) && !padBefore[2]) cull(); // X: pick up
     if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
@@ -5150,16 +5194,16 @@ function loop(now: number, manual = false) {
   }
 
   // choosing a station or getting on the train: the little one doesn't move on its own
-  if (ride || choosingStation.value) { keys.clear(); jumpRequested = false; jumpBuffer = 0; player.goal = null; gx = 0; gz = 0; airJump.spin = 0; airJump.used = false; }
+  if (ride || choosingStation.value || sleeping.value || fainting) { keys.clear(); jumpRequested = false; jump.clear(); player.goal = null; gx = 0; gz = 0; airJump.spin = 0; airJump.used = false; }
   // character movement
   if (!pad) { player.running = keys.has("shift") || stick.run; player.crouching = keys.has("c"); }
-  if (bodyEnergy.value < 12) player.running = false; // exhausted: you can't run
+  if (!calm.value && bodyEnergy.value < RUN_MINIMUM) player.running = false; // exhausted: you can't run
   // in the water on foot: where you can't touch the bottom you swim; at the edge you wade
   const wSurf = !surf && !roll && !mount && !inside.value ? waterSurfaceAt(player.x, player.z) : null;
   const wDepth = wSurf === null ? 0 : wSurf - heightAt(player.x, player.z);
   const swimming = wSurf !== null && wDepth > 0.9 && player.y < wSurf + 0.3;
   const wading = wSurf !== null && !swimming && wDepth > 0.15 && player.y < wSurf + 0.3;
-  const base = swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : fainting || asleep.value || sleeping.value ? 0 : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : bodyEnergy.value < 12 ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
+  const base = fainting || sleeping.value ? 0 : swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : !calm.value && bodyEnergy.value < RUN_MINIMUM ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
   const vel = base * dt * (placing.value ? 0.55 : 1) * (wading ? 0.55 : 1); // slower while placing, to aim precisely, and in water
   let mx = 0, mz = 0;
   if (!editor.value) {
@@ -5241,10 +5285,9 @@ function loop(now: number, manual = false) {
     }
     }
   }
-  // body energy is spent by doing things
-  if (!calm.value && !sleeping.value) {
-    const spent = (walking ? (player.running ? 0.55 : 0.12) : 0.01) + (chopping.value ? 1.2 : 0) + (swimming ? 0.35 : 0);
-    bodyEnergy.value = Math.max(0, bodyEnergy.value - spent * dt);
+  if (!calm.value && !sleeping.value && !fainting && !editor.value && !ride && !mount && !surf && !roll) {
+    bodyEnergy.value = stamina(bodyEnergy.value, dt, walking || !player.grounded, walking && player.running,
+      chopping.value && !!nearestTree, swimming);
   }
   // jump and gravity
   if (surf) {
@@ -5258,9 +5301,9 @@ function loop(now: number, manual = false) {
     const r = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
     updateRoll(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, r)));
   }
-  // lying on the floor (worn out, or asleep where there is no bed): the body stretches out sideways from where you
+  // lying on the floor of a shelter: the body stretches out sideways from where you
   // stood, so it turns to the side where it fits instead of lying through a table or a wall
-  const onFloor = (asleep.value || sleeping.value) && !sleepAt && !mount && !fainting;
+  const onFloor = sleeping.value && !sleepAt && !mount && !fainting;
   if (onFloor && lieDir === null) lieDir = freeLyingDir();
   else if (!onFloor) lieDir = null;
   if (lieDir !== null) player.dir = lieDir;
@@ -5271,18 +5314,17 @@ function loop(now: number, manual = false) {
   const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 + surfDeck : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(heightAt(player.x, player.z), floorAt(player.x, player.z));
   // you can't jump out of deep water: only a hop where the bank is right in front of you
   const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
-  const canJump = !asleep.value && !sleeping.value && bodyEnergy.value > 3 && (!swimming || bankAhead);
+  const canJump = !sleeping.value && !fainting && !editor.value && !ride && !choosingStation.value && (!swimming || bankAhead);
   airPeak = player.grounded ? player.y : Math.max(airPeak, player.y);
   updateWater(dt, wSurf, swimming, wading, walking);
-  if (jumpRequested) jumpBuffer = 0.15;
-  coyote = player.grounded ? 0.15 : Math.max(0, coyote - dt);
-  if (jumpBuffer > 0 && (player.grounded || coyote > 0) && canJump) {
-    // rolling, the ball bounces up higher: it carries momentum, and a jump that barely shows feels like no jump
-    player.vy = roll ? 11 + Math.min(5, Math.max(0, roll.groundVy) * 0.5) : 8.6; // off a rise the ball flies further player.grounded = false; airJump.used = false; coyote = 0; jumpBuffer = 0;
-    bodyEnergy.value = Math.max(0, bodyEnergy.value - 0.8);
-  }
-  else if (jumpRequested && !player.grounded && !airJump.used && !mount && !inside.value && canJump) {
-    jumpBuffer = 0;
+  const impulse = jump.step(dt, jumpRequested, player.grounded, canJump, !airJump.used && !mount && !inside.value);
+  jumpRequested = false;
+  if (impulse === "launch") {
+    takeoffY = player.y;
+    takeOff(player, roll?.groundVy);
+    airJump.used = false;
+    if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value - .32);
+  } else if (impulse === "spin") {
     airJump.used = true;
     airJump.spin = 0.0001;
     // impulse: about 6 m/s forward, added to whatever you already carry, plus a small lift
@@ -5293,10 +5335,8 @@ function loop(now: number, manual = false) {
       airJump.vz += Math.cos(player.dir) * 7;
     }
     player.vy = Math.max(player.vy, 0) + 10; // a real second jump: about 1.6 m higher (the owner asked for more height)
-    bodyEnergy.value = Math.max(0, bodyEnergy.value - 1.2);
+    if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value - .5);
   }
-  jumpRequested = false;
-  jumpBuffer = Math.max(0, jumpBuffer - dt);
   // momentum from the second jump: almost no drag in the air, ground friction stops it after landing
   if (airJump.vx || airJump.vz) {
     const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + airJump.vx * dt));
@@ -5308,9 +5348,10 @@ function loop(now: number, manual = false) {
     airJump.vx *= drag; airJump.vz *= drag;
     if (Math.hypot(airJump.vx, airJump.vz) < 0.2) { airJump.vx = 0; airJump.vz = 0; }
   }
+  const airborne = !player.grounded;
   if (!player.grounded) {
+    player.y += (player.vy - 16 * dt) * dt;
     player.vy -= 32 * dt;
-    player.y += player.vy * dt;
     if (player.y <= ground) { player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0; }
   } else player.y = ground;
   if (character) {
@@ -5419,7 +5460,13 @@ function loop(now: number, manual = false) {
     character.run.on = player.running && !surf && !swimming && !roll && !ride;
     // getting on the train: the ride moves and turns the character itself
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
-    character.animate(time * (player.running && !character.run.on ? 1.6 : 1), ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, energy.value, ride ? "normal" : asleep.value || sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal");
+    const pose = character.flight;
+    const onFoot = !ride && !mount && !roll && !surf && !swimming && !fainting && !sleeping.value;
+    pose.airborne = onFoot && !player.grounded;
+    pose.vy = player.vy;
+    pose.impact = reduced || !onFoot || !player.grounded ? 0 : airborne ? 1 : pose.impact * Math.exp(-dt * 13);
+    if (pose.impact < .005) pose.impact = 0;
+    character.animate(time, ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, bodyEnergy.value, ride ? "normal" : sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal");
   }
   updateFriends(dt, time);
   updateSafety();
@@ -5479,9 +5526,11 @@ function loop(now: number, manual = false) {
     if (canSkip.value !== sk) { canSkip.value = sk; if (!sk) skipCharge.value = null; }
     const tc = !torch && !fishing && !inside.value && fireNearby();
     if (canTorch.value !== tc) canTorch.value = tc;
-    const cu = fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
+    const cu = !sleeping.value && !fainting && fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
     if (canCook.value !== cu) canCook.value = cu;
-    const ll = bedNearby() && bodyEnergy.value < 99;
+    sleepToDawn.value = canSkipNight();
+    const ll = !sleeping.value && !cooking.value && !editor.value && !fainting && !ride && !mount && !surf && !roll && !placing.value && !fishing
+      && player.grounded && (!full.value || sleepToDawn.value) && bedNearby();
     if (canSleep.value !== ll) canSleep.value = ll;
   }
   animateRealistic?.(time);
@@ -5538,7 +5587,7 @@ function loop(now: number, manual = false) {
     const b = worldTrees[nearestIndex] ?? null;
     if (b !== nearestTree) { nearestTree = b; chopProgress.value = 0; removeNotch(); }
     if (canChop.value !== !!b) canChop.value = !!b;
-    if (chopping.value && b && !asleep.value && !surf && !mount) {
+    if (chopping.value && b && !sleeping.value && !surf && !mount) {
       player.dir = Math.atan2(b.x - player.x, b.z - player.z);
       // stand where the swing's arc brings the blade half into the trunk (not closer: the body would hit it)
       const want = 1.1 + trunkRadius(b) * 0.5, dNow = Math.hypot(b.x - player.x, b.z - player.z);
@@ -5585,7 +5634,7 @@ function loop(now: number, manual = false) {
 
   // antenna light: points where the camera looks
   const fwd = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
-  const canLight = lightOn && !asleep.value && energy.value > 3;
+  const canLight = lightOn && !sleeping.value;
   if (beamLight && focusLight) {
     beamLight.visible = canLight;
     focusLight.intensity = canLight ? 60 : 0;
@@ -5596,7 +5645,6 @@ function loop(now: number, manual = false) {
       focusLight.position.copy(o);
       focusLight.target.position.copy(o.clone().add(fwd.clone().multiplyScalar(10)));
       player.dir = Math.atan2(fwd.x, fwd.z);
-      spend(dt * 4);
     }
   }
   // stones in flight
@@ -5651,7 +5699,7 @@ function loop(now: number, manual = false) {
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
     const f = scene.fog as THREE.Fog, mist = mistAt(player.x, player.z);
-    f.near = THREE.MathUtils.lerp(fogBase.near, 1, mist); f.far = THREE.MathUtils.lerp(fogBase.far, 30, mist);
+    f.near = THREE.MathUtils.lerp(fogBase.near, 6, mist); f.far = THREE.MathUtils.lerp(fogBase.far, 59, mist);
     f.color.copy(fogBase.color).lerp(MIST_COLOR.clone().multiplyScalar(0.25 + 0.75 * sky.sun), mist * 0.85);
     // under the trees the air is hazy and the far hills go out of sight; out in the open the long views stay
     woodHaze += (woodedAt(player.x, player.z) - woodHaze) * Math.min(1, dt * 0.8);
@@ -5687,18 +5735,11 @@ function loop(now: number, manual = false) {
   const inc = surf ? 0.16 : raceV ? Math.min(0.24, Math.max(0.06, tilt)) : Math.max(0.06, tilt);
   // past the lowest angle you look up at the sky (as in BotW): the camera comes down close and tips its gaze upwards
   const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
-  // if a trunk is between you and the camera, the camera moves closer
+  // Keep the framing stable in woods. Foliage on the viewing ray fades locally.
   let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : raceV ? Math.max(3.8, Math.min(camDistance, 6.2 - raceV * 0.08)) : camDistance;
   {
     const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
-    for (const a of worldTrees) {
-      const dx = a.x - player.x, dz = a.z - player.z;
-      if (Math.abs(dx) > camDistance || Math.abs(dz) > camDistance) continue;
-      const t = dx * sx + dz * sz; // distance along the line towards the camera
-      if (t < 1 || t > dCam) continue;
-      if (Math.abs(dx * sz - dz * sx) < 0.9 && !chopped.has(a.key)) dCam = Math.max(2.5, t - 0.8);
-    }
-    // the same with a building: never look at the back of a wall
+    // Never look at the back of a wall.
     if (!inside.value && !roofOf && !ride) {
       for (let t = 1.2; t < dCam; t += 0.5) {
         if (1.5 + inc * t > 10) break; // above the roofs already
@@ -5719,14 +5760,19 @@ function loop(now: number, manual = false) {
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
-  const gaze = 1.6 + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
+  const gaze = .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
+  // Show the jump against the terrain. Follow long falls and climbs, but
+  // keep most of the first metre of ascent in frame instead of lifting the lens.
+  const jumpHeight = player.grounded || ride || surf || mount || roll || fainting || inside.value
+    ? 0 : THREE.MathUtils.clamp(player.y - takeoffY, 0, Math.min(1.45, camDist * .25));
+  const frameY = player.y - jumpHeight * .82;
   const camTarget = inside.value
     ? new THREE.Vector3(
         Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.3, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.3, cx)),
         Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
-    : new THREE.Vector3(cx, Math.max(player.y + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
+    : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
   if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
   // a jolt: an axe blow, a tree hitting the ground
   if (camShake > 0.002 && !reduced) {
@@ -5759,7 +5805,7 @@ function loop(now: number, manual = false) {
   }
   // on steep slopes the camera can never go below ground (not even while moving)
   if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
-  camera.lookAt(player.x, player.y + gaze + lookUp * camDist * 1.5, player.z);
+  camera.lookAt(player.x, frameY + gaze + lookUp * camDist * 1.5, player.z);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);
@@ -5783,6 +5829,8 @@ function loop(now: number, manual = false) {
   // in steps of a metre, so the edges of the shadows don't crawl as you walk
   const sunX = Math.round(player.x), sunY = Math.round(player.y), sunZ = Math.round(player.z);
   world.sun.position.set(sunX + sky.dir.x * 110, sunY + sky.dir.y * 110, sunZ + sky.dir.z * 110);
+  camera.updateMatrixWorld();
+  framePlants(camera, player);
   backlightPlants(sunInView.set(sky.dir.x, sky.dir.y, sky.dir.z).transformDirection(camera.matrixWorldInverse), 1.2 * sky.sun);
   if (stars) stars.points.position.copy(camera.position);
   if (dome) dome.mesh.position.copy(camera.position);
@@ -5805,12 +5853,12 @@ function loop(now: number, manual = false) {
   }
   world.sun.target.position.set(sunX, sunY, sunZ);
 
-  if (!fainting && !ride && (energy.value <= 0 || bodyEnergy.value <= 0)) startFainting();
+  if (!fainting && !ride && !calm.value && health.value <= 0) startFainting();
   updateFainting(dt);
   updateTrain(dt);
   updateQuestionMarks();
   if (farm) {
-    farm.update(valley, time, reduced || calm.value, player.x, player.z);
+    farm.update(valley, time, reduced || calm.value, player.x, player.z, sky.sun);
     nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
@@ -5839,7 +5887,7 @@ function drawWaterMirror() {
 }
 
 /* ---------- fainting ----------
-   If knowledge or energy reach zero you get dizzy, stop, and keel over on your side. The screen goes dark, a line says
+   If an impact takes the last health point you get dizzy, stop, and keel over on your side. The screen goes dark, a line says
    what happened, and you wake up lying in the bed at home with a little of both. Nothing you learned is lost. */
 type Fainting = { t: number; done: boolean; pose: "dazed" | "asleep"; bed: BedSpot | null; fell: boolean };
 let fainting: Fainting | null = null;
@@ -5850,16 +5898,16 @@ const questionMarks = new THREE.Group();
 const FAINT = { dizzy: 1.4, down: 2.8, dark: 3.8, carried: 5.6, light: 6.8, up: 8.2 };
 function startFainting() {
   if (fainting || !scene) return;
+  releaseKeys();
   player.goal = null;
   fainting = { t: 0, done: false, pose: "dazed", bed: null, fell: false };
-  say("T'has quedat sense energia. Et mareges.");
+  say("Has perdut tota la salut. Et porten a casa.");
 }
 function updateFainting(dt: number) {
   if (!fainting || !character) return;
   const o = fainting;
   o.t += dt;
   const t = o.t;
-  if (t < FAINT.dark && energy.value > 0) spend(Math.min(energy.value, dt * 30));
   // dizzy on your feet, then down on your side (the character does both itself: "dazed" wobbles, "asleep" lies down)
   o.pose = t < FAINT.dizzy ? "dazed" : "asleep";
   if (t >= FAINT.dizzy + 0.45 && !o.fell) {
@@ -5876,7 +5924,7 @@ function updateFainting(dt: number) {
     const house_ = lastHouse || PLACES.reduce((m, l) => (Math.hypot(l.pos[0] - player.x, l.pos[1] - player.z) < Math.hypot(m.pos[0] - player.x, m.pos[1] - player.z) ? l : m), PLACES[0]!);
     enter(house_);
     o.bed = bedSpot(); // the bed of the room
-    setEnergy(25);
+    health.value = 60;
     bodyEnergy.value = Math.max(bodyEnergy.value, 60);
     saveGame();
   }
@@ -5892,7 +5940,7 @@ function updateFainting(dt: number) {
     if (o.bed) { player.x = o.bed.x + o.bed.hz * 1.1; player.z = o.bed.z - o.bed.hx * 1.1; player.y = o.bed.y - 0.6; }
     dazedUntil.value = Date.now() + 12_000;
     scene.add(questionMarks);
-    say("T'has desmaiat per falta d'energia i t'has despertat a casa. Menja o dorm abans de quedar-te a zero.");
+    say("Ja ets a casa. Dorm al llit per recuperar tota la salut.");
     fainting = null;
     black.value = 0; blackText.value = "";
     saveGame();
@@ -5949,7 +5997,7 @@ onMounted(() => {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
       Object.assign(valley, readValley(d.valley));
-      branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = d.bodyEnergy ?? 100; if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
+      branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
@@ -6007,20 +6055,21 @@ onMounted(() => {
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
   rebuildCharacter();
-  styleQueued.then(() => {
+  // Build once the PBR materials exist, including on a cold first visit.
+  styleQueued = applyStyle().then(() => {
     if (!renderer) return;
     restoreSites(); setupRaces(); restorePenned();
     farm = makeFarmstead(placeById["fonaments/0"]!.pos, buildMaterials());
     scene.add(farm.root);
-    farm.update(valley, time, reduced || calm.value, player.x, player.z);
+    farm.update(valley, time, reduced || calm.value, player.x, player.z, sky.sun);
   }); // with the realistic textures already loaded
   spawnFauna();
-  applyStyle();
   onResize();
 
   window.addEventListener("resize", onResize);
   window.addEventListener("keydown", onKey);
   window.addEventListener("keyup", onKey);
+  window.addEventListener("pagehide", saveOnLeave);
   window.addEventListener("blur", releaseKeys); // a key held when the window loses focus never sends its release
   document.addEventListener("visibilitychange", releaseKeys);
   document.addEventListener("pointerlockchange", onLockChange);
@@ -6030,7 +6079,7 @@ onMounted(() => {
   if (!index.value?.articles.length) void refreshIndex();
   indexTimer = setInterval(checkCalendar, 60_000);
   document.addEventListener("visibilitychange", checkCalendar);
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -6041,7 +6090,13 @@ watch(valleySound, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
 watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
 
+function saveOnLeave() {
+  if (!loading.value && !fainting && !ride && !movingFrom && !editor.value) saveGame();
+}
+
 onBeforeUnmount(() => {
+  saveOnLeave();
+  window.removeEventListener("pagehide", saveOnLeave);
   clearInterval(indexTimer);
   document.removeEventListener("visibilitychange", checkCalendar);
   finds?.dispose();
@@ -6056,6 +6111,8 @@ onBeforeUnmount(() => {
   releaseMouse();
   window.removeEventListener("pointermove", onPointerMove);
   soundModule?.mute(true);
+  realForest?.dispose();
+  postProcess?.dispose();
   renderer?.dispose();
   renderer = null;
 });
@@ -6421,10 +6478,10 @@ onBeforeUnmount(() => {
   display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; pointer-events: none;
 }
 .game--touch .game__context button { pointer-events: auto; }
-.game--touch .game__status { position: static; width: min(11.5rem, calc(100vw - 12.5rem)); }
-.game--touch .game__energy { display: grid; gap: 0.15rem; font-size: 0.85rem; }
-.game--touch .game__energy > span:first-child { width: auto; }
-.game--touch .game__energy .game__bar { flex: none; width: 100%; }
+.game--touch .game__status { position: static; width: min(11.5rem, calc(100vw - 8.5rem)); }
+.game--touch .game__energy { gap: .38rem; }
+.game--touch .game__energy > span:first-child { width: 3.2rem; }
+
 .game--touch .game__status .game__line { font-size: 0.85rem; }
 .game--touch .game__tools { top: calc(0.75rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); flex-wrap: nowrap; }
 .game--touch .game__tool { padding: 0 1rem; white-space: nowrap; }
@@ -6470,7 +6527,9 @@ onBeforeUnmount(() => {
 .game__world-ui, .game__context { display: contents; }
 .game__status { max-width: 13.5rem; padding: 0.6rem 0.85rem; border-radius: 0.9rem; background: linear-gradient(115deg, rgb(9 22 17 / .87), rgb(12 24 20 / .68)); border: 1px solid var(--edge); }
 .game__energy, .game__status .game__line { font-size: .81rem; }
-.game__energy > span:first-child { width: auto; }
+.game__energy > span:first-child { width: 3.2rem; }
+.game__energy .game__amount { font-size: .73rem; font-variant-numeric: tabular-nums; min-width: 1.5rem; text-align: right; }
+.game__bar .game__health { background: #e5846a; }
 .game__bar span.body { background: #98c490; }
 .game__status .game__region { font-size: 1.05rem; }
 .game__tool { font-size: .84rem; padding-inline: .75rem; border-radius: .7rem; }

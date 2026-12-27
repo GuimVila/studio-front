@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { buildCharacter, heightAt, MASIA } from "./world3d";
 import { buildStructure } from "./building";
+import { dressFarm } from "./farmDetails";
 import { mergeStatic } from "./performance";
 import type { Valley } from "./valley";
 
@@ -41,21 +42,18 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   const end = new THREE.MeshStandardMaterial({ color: "#bc895e", roughness: 1 });
   for (let row = 0; row < 4; row++) for (let i = 0; i < 7 - row; i++) {
     const offset = -5.38 + row * .155 + i * .31;
-    const h = .14 + row * .26, depth = .68 + .055 * Math.sin(i * 5 + row);
+    const h = .14 + row * .26 + .012 * Math.cos(i * 3 + row), depth = .68 + .14 * Math.sin(i * 5 + row);
     put(yard, new THREE.CylinderGeometry(.144, .152, depth, 10), materials.wood, offset, h, front + .4).rotation.x = Math.PI / 2;
-    put(yard, new THREE.CircleGeometry(.128, 10), end, offset, h, front + .403 + depth / 2);
+    put(yard, new THREE.CircleGeometry(.112 + Math.sin(i * 2 + row) * .014, 10), end, offset, h, front + .403 + depth / 2);
   }
-  for (const [i, dx] of [-3.1, -2.58, 5.51].entries()) {
-    const pot = buildStructure("pot", materials).group;
-    pot.position.set(dx, 0, front + .72 + .25 * i);
-    pot.scale.setScalar(i === 1 ? .7 : 1);
-    yard.add(pot);
-  }
+  dressFarm(yard, materials, origin);
   mergeStatic(yard, 60);
 
   const lamp = buildStructure("lanternPost", materials).group;
   root.add(lamp);
-  const pane = new THREE.MeshBasicMaterial({ color: "#ffd093", toneMapped: false });
+  const light = lamp.getObjectByProperty("isPointLight", true) as THREE.PointLight | undefined;
+  const dayPane = new THREE.Color("#645039");
+  const pane = new THREE.MeshBasicMaterial({ color: "#ffcb81", toneMapped: false });
   const windows = new THREE.Group();
   root.add(windows);
   for (const dx of [-4.2, 0, 4.2]) put(windows, new THREE.PlaneGeometry(1.09, 1.38), pane, dx, 5.45, front - .336);
@@ -82,12 +80,14 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   return {
     root,
     strike(time: number) { strikeTime = time; },
-    update(state: Valley, time: number, quiet: boolean, px: number, pz: number) {
+    update(state: Valley, time: number, quiet: boolean, px: number, pz: number, sun = 1) {
       root.visible = Math.hypot(px - x, pz - z) < 110;
       if (!root.visible) return;
       const elapsed = time - strikeTime;
       swinging.rotation.z = quiet ? 0 : elapsed < 3 ? .61 * Math.sin(elapsed * 8) * Math.exp(-elapsed) : .016 * Math.sin(time);
       windows.visible = state.repaired;
+      pane.color.set("#ffbd68").lerp(dayPane, THREE.MathUtils.smoothstep(sun, .05, .72));
+      if (light) light.intensity = 30 * (1 - .89 * sun);
       flags.visible = state.festival;
       lamp.visible = !!state.lantern;
       const door = state.lantern === "door";
@@ -99,8 +99,9 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
       const bx = (door ? 3.7 : -3.4) + .6 * Math.sin(a);
       bruna.group.position.set(bx, heightAt(x + bx, z + 8.2) - floor, 8.2);
       bruna.group.rotation.y = Math.atan2(px - x - bx, pz - z - 8.2);
-      bruna.wave.on = !quiet && Math.hypot(px - x - bx, pz - z - 8.2) < 6;
-      bruna.wave.k = bruna.wave.on ? 1 : 0;
+      const beat = (time + 1.6) % 8;
+      bruna.wave.on = !quiet && Math.hypot(px - x - bx, pz - z - 8.2) < 6 && beat < 3.6;
+      bruna.wave.k = bruna.wave.on ? THREE.MathUtils.smoothstep(Math.min(beat, 3.6 - beat), 0, .6) : 0;
       bruna.animate(time, false, 100, "normal");
     },
   };

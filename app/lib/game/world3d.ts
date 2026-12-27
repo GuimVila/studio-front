@@ -21,6 +21,17 @@ const smooth = (a: number, b: number, x: number) => {
 // 2.6 × 2 km. It was 900 × 700, then 1300 × 1000 (owner, 17-12-2026); the free-world proposal asked for about 5 km²
 // (owner, 22-12-2026). Everything that existed stays where it was, in the middle: the new land is all around it.
 export const WORLD = { W: 2600, D: 2000 };
+// Interpolate the same two triangles as the high-detail ground mesh. The
+// underlying height field also has bumps too fine for that mesh to display.
+export function surfaceHeight(x: number, z: number) {
+  const x0 = Math.floor(x / 2) * 2, z0 = Math.floor(z / 2) * 2;
+  const u = (x - x0) * .5, v = (z - z0) * .5;
+  const b = heightAt(x0 + 2, z0), c = heightAt(x0, z0 + 2);
+  return u + v <= 1
+    ? (1 - u - v) * heightAt(x0, z0) + u * b + v * c
+    : (u + v - 1) * heightAt(x0 + 2, z0 + 2) + (1 - v) * b + (1 - u) * c;
+}
+
 export const GROUND_TILE = 200; // metres
 const AREA_GROWTH = (WORLD.W * WORLD.D) / (900 * 700); // scatter counts keep the same density
 // the wonders: four places made only to be beautiful, out in the new land, each with a track from the nearest village
@@ -557,7 +568,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       posA[k * 3] = posA[v * 3]!; posA[k * 3 + 1] = posA[v * 3 + 1]! - drop; posA[k * 3 + 2] = posA[v * 3 + 2]!;
       for (let c = 0; c < 3; c++) { nor[k * 3 + c] = nor[v * 3 + c]!; cols[k * 3 + c] = cols[v * 3 + c]!; }
       for (let c = 0; c < 4; c++) weights[k * 4 + c] = weights[v * 4 + c]!;
-      uv[k * 2] = uv[v * 2]!; uv[k * 2 + 1] = uv[v * 2 + 1]!; weightsB[k] = weightsB[v]!;
+      uv[k * 2] = uv[v * 2]!; uv[k * 2 + 1] = uv[v * 2 + 1]!; weightsB[k * 2] = weightsB[v * 2]!; weightsB[k * 2 + 1] = weightsB[v * 2 + 1]!;
       const v2 = ring[(r + 1) % edge]!, k2 = row * row + ((r + 1) % edge);
       idx.push(v, v2, k, v2, k2, k, v, k, v2, v2, k, k2); // both faces: it is seen from either side
     });
@@ -1055,9 +1066,9 @@ function buildPlace(zone: string, color: string, R: () => number) {
     for (let k = 0; k < N; k++) {
       const a0 = Math.PI * (k / N) + 0.012, a1 = Math.PI * ((k + 1) / N) - 0.012, v = new THREE.Shape();
       v.moveTo(Math.cos(a0) * R0, Math.sin(a0) * R0); v.absarc(0, 0, R0, a0, a1, false); v.lineTo(Math.cos(a1) * R1, Math.sin(a1) * R1); v.absarc(0, 0, R1, a1, a0, true); v.lineTo(Math.cos(a0) * R0, Math.sin(a0) * R0);
-      add(new THREE.ExtrudeGeometry(v, { depth: WALL + 0.04, bevelEnabled: false, curveSegments: 6 }), ashlar, 0, PORTAL.spring, FRONT - WALL);
+      add(new THREE.ExtrudeGeometry(v, { depth: WALL + 0.04, bevelEnabled: true, bevelSize: .013, bevelThickness: .022, bevelSegments: 2, curveSegments: 6 }), ashlar, 0, PORTAL.spring, FRONT - WALL);
     }
-    for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) add(new THREE.BoxGeometry(k % 2 ? 0.6 : 0.85, PORTAL.spring / 4 - 0.02, WALL + 0.04), ashlar, sx * (R0 + (k % 2 ? 0.3 : 0.425)), PORTAL.spring / 8 + k * PORTAL.spring / 4, FRONT - WALL / 2 + 0.02);
+    for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) add(new RoundedBoxGeometry(k % 2 ? 0.6 : 0.85, PORTAL.spring / 4 - 0.012, WALL + 0.081, 1, .025), ashlar, sx * (R0 + (k % 2 ? 0.3 : 0.425)), PORTAL.spring / 8 + k * PORTAL.spring / 4, FRONT - WALL / 2 + 0.02);
     { const leaf = new THREE.Shape(); leaf.moveTo(-R0, 0); leaf.lineTo(-R0, PORTAL.spring); leaf.absarc(0, PORTAL.spring, R0, Math.PI, 0, true); leaf.lineTo(R0, 0); leaf.lineTo(-R0, 0);
       add(new THREE.ExtrudeGeometry(leaf, { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), wood, 0, 0, FRONT - 0.36);
       for (let x = -R0 + 0.25; x < R0; x += 0.25) add(new THREE.BoxGeometry(0.02, PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x)) - 0.05, 0.02), dark, x, (PORTAL.spring + Math.sqrt(Math.max(0, R0 * R0 - x * x))) / 2, FRONT - 0.27); // the joints between planks
@@ -1107,7 +1118,10 @@ function buildPlace(zone: string, color: string, R: () => number) {
     // chimney, the stone bench by the door, firewood, and a lower shed against the side
     add(new THREE.BoxGeometry(0.9, 1.9, 0.9), render, 3.4, EAVES + 1.9, -2.2);
     add(new THREE.BoxGeometry(1.1, 0.1, 1.1), tile, 3.4, EAVES + 2.9, -2.2);
-    add(new THREE.BoxGeometry(2.8, 0.45, 0.5), ashlar, 3.6, 0.23, FRONT + 0.27);
+    for (const dx of [-.36,.36]) for (const dz of [-.36,.36]) add(new THREE.BoxGeometry(.15,.43,.15),stone,3.4+dx,EAVES+3.16,-2.2+dz);
+    add(new RoundedBoxGeometry(1.16,.17,1.16,1,.04), tile,3.4,EAVES+3.45,-2.2);
+    add(new RoundedBoxGeometry(2.8, 0.145, 0.61, 2, .035), ashlar, 3.6, 0.395, FRONT + 0.32);
+    for(const x of [2.54,4.66]) add(new RoundedBoxGeometry(.33,.34,.47,1,.028),ashlar,x,.165,FRONT+.32);
     const SW = 4.6, SL = 7, SH = 3.3;
     add(new THREE.BoxGeometry(SW, SH, SL), stone, -W / 2 - SW / 2, SH / 2, -1);
     { const sr = add(new THREE.BoxGeometry(SW + 0.9, 0.14, SL + 0.9), tile, -W / 2 - SW / 2 - 0.1, SH + 0.75, -1); sr.rotation.z = 0.3;
@@ -1329,6 +1343,7 @@ export type Character3D = {
   nest: { on: boolean; phase: number; side: number }; // asleep next to someone: curled into a ball that breathes, the light pulsing slowly
   balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
   swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
+  flight: { airborne: boolean; vy: number; impact: number };
   run: { on: boolean }; // running: a slow, clumsy, bouncing run
   wave: { on: boolean; k: number; glance: number }; // waving goodbye, shyly (k: 0..1, how far the hand has come up)
   chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
@@ -1566,6 +1581,7 @@ export function buildCharacter(a: Look): Character3D {
   if (a.antenna === "two") { antenna(-0.25, 0.3); antenna(0.25, -0.3); }
 
   // accessory
+  const tassels: THREE.Mesh[] = [];
   if (a.complement === "scarf") {
     // striped wool scarf: wraps over the fur, just below the eyes, with two fringed ends hanging
     const wool = (geo: THREE.BufferGeometry, axis: "u" | "y", stripes: number) => {
@@ -1606,6 +1622,7 @@ export function buildCharacter(a: Look): Character3D {
         tip.add(thread);
       }
       rig.add(tip);
+      tassels.push(tip);
     });
   } else if (a.complement === "backpack") {
     // hiking backpack: rounded canvas body, leather lid, pocket, buckles and two straps over the shoulders
@@ -1690,6 +1707,7 @@ export function buildCharacter(a: Look): Character3D {
   const curled = { on: false };
   const nest = { on: false, phase: 0, side: 1 }; // side: which way it leans, towards the other one
   const balance = { on: false, lean: 0, shake: 0 };
+  const flight = { airborne: false, vy: 0, impact: 0 };
   const run = { on: false };
   const wave = { on: false, k: 0, glance: 0 };
   const swim = { on: false, moving: false };
@@ -1735,9 +1753,37 @@ export function buildCharacter(a: Look): Character3D {
   stars.visible = false;
   rig.add(stars);
 
+  // Advance the foot cycle with ground travel, even when changing pace.
+  // Don't inherit the displacement of a teleport, a train or a previous pose.
+  let previousX = 0, previousZ = 0, previousTime = -1, stride = 0, motion = 0;
   function animate(t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") {
     const k = Math.max(0.05, energy / 100);
     const asleep = state === "asleep";
+    const dt = Math.max(0, Math.min(.1, t - previousTime));
+    const distance = Math.hypot(group.position.x - previousX, group.position.z - previousZ);
+    previousTime = t; previousX = group.position.x; previousZ = group.position.z;
+    const step = walking && state === "normal" && distance < 1.8 && !balance.on && !swim.on && !curled.on;
+    if (step) stride = (stride + distance * (run.on ? 1.62 : 1.85)) % (2 * Math.PI);
+    const target = step && distance > .001 ? 1 : 0;
+    motion += (target - motion) * (1 - Math.exp(-dt * 16));
+    const swing = Math.sin(stride) * motion;
+    const bounce = .5 - .5 * Math.cos(stride * 2);
+    const wake = state === "normal" ? motion * (run.on ? 1 : .53) : 0;
+    antennas.forEach((an, i) => {
+      an.rotation.x = -.35 * wake + .17 * wake * Math.sin(stride * 2 - .7 + i) + .032 * Math.sin(t * 2.2 + i);
+      if (!asleep || !nest.on) an.rotation.z *= Math.exp(-dt * 6);
+    });
+    tassels.forEach((tip, i) => {
+      tip.rotation.x = -.35 - wake * (.22 + .18 * Math.sin(stride * 2 - i * .72)) - .045 * Math.cos(t * 2 + i);
+      tip.rotation.y = .16 * swing + .052 * Math.sin(t * 1.8 + i);
+    });
+    feet.forEach((foot, i) => {
+      const phase = stride + i * Math.PI;
+      const lift = Math.max(0, Math.cos(phase)) * motion;
+      foot.position.y = .15 + (run.on ? .28 : .18) * lift;
+      foot.position.z = .1 + Math.sin(phase) * (run.on ? .46 : .34) * motion;
+      foot.rotation.x = -.67 * Math.sin(phase) * lift;
+    });
     // curled into a ball for the double jump and the roll: limbs tucked away
     for (const o of [...arms, ...feet]) o.visible = !curled.on && !(asleep && nest.on);
     const pack = group.userData.pack as THREE.Object3D | undefined;
@@ -1782,23 +1828,19 @@ export function buildCharacter(a: Look): Character3D {
       stars.children.forEach((e, i) => e.position.set(Math.cos(i * 2.1) * 0.6, Math.sin(t * 4 + i) * 0.08, Math.sin(i * 2.1) * 0.6));
       return;
     }
-    rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, 0, 0.1);
-    eyes.scale.y = Math.sin(t * 0.9) > 0.985 ? 0.1 : 1; // blinks
-    if (walking) {
-      rig.position.y = Math.abs(Math.sin(t * 10)) * 0.18;
-      rig.rotation.z = Math.sin(t * 10) * 0.06;
-      feet[0]!.position.z = 0.1 + Math.sin(t * 10) * 0.25;
-      feet[1]!.position.z = 0.1 - Math.sin(t * 10) * 0.25;
-      arms[0]!.rotation.x = holding.on ? -0.75 + Math.sin(t * 10) * 0.08 : -Math.sin(t * 10) * 0.6;
-      arms[1]!.rotation.x = Math.sin(t * 10) * 0.6;
-    } else {
-      // breathes; with little energy, it moves more slowly
-      rig.position.y = Math.sin(t * (1 + k)) * 0.04;
-      rig.rotation.z = 0;
-      feet.forEach((p) => (p.position.z = 0.1));
-      arms.forEach((b, i) => (b.rotation.x = Math.sin(t * 1.2 + i) * 0.06));
-      if (holding.on) arms[0]!.rotation.x = -0.75 + Math.sin(t * 1.2) * 0.03;
+    rig.rotation.x = THREE.MathUtils.lerp(rig.rotation.x, .1 * motion, 1 - Math.exp(-dt * 10));
+    const blink = Math.abs((t + .29 * Math.sin(t * 1.63)) % 4.3 - 2.15);
+    eyes.scale.y = .08 + .92 * THREE.MathUtils.smoothstep(blink, .012, .098);
+    if (!wave.on) {
+      const look = Math.sin(t * 1.37) * Math.sin(t * .81) * (1 - motion);
+      for (const e of eyesMade) e.rotation.set(-.04 * Math.sin(t * .85), .21 * look, 0);
     }
+    rig.position.y = (.036 * Math.sin(t * (1 + k))) * (1 - motion) + bounce * .153 * motion;
+    rig.rotation.z = .078 * swing;
+    arms.forEach((arm, i) => {
+      arm.rotation.x = Math.sin(t * 1.2 + i) * .06 * (1 - motion) + (i ? 1 : -1) * swing * .66;
+    });
+    if (holding.on) arms[0]!.rotation.x = -.75 + swing * .08;
   }
 
   // surfing: crouched low, arms out like wings, the body leaning into the turn and wobbling for balance
@@ -1857,7 +1899,7 @@ export function buildCharacter(a: Look): Character3D {
   const animateAll: typeof animate = (t, walking, energy, state) => {
     baseAnimate(t, walking, energy, state);
     axe.visible = chop.on;
-    if (!chop.on && !run.on && (rig.rotation.y || rig.scale.y !== 1)) {
+    if (!chop.on && !nest.on && !(run.on && walking) && (rig.rotation.y || rig.scale.y !== 1)) {
       twistNow *= 0.8; rig.rotation.y = Math.abs(twistNow) < 0.01 ? 0 : twistNow;
       rig.scale.set(1, 1, 1);
     }
@@ -1881,27 +1923,45 @@ export function buildCharacter(a: Look): Character3D {
       });
       feet.forEach((f, i) => (f.position.z = 0.1 - 0.35 + Math.sin(t * k + i * Math.PI) * (swim.moving ? 0.18 : 0.06)));
     }
-    else if (run.on && walking && state === "normal" && !curled.on) runPose(t);
+    else if (flight.airborne && state === "normal" && !curled.on) {
+      const up = THREE.MathUtils.clamp(flight.vy / 9.2, -1, 1);
+      const tuck = 1 - up * up;
+      rig.rotation.x = .13 - up * .19;
+      arms.forEach((arm, i) => {
+        arm.rotation.z = (i ? 1 : -1) * (1.17 + .53 * tuck);
+        if (!holding.on || i) arm.rotation.x = -.31 + up * .5;
+        feet[i]!.position.y = .18 + .21 * tuck;
+        feet[i]!.position.z = .12 + (i ? -.23 : .28) * tuck;
+        feet[i]!.rotation.x = .41 * up;
+      });
+    }
+    else if (run.on && walking && state === "normal" && !curled.on && motion > .1) runPose(t);
     else arms.forEach((a, i) => { if (Math.abs(a.rotation.z) > 0.36) a.rotation.z = (i === 0 ? -1 : 1) * 0.35; });
+    if (flight.impact && state === "normal" && !curled.on) {
+      const k = flight.impact;
+      rig.scale.multiplyScalar(1 + .085 * k);
+      rig.scale.y *= 1 - .24 * k;
+      rig.position.y -= .065 * k;
+      for (const an of antennas) an.rotation.x += .38 * k;
+    }
   };
   // running, the way a ball of fur runs (owner: "slow and clumsy, but faster than walking"): heavy bouncing hops,
   // a big side-to-side waddle, leaning forward as if about to fall, arms flapping, squashing at each landing,
   // and now and then a little trip
   function runPose(t: number) {
-    const w = 7.2, s = Math.sin(t * w), hop = Math.abs(s);
-    const land = Math.pow(1 - hop, 6); // just touching down
+    const s = Math.sin(stride) * motion, hop = s * s;
+    const land = Math.pow(1 - hop, 3) * motion; // just touching down
     const trip = Math.max(0, Math.sin(t * 0.83) - 0.93) / 0.07; // every few seconds, a stumble forward
     rig.position.y = hop * 0.34 - land * 0.05;
-    rig.rotation.x = 0.26 + trip * 0.38 + Math.sin(t * w * 2) * 0.04;
+    rig.rotation.x = 0.26 + trip * 0.38 + Math.sin(stride * 2) * 0.04;
     rig.rotation.z = s * 0.2 + Math.sin(t * 1.7) * 0.05;
-    rig.rotation.y = Math.sin(t * w) * 0.12;
+    rig.rotation.y = s * 0.12;
     rig.scale.set(1 + land * 0.14, 1 - land * 0.16 + hop * 0.04, 1 + land * 0.14);
-    feet[0]!.position.z = 0.1 + s * 0.38;
-    feet[1]!.position.z = 0.1 - s * 0.38;
+    feet.forEach(foot => { foot.position.y += .14 * hop; });
     arms.forEach((a, i) => {
       const side = i === 0 ? -1 : 1;
       a.rotation.x = (i === 0 ? -1 : 1) * s * 1.05 - 0.2;
-      a.rotation.z = side * (0.55 + 0.45 * Math.abs(Math.sin(t * w * 2 + i))) + trip * side * 0.6; // flapping, and flung out when it trips
+      a.rotation.z = side * (0.55 + 0.45 * Math.abs(Math.sin(stride * 2 + i))) + trip * side * 0.6; // flapping, and flung out when it trips
     });
     if (holding.on) arms[0]!.rotation.x = -0.75 + s * 0.15;
     eyes.scale.y = 1.12 + trip * 0.25; // wide-eyed with the effort (and the scare)
@@ -1927,7 +1987,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, run, wave, animate: animateAll };
+  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, run, wave, animate: animateAll };
 }
 
 

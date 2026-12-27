@@ -1,5 +1,5 @@
 // Post-processing for the realistic style: antialiasing (several samples per pixel), a little bloom, colour grading
-// and a soft vignette. There is no ambient occlusion: it drew the whole world a second time every frame.
+// and a soft vignette. Contact shading uses the existing depth buffer, without a second geometry pass.
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -22,12 +22,48 @@ const RAYS = {
 };
 
 // the grading goes in the same pass as tone mapping: one full-screen pass instead of two
+// Approximate the horizon on opposite sides of the pixel. Planar slopes cancel out,
+// and samples past a silhouette are rejected instead of leaving a halo.
+const DEPTH = `
+uniform highp sampler2D tSceneZ;
+uniform vec2 uClip;
+uniform vec2 uPixel;
+uniform float uFocal;
+uniform bool uDetail;
+float viewZ(vec2 uv) {
+  float d = texture2D(tSceneZ, uv).x;
+  return uClip.x*uClip.y / (uClip.y - d * (uClip.y - uClip.x));
+}
+float obscurance(vec2 uv, float z) {
+  vec2 dir = vec2(.92388,.38268);
+  float sum = 0.;
+  float screenScale = uFocal / z;
+  for (int i=0; i<6; i++) {
+    float px = clamp((.05+.060*float(i))*screenScale, 1.5, 33.);
+    vec2 stepUV = dir * uPixel * px;
+    float a = z - viewZ(uv + stepUV);
+    float b = z - viewZ(uv - stepUV);
+    float r = px / screenScale;
+    float slopeA = a*inversesqrt(a*a+r*r);
+    float slopeB = b*inversesqrt(b*b+r*r);
+    float weight = 1.-smoothstep(.42,1.30,max(abs(a),abs(b)));
+    sum += max(0.,slopeA+slopeB-.055)*weight;
+    dir = mat2(.5,.866025,-.866025,.5)*dir;
+  }
+  return min(.49, sum*.126);
+}`;
+
+// Keep the fine grain of wood and leaves even after the bright parts bloom.
 const GRADING = `
   {
     vec3 col = gl_FragColor.rgb;
+    if (uDetail) {
+      float z = viewZ(vUv);
+      if (z < 54.) col *= 1.0 - obscurance(vUv,z)*(1.0-smoothstep(22.,54.,z));
+    }
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(l), col, 0.98);
-    col = (col - 0.5) * 1.035 + 0.5;
+    col = mix(vec3(l), col, 1.035);
+    col = (col - 0.5) * 1.058 + 0.5;
     col = mix(col, col * vec3(0.88, 0.98, 1.12), (1.0 - smoothstep(0.0, 0.4, l)) * 0.5); // shade leans cool and green
     col += vec3(0.015, 0.006, -0.009) * smoothstep(0.02, 0.35, l); // warm light, but not in the dark: the night turned brown
     col *= 1.0 - 0.19 * smoothstep(0.45, 0.85, distance(vUv, vec2(0.5)));
@@ -37,6 +73,7 @@ const GRADING = `
 
 export type PostProcess = {
   render: () => void;
+  dispose: () => void;
   size: (w: number, h: number) => void;
   quality: (pixels: number, samples: number, bloom: boolean) => void;
   /** Where the sun is on screen (0..1) and how strong its shafts are (0 turns them off). */
@@ -51,20 +88,38 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   const composer = new EffectComposer(renderer, target);
   // only the first pass has edges to smooth: the second buffer holds finished images
   composer.renderTarget1.samples = 0;
+  const depth = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);
+  const sceneBuffer = composer.renderTarget2;
   composer.addPass(new RenderPass(scene, camera));
   const rays = new ShaderPass(RAYS);
   rays.enabled = false;
   composer.addPass(rays);
   let raysAllowed = true;
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.16, 0.5, 0.92);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.073, 0.33, 1.34);
   composer.addPass(bloom);
   const output = new OutputPass();
   const material = (output as unknown as { material: THREE.RawShaderMaterial }).material;
-  material.fragmentShader = material.fragmentShader.replace(/\}\s*$/, GRADING);
+  const pixel = new THREE.Vector2();
+  const focal = { value: 1 }, detail = { value: false };
+  Object.assign(material.uniforms, {
+    tSceneZ: { value: depth }, uPixel: { value: pixel }, uFocal: focal,
+    uDetail: detail, uClip: { value: new THREE.Vector2(camera.near, camera.far) },
+  });
+  material.fragmentShader = material.fragmentShader.replace("void main()", DEPTH + "\nvoid main()").replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
   return {
-    render: () => composer.render(),
+    render: () => {
+      // The rays pass swaps the buffers. The next frame must start on the MSAA buffer again.
+      composer.readBuffer = sceneBuffer;
+      composer.writeBuffer = composer.renderTarget1;
+      pixel.set(1/sceneBuffer.width, 1/sceneBuffer.height);
+      focal.value = .5 * sceneBuffer.height * camera.projectionMatrix.elements[5]!;
+      composer.render();
+    },
+    dispose: () => {
+      depth.dispose(); bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
+    },
     rays: (x, y, strength) => { rays.enabled = raysAllowed && strength > 0.02; rays.uniforms.uSun!.value.set(x, y); rays.uniforms.uStrength!.value = strength; },
     size: (w2, h2) => composer.setSize(w2, h2),
     // compiles every shader without stopping the page, for the buffer the scene is really drawn into
@@ -75,6 +130,12 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       return ready;
     },
     quality: (pixels, samples, withBloom) => {
+      if (detail.value !== withBloom) {
+        sceneBuffer.dispose();
+        sceneBuffer.depthTexture = withBloom ? depth : null;
+        material.uniforms.tSceneZ!.value = withBloom ? depth : null;
+        detail.value = withBloom;
+      }
       bloom.enabled = withBloom;
       raysAllowed = withBloom; // the weaker levels go without the shafts too
       if (composer.renderTarget2.samples !== samples) { composer.renderTarget2.samples = samples; composer.renderTarget2.dispose(); }

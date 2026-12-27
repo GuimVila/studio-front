@@ -118,7 +118,9 @@ export function buildWonders(): Wonders {
       for (const it of items) {
         it.s.position.set(it.x + Math.sin(t * 0.05 + it.ph) * 6, it.y + Math.sin(t * 0.13 + it.ph) * 0.6, it.z + Math.cos(t * 0.04 + it.ph) * 6);
         const m = it.s.material as THREE.SpriteMaterial;
-        m.opacity = 0.4 + 0.2 * sun;
+        // Do not flatten the character and the nearest trees with a fog sprite in front of the lens.
+        const distance = Math.hypot(cam.x-it.s.position.x,cam.z-it.s.position.z);
+        m.opacity = (.13 + .15 * sun) * THREE.MathUtils.smoothstep(distance, 9, 30);
         m.color.setRGB(0.55 + 0.4 * sun, 0.58 + 0.4 * sun, 0.62 + 0.37 * sun);
       }
       shaftMat.opacity = 0.22 * sun * (1 - night);

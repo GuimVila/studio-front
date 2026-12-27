@@ -1,14 +1,14 @@
 // Grass: a Mediterranean mountain meadow, not a uniform lawn (approved by the owner, 17-12-2026).
 // Grass grows in tufts with earth and litter between them; fine and broad blades; about a third of the blades
 // are dry straw; damp green patches and dry yellow patches; tall seed heads above the tufts; a few small flowers.
-// Instances in a 90 m square that follows the character; ground height and where grass may grow (not on paths,
+// Instances in two overlapping squares (36 and 90 m) that follows the character; ground height and where grass may grow (not on paths,
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
-import { heightAt, pathDistance, riverDistance, yardDistance, type Station } from "./world3d";
+import { heightAt, pathDistance, riverDistance, yardDistance, woodedAt, type Station } from "./world3d";
 
 const SIDE = 90;
-const BLADES = 420000;
-const HEADS = 14000;
+const BLADES = 310000;
+const HEADS = 9200;
 const FLOWERS = 16000;
 
 export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
@@ -19,7 +19,8 @@ uniform vec2 uCenter, uOrigin;
 uniform float uSpan;
 uniform float uTime;
 uniform sampler2D uMap;
-uniform vec3 uBox[16]; // built floors lying on the ground (x, z, turn): no grass grows through them
+uniform int uBoxCount;
+uniform vec4 uBox[16]; // built floors lying on the ground (x, z, turn): no grass grows through them
 uniform vec2 uBoxHalf[16]; // their half sizes, across and along
 varying float vHeight;
 varying float vVar;
@@ -48,7 +49,7 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>\n${SHARED}`)
       .replace("#include <begin_vertex>", vertexBody)
-      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);");
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(vec3(-.32 * sin(aOff.w), 1.0, .32 * cos(aOff.w)));");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
@@ -73,7 +74,8 @@ function instanced(base: THREE.BufferGeometry, n: number) {
 
 // placement common to blades, heads and flowers: wrap around the character, tuft, patch density, height map
 const PLACE = (pull: string) => `
-vec2 wxz0 = uCenter + mod(aOff.xy - uCenter + ${(SIDE / 2).toFixed(1)}, ${SIDE.toFixed(1)}) - ${(SIDE / 2).toFixed(1)};
+float span = mix(${SIDE.toFixed(1)}, 36.0, step(.72, fract(aOff.z * 11.83)));
+vec2 wxz0 = uCenter + mod(aOff.xy * (span / ${SIDE.toFixed(1)}) - uCenter + span * .5, span) - span * .5;
 vec2 wxz = placeIn(wxz0, ${pull});
 vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
 vec4 m = texture2D(uMap, tuv);
@@ -81,14 +83,18 @@ float dist = distance(wxz, uCenter);
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
 vDamp = smoothstep(0.45, 0.75, patchy);
 float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
-float size = m.g * bare * (1.0 - smoothstep(${(SIDE * 0.32).toFixed(1)}, ${(SIDE * 0.5).toFixed(1)}, dist));
+float size = m.g * bare * (1.0 - smoothstep(span * .32, span * .5, dist));
 for (int b = 0; b < 16; b++) {
-  vec2 bd = wxz - uBox[b].xy; float bc = cos(uBox[b].z), bs = sin(uBox[b].z);
+  if (b >= uBoxCount) break;
+  vec2 bd = wxz - uBox[b].xy; float bc = uBox[b].z, bs = uBox[b].w;
   if (abs(bd.x * bc - bd.y * bs) < uBoxHalf[b].x && abs(bd.x * bs + bd.y * bc) < uBoxHalf[b].y) size = 0.0;
 }
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
-float wind = sin(uTime * 1.7 + wxz.x * 0.35 + wxz.y * 0.21) * 0.5 + sin(uTime * 3.1 + wxz.x * 0.9) * 0.2;`;
+float gust = .56 + .4 * sin(uTime * .95 - dot(wxz, vec2(.15, .12)));
+float wind = gust * (.66 * sin(uTime * 1.7 - dot(wxz, vec2(.35,.21))) + .24 * sin(uTime * 3.1 + wxz.x * .9 + aOff.w));
+float part = 1.0 - smoothstep(.1, .84, dist);
+vec2 press = (wxz - uCenter) * part / max(dist, .04);`;
 
 export function createGrass(station: Station): Grass {
   // The map of ground height and of where grass may grow covers only a window around the character (320 m; the
@@ -98,12 +104,12 @@ export function createGrass(station: Station): Grass {
   const cell = (x: number, z: number, out: Float32Array, k: number) => {
     const h = heightAt(x, z);
     out[k] = h;
-    out[k + 1] = THREE.MathUtils.smoothstep(Math.min(pathDistance(x, z), yardDistance(x, z)), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
+    out[k + 1] = THREE.MathUtils.smoothstep(Math.min(pathDistance(x, z), yardDistance(x, z)), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34)) * (1 - .63 * woodedAt(x, z));
   };
   const data = new Float32Array(N * N * 4);
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.FloatType);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
-  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: new THREE.Vector2(1e9, 1e9) }, uSpan: { value: N * CELL }, uBox: { value: Array.from({ length: 16 }, () => new THREE.Vector3(1e6, 1e6, 0)) }, uBoxHalf: { value: Array.from({ length: 16 }, () => new THREE.Vector2(0, 0)) } };
+  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: new THREE.Vector2(1e9, 1e9) }, uSpan: { value: N * CELL }, uBoxCount: { value: 0 }, uBox: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uBoxHalf: { value: Array.from({ length: 16 }, () => new THREE.Vector2(0, 0)) } };
   const snap = (v: number) => Math.round(v / CELL) * CELL - HALF; // world position of the first cell
   let next: { ox: number; oz: number; rows: number; buf: Float32Array } | null = null;
   const spare = new Float32Array(N * N * 4);
@@ -133,7 +139,7 @@ export function createGrass(station: Station): Grass {
   const P: number[] = [], UV: number[] = [], I: number[] = [];
   const segs = 3;
   for (let k = 0; k <= segs; k++) {
-    const t = k / segs, w = 0.017 * (1 - t * 0.85); // thin blades: wide ones looked like strips of paper
+    const t = k / segs, w = 0.014 * (1 - t * 0.98); // thin blades: wide ones looked like strips of paper
     P.push(-w, t * 0.42, t * t * 0.12, w, t * 0.42, t * t * 0.12);
     UV.push(0, t, 1, t);
     if (k < segs) { const a = k * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
@@ -148,14 +154,17 @@ vVar = aOff.z;
 vDry = step(${winter || autumn ? "0.45" : "0.68"}, fract(aOff.z * 13.7)) * (1.0 - vDamp * 0.7);
 float broad = step(0.8, fract(aOff.z * 5.3)) * 0.6 + 1.0;                    // some blades are broad
 size *= (0.38 + aOff.z * 0.79) * mix(0.8, 1.25, vDamp);
-vec3 transformed = vec3(position.x * broad * wide, position.y * size, position.z * size);
+float curl = fract(aOff.z * 31.7);
+vec3 transformed = vec3(position.x * broad * wide * min(1., size * 4.),
+  position.y * size * (1. - .31 * curl * uv.y - .48 * part), position.z * size * (.25 + 2.1 * curl));
 transformed.xz = vec2(transformed.x * c - transformed.z * s, transformed.x * s + transformed.z * c);
+transformed.xz += press * (.29 * uv.y * size);
 transformed.x += wind * uv.y * uv.y * 0.16 * size;
 transformed.z += wind * uv.y * uv.y * 0.07 * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
 vHeight = uv.y;`, `
 vec3 green = mix(vec3(0.77, 0.81, 0.64), vec3(0.48, 0.68, 0.46), vDamp);
-vec3 straw = vec3(1.28, 1.04, 0.74);
+vec3 straw = vec3(1.18, 1.01, 0.68);
 diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.24, 1.0, vHeight) * (0.85 + vVar * 0.3);`, "meadow-blades"));
 
   // seed heads: a thin stem with a spikelet at the top, standing above the tufts
@@ -167,8 +176,9 @@ diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.24, 1.0, vHeight) * (0.85 + 
   const heads = new THREE.Mesh(instanced(head, HEADS), meadowMaterial("#b9a465", u, `
 ${PLACE("0.9")}
 vVar = aOff.z; vDry = 1.0;
-size *= 0.7 + aOff.z * 0.6;
+size *= .54 + aOff.z * .57;
 vec3 transformed = vec3(position.x * c * wide, position.y * size, position.x * s * wide);
+transformed.xz += (press * .3 + vec2(-s, c) * (.04 + .22 * aOff.z)) * uv.y * uv.y * size;
 transformed.x += wind * uv.y * uv.y * 0.3 * size;
 transformed.z += wind * uv.y * uv.y * 0.12 * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
@@ -198,7 +208,7 @@ ${PLACE("0.75")}
 vVar = aOff.z; vDry = 0.0;
 size *= (0.8 + aOff.z * 0.5) * step(0.35, vDamp + 0.2);
 vec3 transformed = vec3(position.x * c - position.z * s, position.y * size, position.x * s + position.z * c);
-transformed.x += wind * position.y * 0.3;
+transformed.xz = transformed.xz * size + (press * .48 + vec2(wind * .3, 0.)) * position.y * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
 vHeight = uv.y;`, `
 float pick = fract(vVar * 31.7);
@@ -215,7 +225,14 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     mesh: group,
     update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
-    clear: (boxes) => { u.uBox.value.forEach((v, i) => { const b = boxes[i]; if (b) { v.set(b[0], b[1], b[2]); u.uBoxHalf.value[i]!.set(b[3], b[4]); } else v.set(1e6, 1e6, 0); }); },
+    clear: (boxes) => {
+      u.uBoxCount.value = Math.min(16, boxes.length);
+      for (let i = 0; i < u.uBoxCount.value; i++) {
+        const [x, z, turn, w, d] = boxes[i]!;
+        u.uBox.value[i]!.set(x, z, Math.cos(turn), Math.sin(turn));
+        u.uBoxHalf.value[i]!.set(w, d);
+      }
+    },
     density: (k) => { [BLADES, HEADS, winter ? 0 : FLOWERS].forEach((n, i) => { ([blades, heads, flowers][i]!.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(n * k); }); },
   };
 }
