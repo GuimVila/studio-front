@@ -596,6 +596,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
   const groundGroup = new THREE.Group();
   groundGroup.name = "ground";
+  // Let opaque buildings and foliage write depth before the terrain's
+  // layered material. Water and the other transparent draws still follow.
+  groundGroup.renderOrder = 1;
   type Tile = { x0: number; z0: number; cx: number; cz: number; coarse: THREE.Mesh; fine: THREE.Mesh | null };
   const tiles: Tile[] = [];
   const tileMesh = (geo: THREE.BufferGeometry, like?: THREE.Mesh) => {
