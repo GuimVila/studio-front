@@ -1,12 +1,100 @@
 import * as THREE from "three";
+import type { FarmOcclusion } from "./farmOcclusion";
+
+// Use the triangles actually loaded around the eye, including their
+// two-metre sampling. A procedural height between vertices is not proof
+// that the drawn surface blocks a ray.
+export class TerrainCover {
+  private projection = new THREE.Matrix4();
+  private view = new THREE.Frustum();
+  private eye = new THREE.Vector3();
+  private grid?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  private row = 0;
+  private step = 0;
+  private nearRadius = 0;
+  private farm?: FarmOcclusion;
+  private farmRevision = -1;
+  private tile?: THREE.BufferGeometry;
+  revision = 0;
+
+  update(camera: THREE.PerspectiveCamera, tile?: THREE.BufferGeometry, farm?: FarmOcclusion) {
+    this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.view.setFromProjectionMatrix(this.projection);
+    const m = camera.projectionMatrix.elements;
+    const radius = camera.near * Math.hypot(1, (1+Math.abs(m[8]))/m[0], (1+Math.abs(m[9]))/m[5]) + .05;
+    if (this.revision && this.nearRadius === radius && this.tile === tile && this.eye.equals(camera.position) &&
+        this.farm === farm && this.farmRevision === (farm?.revision ?? -1)) return;
+    this.nearRadius = radius;
+    this.tile = tile;
+    this.farm = farm;
+    this.farmRevision = farm?.revision ?? -1;
+    this.revision++;
+    const eye = this.eye.copy(camera.position);
+    this.grid = undefined;
+    if (!tile) return;
+    const pos = tile.getAttribute("position"), row = Math.sqrt(tile.userData.surface);
+    if (!Number.isInteger(row) || row < 2) return;
+    const step = pos.getX(1) - pos.getX(0);
+    const x = eye.x - pos.getX(0), z = eye.z - pos.getZ(0);
+    // The entire near plane must start in air, inside this one continuous tile.
+    if (radius >= 4*step || Math.min(x,z) <= radius || Math.max(x,z) + radius >= (row-1)*step) return;
+    for (let j = Math.floor((z-radius)/step); j <= Math.ceil((z+radius)/step); j++) {
+      for (let i = Math.floor((x-radius)/step); i <= Math.ceil((x+radius)/step); i++) {
+        if (pos.getY(j*row+i) >= eye.y-radius) return;
+      }
+    }
+    this.grid = pos;
+    this.row = row;
+    this.step = step;
+  }
+
+  // The river mirror has a different eye and clipping plane.
+  matches(view: THREE.Frustum) {
+    return this.revision > 0 && view.planes.every((p, i) => p.equals(this.view.planes[i]!));
+  }
+
+  hides(box: THREE.Box3) {
+    if (this.farm?.hidesBox(box)) return true;
+    const pos = this.grid;
+    if (!pos) return false;
+    const { min, max } = box, { eye, step, row } = this;
+    const acrossX = Math.abs(min.x + max.x - 2*eye.x) > Math.abs(min.z + max.z - 2*eye.z);
+    const a = acrossX ? "x" : "z", b = acrossX ? "z" : "x";
+    const sign = min[a] > eye[a] ? 1 : -1;
+    const near = sign > 0 ? min[a]-eye[a] : eye[a]-max[a];
+    if (near < 12) return false;
+    const far = near + max[a] - min[a];
+    const start = (eye[a] - (acrossX ? pos.getX(0) : pos.getZ(0))) / step;
+    const centre = (eye[b] - (acrossX ? pos.getZ(0) : pos.getX(0))) / step;
+    const lo = min[b] - eye[b], hi = max[b] - eye[b], height = max.y - eye.y;
+    // Project the whole box onto a few grid lines. If the highest ray
+    // lies below every vertex spanning the interval, every ray has hit
+    // the ground already. At gaps and tile edges keep the patch.
+    for (let offset = 5; offset < row; offset *= 2) {
+      const line = Math.round(start) + sign*offset;
+      const distance = Math.abs(line-start)*step;
+      if (line < 0 || line >= row || distance >= near-.1) break;
+      const l = Math.floor(centre + lo*distance/(lo < 0 ? near : far)/step - .01);
+      const r = Math.ceil(centre + hi*distance/(hi > 0 ? near : far)/step + .01);
+      if (l < 0 || r >= row) break;
+      const top = eye.y + height * distance / (height > 0 ? near : far) + .1;
+      const stride = acrossX ? row : 1, base = acrossX ? line : line*row;
+      let i = l;
+      while (i <= r && pos.getY(base+i*stride) > top) i++;
+      if (i > r) return true;
+    }
+    return false;
+  }
+}
 
 // A fine tile spans 200 m. Test smaller patches without splitting the
 // material into dozens of draws or changing any vertex or edge. Each patch
 // is a contiguous range in the tile's original index, including its skirt.
-export function terrainView(geometry: THREE.BufferGeometry, blocks: number[]) {
+export function terrainView(geometry: THREE.BufferGeometry, blocks: number[], cover?: TerrainCover) {
   geometry.computeBoundingBox();
   const tile = geometry.boundingBox!;
-  if (blocks.length === 0) return (view: THREE.Frustum) => view.intersectsBox(tile);
+  if (blocks.length === 0) return (view: THREE.Frustum) =>
+    view.intersectsBox(tile) && !(cover?.matches(view) && cover.hides(tile));
   const index = geometry.getIndex()!;
   const source = index.array.slice();
   index.setUsage(THREE.DynamicDrawUsage);
@@ -32,10 +120,12 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[]) {
   }
   // The frustum object is mutated in place by Three, including for mirrors.
   const previous = new THREE.Frustum();
-  let valid = false, drawing = false;
+  let valid = false, drawing = false, revision = -1;
   return (view: THREE.Frustum) => {
     if (!view.intersectsBox(tile)) return false;
-    if (valid && view.planes.every((p, i) => p.equals(previous.planes[i]!))) return drawing;
+    const active = cover?.matches(view) ? cover : undefined;
+    if (valid && revision === (active?.revision ?? -1) && view.planes.every((p, i) => p.equals(previous.planes[i]!))) return drawing;
+    revision = active?.revision ?? -1;
     previous.copy(view);
     valid = true;
     let count = 0, dirty = false;
@@ -43,7 +133,7 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[]) {
       const { first, end, size } = run;
       let limit = first;
       for (let i = first; i < end; i++) {
-        const draw = view.intersectsBox(boxes[i]!);
+        const draw = view.intersectsBox(boxes[i]!) && !active?.hides(boxes[i]!);
         visible[i] = +draw;
         if (draw) limit++;
       }

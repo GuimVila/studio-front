@@ -1,4 +1,4 @@
-import { surfaceLights, landscapeLights, landscapeShadows } from "./surfaceLight";
+import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -84,7 +84,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
         .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
-        .replace("#include <lights_fragment_begin>", landscapeLights)
+        .replace("#include <lights_fragment_begin>", groundLights)
         .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
         .replace("#include <common>", `#include <common>
 uniform sampler2D nGrass, nLeaf, nRock, nShore;

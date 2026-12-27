@@ -5971,7 +5971,7 @@ function loop(now: number, manual = false) {
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
-  followLight(world.sun, sky.dir, player);
+  followLight(world.sun, sky.dir, player, !!occlusion.depth);
   if (character?.group.visible && character.bulbs[0]) {
     const bulb = character.bulbs[0];
     bulb.getWorldPosition(antennaGlow.position);
@@ -6014,6 +6014,7 @@ function loop(now: number, manual = false) {
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   if (!inside.value) {
     farmCover.update(camera.position, farm?.root.position);
+    world.ground.frame(camera, farmCover);
     if (grass?.mesh.visible) grass.frame(camera, farmCover);
     const reflect = !!postProcess && quality.trees >= 42 && riverSurfaceNear(player.x, player.z) !== null;
     const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);

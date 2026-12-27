@@ -204,6 +204,16 @@ test("lamp range checks guard local lights without editing Three.js or the sun",
   assert.ok(surfaceLights.endsWith(before.slice(before.indexOf(sun))));
 });
 
+test("landscape lighting leaves water normals alone and skips only opaque fog on ground", async () => {
+  const { surfaceLights, landscapeLights, groundLights } = await import("../app/lib/game/surfaceLight.ts");
+  assert.equal(landscapeLights.match(/dot\(geometryNormal, toLamp\)/g)?.length, 2);
+  assert.ok(!surfaceLights.includes("dot(geometryNormal, toLamp)"));
+  assert.ok(landscapeLights.includes("if (any(notEqual(directLight.color"));
+  assert.ok(!landscapeLights.includes("hiddenByFog"));
+  assert.ok(groundLights.includes("vec4(fogColor, 1.)"));
+  assert.ok(groundLights.includes("textureLod( dfgLUT"));
+});
+
 test("one fruit cluster preserves seeds, materials and shared geometry on pickup", async () => {
   const { mergeStatic } = await import("../app/lib/game/performance.ts");
   const owner = new THREE.Group(), group = new THREE.Group(), scene = new THREE.Scene();
@@ -316,6 +326,63 @@ test("fine terrain reuses its index until the view changes and restores all rang
   check(-12,indices);
 });
 
+test("terrain occlusion requires a continuous ridge across the entire patch and excludes mirrors", async () => {
+  const { TerrainCover, terrainView } = await import("../app/lib/game/terrainView.ts");
+  const camera = new THREE.PerspectiveCamera(56, 1, .3, 500);
+  const cover = new TerrainCover(), eye = new THREE.Vector3(0, 3, 0);
+  const bounds = new THREE.Box3();
+  const ridge = (axis, sign, gap = false) => {
+    const tile = new THREE.BufferGeometry(), vertices = [];
+    for (let z=-40;z<=40;z+=2) for (let x=-40;x<=40;x+=2) {
+      const wall = (axis === "x" ? x : z) === sign*10;
+      const hole = gap && (axis === "x" ? z : x) === 0;
+      vertices.push(x, wall && !hole ? 8 : 0, z);
+    }
+    tile.userData.surface = vertices.length / 3;
+    tile.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+    return tile;
+  };
+  const frustum = () => {
+    camera.updateMatrixWorld();
+    return new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  };
+  for (const axis of ["x","z"]) for (const sign of [-1,1]) {
+    camera.position.copy(eye);
+    const point = new THREE.Vector3();
+    point[axis] = 50*sign;
+    camera.lookAt(point);
+    bounds.setFromCenterAndSize(point, new THREE.Vector3(6,3,6));
+    const target = new THREE.BoxGeometry(6,3,6).translate(point.x,0,point.z);
+    const draw = terrainView(target, [target.index.count], cover);
+    const view = frustum(), tile = ridge(axis,sign);
+    cover.update(camera,tile);
+    assert.ok(cover.hides(bounds));
+    assert.equal(draw(view), false);
+    const mirror = view.clone();
+    mirror.planes[1].constant += .5;
+    assert.equal(draw(mirror), true);
+    assert.equal(draw(view), false);
+    camera.near = 3;
+    camera.updateProjectionMatrix();
+    cover.update(camera,tile);
+    assert.equal(draw(frustum()), true);
+    camera.near = .3;
+    camera.updateProjectionMatrix();
+    cover.update(camera,tile);
+    assert.equal(draw(view), false);
+    bounds.max.y = 42;
+    assert.equal(cover.hides(bounds), false);
+    cover.update(camera,ridge(axis,sign,true));
+    assert.equal(draw(view), true);
+    cover.update(camera,undefined);
+    assert.equal(draw(view), true);
+    camera.position.y = .1;
+    cover.update(camera,tile);
+    assert.equal(draw(frustum()), true);
+  }
+});
+
 test("landscape shadows retain the five PCF taps and skip only back-facing direct light", async () => {
   const { landscapeLights, landscapeShadows } = await import("../app/lib/game/surfaceLight.ts");
   assert.match(landscapeLights, /dot\(geometryNormal, directLight.direction\) > 0.0/);
@@ -414,7 +481,7 @@ function forestLight() {
     getRenderTarget: () => light.shadow.map,
     setRenderTarget: target => targets.push(target),
     initRenderTarget() {},
-    copyTextureToTexture: (a, b) => writes.push([a, b]),
+    copyTextureToTexture: (a, b, region, at) => writes.push([a, b, region?.clone(), at?.clone()]),
   };
   const boundary = depth.root.children[1];
   const draw = (camera = light.shadow.camera) => {
@@ -422,6 +489,73 @@ function forestLight() {
   };
   return { depth, draw, light, renderer, writes, targets, depthTexture };
 }
+
+test("moving shadow copies use the original capture in all four directions and redraw only exposed edges", () => {
+  const { depth, draw, light, writes, depthTexture } = forestLight();
+  const matrix = light.shadow.matrix;
+  matrix.identity();
+  depth.prepare(light);
+  depth.prepare(light);
+  draw();
+  const saved = writes[0][1];
+  for (const [x,y] of [[4,-6],[-7,3],[0,-5],[6,0],[-8,-5],[0,0]]) {
+    matrix.makeTranslation(x/512, y/512, 0);
+    depth.prepare(light);
+    assert.ok(depth.reusable);
+    assert.equal(depth.trees.visible, !!(x||y));
+    const edge = (u,v) => depth.reachesEdge(new THREE.Sphere(new THREE.Vector3(u,v,.5),.01));
+    assert.equal(edge(.5,.5), false);
+    assert.equal(edge(0,.5), x>0);
+    assert.equal(edge(1,.5), x<0);
+    assert.equal(edge(.5,0), y>0);
+    assert.equal(edge(.5,1), y<0);
+    draw();
+    const [from,to,region,at] = writes.at(-1);
+    assert.equal(from, saved);
+    assert.equal(to, depthTexture);
+    assert.equal(at.x-region.min.x, x);
+    assert.equal(at.y-region.min.y, y);
+    assert.deepEqual(region.getSize(new THREE.Vector2()).toArray(), [512-Math.abs(x),512-Math.abs(y)]);
+  }
+  for (const change of [m=>m.makeRotationY(.00001),m=>m.makeTranslation(0,0,.001),
+    m=>m.makeTranslation(.5,0,0),m=>m.makeTranslation(.4/512,0,0)]) {
+    change(matrix);
+    depth.prepare(light);
+    assert.equal(depth.reusable, false);
+    matrix.identity();
+    depth.prepare(light);
+    depth.prepare(light);
+    draw();
+  }
+  depth.dispose();
+});
+
+test("a change to the last tree batch restores every caster after scrolling", async () => {
+  const { followLight } = await import("../app/lib/game/outdoorLight.ts");
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), group = new THREE.Group();
+  const dir = new THREE.Vector3(0,1,.5).normalize();
+  const frame = x => {
+    followLight(light, dir, { x,y:0,z:.12*x }, true);
+    frameScenery(camera, light, { depth }, group);
+  };
+  for (let i=0;i<2;i++) {
+    const tree = new THREE.InstancedMesh(new THREE.SphereGeometry(.25), new THREE.MeshBasicMaterial(), 1);
+    tree.geometry.computeBoundingBox();
+    tree.userData.treeBounds = tree.geometry.boundingBox;
+    tree.castShadow = true;
+    group.add(tree);
+  }
+  frame(0); frame(.1); draw();
+  frame(.2);
+  assert.ok(depth.reusable && depth.trees.visible);
+  assert.deepEqual(depth.trees.children.map(o=>o.count), [0,0]);
+  group.children[1].instanceMatrix.needsUpdate = true;
+  frame(.3);
+  assert.equal(depth.reusable, false);
+  assert.deepEqual(depth.trees.children.map(o=>o.count), [1,1]);
+  depth.dispose();
+});
 
 test("the forest saves only a repeated sun projection and restores it before moving shadows", () => {
   const { depth, draw, light, writes, targets, depthTexture } = forestLight();

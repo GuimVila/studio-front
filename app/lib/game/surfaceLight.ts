@@ -4,23 +4,45 @@ import { ShaderChunk } from "three";
 // no direct contribution. Keep the shader variant stable when a light turns
 // on, and keep Three's full BRDF and shadows inside every lamp's radius.
 // If a future Three version changes its loop syntax, use the standard chunk.
-export const surfaceLights = ShaderChunk.lights_fragment_begin.replace(
-  /((pointLight|spotLight) = \2s\[ i \];)([\s\S]*?RE_Direct\( directLight,[^;]*;)/g,
-  (_, assign, light, body) => `${assign}
-    if (any(notEqual(${light}.color, vec3(0.0))) &&
-        (${light}.distance <= 0.0 || distance(${light}.position, geometryPosition) < ${light}.distance)) {
-      ${body}
-    }
-  `,
-);
+function localLights(checkNormal: boolean) {
+  return ShaderChunk.lights_fragment_begin.replace(
+    /((pointLight|spotLight) = \2s\[ i \];)([\s\S]*?RE_Direct\( directLight,[^;]*;)/g,
+    (_, assign, light, body) => `${assign}
+      if (any(notEqual(${light}.color, vec3(0.0)))) {
+        vec3 toLamp = ${light}.position - geometryPosition;
+        if (${checkNormal ? "dot(geometryNormal, toLamp) > 0.0 &&" : ""}
+            (${light}.distance <= 0.0 || dot(toLamp,toLamp) < ${light}.distance * ${light}.distance)) {
+          ${body}
+        }
+      }
+    `,
+  );
+}
+
+export const surfaceLights = localLights(false);
 
 // On ordinary terrain and vegetation, both direct terms are multiplied by
 // max(dot(normal, light), 0). Avoid all five PCF fetches on the unlit side.
 // Other materials (e.g. water with a separate clearcoat normal) stay untouched.
-export const landscapeLights = surfaceLights.replace(
+// Fully shadowed direct light has zero irradiance. Keep the indirect
+// terms and the separate transmission added by leaves and grasses.
+export const landscapeLights = localLights(true).replace(
   /(getDirectionalLightInfo\( directionalLight, directLight \);)([\s\S]*?RE_Direct\( directLight,[^;]*;)/,
   "$1\nif (dot(geometryNormal, directLight.direction) > 0.0) {\n$2\n}",
-);
+).replace(/RE_Direct\( directLight,[^;]*;/g, "if (any(notEqual(directLight.color, vec3(0.0)))) { $& }");
+
+// Ground is opaque. By this point all derivatives (including geometry
+// roughness) have run. Keep writing depth behind the fog for silhouettes
+// and postprocessing. The DFG lookup table has a single level.
+export const groundLights = `
+  #if defined(USE_FOG) && !defined(FOG_EXP2)
+    if (hiddenByFog) {
+      gl_FragColor = vec4(fogColor, 1.);
+      return;
+    }
+  #endif
+` + landscapeLights.replace("texture2D( dfgLUT, vec2( material.roughness, dotNVms ) )",
+  "textureLod( dfgLUT, vec2( material.roughness, dotNVms ), 0. )");
 
 // Rotate the same five Vogel disk offsets by one common angle per pixel.
 // This avoids four extra sine/cosine pairs without reducing the sample count.

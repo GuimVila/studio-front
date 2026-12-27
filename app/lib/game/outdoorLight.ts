@@ -15,7 +15,7 @@ const right = new THREE.Vector3(),
 
 // Anchor the directional shadow camera on a whole texel in the light's
 // coordinate system. Rounding world x/z drags the penumbra over the terrain.
-export function followLight(light: THREE.DirectionalLight, dir: THREE.Vector3, p: { x: number; y: number; z: number }) {
+export function followLight(light: THREE.DirectionalLight, dir: THREE.Vector3, p: { x: number; y: number; z: number }, scrollDepth = false) {
   const view = light.shadow.camera;
   const unit = (view.right - view.left) / light.shadow.mapSize.x;
   right.set(dir.z, 0, -dir.x);
@@ -27,7 +27,12 @@ export function followLight(light: THREE.DirectionalLight, dir: THREE.Vector3, p
     const value = target.dot(axis);
     target.addScaledVector(axis, Math.round(value / unit) * unit - value);
   }
-  light.position.copy(target).addScaledVector(dir, 110);
+  // An orthographic light can move along its own axis without changing
+  // the projected XY coordinates. Keep the depth origin fixed between
+  // two-metre steps so a copied depth has exactly the same meaning.
+  const along = target.dot(dir);
+  const offset = scrollDepth ? 2 * Math.round(along / 2) - along : 0;
+  light.position.copy(target).addScaledVector(dir, 110 + offset);
 }
 
 // Separate the solar disc, sky, ground bounce and indirect HDR contribution.

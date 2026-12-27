@@ -1,4 +1,5 @@
-import { terrainView } from "./terrainView";
+import { TerrainCover, terrainView } from "./terrainView";
+import type { FarmOcclusion } from "./farmOcclusion";
 import { surfaceLights } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
@@ -504,7 +505,11 @@ export type World = {
   trees: [number, number][]; // where branches can be picked
   rocks: [number, number, number][]; // where stones can be picked (x, z, radius)
   solids: Solid[]; // obstacles: x, z, radius (and, for low ones you can jump over, their height)
-  ground: { update: (x: number, z: number, most?: number, ms?: number) => number; coarse: () => THREE.Mesh[] }; // the land's tiles: fine ones follow you
+  ground: {
+    update: (x: number, z: number, most?: number, ms?: number) => number;
+    coarse: () => THREE.Mesh[];
+    frame: (camera: THREE.PerspectiveCamera, farm: FarmOcclusion) => void;
+  };
   forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
   setStates: (e: Record<string, PlaceState>) => void;
   sun: THREE.DirectionalLight;
@@ -610,6 +615,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const tileGeometry = (x0: number, z0: number, step: number) => { const rows = tileRows(x0, z0, step); for (;;) { const s = rows.next(); if (s.done) return s.value; } };
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
   const groundGroup = new THREE.Group();
+  const cover = new TerrainCover();
   groundGroup.name = "ground";
   groundGroup.matrixAutoUpdate = false;
   // Let opaque buildings and foliage write depth before the terrain's
@@ -623,7 +629,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     m.userData.kind = "ground";
     // A broad flat tile's enclosing sphere reaches far above and below
     // the valley. The world-aligned box includes the skirt and all relief.
-    m.intersectsFrustum = terrainView(geo, geo.userData.blocks as number[]);
+    m.intersectsFrustum = terrainView(geo, geo.userData.blocks as number[], cover);
     if (like) m.userData.originalMat = like.userData.originalMat; // it wears whatever the land wears now
     m.matrixAutoUpdate = false;
     return m;
@@ -1029,7 +1035,12 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
     ...caveSolids,
   ];
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse) }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  function frameGround(camera: THREE.PerspectiveCamera, farm: FarmOcclusion) {
+    const { x, z } = camera.position;
+    const tile = tiles.find(t => Math.abs(x-t.cx) < GROUND_TILE/2 && Math.abs(z-t.cz) < GROUND_TILE/2);
+    cover.update(camera, tile?.fine?.geometry, farm);
+  }
+  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse), frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */
