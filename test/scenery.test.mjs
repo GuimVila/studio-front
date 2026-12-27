@@ -171,6 +171,53 @@ test("the grass window retains visible blades across wrap seams and culls empty 
   }
 });
 
+test("sparse meadow uploads keep the exact visible tufts across turns and deferred draws", async () => {
+  const { meadowBatch } = await import("../app/lib/game/meadowView.ts");
+  const geo = new THREE.InstancedBufferGeometry();
+  const source = [], cells = Array.from({ length: 800 }, () => []);
+  for (let i = 0; i < 16000; i++) {
+    const cell = i * 139 % 800;
+    cells[cell].push(i);
+    source.push((cell % 20 + .5) * 4.5, (Math.floor(cell / 20) % 20 + .5) * 4.5, cell < 400 ? 0 : .08, i);
+  }
+  const off = new THREE.InstancedBufferAttribute(new Float32Array(source), 4);
+  geo.setAttribute("aOff", off);
+  const update = meadowBatch(geo), active = new Uint8Array(800), gpu = new Float32Array(source.length);
+  const draw = (density) => {
+    const wanted = cells.flatMap((ids, i) => active[i] ? ids.slice(0, Math.round(ids.length * density)) : []);
+    assert.equal(geo.instanceCount, wanted.length);
+    assert.ok(off.updateRanges.length <= 12);
+    for (const {start, count} of off.updateRanges) {
+      gpu.set(off.array.subarray(start, start + count), start);
+    }
+    off.clearUpdateRanges();
+    const seen = new Set();
+    for (let i = 0; i < geo.instanceCount; i++) {
+      const id = gpu[4*i+3];
+      seen.add(id);
+      for (let k = 0; k < 4; k++) assert.equal(gpu[4*i+k], Math.fround(source[4*id+k]));
+    }
+    assert.equal(seen.size, wanted.length);
+    assert.ok(wanted.every(id => seen.has(id)));
+  };
+  active.fill(1);
+  update(active, 1);
+  draw(1);
+  active[3] = 0;
+  update(active, 1);
+  assert.ok(off.updateRanges.reduce((n, r) => n + r.count, 0) < source.length / 10);
+  draw(1);
+  for (let frame = 0; frame < 72; frame++) {
+    const density = [1, .6, .25, 0, .8, 1][Math.floor(frame / 12)];
+    for (let i = 0; i < 10; i++) active[(frame * 23 + i * 19) % 800] ^= 1;
+    update(active, density);
+    if (frame % 3 === 2) draw(density);
+  }
+  active.fill(0);
+  update(active, 1);
+  draw(1);
+});
+
 test("the farmhouse only occludes objects completely behind solid walls", async () => {
   const { FarmOcclusion } = await import("../app/lib/game/farmOcclusion.ts");
   const cover = new FarmOcclusion();

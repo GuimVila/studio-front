@@ -24,28 +24,71 @@ export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
     starts[id + 1]!++;
   }
   for (let j = 0; j < bins; j++) starts[j + 1]! += starts[j]!;
-  const sorted = new Float32Array(data.length),
-    write = starts.slice();
+  // Keep the entire permutation, including the hidden tail. Swapping the
+  // last visible blade into a gap never loses an offset or changes which
+  // blades belong to the first k of a bin at a given density.
+  const slot = new Uint32Array(offset.count), idAt = new Uint32Array(offset.count);
+  const write = starts.slice();
   for (let i = 0; i < offset.count; i++) {
-    const dst = write[ids[i]!]!++ * 4;
-    for (let j = 0; j < 4; j++) sorted[dst + j] = data[4 * i + j]!;
+    const id = write[ids[i]!]!++;
+    slot[id] = i;
+    idAt[i] = id;
   }
+  const drawn = new Uint32Array(bins), wanted = new Uint32Array(bins);
+  const block = 128; // 2 KiB. Group nearby edits into one WebGL upload.
+  const dirty = new Uint8Array(Math.ceil(offset.count / block));
+  let count = 0;
+  const swap = (id: number, dst: number) => {
+    const src = slot[id]!, other = idAt[dst]!;
+    slot[other] = src;
+    slot[id] = dst;
+    idAt[src] = other;
+    idAt[dst] = id;
+    for (let k = 0; k < 4; k++) {
+      const value = data[4 * src + k]!;
+      data[4 * src + k] = data[4 * dst + k]!;
+      data[4 * dst + k] = value;
+    }
+  };
   offset.setUsage(THREE.DynamicDrawUsage);
+  offset.onUpload(() => offset.clearUpdateRanges());
   return (active: Uint8Array, density: number) => {
-    let count = 0;
     for (let j = 0; j < bins; j++) {
-      if (!active[j]) continue;
-      const start = starts[j]!,
-        length = Math.round((starts[j + 1]! - start) * density);
-      data.set(sorted.subarray(4 * start, 4 * (start + length)), count * 4);
-      count += length;
+      const start = starts[j]!;
+      wanted[j] = active[j] ? Math.round((starts[j + 1]! - start) * density) : 0;
+      while (drawn[j]! > wanted[j]!) {
+        const id = start + --drawn[j]!;
+        dirty[Math.floor(slot[id]! / block)] = 1;
+        swap(id, --count);
+      }
+    }
+    for (let j = 0; j < bins; j++) {
+      while (drawn[j]! < wanted[j]!) {
+        const id = starts[j]! + drawn[j]!++;
+        dirty[Math.floor(count / block)] = 1;
+        swap(id, count++);
+      }
     }
     geo.instanceCount = count;
-    if (count) {
-      offset.clearUpdateRanges();
-      offset.addUpdateRange(0, count * 4);
-      offset.needsUpdate = true;
+    // Keep edits pending until Three actually draws the mesh. Limit driver
+    // calls after a teleport or a change to the graphics preset.
+    const end = Math.ceil(count / block);
+    // Include pending edits from an earlier cull if no draw followed it.
+    for (const range of offset.updateRanges) {
+      dirty.fill(1, Math.floor(range.start / (4 * block)), Math.ceil((range.start + range.count) / (4 * block)));
     }
+    offset.clearUpdateRanges();
+    let tail = end - 1;
+    while (tail >= 0 && !dirty[tail]) tail--;
+    for (let i = 0; i <= tail; i++) {
+      if (!dirty[i]) continue;
+      const start = i * block;
+      if (offset.updateRanges.length === 11) i = tail;
+      else while (i < tail && (dirty[i + 1] || dirty[i + 2])) i++;
+      offset.addUpdateRange(4 * start, 4 * (Math.min(count, (i + 1) * block) - start));
+    }
+    dirty.fill(0);
+    if (offset.updateRanges.length) offset.needsUpdate = true;
   };
 }
 
@@ -63,11 +106,11 @@ export function meadowView(
   const active = new Uint8Array(bins);
   const lastView = new THREE.Matrix4(), lastCenter = new THREE.Vector2(), lastOrigin = new THREE.Vector2();
   let previous = -1, lastVersion = -1, lastRevision = -1, lastFarm: FarmOcclusion | undefined;
-  const visible = (x: number, z: number, width: number, center: THREE.Vector2, radius: number, cover?: FarmOcclusion) => {
-    const dx = Math.max(0, x - center.x, center.x - x - width);
-    const dz = Math.max(0, z - center.y, center.y - z - width);
-    // The vertex shader pulls a blade up to 1.4 m along either axis.
-    if (dx * dx + dz * dz > (radius + 2) ** 2) return false;
+  // A bin only changes its terrain samples when it wraps, or when
+  // the scrolling height map is replaced. Movement within a bin still
+  // updates the distance, frustum and farmhouse tests every frame.
+  const cells = Array.from({ length: bins }, () => new THREE.Box3());
+  const sample = (box: THREE.Box3, x: number, z: number, width: number) => {
     // Includes tuft displacement, wind and bilinear interpolation between 2 m samples.
     const x0 = Math.max(0, Math.floor((x - 2 - origin.x) / 2));
     const z0 = Math.max(0, Math.floor((z - 2 - origin.y) / 2));
@@ -84,10 +127,16 @@ export function meadowView(
         green = Math.max(green, terrain[a + 1]!);
       }
     }
-    if (!green) return false;
-    box.min.set(x - 2, low - 0.1, z - 2);
+    box.min.set(x - 2, green ? low - .1 : Infinity, z - 2);
     box.max.set(x + width + 2, high + 1.6, z + width + 2);
-    return frustum.intersectsBox(box) && !cover?.hidesBox(box);
+  };
+  const visible = (box: THREE.Box3, x: number, z: number, width: number, center: THREE.Vector2, radius: number, cover?: FarmOcclusion) => {
+    const dx = Math.max(0, x - center.x, center.x - x - width);
+    const dz = Math.max(0, z - center.y, center.y - z - width);
+    // The vertex shader pulls a blade up to 1.4 m along either axis.
+    if (dx * dx + dz * dz > (radius + 2) ** 2) return false;
+    if (box.min.x !== x - 2 || box.min.z !== z - 2 || box.max.x !== x + width + 2) sample(box, x, z, width);
+    return !box.isEmpty() && frustum.intersectsBox(box) && !cover?.hidesBox(box);
   };
   return (camera: THREE.Camera, center: THREE.Vector2, density: number, cover?: FarmOcclusion, version?: number) => {
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -96,6 +145,10 @@ export function meadowView(
     if (version !== undefined && lastVersion === version && previous === density &&
         lastCenter.equals(center) && lastOrigin.equals(origin) && lastView.equals(projection) &&
         lastFarm === cover && lastRevision === (cover?.revision ?? -1)) return;
+    if (version === undefined || lastVersion !== version || !lastOrigin.equals(origin)) {
+      for (const cell of cells) cell.makeEmpty();
+      box.makeEmpty();
+    }
     lastVersion = version ?? -1;
     lastRevision = cover?.revision ?? -1;
     lastFarm = cover;
@@ -116,10 +169,10 @@ export function meadowView(
       const wrapX = x + side >= left + span,
         wrapZ = z + side >= bottom + span;
       const draw = Number(
-        visible(x, z, side, center, span / 2, cover) ||
-          (wrapX && visible(x - span, z, side, center, span / 2, cover)) ||
-          (wrapZ && visible(x, z - span, side, center, span / 2, cover)) ||
-          (wrapX && wrapZ && visible(x - span, z - span, side, center, span / 2, cover)),
+        visible(cells[j]!, x, z, side, center, span / 2, cover) ||
+          (wrapX && visible(box, x - span, z, side, center, span / 2, cover)) ||
+          (wrapZ && visible(box, x, z - span, side, center, span / 2, cover)) ||
+          (wrapX && wrapZ && visible(box, x - span, z - span, side, center, span / 2, cover)),
       );
       if (active[j] !== draw) {
         active[j] = draw;

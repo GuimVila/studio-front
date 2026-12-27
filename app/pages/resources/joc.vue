@@ -1602,6 +1602,15 @@ async function applyStyleNow() {
   if (!forestFloor && world) {
     const { createForestFloor } = await import("~/lib/game/forestFloor");
     forestFloor = await createForestFloor(currentSeason());
+    // Scanned understory arrives after scene compilation has started.
+    // Prepare each new batch with the same environment, lighting and
+    // render target as the main view, without delaying the loading screen.
+    forestFloor.group.addEventListener("childadded", ({ child }) => {
+      if (child instanceof THREE.InstancedMesh) {
+        void postProcess?.prepare(child, () => loading.value || editor.value)
+          .catch(() => { /* first draw will prepare it */ });
+      }
+    });
     scene.add(forestFloor.group);
   }
   if (forestFloor) forestFloor.group.visible = true;

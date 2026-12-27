@@ -154,6 +154,10 @@ export function understory(parent: THREE.Group, season: Station) {
       if (!log) foliage(mat, geo.boundingBox!.max.y, clock);
       if (mat.map) mat.map.anisotropy = 4;
       const mesh = new THREE.InstancedMesh(geo, mat, log ? 8 : capacity);
+      // Three allocates this lazily. The first sprout must use the same
+      // shader variant as the empty batch prepared while the GLB loads.
+      mesh.setColorAt(0, color);
+      mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       mesh.name = "Valley " + part.name;
       mesh.count = 0;
       mesh.castShadow = log;

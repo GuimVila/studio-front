@@ -63,7 +63,7 @@ export type PostProcess = {
   size: (w: number, h: number) => void;
   quality: (pixels: number, samples: number, bloom: boolean) => void;
   sunlight: (light: THREE.DirectionalLight, density: number) => void;
-  prepare: () => Promise<unknown>;
+  prepare: (batch?: THREE.InstancedMesh, inMenu?: () => boolean) => Promise<void>;
 };
 
 export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, w: number, h: number): PostProcess {
@@ -110,7 +110,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
-  let loading = true;
+  let loading = true, disposed = false;
   return {
     render: () => {
       loading = false;
@@ -127,6 +127,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       finally { renderer.autoClear = clear; }
     },
     dispose: () => {
+      disposed = true;
       loading = false;
       // The scene target owns its depth attachment while detail is enabled.
       if (!sceneBuffer.depthTexture) depth.dispose();
@@ -138,27 +139,44 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     },
     size: (w2, h2) => composer.setSize(w2, h2),
     // compiles every shader without stopping the page, for the buffer the scene is really drawn into
-    prepare: async () => {
+    prepare: async (batch, inMenu) => {
+      if (disposed) return;
       const previous = renderer.getRenderTarget();
+      const first = batch ? (renderer.info.programs?.length ?? 0) : 0;
       let ready;
       try {
         renderer.setRenderTarget(composer.renderTarget2);
-        ready = renderer.compileAsync(scene, camera);
+        ready = renderer.compileAsync(batch ?? scene, camera, scene);
       } finally {
         renderer.setRenderTarget(previous);
       }
-      const programs = renderer.info.programs?.slice() ?? [];
+      const programs = renderer.info.programs?.slice(first) ?? [];
       await ready;
+      const canUpload = () => !disposed && (loading || inMenu?.()) && (!batch || !!batch.parent);
       // Even a linked program queries its uniforms and vertex attributes
       // lazily. Resolve them before the GPU has a queue of gameplay frames
       // to flush. Yield to the loading screen and respect the startup timeout.
       let until = performance.now() + 5;
       for (const program of programs) {
-        if (!loading) return;
+        if (!canUpload()) return;
         if (program.usedTimes > 0) program.getUniforms();
         if (performance.now() >= until) {
           await new Promise(resolve => setTimeout(resolve, 0));
           until = performance.now() + 5;
+        }
+      }
+      if (batch && batch.material instanceof THREE.MeshStandardMaterial) {
+        const m = batch.material;
+        // GLTF may use one packed image for AO, roughness and metalness.
+        // Never initiate a synchronous upload on a gameplay frame here.
+        for (const map of new Set([m.map, m.normalMap, m.aoMap, m.metalnessMap, m.roughnessMap])) {
+          if (!canUpload()) return;
+          if (!map) continue;
+          renderer.initTexture(map);
+          if (performance.now() >= until) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            until = performance.now() + 5;
+          }
         }
       }
     },
