@@ -25,10 +25,17 @@ export function lightPlants(day: number, dusk: number) {
 
 /** Runs `draw` with the light of full day: the pictures of the far trees must not depend on the hour. */
 export function inDaylight(draw: () => void) {
-  const now = lift.value;
+  // The player's angle to the sun must not get baked into the texture.
+  const now = lift.value, transmission = through.value, direction = sunView.value.clone();
   lift.value = 3;
-  draw();
-  lift.value = now;
+  through.value = .4; // diffuse daylight, without a direct view into the sun
+  sunView.value.set(0, 1, 0);
+  try { draw(); }
+  finally {
+    lift.value = now;
+    through.value = transmission;
+    sunView.value.copy(direction);
+  }
 }
 
 /** `grey` > 0 takes some of the colour out: the leaf pictures are greener than any real leaf. */

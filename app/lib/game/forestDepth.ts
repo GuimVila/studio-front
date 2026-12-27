@@ -43,6 +43,12 @@ export class ForestDepth {
     this.trees.visible = true;
   };
 
+  releaseTarget() {
+    this.saved?.dispose();
+    this.saved = undefined;
+    this.invalidate();
+  }
+
   get reusable() { return this.valid; }
   get fullMap() { return this.boundary.visible; }
 

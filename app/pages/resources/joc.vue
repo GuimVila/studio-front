@@ -1627,7 +1627,7 @@ async function applyStyleNow() {
     m.material = kind === "crown" ? realisticCrown(orig) : (kind && realistic!.materials[kind]) || orig;
   });
   scene.background = realistic!.sky;
-  scene.environment = realistic!.surroundings;
+  scene.environment = realistic!.sky;
   // distance fog: far mountains turn bluish and read as big and far away
   scene.fog = new THREE.Fog("#b8cadd", 140, 950);
   scene.backgroundIntensity = 1;
@@ -5260,7 +5260,7 @@ let reduced = false;
 const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
 function loop(now: number, manual = false) {
   if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
-  if (loading.value || (storyOpen.value && !together.value)) { prev = now; return; }
+  if (contextLost || loading.value || (storyOpen.value && !together.value)) { prev = now; return; }
   // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
   if (world && house && hearth) {
     const inn = !!inside.value;
@@ -6070,7 +6070,7 @@ function prepareWaterMirror() {
       waterMirrorAsked = true;
       scene.traverse(o => { if (o instanceof THREE.Mesh && o.userData.kind === "water") waterMeshes.push(o); });
       void import("~/lib/game/waterMirror").then(m => {
-        waterMirror = m.createWaterMirror(waterMeshes, touch.value ? 384 : 640);
+        if (renderer) waterMirror = m.createWaterMirror(waterMeshes, touch.value ? 384 : 640);
       });
     }
     return;
@@ -6220,12 +6220,13 @@ onMounted(() => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene();
+  renderer.domElement.addEventListener("webglcontextlost", loseGraphics);
+  renderer.domElement.addEventListener("webglcontextrestored", restoreGraphics);
   scene.matrixAutoUpdate = false; // identity root, let moving children update themselves
   if (!touch.value) {
     // Shadow traversal follows scene order. Static depth has to precede every dynamic mesh.
     occlusion.depth = new ForestDepth(SUN_LAYER);
     scene.add(occlusion.depth.root);
-    renderer.domElement.addEventListener("webglcontextrestored", occlusion.depth.invalidate);
   }
   prepareQuestionMarks();
   queueMicrotask(() => buildStations());
@@ -6302,6 +6303,33 @@ watch(valleySound, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
 watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
 
+let contextLost = false;
+function loseGraphics() {
+  contextLost = true;
+  // Release the old context's dispose listeners before Three installs a
+  // new renderer state. Otherwise unloading a terrain tile later tries to
+  // delete buffers and vertex arrays belonging to the previous context.
+  const geometry = new Set<THREE.BufferGeometry>();
+  scene.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry) geometry.add(mesh.geometry);
+    if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) {
+      o.shadow.map?.dispose();
+    }
+  });
+  for (const g of geometry) g.dispose();
+  scene.environment?.dispose();
+  waterMirror?.releaseTarget();
+  occlusion.depth?.releaseTarget();
+  postProcess?.releaseTargets();
+}
+
+function restoreGraphics() {
+  if (!renderer) return;
+  renderer.shadowMap.needsUpdate = true;
+  contextLost = false;
+}
+
 function saveOnLeave() {
   if (!loading.value && !fainting && !ride && !movingFrom && !editor.value) saveGame();
 }
@@ -6326,10 +6354,11 @@ onBeforeUnmount(() => {
   realForest?.dispose();
   forestFloor?.dispose();
   rtDoor?.dispose();
-  if (occlusion.depth) {
-    renderer?.domElement.removeEventListener("webglcontextrestored", occlusion.depth.invalidate);
-    occlusion.depth.dispose();
-  }
+  renderer?.domElement.removeEventListener("webglcontextlost", loseGraphics);
+  renderer?.domElement.removeEventListener("webglcontextrestored", restoreGraphics);
+  occlusion.depth?.dispose();
+  waterMirror?.dispose();
+  scene?.environment?.dispose();
   warmup?.dispose();
   postProcess?.dispose();
   renderer?.dispose();

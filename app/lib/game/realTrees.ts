@@ -26,6 +26,8 @@ export async function createRealForest(forests: Forests, station: Station, rende
   const group = new THREE.Group();
   const clock = { value: 0 };
   const cleanup: (() => void)[] = [];
+  const pending = new Set<() => boolean>();
+  const photographs: (() => void)[] = [];
   // The PCF pass samples a depth texture. Bark needs no colour map and
   // cutouts need only their original alpha. No packed RGBA copy of depth.
   const trunkDepth = new THREE.MeshDepthMaterial({ colorWrite: false });
@@ -134,10 +136,7 @@ function cleanEdges(tex: THREE.Texture) {
     tex.needsUpdate = true;
     return true;
   };
-  if (!make()) {
-    const t = setInterval(() => { if (make()) clearInterval(t); }, 200);
-    cleanup.push(() => clearInterval(t));
-  }
+  if (!make()) pending.add(make);
 }
 
   const speciesList: Species[] = ["beech", "holmOak", "fir"];
@@ -246,18 +245,42 @@ function cleanEdges(tex: THREE.Texture) {
       const previous = renderer.getRenderTarget();
       const color = renderer.getClearColor(new THREE.Color());
       const clear = renderer.getClearAlpha();
-      renderer.setRenderTarget(rt);
-      // on black: the material below takes the background back out of the half-covered pixels
-      renderer.setClearColor(0x000000, 0);
-      renderer.clear();
-      inDaylight(() => renderer.render(scl2, cam));
-      renderer.setRenderTarget(previous);
-      renderer.setClearColor(color, clear);
+      const snow = groundLook.snowCover.value;
+      try {
+        // The card's own shader applies today's snow on top of this image.
+        groundLook.snowCover.value = 0;
+        renderer.setRenderTarget(rt);
+        // Keep black behind partially covered leaves for the unpremultiply below.
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        inDaylight(() => renderer.render(scl2, cam));
+      } finally {
+        groundLook.snowCover.value = snow;
+        renderer.setRenderTarget(previous);
+        renderer.setClearColor(color, clear);
+      }
     };
-    photograph();
-    // bark and leaf textures arrive a bit later: we take the picture again
-    const timers = [2500, 7000].map(delay => setTimeout(photograph, delay));
-    cleanup.push(() => { timers.forEach(clearTimeout); rt.dispose(); });
+    photographs.push(photograph);
+    // Refresh only when source images arrive. Do not redraw all six
+    // silhouettes at arbitrary times while the player is already walking.
+    const maps = [leavesMat.map, bark.map, bark.normalMap, bark.aoMap, bark.specularMap].filter((m): m is THREE.Texture => !!m);
+    let loaded = -1;
+    const prepare = () => {
+      let count = 0;
+      for (const map of maps) if ((map.image as { width: number } | null)?.width) count++;
+      if (count !== loaded) {
+        photograph();
+        loaded = count;
+      }
+      return count === maps.length;
+    };
+    pending.add(prepare);
+    const release = () => rt.dispose();
+    renderer.domElement.addEventListener("webglcontextlost", release);
+    cleanup.push(() => {
+      renderer.domElement.removeEventListener("webglcontextlost", release);
+      release();
+    });
     const photoW = halfW * 2 * scl, photoH = (cam.top - cam.bottom) * scl;
     const plane = new THREE.PlaneGeometry(photoW, photoH).translate(0, photoH / 2, 0);
     const plane2 = plane.clone().rotateY(Math.PI / 2);
@@ -298,6 +321,17 @@ function cleanEdges(tex: THREE.Texture) {
     return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards };
   });
 
+  // The generator shares maps across silhouettes. Finish setting their
+  // transforms before taking the first photograph.
+  function preparePictures() {
+    for (const prepare of pending) if (prepare()) pending.delete(prepare);
+  }
+  preparePictures();
+  let refreshPictures = false;
+  const restored = () => { refreshPictures = true; };
+  renderer.domElement.addEventListener("webglcontextrestored", restored);
+  cleanup.push(() => renderer.domElement.removeEventListener("webglcontextrestored", restored));
+
   const tmp = new THREE.Matrix4();
   const close: [number, number][] = [];
   let last = -10;
@@ -305,6 +339,12 @@ function cleanEdges(tex: THREE.Texture) {
   let nearR = NEAR_R, lastRadius = 0;
   function update(x: number, z: number, time: number, visibility = FAR_R) {
     clock.value = time;
+    if (pending.size) preparePictures();
+    if (refreshPictures) {
+      // Render targets have no CPU pixels for WebGL to upload again.
+      for (const photograph of photographs) photograph();
+      refreshPictures = false;
+    }
     // In the mist skip fully obscured impostors. Allow for the camera offset,
     // the edges of a wide view and the width of the crown.
     const radius = Math.min(FAR_R, Math.max(nearR, Math.ceil((visibility * 1.65 + 30) / 40) * 40));

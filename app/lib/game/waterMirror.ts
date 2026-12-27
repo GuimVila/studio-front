@@ -37,5 +37,17 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
       mirror.on.value = 1;
     },
     off() { mirror.on.value = 0; },
+    releaseTarget() {
+      mirror.on.value = 0;
+      target.dispose();
+    },
+    dispose() {
+      if (mirror.tex.value === target.texture) {
+        mirror.on.value = 0;
+        mirror.tex.value = null;
+      }
+      plane.geometry.dispose();
+      plane.dispose();
+    },
   };
 }

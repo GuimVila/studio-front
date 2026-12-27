@@ -12,7 +12,6 @@ type Tex = { color: THREE.Texture; normal: THREE.Texture; arm?: THREE.Texture };
 export type Realistic = {
   materials: Record<string, THREE.Material>;
   sky: THREE.Texture;
-  surroundings: THREE.Texture;
 };
 
 let promise: Promise<Realistic> | null = null;
@@ -66,9 +65,8 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
     soil.colorSpace = THREE.SRGBColorSpace;
     waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
     hdr.mapping = THREE.EquirectangularReflectionMapping;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const surroundings = pmrem.fromEquirectangular(hdr).texture;
-    pmrem.dispose();
+    // Keep the original HDR as the environment. Three prefilters the
+    // same PMREM once per renderer and can regenerate it after a GPU reset.
 
     // terrain: texture blend based on each vertex's weights
     const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
@@ -231,7 +229,7 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
         ["shutter" + i, triplanar(wood, .63, shade, .38, false, false, true)])),
     };
     for (const material of Object.values(materials)) fixedDielectric(material);
-    return { materials, sky: hdr, surroundings };
+    return { materials, sky: hdr };
   })();
   return promise;
 }

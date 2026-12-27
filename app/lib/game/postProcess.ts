@@ -60,6 +60,7 @@ const GRADING = `
 export type PostProcess = {
   render: () => void;
   dispose: () => void;
+  releaseTargets: () => void;
   size: (w: number, h: number) => void;
   quality: (pixels: number, samples: number, bloom: boolean) => void;
   sunlight: (light: THREE.DirectionalLight, density: number) => void;
@@ -125,6 +126,14 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       renderer.autoClear = false;
       try { composer.render(); }
       finally { renderer.autoClear = clear; }
+    },
+    releaseTargets: () => {
+      composer.renderTarget1.dispose();
+      composer.renderTarget2.dispose();
+      bloom.renderTargetBright.dispose();
+      for (const target of bloom.renderTargetsHorizontal) target.dispose();
+      for (const target of bloom.renderTargetsVertical) target.dispose();
+      rays.texture.renderTarget?.dispose();
     },
     dispose: () => {
       disposed = true;
