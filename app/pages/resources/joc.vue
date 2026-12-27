@@ -640,6 +640,7 @@ import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
+import { animalGround } from "~/lib/game/animalGround";
 import type { TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
@@ -895,6 +896,7 @@ const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
 type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
+const footing = animalGround(heightAt, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
 const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
 // second jump in the air: the character curls into a ball, spins forward and gets an extra push
@@ -3773,13 +3775,10 @@ function moveFauna(dt: number) {
     if (moving) {
       const v = Math.min(d, (f.fleeing ? f.a.fleeSpeed : f.a.speed) * dt);
       const nx = f.x + (dx / d) * v, nz = f.z + (dz / d) * v;
-      // land animals don't walk into rivers and pools: at most they wade the shallow edge (and one already in walks out)
-      const depth = (x: number, z: number) => { const w = waterSurfaceAt(x, z); return w === null ? 0 : Math.max(0, w - heightAt(x, z)); };
-      const wet = !f.a.aquatic && !f.a.flies && depth(nx, nz) > 0.3 && depth(nx, nz) >= depth(f.x, f.z);
-      if (!wet && heightAt(nx, nz) < 90 && Math.abs(nx) < WORLD.W / 2 - 10 && Math.abs(nz) < WORLD.D / 2 - 10) { f.x = nx; f.z = nz; } else f.obj = [f.x, f.z];
+      if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
       f.a.group.rotation.y = Math.atan2(dx, dz);
     }
-    const y = f.a.aquatic ? heightAt(f.x, f.z) + 0.6 : heightAt(f.x, f.z);
+    const y = footing.height(f) + (f.a.aquatic ? 0.6 : 0);
     f.a.group.position.set(f.x, y, f.z);
     if (visible) f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
   }
