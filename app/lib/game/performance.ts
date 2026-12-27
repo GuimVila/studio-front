@@ -2,7 +2,7 @@
 // what is behind you isn't drawn, and a governor lowers the quality when the device can't keep up.
 import * as THREE from "three";
 
-const NEVER_MERGE = new Set(["orb", "note", "blades"]);
+const NEVER_MERGE = new Set(["orb", "note"]);
 
 /** Two materials that draw the same: each house makes its own copies of the same few. */
 function signature(m: THREE.Material): string {
@@ -64,6 +64,13 @@ export function mergeStatic(root: THREE.Object3D, cell = 130, sharedOwner?: THRE
   const bins = new Map<string, { material: THREE.Material; cast: boolean; receive: boolean; parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]; from: THREE.Mesh[] }>();
   const visit = (o: THREE.Object3D) => {
     if (NEVER_MERGE.has(o.name) || !o.visible) return;
+    if (o !== root && o.name === "blades" && o instanceof THREE.Group) {
+      // The windmill rotates as one rigid unit. Batch its timber and
+      // canvas in the hub's local space, never into the landscape or
+      // the list of static shadow casters returned to the caller.
+      mergeStatic(o, Infinity, sharedOwner);
+      return;
+    }
     if (mergeable(o)) {
       const material = o.material as THREE.Material, e = o.matrixWorld.elements;
       const key = [signature(material), o.castShadow, o.receiveShadow, Math.floor(e[12]! / cell), Math.floor(e[14]! / cell)].join("#");

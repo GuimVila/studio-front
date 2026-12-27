@@ -1664,3 +1664,54 @@ test("plant boxes retain bent tips across the frustum edge without expanding fix
   assert.ok(geo.boundingBox.equals(original));
   assert.equal(mesh.count,2);
 });
+
+test("windmill spars and canvas batch in the rotating frame and stay out of cached building shadows", async () => {
+  const { mergeStatic } = await import("../app/lib/game/performance.ts");
+  const scene = new THREE.Group(), hub = new THREE.Group(), tower = new THREE.Group();
+  scene.add(tower);
+  tower.position.set(287,14,95);
+  tower.rotation.y = 1.3;
+  tower.add(hub);
+  hub.name = "blades";
+  hub.position.set(3.15,7,0);
+  hub.rotation.x = .27;
+  const wood = new THREE.MeshStandardMaterial({ color:0x886231 });
+  const canvas = new THREE.MeshStandardMaterial({ color:0xffeedd });
+  const expected = new Map([[wood,[]],[canvas,[]]]);
+  for (let k=0;k<4;k++) {
+    const sail = new THREE.Group();
+    sail.rotation.x = Math.PI*k/2;
+    hub.add(sail);
+    for (let i=0;i<9;i++) {
+      const material = i === 1 ? canvas : wood;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(.07,.12,1.3),material);
+      mesh.castShadow = true;
+      mesh.position.set(.25,1+i*.5,.7);
+      sail.add(mesh);
+      mesh.updateMatrix();
+      sail.updateMatrix();
+      for (let j=0;j<mesh.geometry.attributes.position.count;j++) {
+        const v = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,j);
+        expected.get(material).push(v.applyMatrix4(mesh.matrix).applyMatrix4(sail.matrix));
+      }
+    }
+  }
+  const staticCasters = mergeStatic(scene);
+  assert.deepEqual(staticCasters,[]);
+  const moving = hub.children.filter(o=>o.isMesh);
+  assert.equal(moving.length,2);
+  assert.equal(moving.reduce((n,m)=>n+m.geometry.index.count,0),4*9*36);
+  for (const angle of [0,.89,2.1,4.14,6.27]) {
+    hub.rotation.x = angle;
+    scene.updateMatrixWorld(true);
+    for (const m of moving) {
+      assert.ok(m.castShadow && !m.receiveShadow);
+      const points = expected.get(m.material);
+      assert.equal(points.length,m.geometry.attributes.position.count);
+      for (const [j,p] of points.entries()) {
+        const v = new THREE.Vector3().fromBufferAttribute(m.geometry.attributes.position,j).applyMatrix4(m.matrixWorld);
+        assert.ok(v.distanceTo(p.clone().applyMatrix4(hub.matrixWorld)) < 1e-5);
+      }
+    }
+  }
+});
