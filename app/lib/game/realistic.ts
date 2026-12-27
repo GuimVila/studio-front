@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 
 const BASE = "/game/textures/";
-type Tex = { color: THREE.Texture; normal: THREE.Texture };
+type Tex = { color: THREE.Texture; normal: THREE.Texture; arm?: THREE.Texture };
 
 export type Realistic = {
   materials: Record<string, THREE.Material>;
@@ -15,7 +15,7 @@ export type Realistic = {
 
 let promise: Promise<Realistic> | null = null;
 
-export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic> {
+export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): Promise<Realistic> {
   promise ||= (async () => {
     const tl = new THREE.TextureLoader();
     const tex = async (name: string, repeat = 1): Promise<Tex> => {
@@ -28,16 +28,31 @@ export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic>
       }
       return { color, normal };
     };
-    const ph = async (name: string): Promise<Tex> => {
-      const [color, normal] = await Promise.all([tl.loadAsync(`${BASE}${name}_diff.jpg`), tl.loadAsync(`${BASE}${name}_nor.jpg`)]);
+    // Pick a single resolution before starting the requests. Small devices never download the HD set.
+    const surface = async (name: string): Promise<Tex> => {
+      const maps = (hd: boolean) => {
+        if (hd) return [`hd/${name}_diff.webp`, `hd/${name}_nor_gl.webp`];
+        if (name === "leafy_grass") return ["grass.jpg", "grass_normal.jpg"];
+        if (name === "white_plaster_rough_01") return [`${name}_diff.webp`, `${name}_nor_gl.webp`];
+        return [`${name}_diff.jpg`, `${name}_nor.jpg`];
+      };
+      const pair = (hd: boolean) => Promise.all(maps(hd).map(path => tl.loadAsync(BASE + path)));
+      const [textures, arm] = await Promise.all([
+        highRes ? pair(true).catch(() => pair(false)) : pair(false),
+        name === "leafy_grass" ? undefined : tl.loadAsync(BASE + name + "_arm.webp").catch(() => undefined),
+      ]);
+      const color = textures[0]!, normal = textures[1]!;
       color.colorSpace = THREE.SRGBColorSpace;
-      for (const t of [color, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); }
-      return { color, normal };
+      for (const t of arm ? [...textures, arm] : textures) {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      }
+      return { color, normal, arm };
     };
-    const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, waterNormal] = await Promise.all([
-      tex("grass"), tex("leafLitter"), tex("rock"), tex("bark", 1), tex("snow"), tex("riverbed"),
+    const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, plaster, waterNormal] = await Promise.all([
+      surface("leafy_grass"), tex("leafLitter"), tex("rock"), tex("bark", 1), tex("snow"), tex("riverbed"),
       new HDRLoader().loadAsync(`${BASE}sky.hdr`),
-      ph("old_stone_wall"), ph("clay_roof_tiles"), ph("weathered_planks"),
+      surface("old_stone_wall"), surface("clay_roof_tiles"), surface("weathered_planks"), surface("white_plaster_rough_01"),
       tl.loadAsync(`${BASE}water_normal.jpg`),
     ]);
     waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
@@ -50,16 +65,20 @@ export function loadRealistic(renderer: THREE.WebGLRenderer): Promise<Realistic>
     const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
     ground.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, {
+        nGrass: { value: grass.normal }, nLeaf: { value: leaf.normal },
+        nRock: { value: rock.normal }, nShore: { value: riverbed.normal },
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
         tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
-        uBeechLitter: groundLook.beechLitter, uSnowCover: groundLook.snowCover,
+        uContact: groundLook.contact, uBeechLitter: groundLook.beechLitter, uSnowCover: groundLook.snowCover,
       });
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", "#include <common>\nattribute vec4 weights;\nattribute vec2 weightsB;\nvarying vec4 vWeights;\nvarying float vPath;\nvarying float vBeech;\nvarying vec3 vWorldPos;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
+uniform sampler2D nGrass, nLeaf, nRock, nShore;
 uniform sampler2D tGrass, tLeaf, tRock, tSnow, tRiverbed;
+uniform vec4 uContact;
 uniform vec3 uBeechLitter;
 uniform float uSnowCover;
 varying vec4 vWeights;
@@ -76,8 +95,9 @@ vec2 p = vWorldPos.xz;
 gDx = dFdx(p); gDy = dFdy(p);
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
 float wPath = clamp(vPath, 0.0, 1.0), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
+float closeDetail = 1.0 - smoothstep(13.0, 40.0, length(vViewPosition));
 float grain = readAt(tLeaf, p, 0.61).g; // fine grain up close, so the ground is not a blur under your feet
-vec3 c = sampleGrid(tGrass, p, 1.0) * vec3(0.92, 1.0, 0.85);
+vec3 c = mix(sampleGrid(tGrass, p, 1.0), readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78) * vec3(0.82, 0.98, 0.8);
 // a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
 // between blades read as shade instead of as bare pale ground
 float macro = readAt(tRock, p, 0.011).r * 0.6 + readAt(tLeaf, p, 0.047).g * 0.4;
@@ -93,7 +113,7 @@ if (vBeech > 0.0) {
   float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
   c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
 }
-if (wPath > 0.0) c = mix(c, mix(sampleGrid(tRiverbed, p, 1.6), litter, 0.35) * vec3(0.95, 0.85, 0.72), wPath);
+if (wPath > 0.0) c = mix(c, mix(readAt(tRiverbed, p, 0.256).rgb, litter, 0.32) * vec3(0.81, 0.67, 0.52), smoothstep(0.0, 1.0, wPath + (grain - 0.22) * 0.65));
 if (wSnow > 0.0 || uSnowCover > 0.0) {
   vec3 snow = sampleGrid(tSnow, p, 1.0);
   c = mix(c, snow, wSnow);
@@ -104,7 +124,23 @@ if (wSnow > 0.0 || uSnowCover > 0.0) {
     c = mix(c, snow * 1.04, clamp(settled, 0.0, 0.95));
   }
 }
-diffuseColor.rgb *= c;`);
+// Contact under the feet, including on slopes, even when the sun is behind the ridge.
+vec3 delta = vWorldPos - uContact.xyz;
+float foot = dot(delta.xz, delta.xz) + delta.y * delta.y * 1.9;
+c *= 1.0 - uContact.w * (0.46 * exp(-foot * 3.0) + 0.27 * exp(-foot * 10.0));
+diffuseColor.rgb *= c;`)
+        .replace("#include <normal_fragment_maps>", `
+// Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
+if (closeDetail > 0.0) {
+  vec2 slope = readAt(nGrass, p, 0.32).rg;
+  float leaves = max(wWood, vBeech);
+  if (leaves > 0.0) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
+  if (wRock > 0.0) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
+  float river = max(wPath, wWet);
+  if (river > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, river);
+  slope = (slope * 2.0 - 1.0) * closeDetail * (1.0 - max(wSnow, uSnowCover)) * 0.65;
+  normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
+}`);
     };
 
     const materials: Record<string, THREE.Material> = {
@@ -117,11 +153,11 @@ diffuseColor.rgb *= c;`);
       gravel: new THREE.MeshStandardMaterial({ map: riverbed.color, normalMap: riverbed.normal, roughness: 1, color: "#e6e1d8", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
       water: liveWater(waterNormal),
       // buildings: texture projected by world position, so stones and tiles have a real size
-      wall: triplanar(wall, 0.45, "#ffffff", 0, true),
+      wall: triplanar(wall, 0.36, "#f7eadd", 0, true),
       roof: triplanar(tile, 0.6, "#ffffff", 0, true),
-      wood: triplanar(wood, 0.7),
-      ashlar: triplanar(rock, 0.55, "#c9b795", 0.55, true), // dressed stone: quoins, window frames, voussoirs
-      render: triplanar(wall, 0.2, "#ecdfc4", 0.7, true), // lime render: a pale wall, faintly mottled by the stone under it
+      wood: triplanar(wood, 0.49),
+      ashlar: triplanar(rock, 0.46, "#cfbea5", 0.24, true), // dressed stone: quoins, window frames, voussoirs
+      render: triplanar(plaster, 0.29, "#efdfc3", 0.36, true),
     };
     return { materials, sky: hdr, surroundings };
   })();
@@ -184,23 +220,36 @@ function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = fa
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
+    sh.uniforms.nTri = { value: t.normal };
+    if (t.arm) sh.uniforms.armTri = { value: t.arm };
     sh.uniforms.uSnowCover = groundLook.snowCover;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri, nTri, armTri;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
 vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
 w /= (w.x + w.y + w.z);
 vec3 p3 = vPosTri * ${scale.toFixed(3)};
 vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y + texture2D(tTri, p3.xy).rgb * w.z;
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
-diffuseColor.rgb *= cTri;
+vec2 surface = vec2(1.0, 0.87);
+${t.arm ? `surface = texture2D(armTri, p3.zy).rg * w.x + texture2D(armTri, p3.xz).rg * w.y + texture2D(armTri, p3.xy).rg * w.z;` : ""}
+diffuseColor.rgb *= cTri * mix(0.28, 1.0, surface.r);
 ${snow ? `// settled snow on whatever faces up (roofs, the top of walls); never in the room indoors, which is kept far to the east of the land
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(surface.g, 0.38, 1.0);")
+      .replace("#include <normal_fragment_maps>", `
+// Convert the three tangent-space gradients to world axes, then project onto the surface.
+vec2 nx = texture2D(nTri, p3.zy).rg * 2.0 - 1.0;
+vec2 ny = texture2D(nTri, p3.xz).rg * 2.0 - 1.0;
+vec2 nz = texture2D(nTri, p3.xy).rg * 2.0 - 1.0;
+vec3 detail = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz, 0.0) * w.z;
+detail = mat3(viewMatrix) * detail;
+normal = normalize(normal + (detail - normal * dot(normal, detail)) * (1.0 - smoothstep(16.0, 52.0, length(vViewPosition))) * 0.92);`);
   };
-  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow;
+  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow + "-" + !!t.arm;
   return m;
 }
 

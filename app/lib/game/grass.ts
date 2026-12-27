@@ -4,7 +4,7 @@
 // Instances in a 90 m square that follows the character; ground height and where grass may grow (not on paths,
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
-import { heightAt, pathDistance, riverDistance, type Station } from "./world3d";
+import { heightAt, pathDistance, riverDistance, yardDistance, type Station } from "./world3d";
 
 const SIDE = 90;
 const BLADES = 420000;
@@ -38,7 +38,7 @@ vec2 placeIn(vec2 wxz, float pull) {
   vec2 q = wxz / cellSize + big * 0.37;
   vec2 cell = floor(q);
   vec2 centre = (cell + 0.5 + (vec2(hash(cell), hash(cell + 7.3)) - 0.5) * 0.95 - big * 0.37) * cellSize;
-  return mix(wxz, centre, pull * mix(0.45, 1.0, fract(aOff.z * 17.9)));
+  return mix(wxz, centre, pull * mix(0.57, 1.0, fract(aOff.z * 17.9)));
 }`;
 
 function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>, vertexBody: string, fragmentBody: string, key: string) {
@@ -80,7 +80,7 @@ vec4 m = texture2D(uMap, tuv);
 float dist = distance(wxz, uCenter);
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
 vDamp = smoothstep(0.45, 0.75, patchy);
-float bare = smoothstep(0.18, 0.32, noise(wxz * 0.19 + 3.1));                 // clearings of bare earth
+float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
 float size = m.g * bare * (1.0 - smoothstep(${(SIDE * 0.32).toFixed(1)}, ${(SIDE * 0.5).toFixed(1)}, dist));
 for (int b = 0; b < 16; b++) {
   vec2 bd = wxz - uBox[b].xy; float bc = cos(uBox[b].z), bs = sin(uBox[b].z);
@@ -98,7 +98,7 @@ export function createGrass(station: Station): Grass {
   const cell = (x: number, z: number, out: Float32Array, k: number) => {
     const h = heightAt(x, z);
     out[k] = h;
-    out[k + 1] = THREE.MathUtils.smoothstep(pathDistance(x, z), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
+    out[k + 1] = THREE.MathUtils.smoothstep(Math.min(pathDistance(x, z), yardDistance(x, z)), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34));
   };
   const data = new Float32Array(N * N * 4);
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.FloatType);
@@ -147,16 +147,16 @@ ${PLACE("0.82")}
 vVar = aOff.z;
 vDry = step(${winter || autumn ? "0.45" : "0.68"}, fract(aOff.z * 13.7)) * (1.0 - vDamp * 0.7);
 float broad = step(0.8, fract(aOff.z * 5.3)) * 0.6 + 1.0;                    // some blades are broad
-size *= (0.55 + aOff.z * 0.8) * mix(0.8, 1.25, vDamp);
+size *= (0.38 + aOff.z * 0.79) * mix(0.8, 1.25, vDamp);
 vec3 transformed = vec3(position.x * broad * wide, position.y * size, position.z * size);
 transformed.xz = vec2(transformed.x * c - transformed.z * s, transformed.x * s + transformed.z * c);
 transformed.x += wind * uv.y * uv.y * 0.16 * size;
 transformed.z += wind * uv.y * uv.y * 0.07 * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
 vHeight = uv.y;`, `
-vec3 green = mix(vec3(0.74, 0.86, 0.52), vec3(0.5, 0.74, 0.38), vDamp);
-vec3 straw = vec3(1.55, 1.32, 0.78);
-diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.55, 1.0, vHeight) * (0.85 + vVar * 0.3);`, "meadow-blades"));
+vec3 green = mix(vec3(0.77, 0.81, 0.64), vec3(0.48, 0.68, 0.46), vDamp);
+vec3 straw = vec3(1.28, 1.04, 0.74);
+diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.24, 1.0, vHeight) * (0.85 + vVar * 0.3);`, "meadow-blades"));
 
   // seed heads: a thin stem with a spikelet at the top, standing above the tufts
   const head = new THREE.BufferGeometry();

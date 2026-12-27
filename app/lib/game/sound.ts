@@ -1,6 +1,7 @@
 // Game sound with Tone.js: the silent world comes back layer by layer, plus the ear challenges.
 // Everything starts at low volume and can be muted.
 import * as Tone from "tone";
+import { bellMix } from "./valley";
 
 let started = false;
 let reverb: Tone.Reverb;
@@ -129,3 +130,18 @@ export async function noise(db = -22, duration = 0.8) {
   setTimeout(() => { n.stop(); n.dispose(); env.dispose(); }, (duration + 0.3) * 1000);
 }
 
+
+// A single damped test impulse. Its waveform matches the display on the repair panel.
+export function previewBell(delayed: boolean) {
+  if (!started) return;
+  const ctx = Tone.getContext();
+  const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / ctx.sampleRate;
+    samples[i] = 0.3 * bellMix(t, !delayed, delayed) * Math.min(1, t * 250) * Math.exp(-6 * t);
+  }
+  const player = new Tone.Player(buffer).toDestination();
+  player.onstop = () => player.dispose();
+  player.start();
+}

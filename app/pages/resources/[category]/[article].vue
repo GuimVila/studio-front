@@ -69,6 +69,13 @@
       </NuxtLink>
     </section>
 
+    <NuxtLink
+      v-if="articleHasContent && currentRoadmapNode?.id === 'FT-01' && isReleased(doc.publishedAt, editorialDay(new Date()))"
+      class="progress-link"
+      :to="{ path: localePath('/resources/joc'), query: { missio: 'FT-01' } }"
+    >
+      {{ locale === "en" ? "Try it in the game · The silent bell" : locale === "es" ? "Pruébalo en el juego · La campana muda" : "Prova-ho al joc · La campana muda" }}
+    </NuxtLink>
     <!-- Approved (maqueta 39): the guide's next article, in one line -->
     <p v-if="articleHasContent && nextNode" class="next-line">
       {{ $t("resourcesHub.hub.next") }}:
@@ -79,6 +86,7 @@
 </template>
 
 <script setup>
+import { editorialDay, isReleased } from "#shared/utils/valley";
 import {
   localizedResourceCategorySlug,
   resourceCategoryLabel,

@@ -10,6 +10,7 @@
       @contextmenu.prevent
     />
 
+    <div v-show="!editor" class="game__world-ui">
     <div v-if="speedLines > 0" class="game__speed" :style="{ opacity: speedLines * 0.55 }" aria-hidden="true" />
     <p v-if="mouseHeld" class="game__mouse" aria-live="polite"><kbd>Esc</kbd> deixa anar el ratolí</p>
 
@@ -32,6 +33,7 @@
             <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
           </select>
         </label>
+        <p v-if="guide" class="game__note">El rombe daurat marca «{{ guide.node.title }}» · {{ guideDistance }} m</p>
         <p class="game__help">Apropa i allunya amb la roda o amb + i −; arrossega per moure el mapa. Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir.</p>
         <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa{{ hint(" (M)") }}</button>
       </div>
@@ -60,7 +62,8 @@
         <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
         <template v-else-if="bodyEnergy < 12">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}: no pots córrer. Menja o dorm en un llit.</template>
         <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
-        <template v-else>Articles trobats: {{ foundCount }} de {{ findTotal }}</template>
+        <template v-else-if="newThisWeek && !found.has(newThisWeek.id)">Novetat · Col·lecció</template>
+        <template v-else-if="valley.festival">Festa a la vall</template>
       </p>
       <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
     </section>
@@ -81,6 +84,12 @@
           <button type="button" class="game__menu-row" @click="collectionOpen = true"><span>Col·lecció</span></button>
           <button type="button" class="game__menu-row" @click="mapOpen = true"><span>Mapa</span></button>
         </template>
+        <button type="button" class="game__menu-row" @click="talkToBruna">La Bruna · El poblat</button>
+        <label class="game__menu-row">Gràfics
+          <select v-model="graphics" class="game__quality" @change="changeGraphics">
+            <option value="auto">Automàtics</option><option value="high">Alta qualitat</option><option value="lite">Rendiment</option>
+          </select>
+        </label>
         <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="weatherOn" @click="toggleWeather"><span>El temps de casa teva</span><span class="game__value">{{ weatherOn ? weatherText || "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="calm" @click="calm = !calm"><span>Mode calma</span><span class="game__value">{{ calm ? "Activat" : "Apagat" }}</span></button>
@@ -88,9 +97,8 @@
         <button type="button" class="game__menu-row" @click="openEditor"><span>Personatge</span></button>
         <button type="button" class="game__menu-row" @click="helpOpen = true"><span>Controls</span><kbd>H</kbd></button>
         <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'list' } }"><span>Veure-ho en llista</span></NuxtLink>
+        <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir del joc</NuxtLink>
       </div>
-      <!-- leaving the game: always visible, last in the bar, in the accent colour -->
-      <NuxtLink class="game__tool game__exit" :to="{ path: localePath('/resources'), query: { format: 'game' } }">{{ touch ? "Sortir" : "Sortir del joc" }}</NuxtLink>
     </nav>
 
     <!-- touch controls: a stick for the left thumb, the moves for the right one; dragging the landscape turns the camera -->
@@ -117,14 +125,6 @@
       </div>
     </template>
 
-    <!-- nothing is shown until it can move smoothly -->
-    <div v-if="loading" class="game__loading" role="status">
-      <p>Carregant el joc…</p>
-      <span class="game__bar"><span :style="{ width: loadProgress + '%' }" /></span>
-      <NuxtLink :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir</NuxtLink>
-    </div>
-
-    <!-- friends -->
     <div v-if="friendsOpen" class="game__overlay" @click.self="friendsOpen = false">
       <section class="game__window game__friends" role="dialog" aria-modal="true" aria-labelledby="friends-title">
         <header class="game__window-head">
@@ -285,8 +285,22 @@
           <h2 id="collection-title">Col·lecció</h2>
           <button type="button" class="game__close" @click="collectionOpen = false">Tanca <kbd>L</kbd></button>
         </header>
-        <p class="game__note">Cada article publicat és un objecte que hi ha en algun lloc del món. Brillen del color del seu tema. N'hi ha {{ findTotal }} i en surt un de nou cada setmana. Has trobat {{ foundCount }} de {{ findTotal }}.</p>
-        <p v-if="newThisWeek && !found.has(newThisWeek.id)" class="game__new">Nou aquesta setmana: «{{ newThisWeek.title }}». És al territori de {{ catLabel(newThisWeek.categorySlug) }}.</p>
+        <p v-if="indexStatus === 'pending'" class="game__note">Buscant novetats…</p>
+        <div v-else-if="indexError || !findTotal" class="game__note">
+          {{ indexError ? "No hem pogut carregar les descobertes." : "Encara no hi ha descobertes publicades." }}
+          <button type="button" class="game__btn" @click="refreshIndex()">Torna-ho a provar</button>
+        </div>
+        <template v-else>
+          <p class="game__note">Cada article deixa un objecte al paisatge. N’has trobat {{ foundCount }} de {{ findTotal }}. Explora al teu ritme, sempre hi seran.</p>
+          <div v-if="latest" class="game__issue">
+            <span class="game__kicker">{{ newThisWeek ? "Aquesta setmana" : "Última descoberta" }} · {{ catLabel(latest.categorySlug) }}</span>
+            <strong>{{ latest.title }}</strong>
+            <div class="game__row">
+              <NuxtLink class="game__btn" :to="articlePath(latest)" @click="saveGame">Llegeix l’article</NuxtLink>
+              <button v-if="!found.has(latest.id)" class="game__btn game__btn--primary" @click="trackFind(latest.id)">Marca al mapa</button>
+            </div>
+          </div>
+        </template>
         <details v-for="c in collection" :key="c.zone" class="game__topic">
           <summary>
             <span class="game__topic-dot" :style="{ background: c.color }" />
@@ -300,7 +314,7 @@
               <span class="game__level-title">{{ n.title }}</span>
               <span class="game__level-state">{{ n.module }}{{ completed.has(n.id) ? " · Après" : "" }}</span>
               <span class="game__row">
-                <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
+                <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="articlePath(n)" @click="saveGame">Llegeix l'article</NuxtLink>
                 <button v-if="!completed.has(n.id)" type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
               </span>
             </li>
@@ -461,6 +475,7 @@
           <dt>M</dt><dd>Mapa</dd>
           <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
           <dt>Roda</dt><dd>Apropar o allunyar la càmera</dd>
+          <dt>J</dt><dd>Parla amb la Bruna i visita el diari del poblat</dd>
           <dt>O</dt><dd>En un lloc: obrir o tancar la llista dels articles que hi has trobat</dd>
           <dt>L</dt><dd>Col·lecció: els articles que has trobat, per temes</dd>
           <dt>H</dt><dd>Obrir o tancar aquesta ajuda</dd>
@@ -470,6 +485,18 @@
       </div>
     </div>
 
+    <button v-if="showLetter" type="button" class="game__letter" @click="talkToBruna">
+      <svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M5 23c7-5 0-16 11-17 11 1 4 12 11 17H5Zm8 3q3 5 6 0M16 3v3M9 19h14" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span><small>{{ valley.lantern ? 'La Bruna' : 'Una carta de la Bruna' }}</small>
+        {{ valley.lantern ? (valley.festival ? "Festa a la vall" : "El teu poblat") : valley.repaired ? "Encén el fanal" : "La campana muda" }}
+      </span>
+      <kbd v-if="!touch">J</kbd>
+    </button>
+    <button v-if="guide && !editor && !storyOpen && !mapOpen" type="button" class="game__guide" @click="guide = null">
+      {{ guide.node.title }} · {{ guideDistance }} m · Deixa de seguir
+    </button>
     <!-- safe place: a small tab you open when you want, not a panel in your face -->
     <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
       <span class="game__placeTab-name">{{ safe.heading }}</span>
@@ -488,7 +515,7 @@
             <span class="game__level-title">{{ n.title }}</span>
             <span class="game__level-state">{{ completed.has(n.id) ? "Après" : "Trobat" }}</span>
             <span class="game__row">
-              <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="localePath(n.path)">Llegeix l'article</NuxtLink>
+              <NuxtLink v-if="published.has(n.id)" class="game__btn game__btn--primary" :to="articlePath(n)" @click="saveGame">Llegeix l'article</NuxtLink>
               <button v-if="!completed.has(n.id)" type="button" class="game__btn" @click="learn(n.id)">Ja ho sé</button>
             </span>
           </li>
@@ -497,15 +524,28 @@
       <button type="button" class="game__btn" @click="leave">Surt a fora</button>
     </aside>
 
+    </div>
+    <!-- nothing is shown until it can move smoothly -->
+    <div v-if="loading" class="game__loading" role="status">
+      <p>Carregant el joc…</p>
+      <span class="game__bar"><span :style="{ width: loadProgress + '%' }" /></span>
+      <NuxtLink :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir</NuxtLink>
+    </div>
+
+    <ValleyBell v-if="storyOpen" :valley="valley" :gathering="life.gathering" :article="bellArticle"
+      @close="storyOpen = false" @defer="deferStory" @repair="repairBell" @delay="previewDelay"
+      @choose="placeLantern" @build="villageBuild" @ring="ringBell" @save="saveGame" />
+
     <!-- character editor -->
     <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
-      <h2 id="editor-title">{{ created ? "El teu personatge" : byGender("Ets un viatger curiós", "Ets una viatgera curiosa", "Viatges per curiositat") }}</h2>
+      <p class="game__kicker">Montseny · La vall del silenci</p>
+      <h2 id="editor-title">{{ created ? "El teu personatge" : "Qui arriba a la vall?" }}</h2>
       <p v-if="!created" class="game__sub">
-        Culls materials, construeixes i trobes articles pel món.
+        Fa dies que la campana de la masia no sona. La Bruna t’hi espera.
       </p>
       <label class="game__field">
         <span>Nom</span>
-        <input v-model="look.name" type="text" maxlength="20" autocomplete="off" @input="rebuildCharacter">
+        <input v-model="look.name" type="text" maxlength="20" autocomplete="off">
       </label>
       <fieldset v-for="o in OPTIONS" :key="o.key" class="game__option">
         <legend>{{ o.heading }}</legend>
@@ -529,11 +569,14 @@
           <span :style="{ background: c }" />
         </label>
       </fieldset>
-      <button type="button" class="game__btn game__btn--primary" @click="closeEditor">{{ created ? "Fet" : "Comença" }}</button>
+      <div class="game__start">
+        <button type="button" class="game__btn game__btn--primary" @click="closeEditor">{{ created ? "Fet" : "Comença en silenci" }}</button>
+        <button v-if="!created" type="button" class="game__btn" @click="toggleSound(); closeEditor()">Amb so</button>
+      </div>
     </div>
 
     <p class="sr-only" aria-live="polite">{{ notice }}</p>
-    <p v-if="notice" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
+    <p v-if="notice && !editor" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
     <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
     <div class="game__blackout" :style="{ opacity: black }" :aria-hidden="!blackText"><p v-if="blackText" role="status">{{ blackText }}</p></div>
     <div class="game__sleep" :style="{ opacity: sleeping && !together ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping && !together">Zzz…</span></div>
@@ -543,6 +586,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
+import ValleyBell from "~/components/game/ValleyBell.vue";
+import { makeFarmstead } from "~/lib/game/farmstead";
+import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
+import { localizedResourceDocumentPath } from "~/utils/resourceLocales";
+import { editorialDay, recentRelease } from "#shared/utils/valley";
 import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel } from "~/utils/resourceCategories";
 import { PLACES, ZONES, placeById, useWorldData, type Place } from "~/composables/game/useWorldData";
@@ -567,7 +615,8 @@ import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_F
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const route = useRoute();
 const localePath = useLocalePath();
 const catLabel = (c: string) => resourceCategoryLabel(c, t);
 const { completed, setCompleted } = useRoadmapProgress();
@@ -582,27 +631,28 @@ const OPTIONS = [
 ] as const;
 
 /* ---------- published articles ---------- */
-const { data: docs } = await useAsyncData("game-published", () =>
-  queryCollection("resources").select("path", "canonicalPath", "body", "publishedAt").all(), { default: () => [] });
-// the published articles (the ones with a text), by the id the syllabus gives them, with the day they came out
-const publishedOn = computed(() => {
-  const idOf = new Map(nodes.map((n) => [n.path, n.id]));
-  const m = new Map<string, string>();
-  for (const d of (docs.value || []) as { path: string; canonicalPath?: string; publishedAt?: string; body?: { value?: unknown[] } }[]) {
-    if (!(Array.isArray(d?.body?.value) && d.body.value.length)) continue;
-    const id = idOf.get(String(d.canonicalPath || d.path));
-    if (id && !m.get(id)) m.set(id, d.publishedAt || "");
-  }
-  return m;
-});
-const published = computed(() => new Set(publishedOn.value.keys()));
-// the one that came out in the last seven days, if any
+const { data: index, status: indexStatus, error: indexError, refresh: refreshIndex } =
+  await useFetch("/api/game-articles", { key: "game-published", retry: 1 });
+const byPath = new Map(nodes.map(n => [n.path, n]));
+const releases = computed(() => (index.value?.articles ?? []).flatMap(({ path, date }) => {
+  const node = byPath.get(path);
+  return node ? [{ node, date }] : [];
+}));
+const published = computed(() => new Set(releases.value.map(r => r.node.id)));
+const latest = computed(() => releases.value[0]?.node);
 const newThisWeek = computed(() => {
-  let best: { id: string; date: string } | null = null;
-  for (const [id, date] of publishedOn.value) if (date && (!best || date > best.date)) best = { id, date };
-  if (!best || Date.now() - new Date(best.date + "T00:00:00").getTime() >= 7 * 864e5) return null;
-  return nodes.find((n) => n.id === best!.id) || null;
+  const top = releases.value[0];
+  return top && index.value && recentRelease(top.date, index.value.day) ? top.node : null;
 });
+const articlePath = (node: typeof nodes[number]) => localePath(localizedResourceDocumentPath(node, locale.value));
+const bellArticle = computed(() => {
+  const node = nodes.find(n => n.id === "FT-01");
+  return node && published.value.has(node.id) ? articlePath(node) : "";
+});
+let indexTimer: ReturnType<typeof setInterval> | undefined;
+function checkCalendar() {
+  if (!document.hidden && indexStatus.value !== "pending" && index.value?.day !== editorialDay(new Date())) void refreshIndex();
+}
 
 /* ---------- game state (in the browser) ---------- */
 const KEY = "game-survival-v1";
@@ -634,7 +684,29 @@ const collectionOpen = ref(false);
 const found = ref(new Set<string>());
 const canFind = shallowRef<null | import("~/lib/game/finds").Find>(null);
 let finds: import("~/lib/game/finds").Finds | null = null;
-const findTotal = ref(0);
+const findTotal = computed(() => published.value.size);
+const guide = shallowRef<import("~/lib/game/finds").Find | null>(null);
+const guideDistance = ref(0);
+let createFinds: typeof import("~/lib/game/finds").createFinds | undefined;
+function placeArticles() {
+  if (!createFinds || !renderer) return;
+  if (finds) { scene.remove(finds.group); finds.dispose(); }
+  canFind.value = null;
+  finds = createFinds({ has: (id) => found.value.has(id) }, fixedSolids, (id) => published.value.has(id));
+  scene.add(finds.group);
+  if (guide.value && !published.value.has(guide.value.id)) guide.value = null;
+}
+watch(() => [...published.value].sort().join(","), placeArticles);
+function trackFind(id: string) {
+  const target = finds?.all.find(item => item.id === id);
+  if (!target || found.value.has(id)) return;
+  guide.value = target;
+  guideDistance.value = Math.round(Math.hypot(player.x - target.x, player.z - target.z));
+  collectionOpen.value = false;
+  mapZoom.value = MAP_ZOOM_MIN;
+  mapPan.value = null;
+  mapOpen.value = true;
+}
 // only what is published counts: the syllabus is far longer than what is written
 const outNodes = computed(() => nodes.filter((n) => published.value.has(n.id)));
 const foundCount = computed(() => outNodes.value.filter((n) => found.value.has(n.id)).length);
@@ -647,6 +719,7 @@ function takeFind() {
   if (!f || found.value.has(f.id)) return;
   found.value = new Set(found.value).add(f.id);
   finds?.take(f.id);
+  if (guide.value?.id === f.id) guide.value = null;
   canFind.value = null;
   branches.value += FIND_REWARD.branch; stones.value += FIND_REWARD.stone; logs.value += FIND_REWARD.log;
   crouchKey = 0.45;
@@ -759,7 +832,7 @@ const loadProgress = ref(5);
 // Before opening, the game is drawn behind the loading screen at each level until one runs smoothly:
 // otherwise the first seconds of playing were spent finding out.
 async function chooseQuality() {
-  if (!governor || !postProcess || document.hidden) return;
+  if (!governor || !postProcess || document.hidden || graphics.value !== "auto") return;
   const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
   for (let level = governor.level(); level < QUALITIES.length; level++) {
     governor.set(level);
@@ -801,12 +874,13 @@ function say(txt: string) {
   noticeTimer = setTimeout(() => (notice.value = ""), Math.min(12000, 3000 + txt.length * 60));
 }
 function saveGame() {
-  localStorage.setItem(KEY, JSON.stringify({
+  try { localStorage.setItem(KEY, JSON.stringify({
+    valley,
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value), pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
-  }));
+  })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
 }
 
 const learned = computed(() => nodes.filter((n) => completed.value.has(n.id)));
@@ -1038,7 +1112,7 @@ const keys = new Set<string>();
 let moveX = 0, moveZ = 0; // the step actually being taken, eased towards what you ask for
 const goalCheck = { best: Infinity, t: 0 }; // walking to a goal on your own: closest so far and when
 let raf = 0;
-let camDistance = 13, azimuth = 0.6, tilt = 0.32; // 0.12 = straight view, 1.2 = from above
+let camDistance = 11.4, azimuth = 0.54, tilt = 0.08; // 0.12 = straight view, 1.2 = from above
 
 const safe = shallowRef<null | { heading: string; sub: string; place: Place | null }>(null);
 const safeOpen = ref(false); // the place panel is folded into a small tab until you open it
@@ -1373,6 +1447,7 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   // the names: a big one that would sit on another moves up or down; a small one with no room is left out
   const taken: [number, number, number, number][] = [];
   x2.textAlign = "center";
+  if (mode === "mini") tags.length = 0;
   for (const g of tags.sort((a, b) => Number(b.first) - Number(a.first))) {
     x2.font = g.font;
     const w = x2.measureText(g.t).width / 2 + 3, h = Number(/(\d+)px/.exec(g.font)![1]);
@@ -1384,6 +1459,15 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     x2.lineWidth = g.first ? 5 : 3; x2.strokeStyle = "rgba(255,253,248,0.9)"; x2.lineJoin = "round";
     x2.strokeText(g.t, g.x, y);
     x2.fillStyle = g.fill; x2.fillText(g.t, g.x, y);
+  }
+  if (guide.value) {
+    const tx = px(guide.value.x), tz = pz(guide.value.z);
+    const bearing = Math.atan2(tz - pz(player.z), tx - px(player.x));
+    const dist = Math.min(83, Math.hypot(tz - pz(player.z), tx - px(player.x)));
+    const gx = mode === "mini" ? px(player.x) + Math.cos(bearing) * dist : tx;
+    const gz = mode === "mini" ? pz(player.z) + Math.sin(bearing) * dist : tz;
+    x2.fillStyle = "#ffca62"; x2.strokeStyle = "#402515"; x2.lineWidth = 2.5;
+    x2.beginPath(); x2.moveTo(gx, gz - 11); x2.lineTo(gx + 8, gz); x2.lineTo(gx, gz + 11); x2.lineTo(gx - 8, gz); x2.closePath(); x2.fill(); x2.stroke();
   }
   // you
   x2.save(); x2.translate(px(player.x), pz(player.z)); x2.rotate(-player.dir + Math.PI);
@@ -1412,7 +1496,7 @@ async function applyStyleNow() {
   if (!scene) return;
   if (!realistic) {
     say("Carregant les textures…");
-    realistic = await loadRealistic(renderer!);
+    realistic = await loadRealistic(renderer!, useHD());
     animateRealistic = animateRealisticFn;
     notice.value = "";
   }
@@ -1482,7 +1566,14 @@ let merged = false;
 let governor: ReturnType<typeof createGovernor> | null = null;
 let quality: Quality = QUALITIES[0]!;
 let frameCount = 0;
-const startLevel = () => (touch.value ? 2 : (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0);
+const graphics = ref<"auto" | "high" | "lite">("auto");
+const startLevel = () => graphics.value === "high" ? 0 : graphics.value === "lite" ? 4 : touch.value ? 2 : (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0;
+const useHD = () => startLevel() < 2;
+function changeGraphics() {
+  governor?.set(startLevel());
+  try { localStorage.setItem("game-graphics", graphics.value); } catch { /* session only */ }
+  say("Gràfics ajustats. La resolució de les textures canviarà quan tornis a carregar la pàgina.");
+}
 function setQuality(level: number) {
   quality = QUALITIES[level]!;
   if (!renderer || !world) return;
@@ -1492,6 +1583,9 @@ function setQuality(level: number) {
   grass?.density(quality.grass);
   realForest?.reach(quality.trees);
   const shadow = world.sun.shadow;
+  const reach = quality.shadow >= 2048 ? 35 : 23;
+  Object.assign(shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+  shadow.camera.updateProjectionMatrix();
   if (shadow.mapSize.x !== quality.shadow) { shadow.mapSize.set(quality.shadow, quality.shadow); shadow.map?.dispose(); shadow.map = null; }
   renderer.shadowMap.autoUpdate = false; // the loop asks for the shadows every few frames
   renderer.shadowMap.needsUpdate = true;
@@ -1968,7 +2062,10 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
     m = g;
   } else {
     m = new THREE.Mesh(lumpyGeometry(0.22 + Math.random() * 0.12, 0.2, 2), realistic?.materials.rock || stoneMat);
-    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    m.userData.kind = "rock";
+    m.scale.set(1.17, 0.67, 0.9);
+    m.rotation.y = Math.random() * Math.PI;
+    m.receiveShadow = true;
   }
   return m;
 }
@@ -2778,12 +2875,12 @@ function updateSky(force = false) {
   lightPlants(sky.sun * (1 - 0.35 * overcast), sky.dusk);
   scene.backgroundIntensity = 0.03 + 0.97 * sky.sun;
   scene.environmentIntensity = (0.3 + 0.42 * sky.sun) * (1 - 0.45 * overcast);
-  shadeLift.value = 0.55 * sky.sun * (1 - 0.45 * overcast);
+  shadeLift.value = 0.31 * sky.sun * (1 - 0.45 * overcast);
   if (scene.fog) {
     const f = scene.fog as THREE.Fog;
     f.color.copy(FOG_NIGHT).lerp(FOG_DAY, sky.sun).lerp(FOG_DUSK, sky.dusk * 0.6 * (1 - overcast)).lerp(FOG_GREY, overcast * sky.sun * 0.8);
     // rain and low cloud close the view in; fog much more
-    f.near = w?.fog ? 4 : 140 - 100 * overcast;
+    f.near = w?.fog ? 4 : 57 - 38 * overcast;
     f.far = w?.fog ? 110 : 950 - 600 * Math.max(overcast * 0.6, w ? Math.max(w.rain, w.snow) : 0);
     fogBase.near = f.near; fogBase.far = f.far; fogBase.color.copy(f.color);
   }
@@ -2997,7 +3094,7 @@ function refreshSite(st: Site) {
   indexSolids();
   // a finished branch shelter lights its fire
   if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire" || st.bp === "torch") && siteDone(st) && !st.fire) {
-    st.fire = createFire(st.bp === "campfire" ? 0.8 : st.bp === "torch" ? 0.5 : 0.55);
+    st.fire = createFire(st.bp === "campfire" ? 0.8 : st.bp === "torch" ? 0.75 : 0.55);
     st.fire.group.userData.open = st.bp === "campfire" || st.bp === "torch"; // out in the open: heavy rain puts it out
     st.fire.group.position.set(0, st.bp === "torch" ? 1.9 : 0.1, st.bp === "shelter" ? SHELTER_R + 1.6 : 0);
     st.s.group.add(st.fire.group);
@@ -3343,6 +3440,7 @@ function dropSite(st: Site) {
   if (st.solids.length) { const old = new Set(st.solids); world.solids = world.solids.filter((o) => !old.has(o)); indexSolids(); }
   if (st.fire) shelterFires.splice(shelterFires.indexOf(st.fire), 1);
   sites.splice(sites.indexOf(st), 1);
+  siteTick.value++;
   if (siteNear.value === st) siteNear.value = null;
   if (roofOf === st) roofOf = null;
 }
@@ -3696,13 +3794,13 @@ let soundModule: typeof import("~/lib/game/sound") | null = null;
 async function toggleSound() {
   sound.value = !sound.value;
   soundModule ||= await import("~/lib/game/sound");
-  if (sound.value) { await soundModule.startSound(); soundModule.mute(false); soundModule.setLayers(zonePlaying.value); }
+  if (sound.value) { await soundModule.startSound(); soundModule.mute(false); soundModule.setLayers(valleySound.value); }
   else soundModule.mute(true);
 }
 async function bellSound() {
   if (!sound.value || !soundModule) return;
   await soundModule.bell();
-  soundModule.setLayers(zonePlaying.value);
+  soundModule.setLayers(valleySound.value);
 }
 
 /* ---------- editor ---------- */
@@ -3710,11 +3808,91 @@ function openEditor() { editor.value = true; }
 function closeEditor() {
   saveLook();
   editor.value = false;
-  // the article that came out this week, once per visit and only while you haven't found it
-  const n = newThisWeek.value;
-  if (n && !found.value.has(n.id) && !toldNew) { toldNew = true; say(`Article nou aquesta setmana: «${n.title}». És al territori de ${catLabel(n.categorySlug)}.`); }
 }
-let toldNew = false;
+
+// One optional story for the whole valley. Weekly texts never become a backlog of missions.
+const valley = reactive(readValley());
+let farm: ReturnType<typeof makeFarmstead> | undefined;
+const nearFarm = ref(false);
+const storyOpen = ref(false);
+const life = computed(() => {
+  void siteTick.value;
+  const played = valley.caughtFish || skipBest.value > 0 || diveBest.value > 0 || Object.keys(raceBest.value).length > 0;
+  return villageLife(sites.filter(site => !site.owner && siteDone(site)).map(site => site.bp), played);
+});
+const showLetter = computed(() => nearFarm.value && !valley.tucked && !loading.value && !storyOpen.value &&
+  !placing.value && !racing.value && !fishView.value && !safeOpen.value && !sleeping.value && !surfing.value && !guide.value);
+const valleySound = computed(() => ({
+  ...zonePlaying.value,
+  fonaments: valley.repaired || !!zonePlaying.value.fonaments,
+  "llenguatge-musical": valley.festival || !!zonePlaying.value["llenguatge-musical"],
+}));
+watch(() => life.value.celebrate, (ready) => {
+  if (!ready || valley.festival) return;
+  valley.festival = true;
+  saveGame();
+  say("Festa a la vall! Hi ha banderins a la masia i una nova capa de so.");
+});
+function talkToBruna() {
+  if (loading.value || editor.value || placing.value || choosingStation.value || ride || racing.value ||
+      sleeping.value || surfing.value || fishing || fainting || hide || mapOpen.value || buildOpen.value ||
+      friendsOpen.value || backpackOpen.value || collectionOpen.value || helpOpen.value) return;
+  menuOpen.value = safeOpen.value = false;
+  releaseMouse(); releaseKeys();
+  player.goal = null;
+  storyOpen.value = true;
+}
+function deferStory() {
+  valley.tucked = true;
+  storyOpen.value = false;
+  saveGame();
+  say("Pots tornar a parlar amb la Bruna des del menú.");
+}
+function ringBell() {
+  farm?.strike(time);
+  void bellSound();
+}
+function repairBell() {
+  valley.repaired = true;
+  valley.tucked = false;
+  saveGame();
+  farm?.strike(time);
+  if (sound.value) soundModule?.previewBell(false);
+}
+function previewDelay() {
+  if (sound.value) soundModule?.previewBell(true);
+}
+function placeLantern(spot: Lantern) {
+  const plan = lightLantern(valley, spot);
+  if (!plan) return;
+  const kit = costOf(plan);
+  branches.value += kit.branch; stones.value += kit.stone; logs.value += kit.log;
+  buildPick.value = plan;
+  storyOpen.value = false;
+  ringBell();
+  saveGame();
+  say(`La Bruna ha encès el fanal. Ja tens el material per construir: ${blueprintById[plan].name}.`);
+}
+function villageBuild() {
+  storyOpen.value = false;
+  buildTab.value = "works";
+  buildPick.value = valley.lantern === "trail" ? "shelter" : "campfire";
+  buildOpen.value = true;
+}
+let entered = false;
+watch([loading, editor, index, storyOpen], () => {
+  if (loading.value || editor.value || storyOpen.value) return;
+  if (!entered) {
+    entered = true;
+    if (route.query.missio === "FT-01" && bellArticle.value) { talkToBruna(); return; }
+  }
+  const fresh = newThisWeek.value;
+  if (fresh && !found.value.has(fresh.id) && valley.lastIssue !== fresh.id) {
+    valley.lastIssue = fresh.id;
+    saveGame();
+    say(`Nou a la col·lecció: «${fresh.title}». El pots marcar al mapa.`);
+  }
+});
 
 /* ---------- input ---------- */
 let down: { x: number; y: number } | null = null;
@@ -3793,8 +3971,14 @@ const focusing = () => focusHeld && !surf && !roll && !mount && !inside.value;
 function releaseKeys() { focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
+  if (storyOpen.value) return;
+  if (editor.value) {
+    if (created.value && e.key === "Escape" && e.type === "keydown") closeEditor();
+    return;
+  }
   if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key.toLowerCase();
+  if (e.type === "keydown" && k === "j" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) { talkToBruna(); return; }
   if (e.type === "keyup" && k === "c") chargeHeld = false;
   if (e.type === "keydown" && choosingStation.value) {
     const n = stationChoices.value.length;
@@ -3853,7 +4037,7 @@ function onKey(e: KeyboardEvent) {
 /* ---------- loop ---------- */
 let nearestKey: string | null = null;
 let lastRefill = 0;
-let camDist = 13;
+let camDist = camDistance;
 // entering houses
 let house: ReturnType<typeof buildInterior> | null = null;
 let hearth: Fire | null = null;
@@ -3974,7 +4158,7 @@ function buildStations() {
   indexSolids();
   // articles: laid out clear of trees, rocks, walls and rails (never of the player's own works, so they stay put)
   for (const o of world.solids) if (!before.has(o)) fixedSolids.push({ x: o[0], z: o[1], r: o[2] });
-  void import("~/lib/game/finds").then((m) => { finds = m.createFinds({ has: (id) => found.value.has(id) }, fixedSolids, (id) => published.value.has(id)); findTotal.value = finds.all.length; scene.add(finds.group); });
+  void import("~/lib/game/finds").then((m) => { createFinds = m.createFinds; placeArticles(); });
 }
 // a small regional train: three smooth cars. Each car is its side profile (rounded corners; the end cars with a
 // sloping nose) extruded across its width with rounded edges, cream with a green band, big windows, sliding doors
@@ -4581,6 +4765,7 @@ function updateFishing(dt: number) {
   if (result === "snapped") { stopFishing("El fil s'ha trencat: has estirat massa fort. Torna a llançar (P)."); return; }
   if (result === "caught") {
     pantry.trout++;
+    valley.caughtFish = true;
     say(`Una truita! En portes ${pantry.trout}. Fes-la a la brasa al foc i t'alimentarà molt més.`);
     saveGame();
     hooked = buildTrout(); scene.add(hooked);
@@ -4903,7 +5088,7 @@ let reduced = false;
 const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
 function loop(now: number, manual = false) {
   if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
-  if (loading.value) { prev = now; return; }
+  if (loading.value || storyOpen.value) { prev = now; return; }
   // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
   if (world && house && hearth) {
     const inn = !!inside.value;
@@ -4917,7 +5102,7 @@ function loop(now: number, manual = false) {
     }
   }
   const dt = Math.min(0.066, (now - prev) / 1000);
-  if (!manual && !loading.value) governor?.frame(now, now - prev);
+  if (!manual && !loading.value && graphics.value === "auto") governor?.frame(now, now - prev);
   // eases that were "so much per frame" at 60 frames per second, whatever the real frame rate
   const perFrame = (k: number) => 1 - Math.pow(1 - k, dt * 60);
   prev = now;
@@ -5441,6 +5626,7 @@ function loop(now: number, manual = false) {
     const penNow = !pen ? null : pets.value.some((m) => !m.pen && m !== mount) ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
     if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
+    if (guide.value) guideDistance.value = Math.round(Math.hypot(player.x - guide.value.x, player.z - guide.value.z));
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) {
       // as many pixels as the screen has, so names and lines are sharp; centred on you or where you dragged it, never beyond the land
@@ -5569,6 +5755,18 @@ function loop(now: number, manual = false) {
     const look = ride.phase === "go" && train ? train.g.localToWorld(new THREE.Vector3(-TRAIN.W / 2, TRAIN.BASE + 1.4, -TRAIN.GAP + TRAIN.DOOR_Z)) : new THREE.Vector3(ride.pos.x, ride.pos.y + 0.9, ride.pos.z);
     camera.lookAt(look);
   }
+  if (editor.value && character && !ride) {
+    // Frame the avatar in the space left by the editor. Do not change the player's heading.
+    const portrait = window.innerWidth <= 760 && window.innerHeight > 500;
+    const distance = portrait ? 6.4 : 3.65;
+    const panel = Math.min(415, window.innerWidth * 0.53);
+    const offset = portrait ? 0 : panel / window.innerHeight * distance * 0.46;
+    const a = inside.value ? 0 : 0.42;
+    camera.position.set(player.x + Math.sin(a) * distance, player.y + 1.24, player.z + Math.cos(a) * distance);
+    camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -0.85 : 0.94), player.z - offset * Math.sin(a));
+    character.group.rotation.y = a - 0.14;
+  }
+  groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
   // in steps of a metre, so the edges of the shadows don't crawl as you walk
@@ -5600,6 +5798,10 @@ function loop(now: number, manual = false) {
   updateFainting(dt);
   updateTrain(dt);
   updateQuestionMarks();
+  if (farm) {
+    farm.update(valley, time, reduced || calm.value, player.x, player.z);
+    nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
+  }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
@@ -5726,6 +5928,8 @@ onMounted(() => {
   migrateLegacySave();
   network.resumeLast();
   try {
+    const setting = localStorage.getItem("game-graphics");
+    if (setting === "lite" || setting === "high") graphics.value = setting;
     const p = JSON.parse(localStorage.getItem(WEATHER_KEY) || "null");
     if (p && typeof p.lat === "number" && typeof p.lon === "number") { home = { lat: p.lat, lon: p.lon }; weatherOn.value = true; lastWeather = -1e9; }
   } catch { /* no place */ }
@@ -5733,6 +5937,7 @@ onMounted(() => {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
+      Object.assign(valley, readValley(d.valley));
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = d.bodyEnergy ?? 100; if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
@@ -5742,16 +5947,17 @@ onMounted(() => {
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
     }
   } catch { /* start again */ }
-  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 2; player.z = l.pos[1] + MASIA.frontZ + 4; } // on the open ground in front of the door
+  if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 1; player.z = l.pos[1] + MASIA.frontZ + 6.6; } // on the open ground in front of the door
   if (reduced) calm.value = true;
 
+  player.y = heightAt(player.x, player.z);
   // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
   // on a Retina screen, twice the pixels in each direction would make the graphics card do four times the work
   renderer = new THREE.WebGLRenderer({ canvas: canvasEl.value!, antialias: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(touch.value ? 1 : 1.5, window.devicePixelRatio));
   renderer.debug.checkShaderErrors = import.meta.dev; // asking for errors makes the browser wait for each shader
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene();
@@ -5759,8 +5965,10 @@ onMounted(() => {
   queueMicrotask(() => buildStations());
   scene.background = new THREE.Color(P.sky);
   camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1600);
+  camera.position.set(player.x + 5.8, player.y + 3.2, player.z + 8.6);
+  camera.lookAt(player.x, player.y + 1.6, player.z);
   // every download starts now, all at once, while the land is being built (they used to queue one after another)
-  void loadRealistic(renderer).catch(() => {});
+  void loadRealistic(renderer, useHD()).catch(() => {});
   for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
@@ -5788,7 +5996,13 @@ onMounted(() => {
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
   rebuildCharacter();
-  styleQueued.then(() => { restoreSites(); setupRaces(); restorePenned(); }); // with the realistic textures already loaded
+  styleQueued.then(() => {
+    if (!renderer) return;
+    restoreSites(); setupRaces(); restorePenned();
+    farm = makeFarmstead(placeById["fonaments/0"]!.pos, buildMaterials());
+    scene.add(farm.root);
+    farm.update(valley, time, reduced || calm.value, player.x, player.z);
+  }); // with the realistic textures already loaded
   spawnFauna();
   applyStyle();
   onResize();
@@ -5802,6 +6016,9 @@ onMounted(() => {
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
+  if (!index.value?.articles.length) void refreshIndex();
+  indexTimer = setInterval(checkCalendar, 60_000);
+  document.addEventListener("visibilitychange", checkCalendar);
   if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
@@ -5809,11 +6026,14 @@ onMounted(() => {
 
 watch(placeState, (e) => world?.setStates(e));
 watch(() => mapOpen.value || friendsOpen.value || buildOpen.value || backpackOpen.value || collectionOpen.value || choosingStation.value || helpOpen.value || safeOpen.value || menuOpen.value || editor.value, (open) => { if (open) releaseMouse(); });
-watch(zonePlaying, (z) => { if (sound.value) soundModule?.setLayers(z); });
+watch(valleySound, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
 watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
 
 onBeforeUnmount(() => {
+  clearInterval(indexTimer);
+  document.removeEventListener("visibilitychange", checkCalendar);
+  finds?.dispose();
   network.leave();
   cancelAnimationFrame(raf);
   window.removeEventListener("resize", onResize);
@@ -5835,11 +6055,11 @@ onBeforeUnmount(() => {
    Every window (backpack, menu, map, controls, places, character) shares this system. */
 .game {
   --glass: rgb(16 25 20 / 0.88);
-  --glass-strong: rgb(12 19 15 / 0.94);
+  --glass-strong: rgb(13 26 24 / 0.95);
   --edge: rgb(236 230 210 / 0.16);
   --text: #f1ede4;
   --muted: #bdb9ab;
-  --accent: #dcb84c;
+  --accent: #f2c679;
   --accent-text: #1c1a10;
   --slot: rgb(255 255 255 / 0.06);
   --focus: #f3d77a;
@@ -6228,4 +6448,37 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .game__bar span, .game__sleep, .game__canvas { transition: none; }
 }
+
+.game__quality { max-width: 9.5rem; color: var(--accent); background: transparent; cursor: pointer; }
+.game__quality option { color: #17241d; }
+.game__world-ui { display: contents; }
+.game__status { max-width: 13.5rem; padding: 0.6rem 0.85rem; border-radius: 0.9rem; background: linear-gradient(115deg, rgb(9 22 17 / .87), rgb(12 24 20 / .68)); border: 1px solid var(--edge); }
+.game__energy, .game__status .game__line { font-size: .81rem; }
+.game__energy > span:first-child { width: auto; }
+.game__bar span.body { background: #98c490; }
+.game__status .game__region { font-size: 1.05rem; }
+.game__tool { font-size: .84rem; padding-inline: .75rem; border-radius: .7rem; }
+.game__menu-box { max-height: calc(100dvh - 5rem); overflow: auto; }
+.game__editor { padding: 1.45rem; border-color: rgb(249 210 139 / .27); background: linear-gradient(160deg, rgb(25 44 38 / .96), rgb(10 20 19 / .97)); }
+.game__editor h2 { font: 550 1.8rem/1.1 'Source Serif 4 Variable', Georgia, serif; }
+.game__kicker { color: var(--accent); font-size: .69rem; text-transform: uppercase; letter-spacing: .16em; margin: 0 0 .55rem; font-weight: 700; }
+.game__start { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.1rem; }
+.game__start button { flex-grow: 1; }
+@media (max-width: 940px) { .game__tools kbd { display: none; } }
+@media (max-width: 760px) and (min-height: 501px) {
+  .game .game__editor { bottom: 0; top: auto; right: 0; transform: none; width: 100%; max-height: 63dvh; border-radius: 1.3rem 1.3rem 0 0; padding: 1rem; }
+  .game__start { position: sticky; bottom: -1rem; padding: .8rem 0 1rem; background: #0e201c; }
+}
+@media (max-height: 500px) { .game .game__editor { width: min(50vw, 24rem); } }
+
+.game__issue { display: grid; gap: .55rem; background: var(--slot); border-radius: .7rem; margin-block: .9rem; padding: 1rem; }
+.game__letter, .game__guide { position: absolute; bottom: 1.2rem; left: 1rem; display: flex; align-items: center; gap: .85rem; max-width: min(23rem, 75vw); padding: .8rem 1rem; border-radius: .82rem; color: var(--text); background: var(--glass-strong); border: 1px solid #977749; box-shadow: 0 8px 26px #0f191944; text-align: left; cursor: pointer; font-size: .99rem; font-weight: 650; }
+.game__letter:hover, .game__guide:hover { border-color: var(--accent); }
+.game__letter small { display: block; font-size: .76rem; font-weight: 500; }
+.game__letter svg, .game__letter small { color: var(--accent); }
+.game__guide { font-size: .85rem; }
+.game--touch :is(.game__letter,.game__guide) { top: calc(5.2rem + env(safe-area-inset-top)); left: .85rem; bottom: auto; max-width: calc(100vw - 8rem); padding: .5rem .7rem; font-size: .86rem; gap: .55rem; }
+.game--touch .game__placeTab { top: calc(9.8rem + env(safe-area-inset-top)); }
+@media (max-height: 500px) { .game--touch .game__placeTab { display: none; } }
+@media (max-height: 850px) { .game__editor .game__option { margin-top: .55rem; } .game__editor .game__field { margin-top: .55rem; } }
 </style>

@@ -26,11 +26,11 @@ const GRADING = `
   {
     vec3 col = gl_FragColor.rgb;
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(l), col, 1.08);
-    col = (col - 0.5) * 1.06 + 0.5;
-    col = mix(col, col * vec3(0.9, 1.0, 0.95), (1.0 - smoothstep(0.0, 0.4, l)) * 0.5); // shade leans cool and green
-    col += vec3(0.025, 0.01, -0.025) * smoothstep(0.02, 0.35, l); // warm light, but not in the dark: the night turned brown
-    col *= 1.0 - 0.28 * smoothstep(0.45, 0.85, distance(vUv, vec2(0.5)));
+    col = mix(vec3(l), col, 0.98);
+    col = (col - 0.5) * 1.035 + 0.5;
+    col = mix(col, col * vec3(0.88, 0.98, 1.12), (1.0 - smoothstep(0.0, 0.4, l)) * 0.5); // shade leans cool and green
+    col += vec3(0.015, 0.006, -0.009) * smoothstep(0.02, 0.35, l); // warm light, but not in the dark: the night turned brown
+    col *= 1.0 - 0.19 * smoothstep(0.45, 0.85, distance(vUv, vec2(0.5)));
     gl_FragColor = vec4(max(col, vec3(0.0)), 1.0); // opaque: the half-transparent leaf edges let the page show through as white dots
   }
 }`;

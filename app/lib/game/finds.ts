@@ -13,6 +13,7 @@ export type Finds = {
   /** Shows the objects near you and returns the nearest one you can still take (within reach), if any. */
   update: (x: number, z: number, time: number) => Find | null;
   take: (id: string) => void;
+  dispose: () => void;
 };
 
 const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -238,5 +239,17 @@ export function createFinds(found: { has: (id: string) => boolean }, solids: { x
     return near;
   }
   function take(id: string) { const it = byId.get(id); if (it && it.taken === 0) it.taken = 0.01; }
-  return { group, all, update, take };
+  function dispose() {
+    glint.dispose(); beamMap.dispose();
+    plinthGeo.dispose(); beamGeo.dispose(); stone.dispose();
+    for (const mat of Object.values(shared)) mat.dispose();
+    for (const kind of Object.values(kinds)) {
+      kind.beamMat.dispose(); kind.glintMat.dispose();
+      for (const [geo, mat] of kind.parts) {
+        geo.dispose();
+        if (!Object.values(shared).includes(mat as THREE.MeshStandardMaterial)) mat.dispose();
+      }
+    }
+  }
+  return { group, all, update, take, dispose };
 }

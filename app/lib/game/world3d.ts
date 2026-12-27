@@ -340,6 +340,18 @@ export const PLACE_SIZE: Record<string, { front: number; top: number; solids: [n
   "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // observatory
 };
 /** The masia of Fonaments: half its depth (the door is on the +z front), and the circles that make it solid (house and side shed). */
+// Trampled yards break up the grass at each farmhouse and lead out towards the paths.
+const farmsteads = PLACES.filter(l => l.zone === "fonaments").map(l => l.pos);
+export function yardDistance(x: number, z: number) {
+  for (const [cx, cz] of farmsteads) {
+    const dx = x - cx, dz = z - cz;
+    if (Math.abs(dx) > 15 || dz < -8 || dz > 18) continue;
+    const apron = Math.max(Math.abs(dx) - 5.2, Math.abs(dz - 4.5) - 2.5);
+    const trail = Math.max(Math.abs(dx - Math.max(0, dz - 6) * 0.55), dz - 13, 5 - dz);
+    return Math.min(apron + 1.1, trail);
+  }
+  return 20;
+}
 export const MASIA = { frontZ: 5.5 };
 // small circles along the walls, so the outline is straight to within a few centimetres
 const MASIA_SOLIDS: [number, number, number][] = [
@@ -512,7 +524,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const dFog = Math.hypot(x - WONDERS.beechFog.x, z - WONDERS.beechFog.z);
       const beech = Math.max(1 - smooth(WONDERS.beechFog.r * 0.86, WONDERS.beechFog.r * 1.04, dFog), smooth(36, 48, h) * (1 - smooth(70, 78, h)) * (1 - smooth(0.1, 0.55, meadows)) * 0.85);
       const rocky = Math.max(smooth(24, 40, h) * (1 - beech * 0.92), smooth(0.8, 1.4, Math.hypot(gx, gz)));
-      const dc = pathDistance(x, z), dr = riverDistance(x, z);
+      const dc = Math.min(pathDistance(x, z), yardDistance(x, z)), dr = riverDistance(x, z);
       const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
       tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
       tmp.lerp(cRock, rocky * 0.85);
@@ -870,11 +882,12 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   sun.position.set(-60, 90, 50);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); // the quality level may lower it (performance.ts)
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.normalBias = 0.018;
+  sun.shadow.radius = 1.6;
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
   sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 10; sc.far = 300;
   sc.updateProjectionMatrix(); // without this it kept its default 10 m box and there were no shadows at all
-  sun.shadow.bias = -0.0008;
+  sun.shadow.bias = -0.00016;
   group.add(sun, sun.target);
   group.add(new THREE.HemisphereLight(P.sky, "#6b6a55", 1.1));
 
@@ -1008,6 +1021,7 @@ function buildPlace(zone: string, color: string, R: () => number) {
     const W = 13, L = 11, EAVES = 6.4, RISE = 2.35, WALL = 0.5, FRONT = L / 2;
     const outline = () => { const s = new THREE.Shape(); s.moveTo(-W / 2, 0); s.lineTo(-W / 2, EAVES); s.lineTo(0, EAVES + RISE); s.lineTo(W / 2, EAVES); s.lineTo(W / 2, 0); s.lineTo(-W / 2, 0); return s; };
     // openings of the front: [centre x, sill height, width, height, round top]
+    const shutter = new THREE.MeshStandardMaterial({ color: "#395044", roughness: 0.81 });
     const PORTAL = { w: 2.5, spring: 2.3 };
     const OPEN: [number, number, number, number][] = [[-4.2, 1.5, 0.8, 1.0], [4.2, 1.5, 0.8, 1.0], [-4.2, 4.75, 1.1, 1.4], [0, 4.75, 1.1, 1.4], [4.2, 4.75, 1.1, 1.4], [0, 7.3, 0.65, 0.75]];
     const front = outline();
@@ -1017,7 +1031,7 @@ function buildPlace(zone: string, color: string, R: () => number) {
     add(new THREE.ExtrudeGeometry(outline(), { depth: L - WALL - 0.02, bevelEnabled: false }), render, 0, 0, -L / 2); // the rest of the house
     add(new THREE.BoxGeometry(W - 0.4, EAVES, 0.05), dark, 0, EAVES / 2, FRONT - WALL - 0.03); // the dark indoors seen through the openings
     // stone left bare at the foot of the walls, and dressed stone at the corners, flush with the wall
-    add(new THREE.BoxGeometry(W + 0.05, 1.1, L - 0.1), stone, 0, 0.55, -0.1); // sides and back
+    add(new THREE.BoxGeometry(W + 0.05, 1.1, L - 0.65), stone, 0, 0.55, -0.35); // sides and back
     { const side = W / 2 - (PORTAL.w / 2 + 0.85); for (const sx of [-1, 1]) add(new THREE.BoxGeometry(side, 1.1, 0.06), stone, sx * (W / 2 - side / 2), 0.55, FRONT); } // the front, either side of the doorway
     for (const cx of [-1, 1]) for (const cz of [-1, 1]) for (let k = 0; k * 0.52 < EAVES - 0.4; k++) {
       const long = k % 2 === 0;
@@ -1057,12 +1071,39 @@ function buildPlace(zone: string, color: string, R: () => number) {
       if (h > 1.2) add(new THREE.BoxGeometry(w, 0.06, 0.06), wood, x, y + h * 0.62, FRONT - 0.33);
       add(new THREE.BoxGeometry(w + 0.7, 0.34, WALL + 0.04), ashlar, x, y + h + 0.17, FRONT - WALL / 2 + 0.02);
       for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.26, h, WALL + 0.04), ashlar, x + sx * (w / 2 + 0.13), y + h / 2, FRONT - WALL / 2 + 0.02);
-      add(new THREE.BoxGeometry(w + 0.7, 0.16, WALL + 0.16), ashlar, x, y - 0.08, FRONT - WALL / 2 + 0.08);
+      add(new RoundedBoxGeometry(w + 0.7, 0.16, WALL + 0.16, 1, 0.025), ashlar, x, y - 0.08, FRONT - WALL / 2 + 0.08);
+      if (y < 6.5) for (const side of [-1, 1]) {
+        const cx = x + side * (0.75 * w + 0.28);
+        for (let i = -1; i <= 1; i++) {
+          const slat = add(new THREE.BoxGeometry(w / 6 - 0.012, h - 0.02, 0.054), shutter, cx + i * w / 6, y + h / 2, FRONT + 0.09);
+          slat.rotation.y = side * 0.035;
+        }
+        for (const f of [0.18, 0.82]) {
+          add(new THREE.BoxGeometry(w / 2, 0.08, 0.045), shutter, cx, y + f * h, FRONT + 0.135);
+          add(new THREE.BoxGeometry(w * 0.24, 0.033, 0.02), iron, cx - side * w * 0.14, y + f * h, FRONT + 0.165);
+        }
+      }
       if (y < 2) for (let b = -w / 2 + 0.16; b < w / 2; b += 0.16) add(new THREE.CylinderGeometry(0.014, 0.014, h, 5), iron, x + b, y + h / 2, FRONT - 0.12); // bars on the ground floor
     }
-    // sundial over the middle window
-    add(new THREE.BoxGeometry(0.9, 0.9, 0.04), new THREE.MeshStandardMaterial({ color: "#f3ecdc", roughness: 0.9 }), 2.1, 5.45, FRONT + 0.02);
-    add(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 5).rotateX(1.05), iron, 2.1, 5.57, FRONT + 0.2);
+    // Timber corbels, weathered clay surrounds and iron hardware catch the grazing sunlight.
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const x = sx * (i + 0.45) * 1.16;
+        add(new THREE.BoxGeometry(0.17, 0.21, 0.66), wood, x, EAVES + RISE - Math.abs(x) * RISE / (W / 2) - 0.17, FRONT + 0.22);
+      }
+      for (const y of [0.46, 1.94]) {
+        add(new THREE.BoxGeometry(0.78, 0.083, 0.045), iron, sx * 0.85, y, FRONT - 0.243);
+        for (const x of [0.55, 1.08]) add(new THREE.SphereGeometry(0.031, 6, 4), iron, sx * x, y, FRONT - 0.215);
+      }
+    }
+    const brass = new THREE.MeshStandardMaterial({ color: "#ad7843", metalness: 0.55, roughness: 0.47 });
+    add(new THREE.CylinderGeometry(0.47, 0.47, 0.06, 32).rotateX(Math.PI / 2), ashlar, 2.1, 5.45, FRONT + 0.04);
+    add(new THREE.TorusGeometry(0.43, 0.028, 6, 36), brass, 2.1, 5.45, FRONT + 0.08);
+    for (let i = -4; i <= 4; i++) {
+      const t = i * 0.33;
+      add(new THREE.BoxGeometry(0.025, i % 2 ? 0.12 : 0.2, 0.03), iron, 2.1 + Math.sin(t) * 0.29, 5.45 - Math.cos(t) * 0.29, FRONT + 0.085).rotation.z = t;
+    }
+    add(new THREE.CylinderGeometry(0.014, 0.033, 0.43, 6).rotateX(1.05), brass, 2.1, 5.52, FRONT + 0.24);
     // chimney, the stone bench by the door, firewood, and a lower shed against the side
     add(new THREE.BoxGeometry(0.9, 1.9, 0.9), render, 3.4, EAVES + 1.9, -2.2);
     add(new THREE.BoxGeometry(1.1, 0.1, 1.1), tile, 3.4, EAVES + 2.9, -2.2);
@@ -1451,8 +1492,11 @@ export function buildCharacter(a: Look): Character3D {
     const e = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), white);
     // the eye comes out of the body surface, above the fur
     e.position.set(x, 0, Math.sqrt(Math.max(0.01, radius * radius - x * x - (a.shape === "tall" ? 0 : yEye * yEye))) + r * 0.35);
-    const p = new THREE.Mesh(new THREE.SphereGeometry(r * 0.5, 10, 8), black);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(r * 0.51, 24, 18), black);
     p.position.set(0, 0, r * 0.62);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(r * 0.105, 8, 6), new THREE.MeshBasicMaterial({ color: "#fff8ea" }));
+    glint.position.set(-r * 0.16, r * 0.17, r * 0.44);
+    p.add(glint);
     e.add(p);
     eyes.add(e);
     return e;
@@ -1503,7 +1547,7 @@ export function buildCharacter(a: Look): Character3D {
     stem.position.set(0, 0.35, 0);
     stem.rotation.z = inc;
     // the light has one shape per gender, none of them a cliché: the meaning is learnt on the choice screen
-    let bulbGeo: THREE.BufferGeometry = new THREE.SphereGeometry(0.13, 10, 8);
+    let bulbGeo: THREE.BufferGeometry = new THREE.SphereGeometry(0.13, 24, 16);
     if (a.sex === "male") bulbGeo = new THREE.BoxGeometry(0.23, 0.23, 0.23);
     if (a.sex === "female") bulbGeo = new THREE.TorusGeometry(0.125, 0.05, 10, 24);
     if (a.sex === "nonbinary") {
@@ -1539,17 +1583,17 @@ export function buildCharacter(a: Look): Character3D {
     };
     // knitted: a grey knit stitch pattern over the stripe colours, with matching relief
     const knit = knitTexture();
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: knit, bumpMap: knit, bumpScale: 1.2 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: knit, bumpMap: knit, bumpScale: 0.035 });
     const yB = body.position.y - 0.14;
-    const rB = Math.sqrt(radius * radius - 0.14 * 0.14) + 0.04;
+    const rB = Math.sqrt(radius * radius - 0.14 * 0.14) + 0.123;
     // a knitted band hugging the body: thin, and taller than it is thick (not a ring)
-    const ring = new THREE.Mesh(wool(new THREE.TorusGeometry(rB, 0.09, 14, 72), "u", 48), mat);
+    const ring = new THREE.Mesh(wool(new THREE.TorusGeometry(rB, 0.105, 18, 192), "u", 48), mat);
     ring.rotation.x = Math.PI / 2;
     ring.scale.set(1, 1, 1.7);
     ring.position.y = yB;
     rig.add(ring);
     // knot at the front, slightly to the side, and the two hanging ends
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12).scale(1, 0.85, 0.8), new THREE.MeshStandardMaterial({ color: "#c4402f", roughness: 1, map: knit, bumpMap: knit, bumpScale: 1.2 }));
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12).scale(1, 0.85, 0.8), new THREE.MeshStandardMaterial({ color: "#c4402f", roughness: 1, map: knit, bumpMap: knit, bumpScale: 0.035 }));
     knot.position.set(0.32, yB - 0.03, rB * 0.95);
     rig.add(knot);
     [[0.26, -0.08, 0.62], [0.42, 0.12, 0.5]].forEach(([x, turn, len]) => {
