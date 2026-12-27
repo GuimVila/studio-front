@@ -1,4 +1,4 @@
-import { surfaceLights } from "./surfaceLight";
+import { landscapeLights, landscapeShadows } from "./surfaceLight";
 // Grass: a Mediterranean mountain meadow, not a uniform lawn (approved by the owner, 17-12-2026).
 // Grass grows in tufts with earth and litter between them; fine and broad blades; about a third of the blades
 // are dry straw; damp green patches and dry yellow patches; tall seed heads above the tufts; a few small flowers.
@@ -54,7 +54,8 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
       .replace("#include <begin_vertex>", vertexBody)
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(vec3(-.32 * sin(aOff.w), 1.0, .32 * cos(aOff.w)));");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <lights_fragment_begin>", surfaceLights)
+      .replace("#include <lights_fragment_begin>", landscapeLights)
+      .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
       .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
       .replace("#include <color_fragment>", `#include <color_fragment>\n${fragmentBody}`);

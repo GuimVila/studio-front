@@ -45,10 +45,7 @@ float obscurance(vec2 uv, float z) {
 const GRADING = `
   {
     vec3 col = gl_FragColor.rgb;
-    if (uDetail) {
-      float z = viewZ(vUv);
-      if (z < 54.) col *= 1.0 - obscurance(vUv,z)*(1.0-smoothstep(22.,54.,z));
-    }
+    if (uDetail && path < 54.) col *= 1.0 - obscurance(vUv,path)*(1.0-smoothstep(22.,54.,path));
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     // Retain warm highlights and cool the low midtones without clipping black.
     col = mix(vec3(l), col, 1.014);
@@ -87,6 +84,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   composer.addPass(bloom);
   const output = new OutputPass();
   const material = (output as unknown as { material: THREE.RawShaderMaterial }).material;
+  material.depthTest = material.depthWrite = false;
   const pixel = new THREE.Vector2();
   const focal = { value: 1 }, detail = { value: false };
   Object.assign(material.uniforms, {
@@ -97,13 +95,16 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   material.fragmentShader = material.fragmentShader
     .replace("void main()", DEPTH + "\nvoid main()")
     .replace("// tone mapping", `
+      float path = 0.;
       if (uDetail) {
         gl_FragColor.rgb += texture2D(uBloom, vUv).rgb;
-        float path = viewZ(vUv);
+        path = viewZ(vUv);
         vec4 field = texture2D(uScattering, vUv);
         // Modulate the returned light by the receiver and favour shade.
-        vec3 receiver = sqrt(clamp(gl_FragColor.rgb, 0., 1.));
-        gl_FragColor.rgb += field.rgb * receiver * (.67 - .45 * receiver) * (1. - smoothstep(25.,35.,path));
+        if (path < 35.) {
+          vec3 receiver = sqrt(clamp(gl_FragColor.rgb, 0., 1.));
+          gl_FragColor.rgb += field.rgb * receiver * (.67 - .45 * receiver) * (1. - smoothstep(25.,35.,path));
+        }
         gl_FragColor.rgb += uRadiance * field.a * (1. - exp(-.058 * min(32.,path)));
       }`)
     .replace(/\}\s*$/, GRADING);
@@ -118,11 +119,18 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       composer.writeBuffer = composer.renderTarget1;
       pixel.set(1/sceneBuffer.width, 1/sceneBuffer.height);
       focal.value = .5 * sceneBuffer.height * camera.projectionMatrix.elements[5]!;
-      composer.render();
+      // RenderPass explicitly clears the scene. The remaining passes
+      // overwrite every pixel of their targets, including the final canvas.
+      const clear = renderer.autoClear;
+      renderer.autoClear = false;
+      try { composer.render(); }
+      finally { renderer.autoClear = clear; }
     },
     dispose: () => {
       loading = false;
-      depth.dispose(); bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
+      // The scene target owns its depth attachment while detail is enabled.
+      if (!sceneBuffer.depthTexture) depth.dispose();
+      bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
     },
     sunlight: (light, density) => {
       rays.enabled = raysAllowed;

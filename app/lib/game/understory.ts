@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { landscapeLights, landscapeShadows } from "./surfaceLight";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { placeById } from "~/composables/game/useWorldData";
 import { herbs } from "./herbs";
@@ -46,6 +47,8 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
     `,
       );
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <lights_fragment_begin>", landscapeLights)
+      .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
       .replace(
         "#include <common>",
         `#include <common>

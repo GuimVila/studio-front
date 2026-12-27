@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { plantPatches, cleared, plants } from "../app/lib/game/plantPatches.ts";
-import { frameScenery } from "../app/lib/game/frameScenery.ts";
+import { frameScenery, SUN_LAYER } from "../app/lib/game/frameScenery.ts";
+import { ForestDepth } from "../app/lib/game/forestDepth.ts";
 
 const terrain = {
   surfaceHeight: (x, z) => 15 + x * 0.1 - z * 0.02,
@@ -400,6 +401,98 @@ test("stable plants reuse culling and shadow transforms until the source or eye 
   plant.onBeforeRender(null,null,camera);
   assert.equal(plant.count,1);
   plant.onAfterRender();
+});
+
+function forestLight() {
+  const light = new THREE.DirectionalLight();
+  light.position.set(0, 20, .001);
+  const depthTexture = new THREE.DepthTexture(512, 512, THREE.UnsignedIntType);
+  light.shadow.map = new THREE.WebGLRenderTarget(512, 512, { depthTexture });
+  const depth = new ForestDepth(SUN_LAYER);
+  const writes = [], targets = [];
+  const renderer = {
+    getRenderTarget: () => light.shadow.map,
+    setRenderTarget: target => targets.push(target),
+    initRenderTarget() {},
+    copyTextureToTexture: (a, b) => writes.push([a, b]),
+  };
+  const boundary = depth.root.children[1];
+  const draw = (camera = light.shadow.camera) => {
+    if (boundary.visible) boundary.onBeforeShadow(renderer, null, null, camera);
+  };
+  return { depth, draw, light, renderer, writes, targets, depthTexture };
+}
+
+test("the forest saves only a repeated sun projection and restores it before moving shadows", () => {
+  const { depth, draw, light, writes, targets, depthTexture } = forestLight();
+  depth.prepare(light);
+  draw();
+  assert.equal(writes.length, 0);
+  depth.prepare(light);
+  draw(new THREE.PerspectiveCamera());
+  assert.equal(writes.length, 0);
+  draw();
+  const saved = writes[0][1];
+  assert.equal(writes[0][0], depthTexture);
+  assert.notEqual(saved, depthTexture);
+  depth.prepare(light);
+  assert.equal(depth.trees.visible, false);
+  draw();
+  assert.equal(writes[1][0], saved);
+  assert.equal(writes[1][1], depthTexture);
+  assert.deepEqual(targets, [light.shadow.map, light.shadow.map]);
+  light.shadow.matrix.elements[12] += .001;
+  depth.prepare(light);
+  assert.equal(depth.trees.visible, true);
+  assert.equal(depth.fullMap, false);
+  depth.prepare(light);
+  draw();
+  assert.equal(depth.reusable, true);
+  light.shadow.mapSize.set(1024, 1024);
+  depth.prepare(light);
+  assert.equal(depth.reusable, false);
+  depth.dispose();
+});
+
+test("turns retain tree depth, streamed trees invalidate it and failed transfers fall back to drawing", () => {
+  const { depth, draw, light, renderer, targets } = forestLight();
+  const camera = new THREE.PerspectiveCamera(54, 1, .1, 100), group = new THREE.Group();
+  const tree = new THREE.InstancedMesh(new THREE.SphereGeometry(.25), new THREE.MeshBasicMaterial(), 2);
+  tree.geometry.computeBoundingBox();
+  tree.userData.treeBounds = tree.geometry.boundingBox;
+  tree.customDepthMaterial = new THREE.MeshDepthMaterial({ map: new THREE.Texture() });
+  tree.castShadow = true;
+  for (const [i,z] of [3,-3].entries()) tree.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0,0,z));
+  group.add(tree);
+  const cover = { depth, shadows: { intersects: () => false } };
+  const frame = () => frameScenery(camera, light, cover, group);
+  frame();
+  assert.equal(depth.trees.children[0].count, 0);
+  frame();
+  assert.equal(depth.trees.children[0].count, 2);
+  draw();
+  camera.rotateY(Math.PI);
+  camera.updateMatrixWorld();
+  frame();
+  assert.equal(depth.reusable, true);
+  tree.customDepthMaterial.map.needsUpdate = true;
+  frame();
+  assert.equal(depth.reusable, false);
+  draw();
+  assert.equal(depth.reusable, true);
+  tree.instanceMatrix.needsUpdate = true;
+  frameScenery(camera, undefined, cover, group);
+  assert.equal(depth.reusable, false);
+  frame();
+  renderer.copyTextureToTexture = () => { throw Error("unavailable"); };
+  draw();
+  assert.equal(targets.at(-1), light.shadow.map);
+  frame();
+  assert.equal(depth.trees.visible, true);
+  assert.equal(depth.fullMap, false);
+  tree.dispose();
+  assert.equal(depth.trees.children.length, 0);
+  depth.dispose();
 });
 
 test("geometry preloading deduplicates shared buffers, tracks streamed terrain and restores renderer state", async()=>{

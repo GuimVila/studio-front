@@ -109,6 +109,10 @@ gDx = dFdx(p); gDy = dFdy(p);
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
 float wPath = smoothstep(0.04, .94, vPath + (texture2D(tLeaf, p * .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 float closeDetail = 1.0 - smoothstep(13.0, 40.0, length(vViewPosition));
+bool hiddenByFog = false;
+#if defined(USE_FOG) && !defined(FOG_EXP2)
+  hiddenByFog = vFogDepth >= fogFar;
+#endif
 float grain = texture2D(tLeaf, p * .61).g; // fine grain up close, so the ground is not a blur under your feet
 float macro = texture2D(tRock, p * .011).r * 0.6 + texture2D(tLeaf, p * .047).g * 0.4;
 // The packed surface stores normal XY, roughness and height. Offset the
@@ -117,21 +121,27 @@ float macro = texture2D(tRock, p * .011).r * 0.6 + texture2D(tLeaf, p * .047).g 
 vec3 dirt = vec3(0.);
 float tread = 0., wetFilm = 0.;
 vec4 relief = vec4(.5,.5,.92,.4);
-if (wPath > 0.0) {
+if (wPath > 0.0 && !hiddenByFog) {
   vec2 bed = p + .08 * sin(p.yx * .88);
   relief = readAt(tRelief,bed,.35);
-  vec3 eye = normalize(vViewPosition * mat3(viewMatrix));
-  bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43,eye.y);
-  dirt = readAt(tSoil,bed,.35).rgb;
   float pebbles = smoothstep(.34,.62,relief.a);
   tread = smoothstep(.014,.83,wPath+.25*(grain-.28)+(pebbles-.42)*.27);
   wetFilm = uRain * (1.-smoothstep(.26,.55,relief.a)) * tread;
-  dirt *= vec3(1.09,1.,.86) * (.79 + .43*macro + .21*pebbles);
+  if (tread > 0. && wSnow < 1.) {
+    if (closeDetail > 0.) {
+      vec3 eye = normalize(vViewPosition * mat3(viewMatrix));
+      bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43,eye.y);
+    }
+    dirt = readAt(tSoil,bed,.35).rgb;
+    dirt *= vec3(1.09,1.,.86) * (.79 + .43*macro + .21*pebbles);
+  }
 }
 // Opaque paths replace the layers below them entirely. Only transitions
 // need both sets of maps. readAt uses the derivatives taken before branching.
 vec3 c = dirt;
-if (tread < 1.) {
+// Retain the depth and the fog silhouette of distant mountains. All
+// derivative-dependent lighting still runs on both sides of the boundary.
+if (tread < 1. && wSnow < 1. && !hiddenByFog) {
   if (wRock < 1. && wWet < 1.) {
     c = sampleGrid(tGrass, p, 1.0);
     if (closeDetail > 0.) c = mix(c, readAt(tGrass, p, 0.32).rgb, closeDetail * 0.78);
@@ -161,7 +171,7 @@ wetFilm *= 1.-max(wSnow,uSnowCover);
 c *= 1.-.33*wetFilm;
 float crag = smoothstep(.07,.6,grain)*.28 + .84;
 c *= mix(1.,crag,closeDetail);
-if (wSnow > 0.0 || uSnowCover > 0.0) {
+if (!hiddenByFog && (wSnow > 0.0 || uSnowCover > 0.0)) {
   vec3 snow = sampleGrid(tSnow, p, 1.0);
   c = mix(c, snow, wSnow);
   // snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
@@ -174,14 +184,14 @@ if (wSnow > 0.0 || uSnowCover > 0.0) {
 // Contact under the feet, including on slopes, even when the sun is behind the ridge.
 vec3 delta = vWorldPos - uContact.xyz;
 float foot = dot(delta.xz, delta.xz) + delta.y * delta.y * 1.9;
-c *= 1.0 - uContact.w * (0.55 * exp(-foot * 2.2) + 0.34 * exp(-foot * 8.0));
+if (foot < 16.) c *= 1.0 - uContact.w * (0.55 * exp(-foot * 2.2) + 0.34 * exp(-foot * 8.0));
 diffuseColor.rgb *= c;`)
         .replace("#include <roughnessmap_fragment>", `
 float roughnessFactor = mix(.96, clamp(relief.b,.51,1.),tread);
 roughnessFactor = mix(roughnessFactor,.24,wetFilm);`)
         .replace("#include <normal_fragment_maps>", `
 // Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
-if (closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
+if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
   float cover = tread * (1. - .32 * wetFilm);
   vec2 slope = relief.rg;
   if (cover < 1.) {
@@ -287,7 +297,8 @@ function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = fa
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
+    sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", landscapeLights)
+      .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
       .replace("#include <common>", "#include <common>\nuniform sampler2D tTri, nTri, armTri; uniform float uRain;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
 // Normalisation cancels in the ratio. Most walls and floorboards have
@@ -325,12 +336,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * sm
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(surface.g - .27 * rain, 0.29, 1.0);")
       .replace("#include <normal_fragment_maps>", `
 // Convert the three tangent-space gradients to world axes, then project onto the surface.
-vec2 nx = w.x > 0. ? textureGrad(nTri,p3.zy,dx3.zy,dy3.zy).rg * 2.0 - 1.0 : vec2(0.);
-vec2 ny = w.y > 0. ? textureGrad(nTri,p3.xz,dx3.xz,dy3.xz).rg * 2.0 - 1.0 : vec2(0.);
-vec2 nz = w.z > 0. ? textureGrad(nTri,p3.xy,dx3.xy,dy3.xy).rg * 2.0 - 1.0 : vec2(0.);
-vec3 detail = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz, 0.0) * w.z;
-detail = mat3(viewMatrix) * detail;
-normal = normalize(normal + (detail - normal * dot(normal, detail)) * (1.0 - smoothstep(16.0, 52.0, length(vViewPosition))) * 0.92);`);
+float reliefFade = 1.0 - smoothstep(16.0, 52.0, length(vViewPosition));
+vec3 detail = vec3(0.);
+if (reliefFade > 0.) {
+  vec2 nx = w.x > 0. ? textureGrad(nTri,p3.zy,dx3.zy,dy3.zy).rg * 2.0 - 1.0 : vec2(0.);
+  vec2 ny = w.y > 0. ? textureGrad(nTri,p3.xz,dx3.xz,dy3.xz).rg * 2.0 - 1.0 : vec2(0.);
+  vec2 nz = w.z > 0. ? textureGrad(nTri,p3.xy,dx3.xy,dy3.xy).rg * 2.0 - 1.0 : vec2(0.);
+  detail = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz, 0.0) * w.z;
+  detail = mat3(viewMatrix) * detail;
+}
+normal = normalize(normal + (detail - normal * dot(normal, detail)) * reliefFade * 0.92);`);
   };
   m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow + "-" + !!t.arm + "-" + plaster + "-" + painted;
   return m;

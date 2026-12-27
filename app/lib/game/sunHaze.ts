@@ -30,6 +30,7 @@ export class SunHaze extends Pass {
         uInverse: { value: camera.projectionMatrixInverse },
         uToWorld: { value: camera.matrixWorld },
         uSunMap: { value: new THREE.Matrix4() },
+        uShafts: { value: false },
         uSunDir: { value: new THREE.Vector3() },
       },
       vertexShader: `
@@ -43,6 +44,7 @@ export class SunHaze extends Pass {
         uniform mat4 uInverse, uToWorld, uSunMap;
         uniform highp sampler2DShadow uShadow;
         uniform sampler2D uScene, uColour;
+        uniform bool uShafts;
         vec3 surfacePoint(vec2 uv) {
           vec4 p = uInverse * vec4(uv*2.-1., texture2D(uScene,uv).r*2.-1., 1.);
           return p.xyz / p.w;
@@ -64,7 +66,9 @@ export class SunHaze extends Pass {
             float weight=cosine*(1.-smoothstep(.15,3.8,d2));
             vec2 edge=min(uv,1.-uv);
             weight*=smoothstep(0.,.04,min(edge.x,edge.y));
-            sum+=min(vec3(1.7),texture2D(uColour,uv).rgb)*weight;
+            // This HDR target has only level zero. Explicit LOD keeps
+            // sampling well-defined across divergent foreground edges.
+            if (weight>0.) sum+=min(vec3(1.7),textureLod(uColour,uv,0.).rgb)*weight;
             dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
           }
           return min(vec3(.94),sum*.245)*(1.-smoothstep(18.,35.,-p.z));
@@ -73,6 +77,8 @@ export class SunHaze extends Pass {
         void main() {
           float depth = texture2D(uScene, vUv).r;
           vec4 pos = uInverse * vec4(vUv * 2. - 1., depth * 2. - 1., 1.);
+          vec3 bounce = irradiance(pos.xyz/pos.w);
+          if (!uShafts) { gl_FragColor = vec4(bounce, 0.); return; }
           vec3 ray = mat3(uToWorld) * pos.xyz / pos.w;
           float d = length(ray);
           ray /= max(d, .001);
@@ -85,12 +91,12 @@ export class SunHaze extends Pass {
           for(int i=0; i<16; i++) {
             vec2 border = min(p.xy,1.-p.xy);
             float inside = smoothstep(.001,.08,min(border.x,border.y));
-            lit += mix(.44, texture(uShadow, p), inside);
+            lit += inside > 0. ? mix(.44, texture(uShadow, p), inside) : .44;
             p += stepUV;
           }
           float mu = max(0.,dot(ray,uSunDir));
           float forward = .088 + .16 * mu + .55 * pow(mu,8.) + .2 * pow(mu,64.);
-          gl_FragColor = vec4(irradiance(pos.xyz/pos.w), lit / 16. * forward);
+          gl_FragColor = vec4(bounce, lit / 16. * forward);
         }`,
     });
     this.quad = new FullScreenQuad(this.material);
@@ -113,6 +119,7 @@ export class SunHaze extends Pass {
       return;
     }
     const u = this.material.uniforms;
+    u.uShafts!.value = this.radiance.r > 0 || this.radiance.g > 0 || this.radiance.b > 0;
     u.uColour!.value = read.texture;
     u.uShadow!.value = map;
     u.uSunMap!.value = light.shadow.matrix;

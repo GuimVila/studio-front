@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import type { ForestDepth } from "./forestDepth";
 import type { ShadowFootprint } from "./shadowFootprint";
 import type { FarmOcclusion } from "./farmOcclusion";
 
 // The colour view, the sun and a reflection see different subsets. Keep the
 // full array for reflection cameras and a compact prefix for the player.
-const SUN_LAYER = 30;
+export const SUN_LAYER = 30;
 const projection = new THREE.Matrix4(),
   matrix = new THREE.Matrix4();
 const lastProjection = new THREE.Matrix4();
@@ -36,6 +37,7 @@ type View = {
   revision?: number;
   transforms?: THREE.InstancedBufferAttribute;
   version?: number;
+  cutoutVersion?: number;
   geometry?: THREE.BufferGeometry;
   count?: number;
 };
@@ -44,7 +46,7 @@ const views = new WeakMap<THREE.InstancedMesh, View>();
 // Three uses the shadow camera's layers when a non-default layer is
 // enabled. Share geometry and materials, including alpha-tested cutouts.
 // Only the transforms need a separate buffer for the light's view.
-function sunCaster(mesh: THREE.InstancedMesh) {
+function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
   const caster = new THREE.InstancedMesh(mesh.geometry, mesh.material, mesh.instanceMatrix.count);
   caster.customDepthMaterial = mesh.customDepthMaterial;
   caster.castShadow = true;
@@ -55,12 +57,17 @@ function sunCaster(mesh: THREE.InstancedMesh) {
   caster.count = 0;
   caster.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.castShadow = false;
-  mesh.add(caster);
-  mesh.addEventListener("dispose", () => caster.dispose());
+  (cache?.trees ?? mesh).add(caster);
+  cache?.invalidate();
+  mesh.addEventListener("dispose", () => {
+    caster.removeFromParent();
+    cache?.invalidate();
+    caster.dispose();
+  });
   return caster;
 }
 
-type Occlusion = { farm?: FarmOcclusion; shadows?: ShadowFootprint };
+type Occlusion = { farm?: FarmOcclusion; shadows?: ShadowFootprint; depth?: ForestDepth };
 
 // A sphere around a tall tree covers a lot of empty sky and ground.
 // Test the actual oriented box on borderline instances, without allocating
@@ -99,10 +106,19 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     };
   }
   batch.camera = camera;
-  if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh);
-  const caster = shadow && batch.caster;
+  const cache = mesh.userData.treeBounds ? cover?.depth : undefined;
+  if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh, cache);
+
   const unchanged = batch.transforms === mesh.instanceMatrix && batch.version === mesh.instanceMatrix.version &&
     batch.count === mesh.count && batch.geometry === mesh.geometry;
+  // Reordering for the colour pass does not move a single tree. A new
+  // source list or a leaf mask that finished loading changes its shadow.
+  if (cache) {
+    const mask = (mesh.customDepthMaterial as THREE.MeshDepthMaterial | undefined)?.map;
+    if (!unchanged || batch.cutoutVersion !== mask?.version) cache.invalidate();
+    batch.cutoutVersion = mask?.version;
+  }
+  const caster = shadow && !cache?.reusable && batch.caster;
   const reuse = unchanged && batch.revision === viewRevision;
   if (reuse && !caster) return;
   const lightView = shadow?.getFrustum();
@@ -115,7 +131,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
     if (caster && lightView!.intersectsSphere(bounds) && (!tree || treeVisible(tree, lightView!))
-        && (!cover?.shadows || cover.shadows.intersects(bounds))) {
+        && (cache?.fullMap || !cover?.shadows || cover.shadows.intersects(bounds))) {
       // Moving sunlight changes the shadow map, but often the exact same
       // trees still cast into it. Compare to the last submitted transforms.
       const at = shadows++ * 16;
@@ -131,6 +147,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     selected[visible++] = i;
   }
   if (caster) {
+    if (shadowEnd || caster.count !== shadows) cache?.invalidate();
     caster.count = shadows;
     if (shadowEnd) {
       caster.instanceMatrix.addUpdateRange(shadowStart, shadowEnd - shadowStart);
@@ -182,6 +199,9 @@ export function frameScenery(
     sun.updateWorldMatrix(true, false);
     sun.target.updateWorldMatrix(true, false);
     sun.shadow.updateMatrices(sun);
+    // When the light grid holds still, fill the entire sun view once.
+    // The result covers later camera turns and river reflections as well.
+    cover?.depth?.prepare(sun);
   }
   projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   const farm = cover?.farm;

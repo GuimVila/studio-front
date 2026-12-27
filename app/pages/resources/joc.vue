@@ -638,7 +638,8 @@ import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/frui
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { frameScenery } from "~/lib/game/frameScenery";
+import { ForestDepth } from "~/lib/game/forestDepth";
+import { frameScenery, SUN_LAYER } from "~/lib/game/frameScenery";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
@@ -1543,7 +1544,7 @@ let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
 const farmCover = new FarmOcclusion();
-const occlusion = { farm: farmCover, shadows: new ShadowFootprint() };
+const occlusion = { farm: farmCover, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
@@ -6019,6 +6020,7 @@ function loop(now: number, manual = false) {
     renderer!.shadowMap.needsUpdate = redraw;
     frameScenery(camera, redraw ? world.sun : undefined, occlusion, realForest?.group, realRocks?.group, forestFloor?.group);
   }
+  if (occlusion.depth) occlusion.depth.root.visible = !inside.value && !!realForest?.group.visible;
   drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
   if (!manual && !inside.value && warmup) {
@@ -6188,6 +6190,12 @@ onMounted(() => {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene();
   scene.matrixAutoUpdate = false; // identity root, let moving children update themselves
+  if (!touch.value) {
+    // Shadow traversal follows scene order. Static depth has to precede every dynamic mesh.
+    occlusion.depth = new ForestDepth(SUN_LAYER);
+    scene.add(occlusion.depth.root);
+    renderer.domElement.addEventListener("webglcontextrestored", occlusion.depth.invalidate);
+  }
   prepareQuestionMarks();
   queueMicrotask(() => buildStations());
   scene.background = new THREE.Color(P.sky);
@@ -6287,6 +6295,10 @@ onBeforeUnmount(() => {
   realForest?.dispose();
   forestFloor?.dispose();
   rtDoor?.dispose();
+  if (occlusion.depth) {
+    renderer?.domElement.removeEventListener("webglcontextrestored", occlusion.depth.invalidate);
+    occlusion.depth.dispose();
+  }
   warmup?.dispose();
   postProcess?.dispose();
   renderer?.dispose();
