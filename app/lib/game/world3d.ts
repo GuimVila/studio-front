@@ -935,27 +935,30 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   group.add(sun, sun.target);
   group.add(new THREE.HemisphereLight(P.sky, "#6b6a55", 1.1));
 
+  // The article markers survive mesh merging. Keep their references
+  // instead of searching each building twice on every frame.
+  const markers = Object.entries(places).map(([id, g]) => ({
+    id, g,
+    orb: g.getObjectByName("orb") as THREE.Mesh | undefined,
+    note: g.getObjectByName("note"),
+    blades: g.userData.blades as THREE.Object3D | undefined,
+  }));
   function setStates(e: Record<string, PlaceState>) {
-    for (const [id, g] of Object.entries(places)) {
+    for (const { id, g, orb, note } of markers) {
       const st = e[id];
-      const orb = g.getObjectByName("orb") as THREE.Mesh | undefined;
       if (orb) {
         orb.visible = st === "open" || st === "complete";
         (orb.material as THREE.MeshStandardMaterial).emissiveIntensity = st === "complete" ? 0.6 : 1.6;
       }
-      const note = g.getObjectByName("note");
       if (note) note.visible = st === "complete";
       g.userData.state = st;
     }
   }
 
   function update(t: number) {
-    for (const g of Object.values(places)) {
-      const orb = g.getObjectByName("orb");
+    for (const { g, orb, note, blades } of markers) {
       if (orb?.visible) orb.position.y = (orb.userData.baseY as number) + Math.sin(t * 2 + g.position.x) * 0.25;
-      const blades = g.userData.blades as THREE.Object3D | undefined;
       if (blades) blades.rotation.x = t * 0.45 + g.position.z;
-      const note = g.getObjectByName("note");
       if (note?.visible) note.rotation.y = t * 0.8;
     }
   }
@@ -1032,6 +1035,20 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
     ...caveSolids,
   ];
+  // Only the sun and the animated markers move within the initial valley.
+  // Keep world propagation enabled so a fixed child still follows its
+  // rotating parent. Later arrivals and gameplay groups stay independent.
+  const moving = new Set<THREE.Object3D>([sun, sun.target]);
+  for (const { orb, note, blades } of markers) {
+    if (orb) moving.add(orb);
+    if (note) moving.add(note);
+    if (blades) moving.add(blades);
+  }
+  group.traverse(o => {
+    if (!o.matrixAutoUpdate || moving.has(o)) return;
+    o.updateMatrix();
+    o.matrixAutoUpdate = false;
+  });
   function frameGround(camera: THREE.PerspectiveCamera, farm: FarmOcclusion) {
     const { x, z } = camera.position;
     const tile = tiles.find(t => Math.abs(x-t.cx) < GROUND_TILE/2 && Math.abs(z-t.cz) < GROUND_TILE/2);

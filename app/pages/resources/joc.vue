@@ -6026,18 +6026,27 @@ function loop(now: number, manual = false) {
     nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
+  const reflectionY = prepareWaterMirror();
   if (!inside.value) {
     farmCover.update(camera.position, farm?.root.position);
     world.ground.frame(camera, farmCover);
     if (grass?.mesh.visible) grass.frame(camera, farmCover);
-    const reflect = !!postProcess && quality.trees >= 42 && riverSurfaceNear(player.x, player.z) !== null;
+    const reflect = reflectionY !== undefined || !!waterMirror?.active;
     const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);
     renderer!.shadowMap.needsUpdate = redraw;
     frameScenery(camera, redraw ? world.sun : undefined, occlusion, realForest?.group, realRocks?.group, forestFloor?.group);
   }
   if (occlusion.depth) occlusion.depth.root.visible = !inside.value && !!realForest?.group.visible;
-  drawWaterMirror();
-  if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
+  if (reflectionY !== undefined) {
+    drawWaterMirror(reflectionY);
+    // The mirror already updated the whole scene, including hidden plants.
+    // No simulation step runs between these two views. The player's camera,
+    // frustum and instance prefixes are still evaluated independently.
+    const auto = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    try { postProcess!.render(); }
+    finally { scene.matrixWorldAutoUpdate = auto; }
+  } else if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
   if (!manual && !inside.value && warmup) {
     try { warmup.step(renderer!, camera); }
     catch (error) {
@@ -6051,7 +6060,7 @@ function loop(now: number, manual = false) {
 // only near a river, outdoors and on the stronger quality levels
 let waterMirror: import("~/lib/game/waterMirror").WaterMirror | null = null, waterMirrorAsked = false;
 const waterMeshes: THREE.Mesh[] = [];
-function drawWaterMirror() {
+function prepareWaterMirror() {
   if (!postProcess || quality.trees < 42 || inside.value) { waterMirror?.off(); return; } // the two lowest levels go without the mirror
   const y = riverSurfaceNear(player.x, player.z);
   if (y === null || camera.position.y < y + 0.1) { waterMirror?.off(); return; }
@@ -6065,11 +6074,13 @@ function drawWaterMirror() {
     }
     return;
   }
-  if (!waterMirror.needsDraw(camera, y, frameCount % 2 === 1)) return;
+  if (waterMirror.needsDraw(camera, y, frameCount % 2 === 1)) return y;
+}
+function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
   const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
   for (const o of hidden) o.visible = false;
-  try { waterMirror.draw(renderer!, scene, camera, y); }
+  try { waterMirror!.draw(renderer!, scene, camera, y); }
   finally { for (const o of hidden) o.visible = true; }
 }
 
