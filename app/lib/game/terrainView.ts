@@ -19,35 +19,64 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[]) {
     for (; start < end; start++) box.expandByPoint(vertex.fromBufferAttribute(pos, source[start]!));
     return box.expandByScalar(.02);
   });
-  // Mirrors and the player camera each perform their own frustum test.
-  // Three updates the element buffer at draw time even on the second view.
+  // The surface and the skirts each have equal-size patches. Retain
+  // surviving patches in their slots and fill holes from the end. Changing
+  // one edge of the view then costs a few patches, not an entire tile.
+  const runs: { first: number; end: number; size: number; base: number }[] = [];
+  const packed = new Int32Array(blocks.length).fill(-1);
+  for (let i = 0; i < blocks.length; i++) {
+    const size = blocks[i]! - (blocks[i - 1] ?? 0);
+    const last = runs[runs.length - 1];
+    if (last && last.size === size) last.end++;
+    else runs.push({ first: i, end: i + 1, size, base: -1 });
+  }
+  // The frustum object is mutated in place by Three, including for mirrors.
+  const previous = new THREE.Frustum();
+  let valid = false, drawing = false;
   return (view: THREE.Frustum) => {
     if (!view.intersectsBox(tile)) return false;
-    let changed = false, any = false;
-    for (let i = 0; i < boxes.length; i++) {
-      const draw = view.intersectsBox(boxes[i]!);
-      if (draw !== !!visible[i]) {
+    if (valid && view.planes.every((p, i) => p.equals(previous.planes[i]!))) return drawing;
+    previous.copy(view);
+    valid = true;
+    let count = 0, dirty = false;
+    for (const run of runs) {
+      const { first, end, size } = run;
+      let limit = first;
+      for (let i = first; i < end; i++) {
+        const draw = view.intersectsBox(boxes[i]!);
         visible[i] = +draw;
-        changed = true;
+        if (draw) limit++;
       }
-      any ||= draw;
-    }
-    if (!any) return false;
-    if (changed) {
-      let count = 0, first = 0;
-      for (let i = 0; i < blocks.length; i++) {
-        const end = blocks[i]!;
-        if (visible[i]) {
-          index.array.set(source.subarray(first, end), count);
-          count += end - first;
+      const moved = count !== run.base;
+      run.base = count;
+      // Mark retained patches before filling holes, so no patch is repeated.
+      if (!moved && limit !== end) {
+        for (let slot = first; slot < limit; slot++) {
+          const id = packed[slot]!;
+          if (visible[id]) visible[id] = 2;
         }
-        first = end;
       }
-      geometry.setDrawRange(0, count);
-      index.clearUpdateRanges();
-      index.addUpdateRange(0, count);
-      index.needsUpdate = true;
+      let next = first;
+      for (let slot = first; slot < limit; slot++, count += size) {
+        const was = packed[slot]!;
+        if (!moved && visible[was] === 2) continue;
+        while (visible[next] !== 1) next++;
+        const id = next++;
+        if (moved || was !== id) {
+          packed[slot] = id;
+          const stop = blocks[id]!;
+          index.array.set(source.subarray(stop - size, stop), count);
+          index.addUpdateRange(count, size);
+          dirty = true;
+        }
+      }
+      packed.fill(-1, limit, end);
     }
-    return true;
+    geometry.setDrawRange(0, count);
+    // Keep pending ranges until Three uploads them. A second view can
+    // change the prefix again before the first upload actually takes place.
+    if (dirty) index.needsUpdate = true;
+    drawing = count !== 0;
+    return drawing;
   };
 }

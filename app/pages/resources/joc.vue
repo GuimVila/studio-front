@@ -637,6 +637,7 @@ import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout,
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
+import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { frameScenery } from "~/lib/game/frameScenery";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
@@ -903,6 +904,7 @@ async function openGame() {
     await Promise.race([postProcess?.prepare(), new Promise((done) => setTimeout(done, 12000))]);
     loadProgress.value = 90;
     await chooseQuality();
+    if (renderer && world) warmup = geometryWarmup(world.group, touch.value, ...(wonders ? [wonders.group] : []), ...stations.map(st => st.g));
     loadProgress.value = 100;
   } catch (e) {
     console.error(e);
@@ -1545,6 +1547,7 @@ const occlusion = { farm: farmCover, shadows: new ShadowFootprint() };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
+let warmup: ReturnType<typeof geometryWarmup> | undefined;
 let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
 let grass: import("~/lib/game/grass").Grass | null = null;
 let forestFloor: import("~/lib/game/forestFloor").ForestFloor | null = null;
@@ -6018,6 +6021,14 @@ function loop(now: number, manual = false) {
   }
   drawWaterMirror();
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
+  if (!manual && !inside.value && warmup) {
+    try { warmup.step(renderer!, camera); }
+    catch (error) {
+      warmup.dispose();
+      warmup = undefined;
+      if (import.meta.dev) console.warn("Geometry warmup stopped", error);
+    }
+  }
 }
 // the rivers show the trees and banks upside down: one more small drawing of the world, every other frame,
 // only near a river, outdoors and on the stronger quality levels
@@ -6176,6 +6187,7 @@ onMounted(() => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene();
+  scene.matrixAutoUpdate = false; // identity root, let moving children update themselves
   prepareQuestionMarks();
   queueMicrotask(() => buildStations());
   scene.background = new THREE.Color(P.sky);
@@ -6275,6 +6287,7 @@ onBeforeUnmount(() => {
   realForest?.dispose();
   forestFloor?.dispose();
   rtDoor?.dispose();
+  warmup?.dispose();
   postProcess?.dispose();
   renderer?.dispose();
   renderer = null;

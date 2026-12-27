@@ -263,8 +263,7 @@ export function fitPorch(root: THREE.Group, yard: THREE.Group, wood: THREE.Mater
   root.add(bloom);
   const spill = new THREE.PointLight("#ffb666", 0, 6.25, 1.76);
   spill.position.set(x - 0.12, y - 0.2, z + 0.18);
-  root.add(spill);
-  return (sun: number, time: number, quiet: boolean, repaired: boolean) => {
+  function update(sun: number, time: number, quiet: boolean, repaired: boolean) {
     const evening = 1 - THREE.MathUtils.smoothstep(sun, 0.14, 0.94);
     const wick = evening * (quiet ? 1 : 1 + 0.018 * Math.sin(time * 4.8) + 0.026 * Math.sin(time * 8.15));
     spill.intensity = wick * 8.8;
@@ -274,5 +273,6 @@ export function fitPorch(root: THREE.Group, yard: THREE.Group, wood: THREE.Mater
     windows[0]!.emissiveIntensity = 0.04 + wick * 2.05;
     windows[1]!.emissiveIntensity = repaired ? 0.24 + evening * 3.5 : 0;
     windows[2]!.emissiveIntensity = 0.03 + evening * 0.67;
-  };
+  }
+  return { spill, update };
 }

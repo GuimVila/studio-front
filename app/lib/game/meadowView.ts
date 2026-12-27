@@ -61,7 +61,8 @@ export function meadowView(
     frustum = new THREE.Frustum(),
     box = new THREE.Box3();
   const active = new Uint8Array(bins);
-  let previous = -1;
+  const lastView = new THREE.Matrix4(), lastCenter = new THREE.Vector2(), lastOrigin = new THREE.Vector2();
+  let previous = -1, lastVersion = -1, lastRevision = -1, lastFarm: FarmOcclusion | undefined;
   const visible = (x: number, z: number, width: number, center: THREE.Vector2, radius: number, cover?: FarmOcclusion) => {
     const dx = Math.max(0, x - center.x, center.x - x - width);
     const dz = Math.max(0, z - center.y, center.y - z - width);
@@ -88,8 +89,20 @@ export function meadowView(
     box.max.set(x + width + 2, high + 1.6, z + width + 2);
     return frustum.intersectsBox(box) && !cover?.hidesBox(box);
   };
-  return (camera: THREE.Camera, center: THREE.Vector2, density: number, cover?: FarmOcclusion) => {
-    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  return (camera: THREE.Camera, center: THREE.Vector2, density: number, cover?: FarmOcclusion, version?: number) => {
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    // The wind, footprints and time of day still run in the vertex shader.
+    // Reuse visibility only when the underlying height map is versioned.
+    if (version !== undefined && lastVersion === version && previous === density &&
+        lastCenter.equals(center) && lastOrigin.equals(origin) && lastView.equals(projection) &&
+        lastFarm === cover && lastRevision === (cover?.revision ?? -1)) return;
+    lastVersion = version ?? -1;
+    lastRevision = cover?.revision ?? -1;
+    lastFarm = cover;
+    lastCenter.copy(center);
+    lastOrigin.copy(origin);
+    lastView.copy(projection);
+    frustum.setFromProjectionMatrix(projection);
     let changed = density !== previous;
     for (let j = 0; j < bins; j++) {
       const span = spans[Math.floor(j / (N * N))]!,

@@ -7,9 +7,12 @@ import type { FarmOcclusion } from "./farmOcclusion";
 const SUN_LAYER = 30;
 const projection = new THREE.Matrix4(),
   matrix = new THREE.Matrix4();
+const lastProjection = new THREE.Matrix4();
+let viewRevision = 0, lastFarm: FarmOcclusion | undefined, farmRevision = -1;
 const frustum = new THREE.Frustum(),
   bounds = new THREE.Sphere();
 const spare = new Float32Array(16);
+let selected = new Uint32Array(0);
 function swap(attribute: THREE.InstancedBufferAttribute, i: number, j: number) {
   const a = attribute.array,
     n = attribute.itemSize,
@@ -25,7 +28,17 @@ function upload(a: THREE.InstancedBufferAttribute, count: number) {
   a.needsUpdate = true;
 }
 
-type View = { camera: THREE.Camera; visible: number; total: number; caster?: THREE.InstancedMesh };
+type View = {
+  camera: THREE.Camera;
+  visible: number;
+  total: number;
+  caster?: THREE.InstancedMesh;
+  revision?: number;
+  transforms?: THREE.InstancedBufferAttribute;
+  version?: number;
+  geometry?: THREE.BufferGeometry;
+  count?: number;
+};
 const views = new WeakMap<THREE.InstancedMesh, View>();
 
 // Three uses the shadow camera's layers when a non-default layer is
@@ -88,34 +101,73 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   batch.camera = camera;
   if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh);
   const caster = shadow && batch.caster;
+  const unchanged = batch.transforms === mesh.instanceMatrix && batch.version === mesh.instanceMatrix.version &&
+    batch.count === mesh.count && batch.geometry === mesh.geometry;
+  const reuse = unchanged && batch.revision === viewRevision;
+  if (reuse && !caster) return;
   const lightView = shadow?.getFrustum();
   const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
-  let visible = 0, shadows = 0, changed = false;
+  if (selected.length < mesh.count) selected = new Uint32Array(mesh.instanceMatrix.count);
+  let visible = 0, shadows = 0;
+  let shadowStart = Infinity, shadowEnd = 0;
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix);
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
     if (caster && lightView!.intersectsSphere(bounds) && (!tree || treeVisible(tree, lightView!))
         && (!cover?.shadows || cover.shadows.intersects(bounds))) {
-      caster.setMatrixAt(shadows++, matrix);
+      // Moving sunlight changes the shadow map, but often the exact same
+      // trees still cast into it. Compare to the last submitted transforms.
+      const at = shadows++ * 16;
+      for (let k = 0; k < 16; k++) {
+        if (caster.instanceMatrix.array[at + k] === matrix.elements[k]) continue;
+        matrix.toArray(caster.instanceMatrix.array, at);
+        shadowStart = Math.min(shadowStart, at);
+        shadowEnd = at + 16;
+        break;
+      }
     }
-    if (!frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.farm?.hidesSphere(bounds)) continue;
-    if (i !== visible) {
-      swap(mesh.instanceMatrix, i, visible);
-      if (mesh.instanceColor) swap(mesh.instanceColor, i, visible);
-      changed = true;
-    }
-    visible++;
+    if (reuse || !frustum.intersectsSphere(bounds) || (tree && !treeVisible(tree, frustum)) || cover?.farm?.hidesSphere(bounds)) continue;
+    selected[visible++] = i;
   }
-  batch.visible = visible;
   if (caster) {
     caster.count = shadows;
-    if (shadows) upload(caster.instanceMatrix, shadows);
+    if (shadowEnd) {
+      caster.instanceMatrix.addUpdateRange(shadowStart, shadowEnd - shadowStart);
+      caster.instanceMatrix.needsUpdate = true;
+    }
   }
-  if (changed) {
+  if (reuse) return;
+  // Most of the visible prefix survives a small turn. Fill only its
+  // holes with newly visible instances from the tail. Keep both sides
+  // of each swap in sync on the GPU for the full river reflection.
+  let changes = 0;
+  for (let i = 0, head = 0, tail = visible; i < visible; i++) {
+    if (selected[head] === i) { head++; continue; }
+    const j = selected[--tail]!;
+    swap(mesh.instanceMatrix, i, j);
+    if (mesh.instanceColor) swap(mesh.instanceColor, i, j);
+    changes++;
+    if (unchanged && changes <= 8) {
+      mesh.instanceMatrix.addUpdateRange(i * 16, 16);
+      mesh.instanceMatrix.addUpdateRange(j * 16, 16);
+      mesh.instanceColor?.addUpdateRange(i * 3, 3);
+      mesh.instanceColor?.addUpdateRange(j * 3, 3);
+    }
+  }
+  batch.visible = visible;
+  if (changes && unchanged && changes <= 8) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  } else if (changes) {
     upload(mesh.instanceMatrix, mesh.count);
     if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
   }
+  batch.transforms = mesh.instanceMatrix;
+  batch.version = mesh.instanceMatrix.version;
+  batch.count = mesh.count;
+  batch.geometry = mesh.geometry;
+  batch.revision = viewRevision;
 }
 
 // These three groups store world transforms directly, without a parent offset.
@@ -132,7 +184,14 @@ export function frameScenery(
     sun.shadow.updateMatrices(sun);
   }
   projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-  frustum.setFromProjectionMatrix(projection);
+  const farm = cover?.farm;
+  if (!viewRevision || !projection.equals(lastProjection) || lastFarm !== farm || farmRevision !== (farm?.revision ?? -1)) {
+    lastProjection.copy(projection);
+    lastFarm = farm;
+    farmRevision = farm?.revision ?? -1;
+    viewRevision++;
+    frustum.setFromProjectionMatrix(projection);
+  }
   for (const g of groups) {
     if (!g?.visible) continue;
     for (const child of g.children) {

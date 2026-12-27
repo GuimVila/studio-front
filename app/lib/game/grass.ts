@@ -231,7 +231,7 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
   let density = 1;
   return {
     mesh: group,
-    frame: (camera, cover) => cull(camera, u.uCenter.value, density, cover),
+    frame: (camera, cover) => cull(camera, u.uCenter.value, density, cover, tex.version),
     update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
     clear: (boxes) => {

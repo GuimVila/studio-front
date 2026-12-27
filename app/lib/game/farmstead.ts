@@ -13,7 +13,11 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   const [x, z] = origin;
   const root = new THREE.Group(), yard = new THREE.Group(), swinging = new THREE.Group();
   const floor = heightAt(x, z), front = MASIA.frontZ;
-  root.position.set(x, floor, z);
+  // Keep the outdoor light count stable when the farm leaves view.
+  // Removing a lamp recompiles the entire landscape with one fewer light.
+  const anchor = new THREE.Group();
+  anchor.position.set(x, floor, z);
+  anchor.add(root);
   root.add(yard, swinging);
   const bronze = castBronze();
   const iron = new THREE.MeshStandardMaterial({ color: "#312b26", metalness: 0.7, roughness: 0.6 });
@@ -55,8 +59,11 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   farmTools(root);
 
   const lamp = buildStructure("lanternPost", materials).group;
-  root.add(lamp);
+  const lampRig = new THREE.Group();
+  anchor.add(porch.spill, lampRig);
+  lampRig.add(lamp);
   const light = lamp.getObjectByProperty("isPointLight", true) as THREE.PointLight | undefined;
+  if (light) lampRig.attach(light);
   const flags = new THREE.Group();
   root.add(flags);
   const dyes = ["#993626", "#db9c42", "#4d7163", "#dcc7a5"].map(color => new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide }));
@@ -78,20 +85,25 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   root.add(bruna.group);
   let strikeTime = -10;
   return {
-    root,
+    root: anchor,
     strike(time: number) { strikeTime = time; },
     update(state: Valley, time: number, quiet: boolean, px: number, pz: number, sun = 1) {
       root.visible = Math.hypot(px - x, pz - z) < 110;
-      if (!root.visible) return;
+      lampRig.visible = !!state.lantern;
+      lamp.visible = root.visible;
+      if (!root.visible) {
+        porch.spill.intensity = 0;
+        if (light) light.intensity = 0;
+        return;
+      }
       const elapsed = time - strikeTime;
       swinging.rotation.z = quiet ? 0 : elapsed < 3 ? .61 * Math.sin(elapsed * 8) * Math.exp(-elapsed) : .016 * Math.sin(time);
-      porch(sun, time, quiet, state.repaired);
+      porch.update(sun, time, quiet, state.repaired);
       if (light) light.intensity = 30 * (1 - .89 * sun);
       flags.visible = state.festival;
-      lamp.visible = !!state.lantern;
       const door = state.lantern === "door";
-      lamp.position.set(door ? 2.45 : -4.5, 0, door ? 6.8 : 9.5);
-      lamp.rotation.y = door ? 0 : Math.PI;
+      lampRig.position.set(door ? 2.45 : -4.5, 0, door ? 6.8 : 9.5);
+      lampRig.rotation.y = door ? 0 : Math.PI;
       bruna.group.visible = !!state.lantern && Math.hypot(px - x, pz - z) < 34;
       if (!bruna.group.visible) return;
       const a = quiet ? 0 : time * .48;

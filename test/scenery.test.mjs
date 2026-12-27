@@ -328,3 +328,151 @@ test("landscape shadows retain the five PCF taps and skip only back-facing direc
   }
   assert.equal(THREE.ShaderChunk.shadowmap_pars_fragment.includes('diskRotation'), false);
 });
+
+test("turns and mirrors keep the exact set of terrain patches with bounded partial uploads", async () => {
+  const { terrainView } = await import("../app/lib/game/terrainView.ts");
+  const geo = new THREE.BufferGeometry(), vertices = [], indices = [], stops = [], boxes = [];
+  for (let i=0; i<26; i++) {
+    const x = (i%13) - 6, z = i < 13 ? -6 : -8;
+    const k = vertices.length / 3;
+    vertices.push(x,0,z, x+.2,0,z, x,1,z, x+.2,1,z);
+    indices.push(k,k+1,k+2);
+    if (i<13) indices.push(k+1,k+2,k+3);
+    boxes.push(new THREE.Box3(new THREE.Vector3(x,0,z),new THREE.Vector3(x+.2,1,z)).expandByScalar(.02));
+    stops.push(indices.length);
+  }
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  geo.setIndex(indices);
+  const draw = terrainView(geo,stops), view = new THREE.Frustum(), gpu = geo.index.array.slice();
+  const camera = new THREE.OrthographicCamera(-4,4,2,-2,.1,20);
+  let sparse = false;
+  for (let step=0; step<180; step++) {
+    camera.position.x = 9*Math.sin(step*.12);
+    camera.updateMatrixWorld();
+    view.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const expected = boxes.flatMap((box,i)=>view.intersectsBox(box) ? indices.slice(stops[i-1]??0,stops[i]) : []);
+    assert.equal(draw(view),!!expected.length);
+    const version = geo.index.version;
+    draw(view);
+    assert.equal(geo.index.version,version);
+    if (!expected.length) continue;
+    let sent = 0;
+    for (const {start,count} of geo.index.updateRanges) {
+      gpu.set(geo.index.array.subarray(start,start+count),start);
+      sent += count;
+    }
+    geo.index.clearUpdateRanges();
+    sparse ||= sent>0 && sent<expected.length/2;
+    const triangles = list=>Array.from({length:list.length/3},(_,i)=>list.slice(3*i,3*i+3).join(",")).sort();
+    assert.deepEqual(triangles([...gpu.slice(0,geo.drawRange.count)]),triangles(expected));
+  }
+  assert.ok(sparse);
+});
+
+test("stable plants reuse culling and shadow transforms until the source or eye changes", () => {
+  const camera = new THREE.PerspectiveCamera(54,1,.1,100), light = new THREE.DirectionalLight();
+  light.position.set(0,20,.001);
+  const group = new THREE.Group();
+  const plant = new THREE.InstancedMesh(new THREE.SphereGeometry(.1),new THREE.MeshBasicMaterial(),1);
+  plant.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,0,-3));
+  plant.castShadow = true;
+  group.add(plant);
+  let reads = 0;
+  const read = plant.getMatrixAt.bind(plant);
+  plant.getMatrixAt = (...args) => { reads++; return read(...args); };
+  frameScenery(camera,light,undefined,group);
+  const caster = plant.children[0], version = caster.instanceMatrix.version;
+  assert.equal(reads,1);
+  frameScenery(camera,undefined,undefined,group);
+  assert.equal(reads,1);
+  frameScenery(camera,light,undefined,group);
+  assert.equal(caster.instanceMatrix.version,version);
+  plant.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,0,3));
+  plant.instanceMatrix.needsUpdate = true;
+  frameScenery(camera,light,undefined,group);
+  assert.ok(caster.instanceMatrix.version>version);
+  plant.onBeforeRender(null,null,camera);
+  assert.equal(plant.count,0);
+  plant.onAfterRender();
+  camera.rotateY(Math.PI);
+  camera.updateMatrixWorld();
+  frameScenery(camera,undefined,undefined,group);
+  plant.onBeforeRender(null,null,camera);
+  assert.equal(plant.count,1);
+  plant.onAfterRender();
+});
+
+test("geometry preloading deduplicates shared buffers, tracks streamed terrain and restores renderer state", async()=>{
+  const {geometryWarmup} = await import("../app/lib/game/geometryWarmup.ts");
+  const world = new THREE.Group(), ground = new THREE.Group(), camera = new THREE.Camera();
+  ground.name = "ground";
+  world.add(ground);
+  const geo = new THREE.BoxGeometry(), mesh = new THREE.Mesh(geo);
+  geo.setDrawRange(6,12);
+  ground.add(mesh,mesh.clone());
+  const far = new THREE.Mesh(new THREE.SphereGeometry());
+  far.position.z = 1900;
+  world.add(far);
+  world.updateMatrixWorld(true);
+  const warm = geometryWarmup(world,false), uploaded = [];
+  const renderer = {autoClear:true, shadowMap:{needsUpdate:true},getRenderTarget:()=>null,render(stage) {
+    assert.equal(this.autoClear,false);
+    assert.equal(this.shadowMap.needsUpdate,false);
+    for(const obj of stage.children.filter(m=>m.visible)) {
+      assert.equal(obj.material.visible,false);
+      uploaded.push(obj.geometry.uuid);
+    }
+  }};
+  for(let i=0;i<8;i++) warm.step(renderer,camera);
+  assert.deepEqual(uploaded,[geo.uuid]);
+  assert.deepEqual(geo.drawRange,{start:6,count:12});
+  camera.position.z = 1000;
+  for(let i=0;i<8;i++) warm.step(renderer,camera);
+  assert.deepEqual(uploaded,[geo.uuid,far.geometry.uuid]);
+  const stale = new THREE.Mesh(new THREE.BoxGeometry());
+  ground.add(stale);
+  ground.remove(stale);
+  for(let i=0;i<4;i++) warm.step(renderer,camera);
+  assert.equal(uploaded.length,2);
+  ground.add(new THREE.Mesh(new THREE.BoxGeometry()));
+  renderer.render = ()=>{throw Error("context lost")};
+  assert.throws(()=>warm.step(renderer,camera),/context lost/);
+  assert.equal(renderer.autoClear,true);
+  assert.equal(renderer.shadowMap.needsUpdate,true);
+  warm.dispose();
+  ground.add(new THREE.Mesh(new THREE.BoxGeometry()));
+  warm.step(renderer,camera);
+});
+
+test("the grass visibility cache invalidates for new terrain and a relocated wall", async () => {
+  const { meadowView } = await import("../app/lib/game/meadowView.ts");
+  const { FarmOcclusion } = await import("../app/lib/game/farmOcclusion.ts");
+  const map = new Float32Array(80*80*4);
+  const camera = new THREE.PerspectiveCamera(54,1,.1,90);
+  camera.position.set(0,1,13);
+  camera.updateMatrixWorld();
+  const cover = new FarmOcclusion(), house = new THREE.Vector3();
+  cover.update(camera.position,house);
+  let queries = 0, count = 0;
+  const hides = cover.hidesBox.bind(cover);
+  cover.hidesBox = box => { queries++; return hides(box); };
+  const frame = meadowView(map,80,new THREE.Vector2(-80,-80),[active=>count=active.reduce((a,b)=>a+b,0)]);
+  const center = new THREE.Vector2();
+  const draw = version=>frame(camera,center,1,cover,version);
+  draw(0);
+  assert.equal(count,0);
+  for (let i=1;i<map.length;i+=4) map[i]=1;
+  draw(1);
+  assert.ok(queries>0 && count>0);
+  const prev = queries;
+  cover.update(camera.position,house);
+  draw(1);
+  assert.equal(queries,prev);
+  house.x = 100;
+  cover.update(camera.position,house);
+  draw(1);
+  assert.ok(queries>prev);
+  map.fill(0);
+  draw(2);
+  assert.equal(count,0);
+});

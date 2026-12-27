@@ -9,10 +9,23 @@ export class FarmOcclusion {
   private centre = new THREE.Vector3();
   private corner = new THREE.Vector3();
   private ready = false;
+  private eye = new THREE.Vector3();
+  private house = new THREE.Vector3();
+  private active = false;
+  revision = 0;
 
   update(eye: THREE.Vector3, house?: THREE.Vector3) {
+    if (!house || eye.distanceToSquared(house) > 90 * 90) {
+      if (this.active) this.revision++;
+      this.active = this.ready = false;
+      return;
+    }
+    if (this.active && this.eye.equals(eye) && this.house.equals(house)) return;
+    this.active = true;
+    this.revision++;
+    this.eye.copy(eye);
+    this.house.copy(house);
     this.ready = false;
-    if (!house || eye.distanceToSquared(house) > 90 * 90) return;
     const dx = eye.x - house.x, dz = eye.z - house.z;
     const side = Math.abs(dx) / 6.25 > Math.abs(dz) / 4.8;
     const sign = Math.sign(side ? dx : dz);

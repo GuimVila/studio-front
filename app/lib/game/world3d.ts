@@ -513,6 +513,7 @@ export type World = {
 export function buildWorld(station: Station, zoneName: (slug: string) => string = (s) => s): World {
   const P = PALETTES[station];
   const group = new THREE.Group();
+  group.matrixAutoUpdate = false;
   const R = rng(7);
   const treePositions: [number, number][] = [];
   const rockPositions: [number, number, number][] = [];
@@ -610,6 +611,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
   const groundGroup = new THREE.Group();
   groundGroup.name = "ground";
+  groundGroup.matrixAutoUpdate = false;
   // Let opaque buildings and foliage write depth before the terrain's
   // layered material. Water and the other transparent draws still follow.
   groundGroup.renderOrder = 1;
