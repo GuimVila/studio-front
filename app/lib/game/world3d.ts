@@ -1,5 +1,6 @@
 import { TerrainCover, terrainView } from "./terrainView";
 import { surfaceGrid } from "./surfaceGrid";
+import { peakField } from "./peakField";
 import type { FarmOcclusion } from "./farmOcclusion";
 import { surfaceLights } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
@@ -392,12 +393,9 @@ export function woodedAt(x: number, z: number, height?: number, dr = riverDistan
 }
 const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
 // height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
+const peaksAt = peakField(PEAKS, WORLD.W, WORLD.D);
 function mountainMetres(x: number, z: number) {
-  let m = 130 + 90 * smooth(350, -350, z);
-  for (const [cx, cz, h, r] of PEAKS) {
-    const d = Math.hypot(x - cx, z - cz) / r;
-    m = Math.max(m, 130 + (h - 130) * Math.exp(-(d ** 1.6)));
-  }
+  let m = peaksAt(x, z, 130 + 90 * smooth(350, -350, z));
   // ridges and gullies: the relief isn't smooth
   const mountainness = smooth(200, 900, m);
   m += mountainness * (70 * Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * Math.cos(z * 0.05) + 35 * Math.sin(x * 0.11 + z * 0.09));
@@ -527,21 +525,27 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const cMeadow = new THREE.Color(P.meadow), cMeadow2 = new THREE.Color(P.meadow2), cRock = new THREE.Color(P.rock), cSnow = new THREE.Color("#f4f6f8"), cSand = new THREE.Color("#c9b48a");
   const tmp = new THREE.Color();
   // (a generator: it stops after every row of vertices, so a fine tile can be made a little each frame)
-  function* tileRows(x0: number, z0: number, step: number): Generator<undefined, THREE.BufferGeometry, undefined> {
+  function* tileRows(x0: number, z0: number, step: number, palette = true): Generator<undefined, THREE.BufferGeometry, undefined> {
     const n = Math.round(GROUND_TILE / step), row = n + 1, wide = n + 3; // one more ring of heights all round, for the slopes
     const hs = new Float32Array(wide * wide);
     for (let j = 0; j < wide; j++) { for (let i = 0; i < wide; i++) hs[j * wide + i] = heightAt(x0 + (i - 1) * step, z0 + (j - 1) * step); yield; }
     const edge = n * 4, count = row * row + edge;
-    const posA = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = new Float32Array(count * 2);
-    const cols = new Float32Array(count * 3), weights = new Float32Array(count * 4), weightsB = new Float32Array(count * 2);
+    // The PBR material reads world coordinates, normals and six weights
+    // together. Keep the full floats in a single upload. Only the map and
+    // the untextured fallback need the temporary vertex palette.
+    const data = new THREE.InterleavedBuffer(new Float32Array(count * 12), 12);
+    const position = new THREE.InterleavedBufferAttribute(data, 3, 0);
+    const normal = new THREE.InterleavedBufferAttribute(data, 3, 3);
+    const weights = new THREE.InterleavedBufferAttribute(data, 4, 6);
+    const weightsB = new THREE.InterleavedBufferAttribute(data, 2, 10);
+    const cols = palette ? new THREE.BufferAttribute(new Float32Array(count * 3), 3) : undefined;
     for (let j = 0; j < row; j++) { if (j) yield; for (let i = 0; i < row; i++) {
       const k = j * row + i, c = (j + 1) * wide + i + 1, x = x0 + i * step, z = z0 + j * step, h = hs[c]!;
       // heights first, so the steepness can be read from the neighbours: sheer faces are bare rock, whatever their height
       const gx = (hs[c + 1]! - hs[c - 1]!) / (2 * step), gz = (hs[c + wide]! - hs[c - wide]!) / (2 * step);
-      posA[k * 3] = x; posA[k * 3 + 1] = h; posA[k * 3 + 2] = z;
+      position.setXYZ(k, x, h, z);
       const l = Math.hypot(gx, 1, gz);
-      nor[k * 3] = -gx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -gz / l; // from the slope itself, so tiles meet without a seam in the light
-      uv[k * 2] = (x + W / 2) / W; uv[k * 2 + 1] = 1 - (z + D / 2) / D;
+      normal.setXYZ(k, -gx / l, 1 / l, -gz / l);
       const meadows = meadowsA(x, z);
       // under beeches the ground is a carpet of their fallen leaves, not the bare rock of the heights
       const dFog = Math.hypot(x - WONDERS.beechFog.x, z - WONDERS.beechFog.z);
@@ -549,21 +553,19 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const rocky = Math.max(smooth(24, 40, h) * (1 - beech * 0.92), smooth(0.8, 1.4, Math.hypot(gx, gz)));
       const path = pathDistance(x, z), dc = Math.min(path, yardDistance(x, z)), dr = riverDistance(x, z);
       const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
-      tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
-      tmp.lerp(cRock, rocky * 0.85);
-      if (dr < 5) tmp.lerp(cSand, 0.55);
-      tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
-      tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
-      tmp.lerp(ZONE_COLOR[zoneOf(x, z)]!, 0.13 * (1 - smooth(24, 40, h))); // each region has its own soil tone
-      tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
-      cols[k * 3] = tmp.r; cols[k * 3 + 1] = tmp.g; cols[k * 3 + 2] = tmp.b;
-      // weights for the realistic style: rock, leaf litter, snow, riverbed
-      weights[k * 4] = rocky;
-      weights[k * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z, h, dr, path)); // leaf litter also under the riverside woods
-      weights[k * 4 + 2] = snow;
-      weights[k * 4 + 3] = 1 - smooth(3, 6, dr);
-      weightsB[k * 2] = 1 - smooth(1.2, 3.2, dc);
-      weightsB[k * 2 + 1] = beech * smooth(2.4, 5, dc) * smooth(2.4, 6, dr);
+      if (cols) {
+        tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
+        tmp.lerp(cRock, rocky * 0.85);
+        if (dr < 5) tmp.lerp(cSand, 0.55);
+        tmp.lerp(cEdge, (1 - smooth(1.6, 4.2, dc)) * 0.6); // trampled grass along the edge
+        tmp.lerp(cPath, 1 - smooth(1.2, 2.4, dc));
+        tmp.lerp(ZONE_COLOR[zoneOf(x, z)]!, 0.13 * (1 - smooth(24, 40, h))); // each region has its own soil tone
+        tmp.lerp(cSnow, snow * (dc < 2.2 ? 0.5 : 1));
+        cols.setXYZ(k, tmp.r, tmp.g, tmp.b);
+      }
+      const litter = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z, h, dr, path));
+      weights.setXYZW(k, rocky, litter, snow, 1 - smooth(3, 6, dr));
+      weightsB.setXY(k, 1 - smooth(1.2, 3.2, dc), beech * smooth(2.4, 5, dc) * smooth(2.4, 6, dr));
     } }
     const idx: number[] = [], blocks: number[] = [];
     // Store fine tiles in 20 m patches. Coarse tiles already have few
@@ -588,21 +590,19 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const drop = step * 1.2 + 1;
     ring.forEach((v, r) => {
       const k = row * row + r;
-      posA[k * 3] = posA[v * 3]!; posA[k * 3 + 1] = posA[v * 3 + 1]! - drop; posA[k * 3 + 2] = posA[v * 3 + 2]!;
-      for (let c = 0; c < 3; c++) { nor[k * 3 + c] = nor[v * 3 + c]!; cols[k * 3 + c] = cols[v * 3 + c]!; }
-      for (let c = 0; c < 4; c++) weights[k * 4 + c] = weights[v * 4 + c]!;
-      uv[k * 2] = uv[v * 2]!; uv[k * 2 + 1] = uv[v * 2 + 1]!; weightsB[k * 2] = weightsB[v * 2]!; weightsB[k * 2 + 1] = weightsB[v * 2 + 1]!;
+      data.array.copyWithin(k * data.stride, v * data.stride, (v + 1) * data.stride);
+      position.setY(k, position.getY(v) - drop);
+      if (cols) cols.copyAt(k, cols, v);
       const v2 = ring[(r + 1) % edge]!, k2 = row * row + ((r + 1) % edge);
       idx.push(v, v2, k, v2, k2, k, v, k, v2, v2, k, k2); // both faces: it is seen from either side
       if (patch < n && ((r + 1) % patch === 0 || r + 1 === edge)) blocks.push(idx.length);
     });
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(posA, 3));
-    geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-    geo.setAttribute("weights", new THREE.BufferAttribute(weights, 4));
-    geo.setAttribute("weightsB", new THREE.BufferAttribute(weightsB, 2));
+    geo.setAttribute("position", position);
+    geo.setAttribute("normal", normal);
+    if (cols) geo.setAttribute("color", cols);
+    geo.setAttribute("weights", weights);
+    geo.setAttribute("weightsB", weightsB);
     geo.setIndex(count > 65535 ? new THREE.BufferAttribute(new Uint32Array(idx), 1) : new THREE.BufferAttribute(new Uint16Array(idx), 1));
     geo.computeBoundingSphere();
     geo.userData.blocks = blocks;
@@ -655,7 +655,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
           else if (!tl.fine && d < FINE_IN && d < nextD) { next = tl; nextD = d; }
         }
         if (!next) return made;
-        job = { tile: next, rows: tileRows(next.x0, next.z0, 2) };
+        job = { tile: next, rows: tileRows(next.x0, next.z0, 2, next.coarse.material === groundMat) };
       }
       const here = Math.max(Math.abs(job.tile.cx - x), Math.abs(job.tile.cz - z)) <= GROUND_TILE / 2;
       const whole = made < most || here, until = performance.now() + ms;

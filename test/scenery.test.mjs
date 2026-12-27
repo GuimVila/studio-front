@@ -1564,3 +1564,48 @@ test("a river hidden by a narrow bank reappears when the bank opens, even at a f
     assert.equal(water.select(eye,0,false,cover), gap ? "draw" : "off");
   }
 });
+
+test("preloading counts the four views of a fine PBR tile as one vertex buffer", async () => {
+  const { geometryWarmup } = await import("../app/lib/game/geometryWarmup.ts");
+  const world = new THREE.Group(), ground = new THREE.Group(), camera = new THREE.Camera();
+  ground.name = "ground";
+  world.add(ground);
+  const warm = geometryWarmup(world,true), geo = new THREE.BufferGeometry();
+  const data = new THREE.InterleavedBuffer(new Float32Array(10601*12),12);
+  for (const [name,n,offset] of [["position",3,0],["normal",3,3],["weights",4,6],["weightsB",2,10]]) {
+    geo.setAttribute(name,new THREE.InterleavedBufferAttribute(data,n,offset));
+  }
+  const mesh = new THREE.Mesh(geo);
+  mesh.userData.kind = "ground";
+  ground.add(mesh);
+  const draws = [];
+  const renderer = {autoClear:true,shadowMap:{needsUpdate:false},getRenderTarget:()=>null,render(stage) {
+    for (const obj of stage.children) if (obj.visible) draws.push(obj.geometry.uuid);
+  }};
+  for(let i=0;i<5;i++) warm.step(renderer,camera);
+  assert.deepEqual(draws,[geo.uuid]);
+  warm.dispose();
+});
+
+test("terrain peak selection preserves the exact maximum at edges, ties and fractional positions", async () => {
+  const { peakField } = await import("../app/lib/game/peakField.ts");
+  const peaks = [[-32,3,601,73],[32,3,601,73],[120,-18,570,140],[-230,32,718,99],
+    [0,0,1800,4], [218,196,1718,102], [-500,210,630,24], [260,-350,100,75]];
+  const terrain = peakField(peaks, 520, 425);
+  const testPoint = (x,z,base) => {
+    let h = base;
+    for (const [cx,cz,top,r] of peaks) {
+      const d = Math.hypot(x-cx,z-cz)/r;
+      h = Math.max(h, 130+(top-130)*Math.exp(-(d**1.6)));
+    }
+    assert.equal(terrain(x,z,base),h);
+  };
+  for (let j=-1;j<10;j++) for(let i=-1;i<12;i++) {
+    for (const delta of [-1e-8,0,1e-8,31.25,63.9]) {
+      testPoint(i*64-260+delta,j*64-212.5-delta,130);
+    }
+  }
+  for (const [x,z] of peaks) testPoint(x,z,130);
+  for (let i=0;i<12000;i++) testPoint(380*Math.cos(i*.51),300*Math.sin(i*.17),185+86*Math.sin(i));
+  assert.equal(peakField([],200,200)(0,0,140),140);
+});

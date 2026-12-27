@@ -15,6 +15,7 @@ export function geometryWarmup(world: THREE.Group, mobile: boolean, ...scenery: 
     stage.add(mesh);
   }
   const seen = new WeakSet<THREE.BufferGeometry>();
+  const buffers = new Set<THREE.InterleavedBuffer>();
   const pending: THREE.Object3D[] = [...scenery, world];
   const ground = world.children.find(child => child.name === "ground");
   const enqueue = ({ child }: { child: THREE.Object3D }) => pending.push(child);
@@ -59,7 +60,16 @@ export function geometryWarmup(world: THREE.Group, mobile: boolean, ...scenery: 
       sphere.copy(geo.boundingSphere!).applyMatrix4(mesh.matrixWorld);
       if (sphere.distanceToPoint(camera.position) > range) continue;
       let size = 0;
-      for (const key in geo.attributes) size += geo.attributes[key]!.array.byteLength;
+      // A shared terrain stream has four attribute views but costs one upload.
+      for (const key in geo.attributes) {
+        const attribute = geo.attributes[key]!;
+        if (attribute instanceof THREE.InterleavedBufferAttribute) {
+          if (buffers.has(attribute.data)) continue;
+          buffers.add(attribute.data);
+        }
+        size += attribute.array.byteLength;
+      }
+      buffers.clear();
       // A single fine terrain tile can exceed a normal batch. Give it its
       // own frame. Streamed tiles release their buffers when they leave.
       const tile = obj.userData.kind === "ground" && !obj.userData.coarse;

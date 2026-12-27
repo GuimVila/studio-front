@@ -1571,6 +1571,9 @@ async function applyStyleNow() {
     if (!(orig as THREE.Material).visible) return;
     const kind = m.userData.kind as string | undefined;
     m.material = kind === "crown" ? realisticCrown(orig) : (kind && realistic!.materials[kind]) || orig;
+    // The map has consumed the palette. Drop it before the first GPU
+    // upload, only after the PBR material has loaded successfully.
+    if (loading.value && kind === "ground" && m.material === realistic!.materials.ground) m.geometry.deleteAttribute("color");
   });
   scene.background = realistic!.sky;
   scene.environment = realistic!.sky;
