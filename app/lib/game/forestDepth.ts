@@ -1,11 +1,13 @@
 import * as THREE from "three";
 
-// Draw just the static tree depth meshes first in the sun's shadow pass.
+// Draw fixed trees and architecture first in the sun's shadow pass.
 // The ordinary scene follows, so the player, fauna and all animated shadows
 // still depth-test against those same leaves on every shadow refresh.
 export class ForestDepth {
   readonly root = new THREE.Group();
   readonly trees = new THREE.Group();
+  private fixed = new THREE.Group();
+  private buildings: { group: THREE.Group; visible: () => boolean; sources: THREE.Mesh[] }[] = [];
   private boundary = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
   private saved?: THREE.WebGLRenderTarget;
   private matrix = new THREE.Matrix4();
@@ -40,8 +42,49 @@ export class ForestDepth {
 
   invalidate = () => {
     this.valid = false;
-    this.trees.visible = true;
+    this.trees.visible = this.fixed.visible = true;
   };
+
+  // Only for immobile, opaque meshes. Keep the originals in the scene for
+  // colour and reflections. A light-only proxy shares their buffers and the
+  // exact world transform. A moving bell or alpha mask stays in the live pass.
+  addBuildings(meshes: THREE.Mesh[], visible: () => boolean) {
+    const group = new THREE.Group(), sources: THREE.Mesh[] = [];
+    for (const mesh of meshes) {
+      const m = mesh.material;
+      if (!mesh.castShadow || !mesh.visible || mesh.customDepthMaterial ||
+          Array.isArray(m) || !m.visible || m.transparent || m.alphaTest || m.alphaToCoverage ||
+          ("displacementMap" in m && m.displacementMap) || "isInstancedMesh" in mesh ||
+          "isSkinnedMesh" in mesh || mesh.morphTargetInfluences) continue;
+      // Newly merged meshes have local updates disabled and may never
+      // have inherited the farm's translation before the first render.
+      mesh.matrixWorldNeedsUpdate = true;
+      mesh.updateWorldMatrix(true, false);
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      const sphere = mesh.geometry.boundingSphere!.clone().applyMatrix4(mesh.matrixWorld);
+      sphere.radius += .02;
+      const caster = new THREE.Mesh(mesh.geometry, m);
+      caster.matrixAutoUpdate = false;
+      caster.matrix.copy(mesh.matrixWorld);
+      caster.matrixWorldNeedsUpdate = true;
+      caster.layers.mask = this.boundary.layers.mask;
+      caster.castShadow = true;
+      caster.intersectsFrustum = view => (!this.valid || this.reachesEdge(sphere)) && view.intersectsSphere(sphere);
+      group.add(caster);
+      sources.push(mesh);
+      mesh.castShadow = false;
+    }
+    if (!sources.length) return;
+    if (!this.fixed.parent) {
+      this.fixed.name = "Building shadow depth";
+      this.root.remove(this.boundary);
+      this.root.add(this.fixed, this.boundary);
+    }
+    group.visible = visible();
+    this.fixed.add(group);
+    this.buildings.push({ group, visible, sources });
+    this.invalidate();
+  }
 
   releaseTarget() {
     this.saved?.dispose();
@@ -73,7 +116,7 @@ export class ForestDepth {
     return true;
   }
 
-  // Only trees reaching a newly exposed strip need to be drawn. Project
+  // Only casters reaching a newly exposed strip need to be drawn. Project
   // the conservative world sphere into the saved map's normalised UVs.
   reachesEdge(sphere: THREE.Sphere) {
     const { x, y, z } = sphere.center, m = this.matrix.elements;
@@ -90,6 +133,13 @@ export class ForestDepth {
 
   prepare(sun: THREE.DirectionalLight) {
     const shadow = sun.shadow;
+    for (const entry of this.buildings) {
+      const visible = entry.visible();
+      if (visible !== entry.group.visible) {
+        entry.group.visible = visible;
+        this.invalidate();
+      }
+    }
     const stable = this.source === shadow && this.align(shadow);
     const map = shadow.map;
     const eligible = stable && !this.failed && map?.depthTexture?.type === THREE.UnsignedIntType &&
@@ -100,7 +150,7 @@ export class ForestDepth {
     if (!this.valid) this.matrix.copy(shadow.matrix);
     this.lastMap = map;
     this.boundary.visible = !!eligible;
-    this.trees.visible = !this.valid || !!(this.dx || this.dy);
+    this.trees.visible = this.fixed.visible = !this.valid || !!(this.dx || this.dy);
   }
 
   private transfer(renderer: THREE.WebGLRenderer, map: THREE.WebGLRenderTarget, depth: THREE.DepthTexture) {
@@ -138,6 +188,9 @@ export class ForestDepth {
 
   dispose() {
     this.saved?.dispose();
+    for (const entry of this.buildings) for (const mesh of entry.sources) mesh.castShadow = true;
+    this.buildings.length = 0;
+    this.fixed.clear();
     for (const mesh of this.trees.children) (mesh as THREE.InstancedMesh).dispose();
     this.trees.clear();
     this.boundary.geometry.dispose();

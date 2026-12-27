@@ -86,6 +86,7 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   let strikeTime = -10;
   return {
     root: anchor,
+    yard,
     strike(time: number) { strikeTime = time; },
     update(state: Valley, time: number, quiet: boolean, px: number, pz: number, sun = 1) {
       root.visible = Math.hypot(px - x, pz - z) < 110;

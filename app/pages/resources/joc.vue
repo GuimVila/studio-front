@@ -1579,7 +1579,8 @@ async function applyStyleNow() {
   updateSky(true); // the time of day on top
   if (!merged) {
     merged = true;
-    mergeStatic(world.group);
+    const buildings = mergeStatic(world.group);
+    occlusion.depth?.addBuildings(buildings, () => !!world?.group.visible);
   }
   governor ||= createGovernor(startLevel(), setQuality);
 }
@@ -6233,6 +6234,11 @@ onMounted(() => {
     farm = makeFarmstead(placeById["fonaments/0"]!.pos, materials);
     scene.add(farm.root);
     farm.update(valley, time, reduced || calm.value, player.x, player.z, sky.sun);
+    if (occlusion.depth) {
+      const yard = farm.yard, fixed: THREE.Mesh[] = [];
+      yard.traverseVisible(o => { if (o instanceof THREE.Mesh) fixed.push(o); });
+      occlusion.depth.addBuildings(fixed, () => !!yard.parent?.visible && yard.visible);
+    }
   }); // with the realistic textures already loaded
   spawnFauna();
   onResize();

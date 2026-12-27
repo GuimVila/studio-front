@@ -707,6 +707,55 @@ function forestLight() {
   return { depth, draw, light, renderer, writes, targets, depthTexture };
 }
 
+test("the sun cache preserves translated buildings and invalidates on farm exit and return", () => {
+  const { depth, draw, light } = forestLight();
+  const farm = new THREE.Group(), yard = new THREE.Group();
+  farm.position.set(.5,.4,.5);
+  farm.add(yard);
+  const geometry = new THREE.BoxGeometry(.04,.04,.04);
+  let disposed = false;
+  geometry.addEventListener("dispose", () => { disposed = true; });
+  const beam = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
+  beam.castShadow = true;
+  // mergeStatic creates these before the first scene traversal.
+  beam.matrixAutoUpdate = false;
+  const mask = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ alphaTest: .4 }));
+  mask.castShadow = true;
+  yard.add(beam, mask);
+  depth.addBuildings([beam, mask], () => farm.visible);
+  const building = depth.root.getObjectByName("Building shadow depth");
+  assert.equal(building.children[0].children.length, 1);
+  const proxy = building.children[0].children[0];
+  assert.equal(beam.castShadow, false);
+  assert.equal(mask.castShadow, true);
+  assert.equal(proxy.geometry, geometry);
+  assert.equal(proxy.material, beam.material);
+  assert.ok(proxy.castShadow && proxy.layers.isEnabled(SUN_LAYER) && !proxy.layers.isEnabled(0));
+  depth.root.updateMatrixWorld();
+  farm.updateMatrixWorld(true);
+  assert.ok(proxy.matrixWorld.equals(beam.matrixWorld));
+  assert.deepEqual(new THREE.Vector3().setFromMatrixPosition(proxy.matrixWorld), farm.position);
+  light.shadow.matrix.identity();
+  depth.prepare(light);
+  depth.prepare(light);
+  draw();
+  depth.prepare(light);
+  assert.ok(depth.reusable && !building.visible);
+  light.shadow.matrix.makeTranslation(4/512,0,0);
+  depth.prepare(light);
+  assert.ok(building.visible && !proxy.intersectsFrustum(new THREE.Frustum()));
+  for (const visible of [false, true]) {
+    farm.visible = visible;
+    depth.prepare(light);
+    assert.ok(!depth.reusable && building.visible);
+    assert.equal(building.children[0].visible, visible);
+    draw();
+    assert.ok(depth.reusable);
+  }
+  depth.dispose();
+  assert.ok(beam.castShadow && !disposed);
+});
+
 test("moving shadow copies use the original capture in all four directions and redraw only exposed edges", () => {
   const { depth, draw, light, writes, depthTexture } = forestLight();
   const matrix = light.shadow.matrix;
