@@ -71,57 +71,77 @@ function species(shade: boolean, bank: boolean, pick: number, winter: boolean): 
   return pick < (winter ? 0.64 : 0.84) ? "dandelion_01" : "periwinkle_plant";
 }
 
-export function plantPatches(h: Habitat, x: number, z: number, radius: number, boxes: Clearing[], winter: boolean) {
+const pitch = 2.22;
+type Patch = { i: number; j: number; plants: Sprout[] };
+
+// Only the terrain and season determine what can grow in a cell. Keep
+// player distance and the clearings around new buildings out of this step.
+function grow(h: Habitat, i: number, j: number, cx: number, cz: number, winter: boolean) {
   const found: Sprout[] = [];
-  const pitch = 2.22,
-    span = Math.ceil((radius + 1.4) / pitch),
-    u = Math.round(x / pitch),
-    v = Math.round(z / pitch);
-  for (let i = u - span; i <= u + span; i++)
-    for (let j = v - span; j <= v + span; j++) {
-      const cx = (i + rand(i, j, 0) - 0.5) * pitch,
-        cz = (j + rand(i, j, 1) - 0.5) * pitch;
-      if ((cx - x) ** 2 + (cz - z) ** 2 > (radius + 1.4) ** 2) continue;
-      const wood = h.woodedAt(cx, cz),
-        bank = h.riverDistance(cx, cz) < 8;
-      const shade = wood > 0.45,
-        moisture = 0.5 + 0.24 * Math.cos(cx * 0.51 + Math.sin(cz * 0.44)) + 0.23 * Math.sin(cz * 0.57 + cx * 0.19);
-      if (rand(i, j, 2) > 0.28 + moisture * 0.56) continue;
-      const pick = rand(i, j, 3);
-      const kind = species(shade, bank, pick, winter);
-      const log = kind === "dead_tree_trunk";
-      const count = log ? 1 : 1 + Math.floor(rand(i, j, 4) * (kind === "fern_02" ? 3 : 5));
-      const s = plantSize[kind];
-      for (let n = 0; n < count; n++) {
-        const a = rand(i, j, 6 + n) * Math.PI * 2,
-          r = n ? 0.25 + rand(i, j, 12 + n) * 0.94 : 0;
-        const px = cx + r * Math.cos(a),
-          pz = cz + r * Math.sin(a),
-          distance = Math.hypot(x - px, z - pz);
-        if (
-          distance >= radius ||
-          h.pathDistance(px, pz) < (log ? 4.4 : 2.27) ||
-          h.builtNear(px, pz) ||
-          cleared(px, pz, boxes, log ? 1.52 : 0.2)
-        )
-          continue;
-        const level = h.waterSurfaceAt(px, pz),
-          py = h.surfaceHeight(px, pz);
-        if (py > 84 || (level !== null && py <= level + 0.06)) continue;
-        const seed = rand(i, j, 23 + n);
-        found.push({
-          kind,
-          x: px,
-          z: pz,
-          y: py,
-          scale: s * (0.67 + 0.72 * seed),
-          turn: rand(i, j, 31 + n) * Math.PI * 2,
-          variant: rand(i, j, 38 + n),
-          tint: rand(i, j, 44 + n),
-          distance,
-        });
-      }
-    }
-  found.sort((a, b) => a.distance - b.distance);
+  const moisture = 0.5 + 0.24 * Math.cos(cx * 0.51 + Math.sin(cz * 0.44)) + 0.23 * Math.sin(cz * 0.57 + cx * 0.19);
+  if (rand(i, j, 2) > 0.28 + moisture * 0.56) return found;
+  const shade = h.woodedAt(cx, cz) > 0.45, bank = h.riverDistance(cx, cz) < 8;
+  const kind = species(shade, bank, rand(i, j, 3), winter);
+  const log = kind === "dead_tree_trunk";
+  const count = log ? 1 : 1 + Math.floor(rand(i, j, 4) * (kind === "fern_02" ? 3 : 5));
+  const s = plantSize[kind];
+  for (let n = 0; n < count; n++) {
+    const a = rand(i, j, 6 + n) * Math.PI * 2,
+      r = n ? 0.25 + rand(i, j, 12 + n) * 0.94 : 0;
+    const px = cx + r * Math.cos(a), pz = cz + r * Math.sin(a);
+    if (h.pathDistance(px, pz) < (log ? 4.4 : 2.27) || h.builtNear(px, pz)) continue;
+    const level = h.waterSurfaceAt(px, pz), py = h.surfaceHeight(px, pz);
+    if (py > 84 || (level !== null && py <= level + 0.06)) continue;
+    const seed = rand(i, j, 23 + n);
+    found.push({
+      kind, x: px, z: pz, y: py,
+      scale: s * (0.67 + 0.72 * seed),
+      turn: rand(i, j, 31 + n) * Math.PI * 2,
+      variant: rand(i, j, 38 + n),
+      tint: rand(i, j, 44 + n),
+      distance: 0,
+    });
+  }
   return found;
+}
+
+// A fixed-size ring follows the player. A slot belongs to a world cell
+// only while both of its coordinates match, even across a train ride.
+// Returned distances are scratch values for the current placement pass.
+export function plantWindow(h: Habitat, winter: boolean) {
+  let side = 0;
+  let cells: (Patch | undefined)[] = [];
+  return (x: number, z: number, radius: number, boxes: Clearing[]) => {
+    const found: Sprout[] = [];
+    const span = Math.ceil((radius + 1.4) / pitch);
+    const u = Math.round(x / pitch), v = Math.round(z / pitch);
+    if (side !== 2 * span + 1) {
+      side = 2 * span + 1;
+      cells = new Array(side * side);
+    }
+    for (let i = u - span; i <= u + span; i++)
+      for (let j = v - span; j <= v + span; j++) {
+        const cx = (i + rand(i, j, 0) - 0.5) * pitch,
+          cz = (j + rand(i, j, 1) - 0.5) * pitch;
+        if ((cx - x) ** 2 + (cz - z) ** 2 > (radius + 1.4) ** 2) continue;
+        const slot = ((i % side + side) % side) * side + (j % side + side) % side;
+        let patch = cells[slot];
+        if (!patch || patch.i !== i || patch.j !== j) {
+          patch = { i, j, plants: grow(h, i, j, cx, cz, winter) };
+          cells[slot] = patch;
+        }
+        for (const p of patch.plants) {
+          const distance = Math.hypot(x - p.x, z - p.z);
+          if (distance >= radius || cleared(p.x, p.z, boxes, p.kind === "dead_tree_trunk" ? 1.52 : 0.2)) continue;
+          p.distance = distance;
+          found.push(p);
+        }
+      }
+    found.sort((a, b) => a.distance - b.distance);
+    return found;
+  };
+}
+
+export function plantPatches(h: Habitat, x: number, z: number, radius: number, boxes: Clearing[], winter: boolean) {
+  return plantWindow(h, winter)(x, z, radius, boxes);
 }

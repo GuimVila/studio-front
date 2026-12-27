@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { plantPatches, cleared, plants } from "../app/lib/game/plantPatches.ts";
+import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plantPatches.ts";
 import { frameScenery, SUN_LAYER } from "../app/lib/game/frameScenery.ts";
 import { ForestDepth } from "../app/lib/game/forestDepth.ts";
 
@@ -36,6 +36,30 @@ test("vegetation uses exact terrain triangles across negative coordinates, wraps
       const x = step - 8.25 + 12*Math.sin(i), z = -step + .375 + 21*Math.cos(i/17);
       assert.equal(sample(x,z),previous(x,z));
     }
+  }
+});
+
+test("the understory reuses terrain queries but responds to new floors, radius changes and travel", () => {
+  for (const winter of [false, true]) {
+    let queries = 0;
+    const local = plantWindow({ ...terrain, surfaceHeight: (x,z) => {
+      queries++;
+      return terrain.surfaceHeight(x,z);
+    } }, winter);
+    const check = (x,z,r,boxes=[]) => {
+      const expected = plantPatches(terrain,x,z,r,boxes,winter);
+      assert.deepEqual(local(x,z,r,boxes), expected);
+      return expected.length;
+    };
+    const total = check(0,0,18);
+    const initial = queries;
+    assert.ok(initial >= total && total > 0);
+    assert.ok(check(0,0,18,[[0,0,.4,6,6]]) < total);
+    assert.equal(check(0,0,18), total);
+    assert.equal(queries, initial);
+    check(-1.9,.4,18);
+    assert.ok(queries - initial < initial / 3);
+    for (const [x,z,r] of [[-42,30,18],[482,-366,18],[-119,-91,14],[0,0,10],[0,0,18]]) check(x,z,r);
   }
 });
 

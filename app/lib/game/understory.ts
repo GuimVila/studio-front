@@ -5,7 +5,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { placeById } from "~/composables/game/useWorldData";
 import { herbs } from "./herbs";
 import { groundLook } from "./groundLook";
-import { cleared, plants, plantPatches, type Plant, type Clearing } from "./plantPatches";
+import { cleared, plants, plantWindow, type Plant, type Clearing } from "./plantPatches";
 import {
   builtNear,
   pathDistance,
@@ -77,6 +77,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
 }
 
 export function understory(parent: THREE.Group, season: Station) {
+  const nearbyPlants = plantWindow(terrain, season === "winter");
   const batches = new Map<Plant, THREE.InstancedMesh[]>(),
     loader = new GLTFLoader();
   const clock = { value: 0 },
@@ -205,7 +206,7 @@ export function understory(parent: THREE.Group, season: Station) {
       if (dist > 23 || cleared(px, pz, boxes, 0.34)) continue;
       addFlower(px, surfaceHeight(px, pz), pz, k * THREE.MathUtils.smoothstep(23 - dist, 0, 6), index);
     }
-    const patch = plantPatches(terrain, x, z, radius, boxes, season === "winter");
+    const patch = nearbyPlants(x, z, radius, boxes);
     for (const p of patch) {
       const set = batches.get(p.kind);
       if (!set?.length || (radius === 10 && !essential.includes(p.kind))) continue;
