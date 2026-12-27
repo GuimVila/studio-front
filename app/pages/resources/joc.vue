@@ -6046,7 +6046,7 @@ function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
   const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
   for (const o of hidden) o.visible = false;
-  try { waterMirror!.draw(renderer!, scene, camera, y); }
+  try { waterMirror!.draw(renderer!, scene, camera, y, occlusion.terrain); }
   finally { for (const o of hidden) o.visible = true; }
 }
 

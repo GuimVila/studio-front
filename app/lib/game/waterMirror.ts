@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { mirror } from "./realistic";
-import { RiverView } from "./riverView";
+import { RiverCrop, RiverView } from "./riverView";
+import type { TerrainCover } from "./terrainView";
 
 export type WaterMirror = ReturnType<typeof createWaterMirror>;
 
@@ -14,6 +15,7 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
   const inverse = new THREE.Matrix4();
   mirror.tex.value = plane.getRenderTarget().texture;
   const water = new RiverView(meshes, size);
+  const crop = new RiverCrop();
   const target = plane.getRenderTarget();
   return {
     get active() { return mirror.on.value === 1; },
@@ -27,10 +29,19 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
       target.scissorTest = water.rect.z < size || water.rect.w < size;
       return true;
     },
-    draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, y: number) {
+    draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, y: number, cover?: TerrainCover) {
       plane.position.set(camera.position.x, y, camera.position.z);
       plane.updateMatrixWorld(true);
-      (plane.onBeforeRender as unknown as (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void)(renderer, scene, camera);
+      const previous = cover?.river;
+      if (cover && target.scissorTest) {
+        crop.prepare(plane.getReflectionCamera(camera), target.scissor, size);
+        cover.river = crop;
+      }
+      try {
+        (plane.onBeforeRender as unknown as (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void)(renderer, scene, camera);
+      } finally {
+        if (cover) cover.river = previous;
+      }
       // the helper's matrix expects points in the plane's own space: ours are world positions
       mirror.matrix.value.copy((plane.material as THREE.ShaderMaterial).uniforms.textureMatrix!.value as THREE.Matrix4).multiply(inverse.copy(plane.matrixWorld).invert());
       mirror.y.value = y;

@@ -96,3 +96,45 @@ export class RiverView {
     return "draw";
   }
 }
+
+// Restrict CPU visibility to the scissor of the reflected eye. Keep the
+// projection used by the GPU, the oblique water clip and every sample intact.
+export class RiverCrop {
+  private camera?: THREE.Camera;
+  private readonly crop = new THREE.Matrix4();
+  private readonly projection = new THREE.Matrix4();
+  private readonly full = new THREE.Frustum();
+  private readonly clipped = new THREE.Frustum();
+  private ready = false;
+
+  prepare(camera: THREE.Camera, rect: THREE.Vector4, size: number) {
+    // Reflector finishes updating its camera inside onBeforeRender.
+    // Wait until Three queries the first mesh to read that projection.
+    this.ready = false;
+    this.camera = camera;
+    const x = Math.max(0, rect.x - 1), y = Math.max(0, rect.y - 1);
+    const w = Math.min(size, rect.x + rect.z + 1) - x;
+    const h = Math.min(size, rect.y + rect.w + 1) - y;
+    this.crop.set(
+      size / w, 0, 0, (size - 2 * x - w) / w,
+      0, size / h, 0, (size - 2 * y - h) / h,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    );
+  }
+
+  apply(view: THREE.Frustum) {
+    if (!this.camera) return view;
+    if (!this.ready) {
+      this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      this.full.setFromProjectionMatrix(this.projection);
+      this.clipped.setFromProjectionMatrix(this.projection.premultiply(this.crop));
+      this.ready = true;
+    }
+    // A shadow or a nested camera must never inherit the river's crop.
+    for (let i = 0; i < 6; i++) {
+      if (!view.planes[i]!.equals(this.full.planes[i]!)) return view;
+    }
+    return this.clipped;
+  }
+}

@@ -1409,3 +1409,99 @@ test("the sun keeps only shrubs crossing the exposed strip even when all their s
   assert.equal(caster.instanceMatrix.array[12], Math.fround(5.05));
   depth.dispose();
 });
+
+test("the river's scissor narrows the reflected view alone and keeps every edge texel", async () => {
+  const { RiverCrop } = await import("../app/lib/game/riverView.ts");
+  const clip = new RiverCrop(), camera = new THREE.PerspectiveCamera(54, 1.6, .1, 200);
+  const sceneCamera = new THREE.PerspectiveCamera();
+  const viewOf = c => new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
+  const other = viewOf(sceneCamera);
+  assert.equal(clip.apply(other), other);
+  for (const size of [384, 640]) {
+    const rect = new THREE.Vector4(17, 74, size * .5, size * .6);
+    clip.prepare(camera, rect, size);
+    camera.position.set(1, -3, 5);
+    camera.lookAt(0, 0, -17);
+    camera.setViewOffset(size + 20, size + 8, 15, 5, size, size);
+    camera.updateMatrixWorld();
+    const view = viewOf(camera), original = view.clone(), before = camera.projectionMatrix.clone();
+    const cropped = clip.apply(view);
+    assert.notEqual(cropped, view);
+    assert.equal(clip.apply(other), other);
+    for (const z of [-.9, .25, .97]) {
+      const sample = (x, y) => new THREE.Vector3(x * 2 / size - 1, y * 2 / size - 1, z).unproject(camera);
+      for (const x of [rect.x, rect.x + rect.z]) {
+        for (const y of [rect.y, rect.y + rect.w]) assert.ok(cropped.containsPoint(sample(x, y)));
+      }
+      const missed = sample(size * .95, size * .4);
+      assert.ok(view.containsPoint(missed));
+      assert.ok(!cropped.containsPoint(missed));
+    }
+    assert.ok(camera.projectionMatrix.equals(before));
+    assert.ok(view.planes.every((p,i) => p.equals(original.planes[i])));
+  }
+});
+
+test("a narrow river can use a strict subset of the main prefix without losing the other trees", () => {
+  const eye = new THREE.PerspectiveCamera(54, 1, .1, 80), mirror = eye.clone();
+  const group = new THREE.Group(), geo = new THREE.SphereGeometry(.18, 12, 10);
+  geo.computeBoundingBox();
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial(), 3);
+  group.add(mesh);
+  mesh.userData.treeBounds = geo.boundingBox;
+  [-3, 3, 9].forEach((x,i) => {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x,0,-10));
+    mesh.setColorAt(i, new THREE.Color(i+1, 0, 0));
+  });
+  const main = new THREE.Frustum().setFromProjectionMatrix(eye.projectionMatrix);
+  frameScenery(eye, undefined, undefined, group);
+  for (const id of [1, 0, 1]) {
+    mirror.setViewOffset(640, 640, id * 320, 0, 320, 640);
+    const crop = new THREE.Frustum().setFromProjectionMatrix(mirror.projectionMatrix);
+    assert.ok(mesh.intersectsFrustum(crop));
+    mesh.onBeforeRender(null,null,mirror);
+    assert.equal(mesh.count, 1);
+    assert.equal(mesh.instanceColor.getX(0), id+1);
+    assert.equal(mesh.instanceMatrix.array[12], id * 6 - 3);
+    mesh.onAfterRender();
+    assert.ok(mesh.intersectsFrustum(main));
+    mesh.onBeforeRender(null,null,eye);
+    assert.equal(mesh.count, 2);
+    assert.deepEqual([mesh.instanceColor.getX(0), mesh.instanceColor.getX(1)].sort(), [1,2]);
+    mesh.onAfterRender();
+    assert.equal(mesh.count, 3);
+  }
+});
+
+test("switching between a river bank and its reflection reuses both terrain index ranges", async () => {
+  const { TerrainCover, terrainView } = await import("../app/lib/game/terrainView.ts");
+  const camera = new THREE.PerspectiveCamera(54, 1, .1, 200);
+  const cover = new TerrainCover(), tile = new THREE.BufferGeometry();
+  tile.setAttribute("position",new THREE.Float32BufferAttribute([
+    0,0,-6, 1,0,-6, 0,1,-6, 0,0,9, 0,1,9, 1,0,9,
+  ],3));
+  tile.setIndex([0,1,2,3,4,5]);
+  cover.update(camera);
+  const draw = terrainView(tile, [3,6], cover);
+  const main = new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  const mirror = new THREE.Frustum().setFromProjectionMatrix(
+    camera.projectionMatrix.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
+  const current = new THREE.Frustum();
+  const check = (view,expected) => {
+    assert.ok(draw(current.copy(view)));
+    const { start, count } = tile.drawRange;
+    assert.deepEqual([...tile.index.array.slice(start, start+count)], expected);
+  };
+  check(main, [0,1,2]);
+  check(mirror, [3,4,5]);
+  const version = tile.index.version;
+  tile.index.clearUpdateRanges();
+  for (let i=0; i<10; i++) {
+    check(main, [0,1,2]);
+    check(mirror, [3,4,5]);
+    assert.equal(tile.index.version, version);
+    assert.deepEqual(tile.index.updateRanges, []);
+  }
+  check(main, [0,1,2]);
+});

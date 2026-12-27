@@ -31,6 +31,7 @@ function upload(a: THREE.InstancedBufferAttribute, count: number) {
 
 type View = {
   camera: THREE.Camera;
+  terrain?: TerrainCover;
   visible: number;
   secondary?: number;
   total: number;
@@ -154,26 +155,32 @@ function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged
 }
 
 // Three asks for the reflection frustum before uploading attributes.
-// Preserve the entire main prefix and extend it just far enough to include
-// anything the reflected eye alone can see, even behind the farmhouse or a ridge.
+// If the reflection fits within the main prefix, pack its subset first.
+// Otherwise extend that prefix just far enough to include things only
+// the reflected eye can see, even behind the farmhouse or a ridge.
 // No extra VAO or duplicated transform buffer is needed.
 function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frustum) {
   const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
-  let extra = 0;
-  for (let i = state.visible; i < mesh.count; i++) {
-    mesh.getMatrixAt(i, matrix);
-    if (tree) {
-      if (!treeVisible(tree, view)) continue;
-    } else {
-      bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
-      bounds.radius += .42;
-      if (!view.intersectsSphere(bounds)) continue;
+  let base = state.visible, end = mesh.count, count = 0;
+  for (;;) {
+    for (let i = base; i < end; i++) {
+      mesh.getMatrixAt(i, matrix);
+      if (tree) {
+        if (!treeVisible(tree, view)) continue;
+      } else {
+        bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
+        bounds.radius += .42;
+        if (!view.intersectsSphere(bounds)) continue;
+      }
+      selected[count++] = i;
     }
-    selected[extra++] = i;
+    if (count || !base) break;
+    end = base;
+    base = 0;
   }
-  pack(mesh, state.visible, extra, true);
+  pack(mesh, base, count, true);
   state.version = mesh.instanceMatrix.version;
-  return state.visible + extra;
+  return base + count;
 }
 
 function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE.DirectionalLightShadow, cover?: Occlusion) {
@@ -191,7 +198,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
       if (!mesh.count) return false;
       if (!(view instanceof THREE.Frustum) || !sameInstances(mesh, state)) return true;
       if (view.planes.every((p, i) => p.equals(frustum.planes[i]!))) return state.visible > 0;
-      state.secondary = secondaryView(mesh, state, view);
+      state.secondary = secondaryView(mesh, state, state.terrain?.river?.apply(view) ?? view);
       return state.secondary > 0;
     };
     mesh.onBeforeRender = (_renderer, _scene, eye) => {
@@ -205,6 +212,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     };
   }
   batch.camera = camera;
+  batch.terrain = cover?.terrain;
   const cache = fixedShadow(mesh) ? cover?.depth : undefined;
   if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh, cache);
 

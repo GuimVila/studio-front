@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import type { FarmOcclusion } from "./farmOcclusion";
+import type { RiverCrop } from "./riverView";
 
 // Use the triangles actually loaded around the eye, including their
 // two-metre sampling. A procedural height between vertices is not proof
 // that the drawn surface blocks a ray.
 export class TerrainCover {
+  river?: RiverCrop;
   private projection = new THREE.Matrix4();
   private view = new THREE.Frustum();
   private eye = new THREE.Vector3();
@@ -107,11 +109,19 @@ export class TerrainCover {
 export function terrainView(geometry: THREE.BufferGeometry, blocks: number[], cover?: TerrainCover) {
   geometry.computeBoundingBox();
   const tile = geometry.boundingBox!;
-  if (blocks.length === 0) return (view: THREE.Frustum) =>
-    view.intersectsBox(tile) && !(cover?.matches(view) && cover.hides(tile));
-  const index = geometry.getIndex()!;
-  const source = index.array.slice();
+  if (blocks.length === 0) return (view: THREE.Frustum) => {
+    view = cover?.river?.apply(view) ?? view;
+    return view.intersectsBox(tile) && !(cover?.matches(view) && cover.hides(tile));
+  };
+  // The main and reflected cameras alternate every few milliseconds.
+  // Reserve two independent index ranges on fine tiles so a mirror draw
+  // cannot evict the player's patches. All vertex data is shared.
+  const source = geometry.getIndex()!.array;
+  const index = new THREE.BufferAttribute(source instanceof Uint32Array
+    ? new Uint32Array(2 * source.length) : new Uint16Array(2 * source.length), 1);
   index.setUsage(THREE.DynamicDrawUsage);
+  geometry.setIndex(index);
+  geometry.setDrawRange(0, 0);
   const pos = geometry.getAttribute("position");
   const vertex = new THREE.Vector3();
   const visible = new Uint8Array(blocks.length);
@@ -125,25 +135,35 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[], co
   // surviving patches in their slots and fill holes from the end. Changing
   // one edge of the view then costs a few patches, not an entire tile.
   const runs: { first: number; end: number; size: number; base: number }[] = [];
-  const packed = new Int32Array(blocks.length).fill(-1);
   for (let i = 0; i < blocks.length; i++) {
     const size = blocks[i]! - (blocks[i - 1] ?? 0);
     const last = runs[runs.length - 1];
     if (last && last.size === size) last.end++;
     else runs.push({ first: i, end: i + 1, size, base: -1 });
   }
-  // The frustum object is mutated in place by Three, including for mirrors.
-  const previous = new THREE.Frustum();
-  let valid = false, drawing = false, revision = -1;
+  const makeView = (offset: number) => ({
+    offset, runs: runs.map(run => ({ ...run })),
+    packed: new Int32Array(blocks.length).fill(-1),
+    previous: new THREE.Frustum(), revision: -2, count: 0,
+  });
+  const primary = makeView(0), mirror = makeView(source.length);
   return (view: THREE.Frustum) => {
+    view = cover?.river?.apply(view) ?? view;
     if (!view.intersectsBox(tile)) return false;
     const active = cover?.matches(view) ? cover : undefined;
-    if (valid && revision === (active?.revision ?? -1) && view.planes.every((p, i) => p.equals(previous.planes[i]!))) return drawing;
-    revision = active?.revision ?? -1;
+    const state = !cover || active ? primary : mirror;
+    const { previous, packed, offset } = state;
+    const revision = active?.revision ?? -1;
+    // Three reuses the frustum object, so cache its planes and reselect
+    // the range even when there is nothing new to upload.
+    if (state.revision === revision && view.planes.every((p, i) => p.equals(previous.planes[i]!))) {
+      geometry.setDrawRange(offset, state.count);
+      return state.count !== 0;
+    }
+    state.revision = revision;
     previous.copy(view);
-    valid = true;
     let count = 0, dirty = false;
-    for (const run of runs) {
+    for (const run of state.runs) {
       const { first, end, size } = run;
       let limit = first;
       for (let i = first; i < end; i++) {
@@ -169,18 +189,16 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[], co
         if (moved || was !== id) {
           packed[slot] = id;
           const stop = blocks[id]!;
-          index.array.set(source.subarray(stop - size, stop), count);
-          index.addUpdateRange(count, size);
+          index.array.set(source.subarray(stop - size, stop), offset + count);
+          index.addUpdateRange(offset + count, size);
           dirty = true;
         }
       }
       packed.fill(-1, limit, end);
     }
-    geometry.setDrawRange(0, count);
-    // Keep pending ranges until Three uploads them. A second view can
-    // change the prefix again before the first upload actually takes place.
+    state.count = count;
+    geometry.setDrawRange(offset, count);
     if (dirty) index.needsUpdate = true;
-    drawing = count !== 0;
-    return drawing;
+    return count !== 0;
   };
 }
