@@ -4,7 +4,7 @@
 // Bramble: a low, tangled bush with blackberries made of little drupelets.
 // Wild strawberry: a small rosette of leaves on the ground with small red fruit.
 import * as THREE from "three";
-import { mergeStatic } from "./performance";
+import { mergeGeometries, mergeStatic } from "./performance";
 import { lightPlant, roundCrown } from "./plantLight";
 
 export type FruitKind = "strawberryTree" | "blackberry" | "strawberry";
@@ -114,6 +114,10 @@ function strawberryPlant(): Model {
     spots.push(new THREE.Vector3(Math.sin(a) * 0.09, 0.03, Math.cos(a) * 0.09));
   }
   proto.traverse((m) => { if ((m as THREE.Mesh).isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  // All nine stalks and 27 leaflets stay fixed relative to the rosette.
+  // Bake them once before cloning, retaining both original materials.
+  mergeStatic(proto, Infinity);
+  for (const leaf of proto.children.slice()) if (leaf instanceof THREE.Group) proto.remove(leaf);
   return { proto, spots };
 }
 
@@ -138,39 +142,28 @@ function arbutus() {
   g.computeVertexNormals();
   return (arbutusGeo = g);
 }
-const drupelet = new THREE.SphereGeometry(0.011, 8, 6);
-function blackberryFruit(ripe: number) {
-  const g = new THREE.Group();
-  const m = ripe > 0.75 ? mat("#5a1730", 0.3, 0.8) : ripe > 0.3 ? mat("#15090f", 0.25, 1) : mat("#16070c", 0.2, 1);
-  for (let k = 0; k < 16; k++) {
-    const y = (k / 15) * 2 - 1, r = Math.sqrt(1 - y * y), a = k * 2.399;
-    const d = new THREE.Mesh(drupelet, m);
-    d.position.set(Math.cos(a) * r * 0.019, y * 0.025, Math.sin(a) * r * 0.019);
-    g.add(d);
-  }
-  return g;
+// These small parts have the same shape and placement on every fruit.
+// Bake only local offsets here. The bush supplies each fruit's final pose.
+function repeatPart(part: THREE.BufferGeometry, n: number, offset: (index: number) => THREE.Matrix4) {
+  const shape = mergeGeometries(Array.from({ length: n }, (_, i) => ({ geo: part, matrix: offset(i) })));
+  part.dispose();
+  return shape;
 }
+const blackberryGeo = repeatPart(new THREE.SphereGeometry(0.011, 8, 6), 16, k => {
+  const y = (k / 15) * 2 - 1, r = Math.sqrt(1 - y * y), a = k * 2.399;
+  return new THREE.Matrix4().makeTranslation(Math.cos(a) * r * 0.019, y * 0.025, Math.sin(a) * r * 0.019);
+});
 const strawberryGeo = (() => {
   const pts: THREE.Vector2[] = [];
   for (let k = 0; k <= 12; k++) { const t = k / 12; pts.push(new THREE.Vector2(Math.sin(t * Math.PI) * 0.022 * (1 - 0.45 * t), -t * 0.05)); }
   return new THREE.LatheGeometry(pts, 14);
 })();
-const seed = new THREE.SphereGeometry(0.0017, 4, 3);
-function strawberryFruit() {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(strawberryGeo, mat("#cf1d24", 0.3, 0.9)));
-  for (let k = 0; k < 18; k++) {
-    const t = 0.15 + (k / 18) * 0.7, a = k * 2.399;
-    const r = Math.sin(t * Math.PI) * 0.022 * (1 - 0.45 * t);
-    const s = new THREE.Mesh(seed, mat("#e3c25a", 0.6));
-    s.position.set(Math.cos(a) * r, -t * 0.05, Math.sin(a) * r);
-    g.add(s);
-  }
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.01, 5), mat("#3f6b2a", 0.8));
-  cap.position.y = 0.004;
-  g.add(cap);
-  return g;
-}
+const seeds = repeatPart(new THREE.SphereGeometry(0.0017, 4, 3), 18, k => {
+  const t = 0.15 + (k / 18) * 0.7, a = k * 2.399;
+  const r = Math.sin(t * Math.PI) * 0.022 * (1 - 0.45 * t);
+  return new THREE.Matrix4().makeTranslation(Math.cos(a) * r, -t * 0.05, Math.sin(a) * r);
+});
+const cap = new THREE.ConeGeometry(0.02, 0.01, 5).translate(0, 0.004, 0);
 
 export function fruitBush(kind: FruitKind): THREE.Object3D | null {
   const md = models[kind];
@@ -184,22 +177,36 @@ export function fruitBush(kind: FruitKind): THREE.Object3D | null {
   const n = kind === "strawberry" ? 6 : kind === "blackberry" ? 22 : 18;
   const cluster = new THREE.Group();
   const colours = ["#d3301a", "#e0661d", "#c21d1b", "#e8892a", "#b8191a"]; // strawberry tree fruit ripens from yellow to deep red
+  // One draw per finish, as before, but share the detailed geometry
+  // across bushes. Only the small array of local poses belongs to this one.
+  const parts = new Map<THREE.Material, { geometry: THREE.BufferGeometry; poses: THREE.Matrix4[] }>();
+  const add = (geometry: THREE.BufferGeometry, surface: THREE.Material, pose: THREE.Matrix4) => {
+    let batch = parts.get(surface);
+    if (!batch) parts.set(surface, batch = { geometry, poses: [] });
+    batch.poses.push(pose);
+  };
+  const turn = new THREE.Euler();
   for (let k = 0; k < n; k++) {
     const p = md.spots[Math.floor(Math.random() * md.spots.length)]!.clone().applyMatrix4(bush.matrix);
-    let f: THREE.Object3D;
-    if (kind === "strawberryTree") f = new THREE.Mesh(arbutus(), mat(colours[k % colours.length]!, 0.55, 0.2));
-    else if (kind === "blackberry") f = blackberryFruit(Math.random());
-    else { f = strawberryFruit(); p.y = 0.05; }
-    f.position.copy(p);
-    f.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, 0);
-    f.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; });
-    cluster.add(f);
+    if (kind === "strawberry") p.y = 0.05;
+    turn.set(Math.random() * 0.6, Math.random() * Math.PI * 2, 0);
+    const pose = new THREE.Matrix4().makeRotationFromEuler(turn).setPosition(p);
+    if (kind === "strawberryTree") add(arbutus(), mat(colours[k % colours.length]!, 0.55, 0.2), pose);
+    else if (kind === "blackberry") {
+      const ripe = Math.random();
+      add(blackberryGeo, ripe > 0.75 ? mat("#5a1730", 0.3, 0.8) : ripe > 0.3 ? mat("#15090f", 0.25, 1) : mat("#16070c", 0.2, 1), pose);
+    } else {
+      add(strawberryGeo, mat("#cf1d24", 0.3, 0.9), pose);
+      add(seeds, mat("#e3c25a", 0.6), pose);
+      add(cap, mat("#3f6b2a", 0.8), pose);
+    }
   }
-  // Draw berries in groups by material. Keep the reusable source geometry
-  // alive when a bush is picked or the player moves to another area.
-  mergeStatic(cluster, Infinity, g);
-  for (const piece of cluster.children.slice()) {
-    if (!piece.children.length && !(piece as THREE.Mesh).isMesh) piece.removeFromParent();
+  for (const [surface, { geometry, poses }] of parts) {
+    const piece = new THREE.InstancedMesh(geometry, surface, poses.length);
+    poses.forEach((pose, i) => piece.setMatrixAt(i, pose));
+    piece.castShadow = true;
+    cluster.add(piece);
+    g.addEventListener("removed", () => piece.dispose());
   }
   g.add(cluster);
   return g;

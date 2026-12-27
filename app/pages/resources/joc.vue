@@ -1943,7 +1943,7 @@ function chop() {
 }
 const branchMat = new THREE.MeshStandardMaterial({ color: "#6b4a2e", roughness: 0.95 });
 const stoneMat = new THREE.MeshStandardMaterial({ color: "#a29b91", roughness: 0.9 });
-function newPickup(kind: PickupType, x: number, z: number) {
+function pickupWithCleanup(kind: PickupType) {
   const m = pickupMesh(kind);
   // The detailed bushes share their prototype and release their own fruit clusters.
   // Other pickups own their geometry, even when the surface is shared with the world.
@@ -1960,6 +1960,10 @@ function newPickup(kind: PickupType, x: number, z: number) {
       for (const material of materials) material.dispose();
     });
   }
+  return m;
+}
+function newPickup(kind: PickupType, x: number, z: number) {
+  const m = pickupWithCleanup(kind);
   m.position.set(x, heightAt(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);
@@ -4704,7 +4708,7 @@ function feedAnimal(which?: Food) {
   const ux = d > .01 ? (f.x - player.x)/d : Math.sin(player.dir), uz = d > .01 ? (f.z - player.z)/d : Math.cos(player.dir);
   const offer = d < .1 ? 1.22 : Math.min(d * .75, THREE.MathUtils.clamp(d - (MOUTH[f.a.species] ?? .5), 1.22, 1.6));
   // a handful of it: whatever the thing looks like where it grows, here it is a mouthful
-  const piece = pickupMesh(p.pantry as PickupType);
+  const piece = pickupWithCleanup(p.pantry as PickupType);
   piece.position.set(0, 0, 0); piece.rotation.set(0, 0, 0); piece.scale.setScalar(1);
   const box3 = new THREE.Box3().setFromObject(piece), size = box3.getSize(new THREE.Vector3()), mid = box3.getCenter(new THREE.Vector3());
   const fit = 0.2 / Math.max(0.05, size.x, size.y, size.z);
@@ -4712,6 +4716,9 @@ function feedAnimal(which?: Food) {
   piece.position.set(-mid.x * fit, -box3.min.y * fit, -mid.z * fit);
   const food = new THREE.Group();
   food.add(piece);
+  // Both a completed bite and a cancelled offer retire the local instances.
+  // Never dispose the foliage and fruit shared by the remaining bushes.
+  food.addEventListener("removed", () => piece.removeFromParent());
   let from = new THREE.Vector3(player.x + ux * 0.4, player.y + 0.6, player.z + uz * 0.4);
   if (character) { character.group.updateMatrixWorld(true); from = character.grip.getWorldPosition(new THREE.Vector3()); }
   food.position.copy(from);
@@ -4746,7 +4753,7 @@ function updateFeeding(dt: number) {
     if (bites > before && a.eaten > .34) spawnDebris(a.fx, ground + 0.1, a.fz, 3, { colors: ["#d9c9a3", "#b89a6a"], speed: 0.8, up: 0.9, size: 0.02 });
     a.food.scale.setScalar(Math.max(0.001, 1 - Math.max(0, a.eaten - .26) / .58));
   } else if (a.eaten >= .87) {
-    if (a.food.parent) { scene.remove(a.food); a.food.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+    if (a.food.parent) scene.remove(a.food);
     f.a.eat.on = false;
     a.eaten += dt;
   }

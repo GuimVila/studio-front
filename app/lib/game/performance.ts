@@ -11,7 +11,7 @@ function signature(m: THREE.Material): string {
   return [m.type, s.color?.getHexString(), s.roughness, s.metalness, s.clearcoat, s.flatShading, s.emissive?.getHexString(), s.emissiveIntensity, m.side, m.transparent, m.opacity, m.vertexColors].join("|");
 }
 
-function mergeGeometries(parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]): THREE.BufferGeometry {
+export function mergeGeometries(parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]): THREE.BufferGeometry {
   let nv = 0, ni = 0;
   for (const { geo } of parts) { const c = geo.attributes.position!.count; nv += c; ni += geo.index ? geo.index.count : c; }
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
