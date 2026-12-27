@@ -37,6 +37,7 @@ export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
   const drawn = new Uint32Array(bins), wanted = new Uint32Array(bins);
   const block = 128; // 2 KiB. Group nearby edits into one WebGL upload.
   const dirty = new Uint8Array(Math.ceil(offset.count / block));
+  const gaps = new Uint32Array(11);
   let count = 0;
   const swap = (id: number, dst: number) => {
     const src = slot[id]!, other = idAt[dst]!;
@@ -78,15 +79,38 @@ export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
       dirty.fill(1, Math.floor(range.start / (4 * block)), Math.ceil((range.start + range.count) / (4 * block)));
     }
     offset.clearUpdateRanges();
-    let tail = end - 1;
-    while (tail >= 0 && !dirty[tail]) tail--;
-    for (let i = 0; i <= tail; i++) {
+    // Twelve uploads can skip eleven clean gaps. Save the largest ones
+    // across the entire prefix, even when the first few blocks are noisy.
+    gaps.fill(1);
+    let last = -1;
+    for (let i = 0; i < end; i++) {
       if (!dirty[i]) continue;
-      const start = i * block;
-      if (offset.updateRanges.length === 11) i = tail;
-      else while (i < tail && (dirty[i + 1] || dirty[i + 2])) i++;
-      offset.addUpdateRange(4 * start, 4 * (Math.min(count, (i + 1) * block) - start));
+      const gap = i - last - 1;
+      if (last >= 0 && gap > gaps[gaps.length - 1]!) {
+        let j = gaps.length - 1;
+        while (j > 0 && gap > gaps[j - 1]!) {
+          gaps[j] = gaps[j - 1]!;
+          j--;
+        }
+        gaps[j] = gap;
+      }
+      last = i;
     }
+    const cutoff = gaps[gaps.length - 1]!;
+    let ties = cutoff > 1 ? gaps.length - gaps.indexOf(cutoff) : 0;
+    let start = -1, prev = -1;
+    for (let i = 0; i <= last; i++) {
+      if (!dirty[i]) continue;
+      const gap = i - prev - 1;
+      if (start < 0) start = i;
+      else if (gap > cutoff || (gap === cutoff && ties > 0)) {
+        if (gap === cutoff) ties--;
+        offset.addUpdateRange(4 * block * start, 4 * block * (prev + 1 - start));
+        start = i;
+      }
+      prev = i;
+    }
+    if (start >= 0) offset.addUpdateRange(4 * block * start, 4 * (Math.min(count, (last + 1) * block) - start * block));
     dirty.fill(0);
     if (offset.updateRanges.length) offset.needsUpdate = true;
   };

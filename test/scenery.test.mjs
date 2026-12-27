@@ -1099,3 +1099,29 @@ test("the moving meadow reuses common rows and always covers the complete visibl
   }
   for (const [x,z] of [[-604,534],[-640,535],[-605,528],[0,0],[18,16],[-18,-20]]) check(x,z);
 });
+
+test("the grass upload budget skips a large late gap even after eleven equal gaps", async () => {
+  const { meadowBatch } = await import("../app/lib/game/meadowView.ts");
+  const block = 128, geo = new THREE.InstancedBufferGeometry();
+  const data = new Float32Array(160 * block * 4);
+  for (let i=0; i<data.length/4; i++) {
+    const cell = Math.floor(i/block);
+    data[4*i] = (cell%20+.5)*4.5;
+    data[4*i+1] = (Math.floor(cell/20)+.5)*4.5;
+    data[4*i+3] = i;
+  }
+  const off = new THREE.InstancedBufferAttribute(data, 4);
+  geo.setAttribute("aOff", off);
+  const update = meadowBatch(geo), active = new Uint8Array(800).fill(1);
+  update(active, 1);
+  const gpu = data.slice();
+  off.clearUpdateRanges();
+  for (let i=0; i<=33; i+=3) active[i] = 0;
+  active[138] = 0;
+  update(active, 1);
+  assert.equal(geo.instanceCount, 147*block);
+  assert.equal(off.updateRanges.length, 12);
+  assert.equal(off.updateRanges.reduce((n,r)=>n+r.count,0), 15*block*4);
+  for (const {start,count} of off.updateRanges) gpu.set(data.subarray(start,start+count),start);
+  assert.deepEqual(gpu.subarray(0,geo.instanceCount*4), data.subarray(0,geo.instanceCount*4));
+});
