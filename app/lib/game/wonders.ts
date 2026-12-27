@@ -202,6 +202,7 @@ export function buildWonders(): Wonders {
     const R = rng(23);
     for (let i = 0; i < 34; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: "#f4f8fa", transparent: true, opacity: 0, depthWrite: false }));
+      s.visible = false;
       group.add(s);
       spray.push({ s, t0: R() * 3, x: lipX + 14 + (R() - 0.5) * 6, z: w.z + (R() - 0.5) * 9 });
     }
@@ -212,10 +213,15 @@ export function buildWonders(): Wonders {
     group.add(foam);
     // a rainbow in the spray, on sunny days (seen from the path, to the east)
     const bow = new THREE.Group();
+    // Until the first visit both the spray and the rainbow have zero
+    // opacity. Avoid preparing transparent draws during a distant turn.
+    bow.visible = false;
     const BANDS = ["#ff3b30", "#ff9500", "#ffcc00", "#4cd964", "#34aadc", "#5856d6", "#8e44ad"];
     BANDS.forEach((c, k) => {
       const r0 = 13 - k * 0.45;
       const band = new THREE.Mesh(new THREE.RingGeometry(r0 - 0.45, r0, 64, 1, 0, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+      // Each band is flat. Only one side can face the camera at a time.
+      band.material.forceSinglePass = true;
       bow.add(band);
     });
     bow.position.set(lipX + 19, waterY - 3, w.z);
@@ -230,10 +236,12 @@ export function buildWonders(): Wonders {
         p.s.position.set(p.x + k * 2.5, waterY + 0.5 + k * 7, p.z + Math.sin(p.t0 * 7) * k * 2);
         const sz = 3 + k * 7;
         p.s.scale.set(sz, sz, 1);
+        p.s.visible = k > 0;
         (p.s.material as THREE.SpriteMaterial).opacity = 0.32 * Math.sin(Math.PI * k);
       }
       foam.scale.setScalar(1 + Math.sin(t * 3) * 0.06);
       const show = Math.max(0, sun - 0.35) / 0.65;
+      bow.visible = show > 0;
       for (const b of bow.children) ((b as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.16 * show;
     });
   }

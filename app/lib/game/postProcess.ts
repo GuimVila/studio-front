@@ -109,8 +109,10 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
+  let loading = true;
   return {
     render: () => {
+      loading = false;
       // Always start on the multisampled scene buffer with its attached depth.
       composer.readBuffer = sceneBuffer;
       composer.writeBuffer = composer.renderTarget1;
@@ -119,6 +121,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       composer.render();
     },
     dispose: () => {
+      loading = false;
       depth.dispose(); bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
     },
     sunlight: (light, density) => {
@@ -127,11 +130,29 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     },
     size: (w2, h2) => composer.setSize(w2, h2),
     // compiles every shader without stopping the page, for the buffer the scene is really drawn into
-    prepare: () => {
-      renderer.setRenderTarget(composer.renderTarget2);
-      const ready = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(null);
-      return ready;
+    prepare: async () => {
+      const previous = renderer.getRenderTarget();
+      let ready;
+      try {
+        renderer.setRenderTarget(composer.renderTarget2);
+        ready = renderer.compileAsync(scene, camera);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+      const programs = renderer.info.programs?.slice() ?? [];
+      await ready;
+      // Even a linked program queries its uniforms and vertex attributes
+      // lazily. Resolve them before the GPU has a queue of gameplay frames
+      // to flush. Yield to the loading screen and respect the startup timeout.
+      let until = performance.now() + 5;
+      for (const program of programs) {
+        if (!loading) return;
+        if (program.usedTimes > 0) program.getUniforms();
+        if (performance.now() >= until) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          until = performance.now() + 5;
+        }
+      }
     },
     quality: (pixels, samples, withBloom) => {
       if (detail.value !== withBloom) {
