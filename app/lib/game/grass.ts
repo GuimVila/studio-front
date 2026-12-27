@@ -4,6 +4,7 @@
 // Instances in two overlapping squares (36 and 90 m) that follows the character; ground height and where grass may grow (not on paths,
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
+import { meadowBatch, meadowView } from "./meadowView";
 import { heightAt, pathDistance, riverDistance, yardDistance, woodedAt, type Station } from "./world3d";
 
 const SIDE = 90;
@@ -11,7 +12,7 @@ const BLADES = 310000;
 const HEADS = 9200;
 const FLOWERS = 16000;
 
-export type Grass = { mesh: THREE.Group; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
+export type Grass = { mesh: THREE.Group; frame: (camera: THREE.Camera) => void; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
 
 const SHARED = `
 attribute vec4 aOff;
@@ -221,8 +222,11 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     m.receiveShadow = true;
     group.add(m);
   }
+  const cull = meadowView(data, N, u.uOrigin.value, [blades, heads, flowers].map(m => meadowBatch(m.geometry)));
+  let density = 1;
   return {
     mesh: group,
+    frame: (camera) => cull(camera, u.uCenter.value, density),
     update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
     // the blades are in random order: drawing only the first ones thins the meadow out evenly
     clear: (boxes) => {
@@ -233,6 +237,6 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
         u.uBoxHalf.value[i]!.set(w, d);
       }
     },
-    density: (k) => { [BLADES, HEADS, winter ? 0 : FLOWERS].forEach((n, i) => { ([blades, heads, flowers][i]!.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(n * k); }); },
+    density: (k) => { density = k; },
   };
 }

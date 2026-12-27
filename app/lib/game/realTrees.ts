@@ -6,7 +6,8 @@ import { treeRoots, weatherBark } from "./treeRoots";
 import { spatialIndex } from "./spatial";
 import * as THREE from "three";
 import type { Station } from "./world3d";
-import { farTreeColor, inDaylight, lightPlant, roundCrown } from "./plantLight";
+import { shapeCanopy } from "./canopy";
+import { farTreeColor, inDaylight, lightPlant } from "./plantLight";
 
 type Species = "beech" | "holmOak" | "fir";
 export type Forests = Record<Species, THREE.Matrix4[]>;
@@ -17,11 +18,12 @@ const NEAR_R = 70; // full trees up to this distance (metres); beyond it, the pi
 const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 
 export type ForestSystem = { speciesKey: Species; variant: number; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
-export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number) => void; refresh: () => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
+export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number, visibility?: number) => void; refresh: () => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
 
 export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }): Promise<RealForest> {
   const { Tree } = await import("@dgreenheck/ez-tree");
   const group = new THREE.Group();
+  const clock = { value: 0 };
   const cleanup: (() => void)[] = [];
 
   const make = (speciesKey: Species, variant: number) => {
@@ -54,6 +56,40 @@ export async function createRealForest(forests: Forests, station: Station, rende
       o.leaves.size *= variant ? 1.07 : .98;
     } else {
       o.leaves.tint = station === "winter" ? 0x9fb3a4 : 0xc6d8c0;
+    }
+    // Structural boughs fork into progressively finer, irregular twigs.
+    // The generator calls them cylinders, but a twig should not be as
+    // thick as the branch carrying it.
+    if (speciesKey !== "fir") {
+      const beech = speciesKey === "beech";
+      o.branch.radius[1] = beech ? .72 : .81;
+      o.branch.radius[2] = .56;
+      o.branch.radius[3] = .49;
+      o.branch.taper[1] = .64;
+      o.branch.taper[2] = .73;
+      o.branch.angle[1] = beech ? (variant ? 51 : 41) : (variant ? 63 : 56);
+      o.branch.gnarliness[1] = beech ? .078 : .128;
+      o.branch.gnarliness[2] = .144;
+      o.branch.start[3] = .22;
+      o.branch.length[3] *= beech ? .89 : .8;
+      o.branch.segments[0] = 10;
+      o.branch.sections[3] = 2;
+      if (beech) {
+        o.leaves.start = .24;
+        o.leaves.count = Math.round(o.leaves.count * 1.18);
+        o.leaves.size *= .82;
+        o.leaves.sizeVariance = .46;
+      } else {
+        o.branch.length[1] *= 1.25;
+        o.branch.length[2] *= 1.16;
+        o.leaves.size *= 1.14;
+        o.leaves.sizeVariance = .5;
+      }
+    } else {
+      o.branch.sections[1] = 6;
+      o.branch.segments[1] = 4;
+      o.branch.angle[1] = variant ? 109 : 101;
+      o.branch.gnarliness[1] = .047;
     }
     t.generate();
 
@@ -111,7 +147,7 @@ function cleanEdges(tex: THREE.Texture) {
 
     // full trees up close
     const branches = new THREE.InstancedMesh(t.branchesMesh.geometry, t.branchesMesh.material as THREE.Material, NEARBY);
-    // EZ-Tree's wind shader ignores instancing: we add each tree's matrix
+    // The two bark variants share the weather response.
     if (speciesKey === "beech") {
       const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
       bark.normalScale.set(.46, .46);
@@ -124,25 +160,30 @@ function cleanEdges(tex: THREE.Texture) {
     leavesMat.alphaToCoverage = true;
     leavesMat.alphaTest = Math.min(leavesMat.alphaTest || 0.5, 0.25);
     leavesMat.needsUpdate = true;
-    const original = leavesMat.onBeforeCompile.bind(leavesMat);
-    leavesMat.onBeforeCompile = (sh, r) => {
-      original(sh, r);
+    const medium = shapeCanopy(t.leavesMesh.geometry, speciesKey === "fir", speciesKey === "beech" && (station === "winter" || station === "autumn"));
+    leavesMat.vertexColors = true;
+    leavesMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCanopyTime = clock;
       // settled snow on the leaves that face up
       sh.uniforms.uSnowCover = groundLook.snowCover;
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform float uSnowCover;")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  { vec3 leafUp = inverseTransformDirection(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), viewMatrix); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * 0.85 * smoothstep(0.4, 0.8, abs(leafUp.y))); }");
-      sh.vertexShader = sh.vertexShader.replace("vec3 windSway =", `
-        #ifdef USE_INSTANCING
-          windOffset += dot(instanceMatrix[3].xz, vec2(.23, .16));
-        #endif
-        vec3 windSway =`).replace(
-        "mvPosition = modelViewMatrix * mvPosition;",
-        "#ifdef USE_INSTANCING\n        mvPosition = instanceMatrix * mvPosition;\n        #endif\n        mvPosition = modelViewMatrix * mvPosition;",
-      );
+      // Wind travels through the stand. All vertices on a petiole move
+      // together, with faster flutter at the tips. Keep Three's instancing,
+      // shadow projection and world coordinates on the same displaced branch.
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime;")
+        .replace("#include <begin_vertex>", `
+          #include <begin_vertex>
+          #ifdef USE_INSTANCING
+            float wind = uCanopyTime * 1.41 - dot(instanceMatrix[3].xz, vec2(.155,.12));
+            float tip = .056 * sin(wind*3.4 + dot(position,vec3(.39,.17,.21)));
+            float gust = sin(wind+position.y*.076) * .16 + .078*sin(1.87*wind + position.z*.11);
+            transformed += vec3(gust+tip, -.59*tip, gust*.63-tip) * uv.y;
+          #endif`);
     };
-    leavesMat.customProgramCacheKey = () => "instanced-leaves";
-    if (t.leavesMesh.geometry.attributes.position?.count) roundCrown(t.leavesMesh.geometry);
+    leavesMat.customProgramCacheKey = () => "valley-canopy";
     lightPlant(leavesMat, { leaf: true, grey: 0.42 });
     const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
     weatherBark(bark);
@@ -150,6 +191,11 @@ function cleanEdges(tex: THREE.Texture) {
     const radius = (t.options as { branch: { radius: Record<number, number> } }).branch.radius[0]! * scl;
     const roots = treeRoots(group, bark, radius, variant, NEARBY);
     const leaves = new THREE.InstancedMesh(t.leavesMesh.geometry, leavesMat, NEARBY);
+    const middle = new THREE.InstancedMesh(medium, leavesMat, NEARBY);
+    middle.castShadow = middle.receiveShadow = true;
+    middle.count = 0;
+    middle.frustumCulled = false;
+    middle.userData.noAO = true;
     // shadow shaped like the leaves, not squares
     leaves.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leavesMat.map, alphaTest: 0.5 });
     branches.castShadow = leaves.castShadow = true;
@@ -157,15 +203,17 @@ function cleanEdges(tex: THREE.Texture) {
     branches.count = leaves.count = 0;
     branches.frustumCulled = leaves.frustumCulled = false;
     leaves.userData.noAO = true; // drawn without their cut-out in the occlusion pass they would be squares, and they cost a lot there
-    group.add(branches, leaves);
+    middle.customDepthMaterial = leaves.customDepthMaterial;
+    group.add(branches, leaves, middle);
 
     // impostor: a picture of the tree, from the side, on a transparent background
     const W = 256, H = 512;
     const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
     rt.texture.anisotropy = 4;
     const scl2 = new THREE.Scene();
-    const copyOf = t.clone();
-    scl2.add(copyOf);
+    // Cloning a generator also constructs its default tree. Render only
+    // this prototype, with the same canopy colour and normals as up close.
+    scl2.add(new THREE.Mesh(branches.geometry, bark), new THREE.Mesh(leaves.geometry, leavesMat));
     scl2.add(new THREE.HemisphereLight("#dfe9f2", "#7a7460", 1.5));
     const light = new THREE.DirectionalLight("#fff3df", 2.4);
     light.position.set(30, 60, 40);
@@ -227,19 +275,23 @@ function cleanEdges(tex: THREE.Texture) {
       return new THREE.Color(1 + hue, .97 + hue * .31, .96 - hue * .42);
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
-    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, roots, far };
+    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far };
   });
 
   const tmp = new THREE.Matrix4();
   const close: [number, number][] = [];
   let last = -10;
   let lastX = Infinity, lastZ = Infinity;
-  let nearR = NEAR_R;
-  function update(x: number, z: number, time: number) {
-    for (const s of systems) s.t.update(time); // wind in the leaves
-    if (time - last < 0.5 && Math.hypot(x - lastX, z - lastZ) < 6) return;
-    last = time; lastX = x; lastZ = z;
-    const anyChopped = chopped.size > 0, near2 = nearR * nearR, far2 = FAR_R * FAR_R;
+  let nearR = NEAR_R, lastRadius = 0;
+  function update(x: number, z: number, time: number, visibility = FAR_R) {
+    clock.value = time;
+    // In the mist skip fully obscured impostors. Allow for the camera offset,
+    // the edges of a wide view and the width of the crown.
+    const radius = Math.min(FAR_R, Math.max(nearR, Math.ceil((visibility * 1.65 + 30) / 40) * 40));
+    const move = Math.hypot(x - lastX, z - lastZ);
+    if (radius === lastRadius && (move < .8 || (time - last < .4 && move < 5))) return;
+    last = time; lastX = x; lastZ = z; lastRadius = radius;
+    const anyChopped = chopped.size > 0, near2 = nearR * nearR, far2 = radius * radius;
     for (const s of systems) {
       // only the trees around you are looked at: the nearest as full models, the rest as their picture
       close.length = 0;
@@ -248,35 +300,41 @@ function cleanEdges(tex: THREE.Texture) {
         s.far.setColorAt(f, s.colors[j]!);
         s.far.setMatrixAt(f++, s.items[j * 2 + s.variant]!);
       };
-      s.index.near(x, z, FAR_R, (i) => {
+      s.index.near(x, z, radius, (i) => {
         const p = s.pos[i]!, d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
         if (d2 > far2 || (anyChopped && chopped.has(s.keys[i]!))) return;
         if (d2 < near2) close.push([d2, i]);
         else distant(i);
       });
       close.sort((a, b) => a[0] - b[0]);
-      let n = 0;
+      let n = 0, near = 0, mid = 0;
       s.roots.reset();
       for (const [d2, i] of close) {
         if (n < NEARBY) {
           const tree = s.items[i * 2 + s.variant]!;
           s.roots.place(tree, d2);
           tmp.multiplyMatrices(tree, s.base);
-          s.leaves.setColorAt(n, s.colors[i]!);
+          const detailed = d2 < Math.min(nearR * .81, 26) ** 2;
+          const canopy = detailed ? s.leaves : s.middle;
+          const slot = detailed ? near++ : mid++;
+          canopy.setColorAt(slot, s.colors[i]!);
+          canopy.setMatrixAt(slot, tmp);
           s.branches.setMatrixAt(n, tmp);
-          s.leaves.setMatrixAt(n, tmp);
           n++;
         } else distant(i);
       }
       s.roots.finish();
-      s.branches.count = s.leaves.count = n;
+      s.branches.count = n;
+      s.leaves.count = near;
+      s.middle.count = mid;
       s.far.count = f;
-      for (const mesh of [s.leaves, s.far]) {
+      for (const mesh of [s.leaves, s.middle, s.far]) {
         const color = mesh.instanceColor;
         if (!color || !mesh.count) continue;
         color.clearUpdateRanges(); color.addUpdateRange(0, mesh.count * 3); color.needsUpdate = true;
       }
-      for (const [a, c] of [[s.branches.instanceMatrix, n], [s.leaves.instanceMatrix, n], [s.far.instanceMatrix, f]] as [THREE.InstancedBufferAttribute, number][]) {
+      for (const [a, c] of [[s.branches.instanceMatrix, n], [s.leaves.instanceMatrix, near], [s.middle.instanceMatrix, mid], [s.far.instanceMatrix, f]] as [THREE.InstancedBufferAttribute, number][]) {
+        if (!c) continue;
         a.clearUpdateRanges(); a.addUpdateRange(0, c * 16); a.needsUpdate = true; // send only what is in use
       }
     }

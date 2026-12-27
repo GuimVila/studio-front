@@ -63,7 +63,7 @@ test("turning around restores culled trees and keeps colours and shadow counts i
   for (const facing of [-1, 1, -1]) {
     main.lookAt(0, 0, facing);
     main.updateMatrixWorld();
-    frameScenery(main, group);
+    frameScenery(main, undefined, group);
     assert.equal(mesh.count, 4);
     mesh.onBeforeRender(null, null, main);
     assert.equal(mesh.count, 2);
@@ -100,5 +100,61 @@ test("valley models are self-contained glTF with packed PBR maps and bounded geo
       const faces = doc.accessors[mesh.primitives[0].indices].count / 3;
       assert.ok(faces > 0 && faces < 6600);
     }
+  }
+});
+
+test("shadow batches keep offscreen casters but reject distant rocks", () => {
+  const main = new THREE.PerspectiveCamera(54, 1, .1, 80), light = new THREE.DirectionalLight();
+  const group = new THREE.Group();
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.3, 24, 16), new THREE.MeshBasicMaterial(), 3);
+  mesh.castShadow = true;
+  group.add(mesh);
+  for(const [i,z] of [-7,2,25].entries()) mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,0,z));
+  light.position.set(0,20,.001);
+  frameScenery(main,light,group);
+  mesh.onBeforeShadow(null,null,main,light.shadow.camera);
+  assert.equal(mesh.count,2);
+  mesh.onAfterShadow();
+  mesh.onBeforeRender(null,null,main);
+  assert.equal(mesh.count,1);
+  mesh.onAfterRender();
+  assert.equal(mesh.count,3);
+});
+
+test("canopy has nonuniform light, finite normals and a cheaper middle distance", async () => {
+  const {shapeCanopy}=await import("../app/lib/game/canopy.ts");
+  const g=new THREE.BufferGeometry(),pts=[];
+  for(let i=0;i<5;i++) {
+    for(let j=0;j<2;j++) {
+      for(const [x,y] of [[-1,1],[-1,0],[1,0],[1,1]])pts.push(j?0:x,i+y,j?x:0);
+    }
+  }
+  g.setAttribute("position",new THREE.Float32BufferAttribute(pts,3));
+  g.setAttribute("normal",new THREE.Float32BufferAttribute(pts,3));
+  const mid=shapeCanopy(g,false,true);
+  assert.equal(mid.index.count,5*6);
+  assert.ok(Array.from(g.getAttribute("normal").array).every(Number.isFinite));
+  assert.ok(new Set(g.getAttribute("color").array).size>5);
+});
+
+test("the grass window retains visible blades across wrap seams and culls empty mountains",async()=>{
+  const {meadowView,meadowBatch}=await import("../app/lib/game/meadowView.ts");
+  const geo=new THREE.InstancedBufferGeometry();
+  geo.setAttribute("aOff",new THREE.InstancedBufferAttribute(new Float32Array([0,72,0,0,0,18,0,0]),4));
+  const origin=new THREE.Vector2(-160,-160),terrain=new Float32Array(160*160*4);
+  const cull=meadowView(terrain,160,origin,[meadowBatch(geo)]);
+  const camera=new THREE.PerspectiveCamera(56,1,.1,80);
+  const center=new THREE.Vector2(0,0);
+  camera.position.y=.6;
+  camera.updateMatrixWorld();
+  cull(camera,center,1);
+  assert.equal(geo.instanceCount,0);
+  for(let i=1;i<terrain.length;i+=4)terrain[i]=1;
+  for(const s of [-1,1,-1]){
+    camera.lookAt(0,0,s*18);
+    camera.updateMatrixWorld();
+    cull(camera,center,1);
+    assert.equal(geo.instanceCount,1);
+    assert.equal(geo.getAttribute("aOff").getY(0),s===1?18:72);
   }
 });

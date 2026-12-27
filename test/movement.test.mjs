@@ -53,3 +53,13 @@ test("old saves get full health and retain valid stamina", () => {
   assert.equal(restoreMeter(-6), 0);
   assert.equal(restoreMeter(110), 100);
 });
+
+test("buffered double jumps cannot stack forward momentum, including a reverse", async () => {
+  const { jumpBoost } = await import("../app/lib/game/movement.ts");
+  let v = { vx: 0, vz: 0 };
+  for (let i=0;i<60;i++) {
+    Object.assign(v,jumpBoost(i<50?0:Math.PI));
+    assert.ok(Math.hypot(v.vx,v.vz)<=4.50001);
+  }
+  assert.ok(v.vz<0);
+});

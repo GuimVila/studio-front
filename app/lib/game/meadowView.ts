@@ -1,0 +1,115 @@
+import * as THREE from "three";
+
+// Partition the original random offsets once, in the same two repeating
+// squares as the shader. The active prefix of each bin preserves density.
+const N = 10;
+const spans = [90, 36];
+const bins = N * N * spans.length;
+
+export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
+  const offset = geo.getAttribute("aOff") as THREE.InstancedBufferAttribute;
+  const data = offset.array as Float32Array;
+  const starts = new Uint32Array(bins + 1);
+  const ids = new Uint8Array(offset.count);
+  for (let i = 0; i < offset.count; i++) {
+    const k = i * 4;
+    const phase = Math.fround(data[k + 2]! * Math.fround(11.83));
+    const near = phase % 1 >= Math.fround(0.72);
+    const id =
+      Math.min(N - 1, Math.floor(data[k]! / 9)) +
+      N * Math.min(N - 1, Math.floor(data[k + 1]! / 9)) +
+      (near ? N * N : 0);
+    ids[i] = id;
+    starts[id + 1]!++;
+  }
+  for (let j = 0; j < bins; j++) starts[j + 1]! += starts[j]!;
+  const sorted = new Float32Array(data.length),
+    write = starts.slice();
+  for (let i = 0; i < offset.count; i++) {
+    const dst = write[ids[i]!]!++ * 4;
+    for (let j = 0; j < 4; j++) sorted[dst + j] = data[4 * i + j]!;
+  }
+  offset.setUsage(THREE.DynamicDrawUsage);
+  return (active: Uint8Array, density: number) => {
+    let count = 0;
+    for (let j = 0; j < bins; j++) {
+      if (!active[j]) continue;
+      const start = starts[j]!,
+        length = Math.round((starts[j + 1]! - start) * density);
+      data.set(sorted.subarray(4 * start, 4 * (start + length)), count * 4);
+      count += length;
+    }
+    geo.instanceCount = count;
+    if (count) {
+      offset.clearUpdateRanges();
+      offset.addUpdateRange(0, count * 4);
+      offset.needsUpdate = true;
+    }
+  };
+}
+
+// A tile crossing the wrap seam may have blades on either edge. Include
+// both copies in the visibility test without actually drawing them twice.
+export function meadowView(
+  terrain: Float32Array,
+  size: number,
+  origin: THREE.Vector2,
+  batches: ReturnType<typeof meadowBatch>[],
+) {
+  const projection = new THREE.Matrix4(),
+    frustum = new THREE.Frustum(),
+    box = new THREE.Box3();
+  const active = new Uint8Array(bins);
+  let previous = -1;
+  const visible = (x: number, z: number, width: number) => {
+    // Includes tuft displacement, wind and bilinear interpolation between 2 m samples.
+    const x0 = Math.max(0, Math.floor((x - 2 - origin.x) / 2));
+    const z0 = Math.max(0, Math.floor((z - 2 - origin.y) / 2));
+    const x1 = Math.min(size - 1, Math.ceil((x + width + 2 - origin.x) / 2));
+    const z1 = Math.min(size - 1, Math.ceil((z + width + 2 - origin.y) / 2));
+    let low = Infinity,
+      high = -Infinity,
+      green = 0;
+    for (let j = z0; j <= z1; j++) {
+      for (let i = x0; i <= x1; i++) {
+        const a = 4 * (j * size + i);
+        low = Math.min(low, terrain[a]!);
+        high = Math.max(high, terrain[a]!);
+        green = Math.max(green, terrain[a + 1]!);
+      }
+    }
+    if (!green) return false;
+    box.min.set(x - 2, low - 0.1, z - 2);
+    box.max.set(x + width + 2, high + 1.6, z + width + 2);
+    return frustum.intersectsBox(box);
+  };
+  return (camera: THREE.Camera, center: THREE.Vector2, density: number) => {
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let changed = density !== previous;
+    for (let j = 0; j < bins; j++) {
+      const span = spans[Math.floor(j / (N * N))]!,
+        side = span / N;
+      const left = center.x - span / 2,
+        bottom = center.y - span / 2;
+      const ix = j % N,
+        iz = Math.floor(j / N) % N;
+      const x = ix * side + Math.floor((left - ix * side) / span + 1) * span;
+      const z = iz * side + Math.floor((bottom - iz * side) / span + 1) * span;
+      const wrapX = x + side >= left + span,
+        wrapZ = z + side >= bottom + span;
+      const draw = Number(
+        visible(x, z, side) ||
+          (wrapX && visible(x - span, z, side)) ||
+          (wrapZ && visible(x, z - span, side)) ||
+          (wrapX && wrapZ && visible(x - span, z - span, side)),
+      );
+      if (active[j] !== draw) {
+        active[j] = draw;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    previous = density;
+    for (const upload of batches) upload(active, density);
+  };
+}

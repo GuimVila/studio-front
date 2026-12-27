@@ -228,7 +228,7 @@ function liveWater(normal: THREE.Texture): THREE.Material {
   vec3 seen = texture2D(tMirror, clamp(muv, 0.002, 0.998)).rgb;
   float facing = max(dot(normalize(vViewPosition), normal), 0.0);
   float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 4.0);
-  float valid = uMirrorOn * (1.0 - smoothstep(0.7, 2.2, abs(vWaterPos.y - uMirrorY)));
+  float valid = uMirrorOn * (1. - smoothstep(30., 46., length(vViewPosition))) * (1.0 - smoothstep(0.7, 2.2, abs(vWaterPos.y - uMirrorY)));
   outgoingLight = mix(outgoingLight, seen * 0.9, valid * clamp(fresnel * 1.25 + 0.12, 0.0, 0.94));
 }
 #include <opaque_fragment>`)

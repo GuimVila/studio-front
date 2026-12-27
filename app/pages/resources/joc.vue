@@ -75,7 +75,7 @@
           <template v-else-if="newThisWeek && !found.has(newThisWeek.id)">Novetat · Col·lecció</template>
           <template v-else-if="valley.festival">Festa a la vall</template>
         </p>
-        <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
+        <p v-if="companion && !mounted" class="game__line">{{ petsText }}</p>
       </section>
 
       <button v-if="showLetter" type="button" class="game__letter" @click="talkToBruna">
@@ -298,14 +298,21 @@
         </div>
         <p v-else class="game__note">Tria una casella per veure què és i què en pots fer.</p>
 
-        <h3>Mascotes</h3>
-        <p v-if="!pets.length" class="game__note">Encara no en tens. Dona menjar que li agradi a un animal tres vegades i et seguirà.</p>
-        <ul v-else class="game__pets">
-          <li v-for="(m, i) in pets" :key="i">
-            <span>{{ nameWithArticle(m).replace(/^./, (c) => c.toUpperCase()) }}</span>
-            <span class="game__value">{{ m.pen ? "Al tancat" : RIDEABLE.includes(m.a.species) ? (mount === m ? "La muntes" : "La pots muntar") : "Et segueix" }}</span>
-          </li>
-        </ul>
+        <h3>Companys de viatge</h3>
+        <p v-if="!pets.length" class="game__note">Acosta’t a un animal per saber què li agrada. Ofereix-li una peça de menjar i podràs cridar-lo des d’aquí.</p>
+        <template v-else>
+          <p class="game__note">Qui t’acompanya marca les troballes al mapa amb un rombe daurat i t’ajuda a recollir-ne el doble. Pots canviar de company quan vulguis a peu.</p>
+          <ul class="game__pets game__companions">
+            <li v-for="(m, i) in pets" :key="i" :class="{ 'is-following': m === companion }">
+              <div>
+                <strong>{{ nameWithArticle(m).replace(/^./, (c) => c.toUpperCase()) }}</strong>
+                <span> · {{ m.pen ? "Al tancat" : mounted && m === companion ? "En ruta" : m === companion ? "T’acompanya" : "Descansa" }}</span>
+                <small>Troba {{ specialty(m.a.species)?.label }}{{ RIDEABLE.includes(m.a.species) ? " · Muntura" : "" }}</small>
+              </div>
+              <button v-if="!m.pen" type="button" class="game__btn" :disabled="mounted || !!inside || !!feeding || sleeping" @click="chooseCompanion(m === companion ? null : m)">{{ m === companion ? "Deixa’l descansar" : "Crida’l" }}</button>
+            </li>
+          </ul>
+        </template>
       </section>
     </div>
 
@@ -383,9 +390,12 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
-      <p v-else-if="nearby" class="game__line">{{ nearby }}</p>
+      <p v-else-if="feeding" class="game__line" role="status">Estàs alimentant {{ nameWithArticle(feeding) }}…</p>
+      <p v-else-if="canFeed" class="game__line">Guanya’t la confiança de {{ nameWithArticle(canFeed.f) }}</p>
+      <p v-else-if="canMount" class="game__line">{{ nameWithArticle(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
+      <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
       <div v-if="placing" class="game__row">
         <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
         <button v-if="touch" type="button" class="game__btn" @click="turnPlacing">Gira</button>
@@ -411,11 +421,11 @@
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
       <div v-else class="game__row">
-        <button v-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull{{ hint(` (${pickKey})`) }}</button>
+        <button v-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ hint(" (E)") }}</button>
+        <button v-else-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull{{ hint(` (${pickKey})`) }}</button>
         <button v-else-if="canFind" type="button" class="game__btn game__btn--primary" @click="takeFind">Agafa-ho{{ hint(" (E)") }}</button>
         <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
-        <button v-else-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Dona-li {{ FOOD_NAME[canFeed.pantry][1].toLowerCase() }}{{ hint(" (E)") }}</button>
-        <button v-else-if="canEnter" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
+        <button v-else-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt{{ hint(" (E)") }}</button>
         <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
@@ -445,7 +455,7 @@
         <div v-if="skipCharge !== null" class="game__fish-bar game__skip-bar" role="progressbar" aria-label="Força del llançament" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força: deixa anar a dalt de tot</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
         <button v-if="canSkip" type="button" class="game__btn" @pointerdown.prevent="skipStart" @pointerup="skipRelease" @pointercancel="skipCharge = null" @keydown.enter.prevent="skipStart" @keyup.enter="skipRelease">Fes saltirons: mantén{{ hint(" T") }} i deixa anar</button>
         <button v-if="mounted" type="button" class="game__btn" @click="mountOrDismount">Baixa{{ hint(" (R)") }}</button>
-        <button v-else-if="canMount" type="button" class="game__btn" @click="mountOrDismount">Munta{{ hint(" (R)") }}</button>
+        <button v-else-if="canMount" type="button" class="game__btn game__btn--primary" @click="mountOrDismount">Munta{{ hint(" (R)") }}</button>
       </div>
     </section>
 
@@ -603,7 +613,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
-import { chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { specialty, restoreCompanions } from "~/lib/game/companions";
+import { jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -906,11 +917,16 @@ function say(txt: string) {
   noticeTimer = setTimeout(() => (notice.value = ""), Math.min(12000, 3000 + txt.length * 60));
 }
 function saveGame() {
+  // A settings change during startup must not overwrite unrestored companions.
+  if (savedFriends.length || savedPenned.length) return;
+  const storedFood = { ...pantry };
+  // Commit the gift and the friendship together, even across a reload.
+  if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
     valley,
-    branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: { ...pantry }, chopped: [...chopped], shelters: shelters.value,
+    branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
-    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
 }
@@ -1461,6 +1477,15 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   if (mode !== "mini") {
     for (const z of ZONES) tags.push({ t: catLabel(z.slug), x: px(z.centre[0]), y: pz(z.centre[1]) - (all ? 16 : 44), font: all ? "700 13px system-ui, sans-serif" : "700 20px system-ui, sans-serif", fill: all ? "#1d1d20" : z.color, first: true });
     if (!all) for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") tags.push({ t: l.name, x: px(l.pos[0]), y: pz(l.pos[1]) - 10, font: "600 13px system-ui, sans-serif", fill: "#1d1d20", first: false });
+  }
+  if (companion.value && !all && !inside.value) {
+    x2.fillStyle = "#ffdd76"; x2.strokeStyle = "#38240f"; x2.lineWidth = 1.5;
+    for (const c of pickups) {
+      if (c.flies || !tracked(c.kind) || Math.hypot(c.x-player.x,c.z-player.z) > 46) continue;
+      const x = px(c.x), y = pz(c.z);
+      x2.beginPath(); x2.moveTo(x,y-4); x2.lineTo(x+3.3,y); x2.lineTo(x,y+4); x2.lineTo(x-3.3,y); x2.closePath();
+      x2.fill(); x2.stroke();
+    }
   }
   // race starts: a small red flag; during a race, the next gate
   for (const c of courses()) {
@@ -3649,7 +3674,7 @@ function spawnGoats() {
       if (cost < best) { best = cost; hx = x; hz = z; }
     }
     for (let i = 0; i < GOATS_EACH; i++) {
-      const a = buildAnimal("goat"), ang = (i / GOATS_EACH) * Math.PI * 2;
+      const a = buildAnimal("goat", true), ang = (i / GOATS_EACH) * Math.PI * 2;
       const x = hx + Math.cos(ang) * 4, z = hz + Math.sin(ang) * 4;
       a.group.position.set(x, heightAt(x, z), z);
       scene.add(a.group);
@@ -3671,7 +3696,7 @@ function spawnFauna() {
   for (const [speciesKey, n0] of POPULATION) {
     const n = speciesKey === "newt" ? n0 : Math.round(n0 * 3); // the land is four times bigger: three times the animals keeps them easy to come across
     for (let i = 0; i < n; i++) {
-      const a = buildAnimal(speciesKey);
+      const a = buildAnimal(speciesKey, true);
       let x: number, z: number, radius = 45;
       if (speciesKey === "newt") {
         const [gx, gz, gr] = POOLS[i % POOLS.length]!;
@@ -3699,14 +3724,21 @@ function spawnFauna() {
 
 function moveFauna(dt: number) {
   for (const f of fauna) {
-    f.a.group.visible = f === mount || Math.hypot(f.x - player.x, f.z - player.z) < 120; // farther away it is a few pixels
+    const resting = f.pet && !f.pen && f !== companion.value && f !== mount;
+    const visible = !resting && (f === mount || Math.hypot(f.x-player.x,f.z-player.z) < 120);
+    const model = f.a.group;
+    // Three still walks invisible skeletons when updating world transforms.
+    if (visible && !model.parent) scene.add(model);
+    else if (!visible && model.parent) model.removeFromParent();
+    model.visible = visible;
+    if (resting) continue;
     if (f.a.flies) {
       // the goshawk glides in high circles
       f.angle += dt * 0.25;
       f.x = f.house[0] + Math.cos(f.angle) * 18; f.z = f.house[1] + Math.sin(f.angle) * 18;
       f.a.group.position.set(f.x, heightAt(f.x, f.z) + 16, f.z);
       f.a.group.rotation.y = -f.angle;
-      f.a.animate(time, true, false);
+      if (visible) f.a.animate(time, true, false);
       continue;
     }
     if (f === mount) continue; // your movement moves it
@@ -3735,9 +3767,11 @@ function moveFauna(dt: number) {
     } else {
     // they never flee from you: the game is kind to animals
     const dPlayer = Math.hypot(f.x - player.x, f.z - player.z);
-    if (!f.a.flies && dPlayer < 14 && dPlayer > 1.9 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
-      // they smell what you carry and come closer, curious
-      f.obj = [player.x + ((f.x - player.x) / dPlayer) * 1.7, player.z + ((f.z - player.z) / dPlayer) * 1.7];
+    const stop = (MOUTH[f.a.species] ?? .5) + 1.25;
+    if (!f.pen && !f.a.flies && dPlayer < 14 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
+      // Leave space between the muzzle and the player for the offering.
+      const k = dPlayer > stop ? stop / dPlayer : 1;
+      f.obj = [player.x + (f.x - player.x) * k, player.z + (f.z - player.z) * k];
       f.fleeing = false;
     } else if (Math.hypot(f.obj[0] - f.x, f.obj[1] - f.z) < 0.4) {
       f.fleeing = false;
@@ -3760,7 +3794,7 @@ function moveFauna(dt: number) {
     }
     const y = f.a.aquatic ? heightAt(f.x, f.z) + 0.6 : heightAt(f.x, f.z);
     f.a.group.position.set(f.x, y, f.z);
-    f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
+    if (visible) f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
   }
 }
 
@@ -3819,14 +3853,15 @@ function cull() {
   const c = nearestPickup;
   if (!c || c.flies) return;
   const k = c.kind;
-  if (k === "branch") branches.value++;
-  else if (k === "stone") stones.value++;
-  else if (k === "trunk") logs.value++;
-  else pantry[k]++;
+  const count = tracked(k) ? 2 : 1;
+  if (k === "branch") branches.value += count;
+  else if (k === "stone") stones.value += count;
+  else if (k === "trunk") logs.value += count;
+  else pantry[k] += count;
   c.flies = 0.001; c.y0 = c.m.position.y; // starts the animation: it rises towards you and disappears
   crouchKey = 0.45;
   player.dir = Math.atan2(c.x - player.x, c.z - player.z);
-  say(PICKUP_NAME[k]);
+  say(count === 2 ? `×2 · ${PICKUP_NAME[k]} T’ha ajudat ${nameWithArticle(companion.value!)}.` : PICKUP_NAME[k]);
   saveGame();
 }
 function goTo() {
@@ -4058,7 +4093,7 @@ function onKey(e: KeyboardEvent) {
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
     if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
-    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canFeed.value) feedAnimal(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
+    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
     if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
@@ -4475,7 +4510,7 @@ function arriveAt(dest: Station, ori: Station) {
   player.x = dest.x - sx * 2.2; player.z = dest.z - sz * 2.2; player.y = heightAt(player.x, player.z) + 0.5;
   player.vy = 0; player.grounded = false; player.goal = null;
   player.dir = dest.dir + Math.PI / 2;
-  for (const m of pets.value) { m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
+  for (const m of pets.value) { if (m !== companion.value) continue; m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
   if (character) { character.group.visible = true; character.wave.on = false; }
   const g = buildTrain();
   scene.add(g);
@@ -4538,6 +4573,7 @@ function photoOfOutside(l: Place) {
   m.needsUpdate = true;
 }
 function enter(l: Place) {
+  if (mount) return;
   photoOfOutside(l);
   inside.value = l;
   lastHouse = l;
@@ -4560,7 +4596,6 @@ const LIKES: Partial<Record<Species, Food[]>> = {
 };
 const ANIMAL_NAME: Partial<Record<Species, string>> = { goat: "cabra", boar: "senglar", roeDeer: "cabirol", fox: "guineu", squirrel: "esquirol", badger: "teixó", genet: "geneta" };
 const ARTICLE: Partial<Record<Species, string>> = { goat: "la", boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
-const FEEDS_FOR_PET = 3;
 const RIDEABLE: Species[] = ["boar", "roeDeer"];
 const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
 const canMount = shallowRef<Beast | null>(null);
@@ -4571,9 +4606,10 @@ function putInPen(f: Beast, st: Site) {
   f.obj = [st.x, st.z];
 }
 // the pets you left in a pen are still there when you come back to the game
+let savedFriends: string[] = [], savedActive: number | undefined;
 let savedPenned: [string, string][] = [];
 function restorePenned(tries = 0) {
-  if (!savedPenned.length) return;
+  if (!savedPenned.length && !savedFriends.length) return;
   if (!fauna.length) { if (tries < 30) setTimeout(() => restorePenned(tries + 1), 1000); return; }
   for (const [species, penId] of savedPenned) {
     const st = sites.find((o) => o.id === penId && o.bp === "pen");
@@ -4583,23 +4619,27 @@ function restorePenned(tries = 0) {
     f.x = st.x + (Math.random() - 0.5) * 2; f.z = st.z + (Math.random() - 0.5) * 2;
     if (f.flock !== undefined) { f.paid = true; continue; } // a goat is not a pet: it just lives there
     f.pet = true; f.trust = 99;
-    pets.value = [...pets.value, f];
   }
-  savedPenned = [];
+  const restored = restoreCompanions(fauna, savedFriends, savedActive);
+  pets.value = restored.members;
+  companion.value = restored.active;
+  savedPenned = []; savedFriends = [];
 }
 function usePen() {
   const p = canPen.value;
   if (!p) return;
   if (p.leave) {
-    const going = pets.value.filter((m) => !m.pen && m !== mount);
+    const going = pets.value.filter((m) => m === companion.value && !m.pen && m !== mount);
+    companion.value = null;
     for (const f of going) putInPen(f, p.st);
     say(going.length === 1 ? `${nameWithArticle(going[0]!).replace(/^./, (c) => c.toUpperCase())} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
   } else {
     const everyone = fauna.filter((f) => f.pen === p.st.id), goats = everyone.filter((f) => f.flock !== undefined), back = everyone.filter((f) => f.flock === undefined);
+    if (back.length && !mount) companion.value = back[0]!;
     for (const f of back) { f.pen = undefined; if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; } }
     goats.forEach((f, i) => { f.pen = undefined; const a = (i / goats.length) * Math.PI * 2; f.house = [p.st.x + Math.cos(a) * (PEN_R + 9), p.st.z + Math.sin(a) * (PEN_R + 9)]; f.radius = 5; f.obj = [f.house[0], f.house[1]]; });
     if (!back.length) say(goats.length === 1 ? "La cabra surt del tancat." : `${goats.length} cabres surten del tancat.`);
-    else say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `${back.length} mascotes tornen a seguir-te.`);
+    else say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `Surten ${back.length} animals. Tria qui t’acompanya a la motxilla.`);
   }
   pets.value = [...pets.value];
   canPen.value = null;
@@ -4608,7 +4648,26 @@ function usePen() {
 const pets = shallowRef<Beast[]>([]);
 let mount: Beast | null = null;
 const mounted = ref(false);
-const petsText = computed(() => pets.value.filter((m) => !m.pen).map((m) => `${(ARTICLE[m.a.species] || "")}${ARTICLE[m.a.species] === "l'" ? "" : " "}${ANIMAL_NAME[m.a.species]}`).join(", ").replace(/^./, (c) => c.toUpperCase()) + (pets.value.filter((m) => !m.pen).length === 1 ? " et segueix." : " et segueixen."));
+const companion = shallowRef<Beast | null>(null);
+const feeding = shallowRef<Beast | null>(null);
+const animalHint = ref("");
+const petsText = computed(() => companion.value ? nameWithArticle(companion.value).replace(/^./, (c) => c.toUpperCase()) + " t’acompanya" : "");
+function chooseCompanion(f: Beast | null) {
+  if (mount || inside.value || feedAnim || sleeping.value || f?.pen) return;
+  companion.value = f;
+  canMount.value = null;
+  if (f) {
+    f.x = player.x + 2.45 * Math.cos(player.dir);
+    f.z = player.z - 2.45 * Math.sin(player.dir);
+    f.obj = [f.x,f.z];
+    f.a.group.rotation.y = player.dir;
+  }
+  say(f ? petsText.value + "." : "Descansa. El pots tornar a cridar des de la motxilla.");
+  saveGame();
+}
+function tracked(kind: PickupType) {
+  return !inside.value && specialty(companion.value?.a.species)?.finds.includes(kind);
+}
 const materials = computed(() => [
   { k: "branch" as const, name: "Branques", n: branches.value },
   { k: "stone" as const, name: "Pedres", n: stones.value },
@@ -4634,34 +4693,32 @@ function nameWithArticle(f: Beast) {
   const a = ARTICLE[f.a.species] || "";
   return `${a}${a === "l'" ? "" : " "}${ANIMAL_NAME[f.a.species]}`;
 }
-// giving food: you set it down in front of the animal, it steps up, lowers its head and eats it in three bites
-type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; after: string };
+// giving food: you set it down in front of the animal, it steps up, lowers its head and eats it in two bites
+type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; meal: Food };
 let feedAnim: FeedAnim | null = null;
+const offerFrame = new THREE.Vector2();
 // how far in front of its middle each animal's mouth is when its head is down
-const MOUTH: Partial<Record<Species, number>> = { boar: 1.05, goat: 1.1, roeDeer: 1.08, fox: 0.55, badger: 0.52, genet: 0.38, squirrel: 0.17 };
+const MOUTH: Partial<Record<Species, number>> = { boar: 1.6, goat: 1.1, roeDeer: 1.26, fox: 0.55, badger: 0.52, genet: 0.38, squirrel: 0.17 };
 function feedAnimal(which?: Food) {
   const p0 = canFeed.value;
   if (!p0 || feedAnim) return;
   const p = { f: p0.f, pantry: which || p0.pantry };
-  if (pantry[p.pantry] <= 0) return;
+  if (pantry[p.pantry] <= 0 || p.f.pet || mount || !LIKES[p.f.a.species]?.includes(p.pantry)) return;
   pantry[p.pantry]--;
   const f = p.f;
-  f.trust = (f.trust || 0) + 1;
   f.fleeing = false;
   f.obj = [f.x, f.z];
   crouchKey = 0.45;
   player.dir = Math.atan2(f.x - player.x, f.z - player.z);
   player.goal = null;
-  let after: string;
-  if (f.trust >= FEEDS_FOR_PET && !f.pet) {
-    f.pet = true;
-    pets.value = [...pets.value, f];
-    after = `Ara ${nameWithArticle(f)} és la teva mascota i et seguirà.${RIDEABLE.includes(f.a.species) ? (touch.value ? " Al seu costat, el botó «Munta» t'hi fa pujar." : " Prem R al seu costat per muntar-hi.") : ""}`;
-  } else if (!f.pet) after = `S'ho ha menjat. Et mira amb curiositat (${f.trust} de ${FEEDS_FOR_PET}).`;
-  else after = "S'ho ha menjat tot content.";
-  saveGame();
+  canFeed.value = null;
+  canMount.value = null;
+  feeding.value = f;
+  backpackOpen.value = false;
   // the food leaves your hand and lands between the two of you
-  const d = Math.hypot(f.x - player.x, f.z - player.z) || 1, ux = (f.x - player.x) / d, uz = (f.z - player.z) / d;
+  const d = Math.hypot(f.x - player.x, f.z - player.z);
+  const ux = d > .01 ? (f.x - player.x)/d : Math.sin(player.dir), uz = d > .01 ? (f.z - player.z)/d : Math.cos(player.dir);
+  const offer = d < .1 ? 1.22 : Math.min(d * .75, THREE.MathUtils.clamp(d - (MOUTH[f.a.species] ?? .5), 1.22, 1.6));
   // a handful of it: whatever the thing looks like where it grows, here it is a mouthful
   const piece = pickupMesh(p.pantry as PickupType);
   piece.position.set(0, 0, 0); piece.rotation.set(0, 0, 0); piece.scale.setScalar(1);
@@ -4676,7 +4733,7 @@ function feedAnimal(which?: Food) {
   food.position.copy(from);
   scene.add(food);
   f.feeding = true;
-  feedAnim = { f, food, from, fx: player.x + ux * 0.85, fz: player.z + uz * 0.85, t: 0, eaten: 0, after };
+  feedAnim = { f, food, from, fx: player.x + ux * offer, fz: player.z + uz * offer, t: 0, eaten: 0, meal: p.pantry };
 }
 function updateFeeding(dt: number) {
   const a = feedAnim;
@@ -4691,49 +4748,75 @@ function updateFeeding(dt: number) {
   const dx = a.fx - f.x, dz = a.fz - f.z, d = Math.hypot(dx, dz) || 0.001, gap = d - (MOUTH[f.a.species] ?? 0.5);
   const want = Math.atan2(dx, dz), turn = Math.atan2(Math.sin(want - f.a.group.rotation.y), Math.cos(want - f.a.group.rotation.y));
   f.a.group.rotation.y += turn * Math.min(1, dt * 6);
-  const moving = Math.abs(gap) > 0.05 && a.eaten === 0;
-  if (moving) { const v = Math.sign(gap) * Math.min(Math.abs(gap), Math.max(1.2, f.a.speed * 1.4) * dt); f.x += (dx / d) * v; f.z += (dz / d) * v; }
+  const moving = Math.abs(gap) > 0.035 && a.eaten === 0;
+  if (moving) { const v = Math.sign(gap) * Math.min(Math.abs(gap), Math.max(2.8, f.a.speed * 1.55) * dt); f.x += (dx / d) * v; f.z += (dz / d) * v; }
   f.obj = [f.x, f.z];
   f.a.group.position.set(f.x, heightAt(f.x, f.z), f.z);
-  const there = !moving && a.t > 0.4;
-  if (there && a.eaten < 1.5) {
-    // head down, three bites: the food gets smaller with each
+  const there = !moving && Math.abs(turn) < .24 && a.t > 0.32;
+  if (there && a.eaten < .87) {
+    // head down, two bites: the food gets smaller with each
     f.a.eat.on = true;
-    const before = Math.floor(a.eaten / 0.45);
+    const before = Math.floor(a.eaten / .39);
     a.eaten += dt;
-    const bites = Math.min(3, Math.floor(a.eaten / 0.45));
-    if (bites > before && a.eaten > 0.5) spawnDebris(a.fx, ground + 0.1, a.fz, 3, { colors: ["#d9c9a3", "#b89a6a"], speed: 0.8, up: 0.9, size: 0.02 });
-    a.food.scale.setScalar(Math.max(0.001, 1 - Math.max(0, a.eaten - 0.5) / 1.0));
-  } else if (a.eaten >= 1.5) {
+    const bites = Math.min(2, Math.floor(a.eaten / .39));
+    if (bites > before && a.eaten > .34) spawnDebris(a.fx, ground + 0.1, a.fz, 3, { colors: ["#d9c9a3", "#b89a6a"], speed: 0.8, up: 0.9, size: 0.02 });
+    a.food.scale.setScalar(Math.max(0.001, 1 - Math.max(0, a.eaten - .26) / .58));
+  } else if (a.eaten >= .87) {
     if (a.food.parent) { scene.remove(a.food); a.food.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
     f.a.eat.on = false;
     a.eaten += dt;
   }
   f.a.animate(time, moving, false, true);
   // done once it has lifted its head again (or if something keeps it from reaching the food)
-  if (a.eaten > 2.1 || a.t > 7) {
+  if (a.eaten > 1.07 || a.t > 5) {
     if (a.food.parent) scene.remove(a.food);
     f.a.eat.on = false;
     f.feeding = false;
     feedAnim = null;
-    say(a.after);
+    feeding.value = null;
+    if (a.eaten < .87) {
+      pantry[a.meal]++;
+      say("No hi ha arribat. Has recuperat el menjar.");
+    } else {
+      f.pet = true; f.trust = 1;
+      pets.value = [...pets.value, f];
+      companion.value = f;
+      say(RIDEABLE.includes(f.a.species) ? (touch.value ? "Ja confia en tu. Toca «Munta»." : "Ja confia en tu. Prem R per muntar.") : petsText.value + ".");
+    }
+    saveGame();
   }
 }
+
 function mountOrDismount() {
   if (mount) {
-    // you get off next to it
-    player.x = mount.x + Math.cos(player.dir) * 1.2; player.z = mount.z - Math.sin(player.dir) * 1.2;
-    mount.obj = [mount.x, mount.z];
+    if (!player.grounded) return;
+    const animal = mount;
+    // Try both sides, checking the same walls and river banks as walking.
+    for(const side of [1,-1]) {
+      const x=animal.x+side*Math.cos(player.dir)*1.48, z=animal.z-side*Math.sin(player.dir)*1.48;
+      const [rx,rz]=resolveCollision(x,z);
+      if(Math.hypot(rx-animal.x,rz-animal.z)<1.08 || waterSurfaceAt(rx,rz)!==null) continue;
+      player.x=rx; player.z=rz; break;
+    }
+    animal.obj = [animal.x, animal.z];
+    animal.a.ride.on = animal.a.ride.airborne = false;
+    animal.a.animate(time,false,false);
     mount = null;
     mounted.value = false;
+    player.goal = null;
     say("Has baixat.");
     return;
   }
   const f = canMount.value;
-  if (!f) return;
+  if (!f || !player.grounded || f.feeding || feedAnim || f !== companion.value || f.pen || inside.value || roll || surf || ride || placing.value || fainting || sleeping.value) return;
   mount = f;
+  canMount.value = null; canFeed.value = null;
+  player.x=f.x; player.z=f.z; player.dir=f.a.group.rotation.y;
+  player.goal=null; moveX=moveZ=airJump.vx=airJump.vz=0;
+  jump.clear(); crouchKey=0; chopping.value=false;
+  f.a.ride.on=true;
   mounted.value = true;
-  say(`Muntes ${nameWithArticle(f)}. ${touch.value ? "El botó «Baixa» et torna a terra." : "Prem R per baixar."}`);
+  say(`Muntes ${nameWithArticle(f)}. ${touch.value ? "Toca «Baixa» per tornar a peu." : "Prem R per baixar."}`);
 }
 
 const canExit = shallowRef(false);
@@ -5193,7 +5276,7 @@ function loop(now: number, manual = false) {
     }
     if (b(0) && !padBefore[0] && !choosingStation.value) jumpRequested = true; // A: jump
     player.running = b(1); // B: run
-    if (b(2) && !padBefore[2]) cull(); // X: pick up
+    if (b(2) && !padBefore[2]) { if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
     if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
     if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
     lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -5215,7 +5298,7 @@ function loop(now: number, manual = false) {
   const wDepth = wSurf === null ? 0 : wSurf - heightAt(player.x, player.z);
   const swimming = wSurf !== null && wDepth > 0.9 && player.y < wSurf + 0.3;
   const wading = wSurf !== null && !swimming && wDepth > 0.15 && player.y < wSurf + 0.3;
-  const base = fainting || sleeping.value ? 0 : swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 19 : 11) : (player.running ? 15 : 9)) : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : !calm.value && bodyEnergy.value < RUN_MINIMUM ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
+  const base = fainting || sleeping.value ? 0 : swimming ? (player.running ? 4 : 3) : surf || roll ? 0 : mount ? (mount.a.species === "roeDeer" ? (player.running ? 13.8 : 8.6) : (player.running ? 11.6 : 7.6)) : dazed.value ? 3.2 : player.crouching ? 3 : player.running ? 8.8 : !calm.value && bodyEnergy.value < RUN_MINIMUM ? 4.2 : 6.5; // running: a clumsy ball, only a bit faster than walking
   const vel = base * dt * (placing.value ? 0.55 : 1) * (wading ? 0.55 : 1); // slower while placing, to aim precisely, and in water
   let mx = 0, mz = 0;
   if (!editor.value) {
@@ -5333,19 +5416,18 @@ function loop(now: number, manual = false) {
   jumpRequested = false;
   if (impulse === "launch") {
     takeoffY = player.y;
+    airJump.vx = airJump.vz = 0;
     takeOff(player, roll?.groundVy);
     airJump.used = false;
     if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value - .32);
   } else if (impulse === "spin") {
     airJump.used = true;
     airJump.spin = 0.0001;
-    // impulse: about 6 m/s forward, added to whatever you already carry, plus a small lift
-    // (on the board the river already carries you forward)
-    if (roll) { const sp = Math.hypot(roll.vx, roll.vz) || 1; roll.vx += (roll.vx / sp) * 3; roll.vz += (roll.vz / sp) * 3; }
-    else if (!surf) {
-      airJump.vx += Math.sin(player.dir) * 7;
-      airJump.vz += Math.cos(player.dir) * 7;
-    }
+    if (roll) {
+      const speed = Math.hypot(roll.vx, roll.vz);
+      const boost = Math.max(0, Math.min(2, 12 - speed)) / (speed || 1);
+      roll.vx *= 1 + boost; roll.vz *= 1 + boost;
+    } else if (!surf) Object.assign(airJump, jumpBoost(player.dir));
     player.vy = Math.max(player.vy, 0) + 10; // a real second jump: about 1.6 m higher (the owner asked for more height)
     if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value - .5);
   }
@@ -5368,14 +5450,20 @@ function loop(now: number, manual = false) {
   } else player.y = ground;
   if (character) {
     if (mount) {
-      // sitting on the pet, which walks wherever you go
-      const previous = [mount.x, mount.z];
+      // One physical root, including jumps, bridges and raised decks. The
+      // rider follows the animated saddle instead of a fixed world offset.
+      const move = Math.hypot(mount.x-player.x,mount.z-player.z) > .0001;
       mount.x = player.x; mount.z = player.z;
-      const move = Math.hypot(previous[0]! - player.x, previous[1]! - player.z) > 0.01;
-      mount.a.group.position.set(player.x, heightAt(player.x, player.z), player.z);
-      mount.a.group.rotation.y = character.group.rotation.y;
-      mount.a.animate(time, move, player.running, true);
-      character.group.position.set(player.x, player.y + (mount.a.species === "roeDeer" ? 0.88 : 0.86), player.z);
+      const animal=mount.a;
+      animal.group.position.set(player.x,player.y,player.z);
+      animal.group.rotation.y=player.dir;
+      animal.ride.airborne=!player.grounded;
+      animal.ride.vy=player.vy;
+      animal.animate(time,move,player.running,true);
+      animal.ride.seat!.getWorldPosition(character.group.position);
+      character.group.rotation.y=player.dir;
+      character.riding.pitch=animal.ride.pitch;
+      character.riding.wide=animal.species==="boar";
     } else if (!fainting) character.group.position.set(player.x, player.y, player.z);
     // the second jump: the character becomes a ball of fur spinning very fast, with a short ghost trail
     if (spinBall) {
@@ -5454,7 +5542,9 @@ function loop(now: number, manual = false) {
     let dTurn = player.dir - character.group.rotation.y;
     dTurn = Math.atan2(Math.sin(dTurn), Math.cos(dTurn));
     character.group.rotation.y += reduced ? dTurn : dTurn * Math.min(1, dt * 12);
-    if (!fainting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
+    character.riding.on = !!mount;
+    if (mount) character.group.scale.setScalar(.51);
+    else if (!fainting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
     if (crash && surf) {
       if (!crash.landed) {
         // a full backwards somersault while in the air, arms and fur flailing with a wobble
@@ -5483,7 +5573,7 @@ function loop(now: number, manual = false) {
   updateFriends(dt, time);
   updateSafety();
   if (!inside.value) {
-    if (realForest?.group.visible) realForest.update(player.x, player.z, time);
+    if (realForest?.group.visible) realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) {
       grass.update(player.x, player.z, time);
@@ -5512,25 +5602,38 @@ function loop(now: number, manual = false) {
   // nearby door
   {
     let pe: Place | null = null;
-    if (!inside.value) for (const l of PLACES) {
+    if (!inside.value && !mount) for (const l of PLACES) {
       const st = placeState.value[l.id];
       if (st !== "open" && st !== "complete") continue;
       const [px, pz] = doorOf(l);
       if (Math.abs(px - player.x) < 2.2 && Math.abs(pz - player.z) < 2.2) { pe = l; break; }
     }
     if (canEnter.value !== pe) canEnter.value = pe;
-    // animal nearby: if you have what it likes, you can give it some; if it is a rideable pet, you can climb on
+    // One target for the prompt, keyboard, touch and backpack. A resting
+    // or penned animal cannot steal a meal or offer a mount from afar.
     let pa: null | { f: Beast; pantry: Food } = null, pm: Beast | null = null;
-    if (!inside.value && !mount) {
-      let dMin = 2.8;
+    let hint = "";
+    if (!inside.value && !mount && !ride && !surf && !roll && !sleeping.value && !fainting && !feedAnim && !placing.value && !fishing && !swimming) {
+      let best = 4.25, close = 6;
       for (const f of fauna) {
-        const dd = Math.hypot(f.x - player.x, f.z - player.z);
-        if (dd > dMin || f.a.flies) continue;
-        const flight = (LIKES[f.a.species] || []).find((m) => pantry[m] > 0);
-        if (flight) { pa = { f, pantry: flight }; dMin = dd; }
-        if (f.pet && !f.pen && RIDEABLE.includes(f.a.species)) pm = f;
+        if (f.pen || f.feeding || !LIKES[f.a.species]) continue;
+        const dd = Math.hypot(f.x-player.x,f.z-player.z);
+        if (f.pet) {
+          if (f === companion.value && dd < 3.8 && RIDEABLE.includes(f.a.species)) pm = f;
+          continue;
+        }
+        const foods = LIKES[f.a.species]!;
+        const meal = foods.find(food=>pantry[food]>0);
+        if (meal && dd < best) { pa = { f, pantry: meal }; best = dd; }
+        else if (!meal && dd < close) {
+          const seasonal = foods.filter(food=>SEASON[currentSeason()]?.some(([k])=>k===food));
+          const choices = (seasonal.length ? seasonal : foods).slice(0,2).map(food=>FOOD_NAME[food][1].toLowerCase());
+          hint = nameWithArticle(f).replace(/^./, c=>c.toUpperCase()) + " · Li agraden " + choices.join(" o ");
+          close = dd;
+        }
       }
     }
+    animalHint.value = pa || pm ? "" : hint;
     if (canFeed.value?.f !== pa?.f || canFeed.value?.pantry !== pa?.pantry) canFeed.value = pa;
     if (canMount.value !== pm) canMount.value = pm;
     const es = inside.value ? null : stations.find((x) => Math.hypot(x.x - player.x, x.z - player.z) < 7) || null;
@@ -5697,7 +5800,7 @@ function loop(now: number, manual = false) {
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     // a pen of yours close by: leave the pets that follow you, or take back the ones inside
     const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
-    const penNow = !pen ? null : pets.value.some((m) => !m.pen && m !== mount) ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
+    const penNow = !pen || mount ? null : companion.value && !companion.value.pen ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
     if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
     if (guide.value) guideDistance.value = Math.round(Math.hypot(player.x - guide.value.x, player.z - guide.value.z));
@@ -5750,7 +5853,8 @@ function loop(now: number, manual = false) {
   // past the lowest angle you look up at the sky (as in BotW): the camera comes down close and tips its gaze upwards
   const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
   // Keep the framing stable in woods. Foliage on the viewing ray fades locally.
-  let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : raceV ? Math.max(3.8, Math.min(camDistance, 6.2 - raceV * 0.08)) : camDistance;
+  let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : raceV ? Math.max(3.8, Math.min(camDistance, 6.2 - raceV * 0.08))  : camDistance;
+  if (mount || feedAnim) dCam = Math.max(dCam, camera.aspect < .85 ? 7.3 : 5.1);
   {
     const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
     // Never look at the back of a wall.
@@ -5774,13 +5878,13 @@ function loop(now: number, manual = false) {
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
-  const gaze = inside.value ? 1.28 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
+  const gaze = inside.value ? 1.28 : mount ? 1.16 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
   // Show the jump against the terrain. Follow long falls and climbs, but
   // keep most of the first metre of ascent in frame instead of lifting the lens.
-  const jumpHeight = player.grounded || ride || surf || mount || roll || fainting || inside.value
+  const jumpHeight = player.grounded || ride || surf || roll || fainting || inside.value
     ? 0 : THREE.MathUtils.clamp(player.y - takeoffY, 0, Math.min(1.45, camDist * .25));
-  const frameY = player.y - jumpHeight * .82;
+  const frameY = player.y - jumpHeight * .82 + (mount ? .17 : 0);
   const camTarget = inside.value
     ? new THREE.Vector3(
         Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.3, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.3, cx)),
@@ -5823,7 +5927,11 @@ function loop(now: number, manual = false) {
   }
   // on steep slopes the camera can never go below ground (not even while moving)
   if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
-  camera.lookAt(player.x, frameY + gaze + lookUp * camDist * 1.5, player.z);
+  const offering = feeding.value;
+  const pan = reduced ? 1 : perFrame(.1);
+  offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;
+  offerFrame.y += ((offering ? (offering.z-player.z)*.46 : 0) - offerFrame.y)*pan;
+  camera.lookAt(player.x+offerFrame.x, frameY + gaze + lookUp * camDist * 1.5, player.z+offerFrame.y);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);
@@ -5885,8 +5993,12 @@ function loop(now: number, manual = false) {
     nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
+  if (!inside.value) {
+    if (grass?.mesh.visible) grass.frame(camera);
+    const shadowSun = renderer!.shadowMap.needsUpdate ? world.sun : undefined;
+    frameScenery(camera, shadowSun, realForest?.group, realRocks?.group, forestFloor?.group);
+  }
   drawWaterMirror();
-  if (!inside.value) frameScenery(camera, realForest?.group, realRocks?.group, forestFloor?.group);
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
 }
 // the rivers show the trees and banks upside down: one more small drawing of the world, every other frame,
@@ -5902,6 +6014,7 @@ function drawWaterMirror() {
     return;
   }
   if (frameCount % 2) return;
+  if (!waterMirror.visible(camera, y)) { waterMirror.off(); return; }
   if (!waterMeshes.length) scene.traverse((o) => { if (o.userData.kind === "water") waterMeshes.push(o); });
   // small plants and the water itself are left out of the picture
   const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Object3D => !!o && o.visible);
@@ -6025,6 +6138,7 @@ onMounted(() => {
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
+      if (Array.isArray(d.pets)) { savedFriends = d.pets; savedActive = d.following; }
       if (Array.isArray(d.penned)) savedPenned = (d.penned as [string, string][]).filter((p) => Array.isArray(p) && p.length === 2);
       lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; raceRuns.value = d.raceRuns && typeof d.raceRuns === "object" ? d.raceRuns : {}; skipBest.value = Number(d.skipBest) || 0; diveBest.value = Number(d.diveBest) || 0; hasRod.value = !!d.rod;
       if (d.pos && Math.abs(d.pos[0]) < WORLD.W / 2 && Math.abs(d.pos[1]) < WORLD.D / 2) { player.x = d.pos[0]; player.z = d.pos[1]; }
@@ -6308,6 +6422,9 @@ onBeforeUnmount(() => {
 .game__detail-name { margin: 0 0 0.3rem; font-weight: 800; font-size: 1.05rem; }
 .game__detail-name span { margin-left: 0.3rem; color: var(--accent); }
 .game__detail-line { margin: 0.15rem 0 0; font-size: 0.88rem; color: var(--muted); line-height: 1.4; }
+.game__pets.game__companions li { display: flex; padding: .62rem .8rem; justify-content: space-between; flex-wrap: wrap; border: 1px solid transparent; }
+.game__pets.game__companions .is-following { border-color: var(--accent); }
+.game__companions small { display: block; font-weight: 400; margin-top: .18rem; color: var(--muted); }
 .game__pets { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .game__topic { border-radius: 0.8rem; background: var(--slot); margin-top: 0.45rem; }
 .game__topic > summary { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.35rem 0.6rem; min-height: 2.75rem; padding: 0.55rem 0.8rem; cursor: pointer; list-style: none; font-weight: 600; font-size: 0.92rem; }

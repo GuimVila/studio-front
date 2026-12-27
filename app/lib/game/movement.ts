@@ -97,3 +97,9 @@ export function chooseMeal(pantry: Partial<Record<Food, number>>, energy: number
   }
   return selected;
 }
+
+// A second jump redirects the boost. It never inherits a previous boost
+// when the next take-off is already buffered before touching down.
+export function jumpBoost(direction: number) {
+  return { vx: Math.sin(direction) * 4.5, vz: Math.cos(direction) * 4.5 };
+}

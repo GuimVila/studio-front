@@ -84,6 +84,10 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   composer.addPass(rays);
   let raysAllowed = true;
   const bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.073, 0.33, 1.34);
+  // EffectComposer otherwise overrides the requested half resolution on
+  // construction and every resize, even on a high-density screen.
+  const resizeBloom = bloom.setSize.bind(bloom);
+  bloom.setSize = (w, h) => resizeBloom(Math.ceil(w*.5), Math.ceil(h*.5));
   composer.addPass(bloom);
   const output = new OutputPass();
   const material = (output as unknown as { material: THREE.RawShaderMaterial }).material;
@@ -97,10 +101,13 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   material.fragmentShader = material.fragmentShader
     .replace("void main()", DEPTH + "\nvoid main()")
     .replace("// tone mapping", `
-      if (uDetail && uRadiance.r > 0.) {
-        float path = min(32., viewZ(vUv));
-        float scatter = texture2D(uScattering, vUv).r;
-        gl_FragColor.rgb += uRadiance * scatter * (1. - exp(-.058 * path));
+      if (uDetail) {
+        float path = viewZ(vUv);
+        vec4 field = texture2D(uScattering, vUv);
+        // Modulate the returned light by the receiver and favour shade.
+        vec3 receiver = sqrt(clamp(gl_FragColor.rgb, 0., 1.));
+        gl_FragColor.rgb += field.rgb * receiver * (.67 - .45 * receiver) * (1. - smoothstep(25.,35.,path));
+        gl_FragColor.rgb += uRadiance * field.a * (1. - exp(-.058 * min(32.,path)));
       }`)
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
@@ -118,7 +125,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       depth.dispose(); bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
     },
     sunlight: (light, density) => {
-      rays.enabled = raysAllowed && density > .001;
+      rays.enabled = raysAllowed;
       rays.light(light, rays.enabled ? density : 0);
     },
     size: (w2, h2) => composer.setSize(w2, h2),

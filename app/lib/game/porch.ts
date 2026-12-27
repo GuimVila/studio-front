@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { gallery } from "./masonry";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 // A curved clay cap has a dark underside and overlaps the mouth of the
@@ -13,9 +14,9 @@ function roofTrim() {
     const up = new THREE.Vector3().crossVectors(across, axis);
     const p = new THREE.Vector3(),
       step = run / count,
-      sections = 9;
+      sections = radius > .15 ? 9 : 5;
     for (let i = 0; i < count; i++) {
-      const n = Math.sin(i * 9.34 + x * 18 + y);
+      const n = Math.sin(i * 9.34 + x * 18 + y + z * 47.5);
       clay.setHSL(0.044 + 0.009 * n, 0.49 + 0.04 * n, 0.37 + 0.049 * Math.sin(i * 21.35 + z), THREE.SRGBColorSpace);
       for (let j = 0; j <= sections; j++) {
         const a = (Math.PI * j) / sections;
@@ -40,10 +41,13 @@ function roofTrim() {
   }
   for (const s of [-1, 1]) {
     const axis = new THREE.Vector3(s, -2.35 / 6.5, 0).normalize();
-    for (let row = 0; row < 3; row++) course(0, 8.868, 6.17 - row * 0.3, axis, 20, 7.66, 0.155);
-    // The last courses jut out at the eave, beyond the timber fascia.
-    for (let n = 0; n < 38; n++) course(6.52 * s, 6.51, 5.4 - n * 0.3, axis, 2, 0.81, 0.132);
+    for (let row = 0; row < 41; row++) {
+      const edge = row===0 || row===40;
+      course(0, 8.862, 6.08 - row * .302, axis, 20, 7.69, edge ? .157 : .123);
+    }
   }
+  const lean = new THREE.Vector3(-Math.cos(.3), -Math.sin(.3), 0);
+  for (let row=0; row<26; row++) course(-6.34,4.924,2.88-row*.309,lean,14,5.48,.127);
   course(0, 8.92, -6.18, new THREE.Vector3(0, 0, 1), 33, 12.61, 0.216);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -136,6 +140,7 @@ export function fitPorch(root: THREE.Group, yard: THREE.Group, wood: THREE.Mater
     const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     return add(new THREE.TubeGeometry(curve, points.length * 3, r, 6, false), mat, 0, 0, 0);
   };
+  gallery(yard, new THREE.MeshStandardMaterial({ color: "#bcaa8f", roughness: .91 }), wood, iron, brass);
   yard.add(roofTrim());
   const slope = Math.atan(2.35 / 6.5);
   for (const side of [-1, 1]) {
@@ -186,8 +191,6 @@ export function fitPorch(root: THREE.Group, yard: THREE.Group, wood: THREE.Mater
     stud(cx, 1.48, front - 0.23, 0.028);
     stud(cx, 1.345, front - 0.204, 0.049, copper);
     add(new THREE.TorusGeometry(0.102, 0.019, 8, 28), copper, cx, 1.25, front - 0.193).rotation.x = 0.18;
-    // Horizontal timber bands and straps on the outbuilding.
-    for (const y of [0.42, 1.88]) beam(-8.8 + side * 0.54, y, 2.61, 1.04, 0.105, 0.05, iron);
   }
   const paneMap = glassTexture();
   const windows = [0, 1, 2].map(

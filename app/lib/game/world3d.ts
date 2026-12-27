@@ -1,6 +1,9 @@
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { farmhouseWalls } from "./masonry";
+import { advanceGait, hoofPath, solveLeg } from "./gait";
+import { faceDetails, fitSaddle } from "./wildlife";
 import { addIris, scarfEnd } from "./characterDetails";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PLACES, ZONES, type PlaceState } from "~/composables/game/useWorldData";
@@ -1059,7 +1062,7 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
     for (const sx of [-1, 1]) {
       const slab = add(new THREE.BoxGeometry(slope, 0.12, L + OVER * 2), tile, sx * run / 2, EAVES + RISE - drop / 2 + 0.03, 0);
       slab.rotation.z = -sx * tilt;
-      for (let z = -L / 2 - OVER + 0.15; z < L / 2 + OVER; z += 0.3) {
+      if (id !== "fonaments/0") for (let z = -L / 2 - OVER + 0.15; z < L / 2 + OVER; z += 0.3) {
         const row = add(new THREE.CylinderGeometry(0.1, 0.12, slope + 0.1, 7, 1, false).rotateZ(Math.PI / 2), tile, sx * run / 2, EAVES + RISE - drop / 2 + 0.1, z);
         row.rotation.z = -sx * tilt;
       }
@@ -1128,10 +1131,11 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
     add(new RoundedBoxGeometry(1.16,.17,1.16,1,.04), tile,3.4,EAVES+3.45,-2.2);
     add(new RoundedBoxGeometry(2.8, 0.145, 0.61, 2, .035), ashlar, 3.6, 0.395, FRONT + 0.32);
     for(const x of [2.54,4.66]) add(new RoundedBoxGeometry(.33,.34,.47,1,.028),ashlar,x,.165,FRONT+.32);
+    farmhouseWalls(add, stone, ashlar, wood, shutter, glass, iron);
     const SW = 4.6, SL = 7, SH = 3.3;
     add(new THREE.BoxGeometry(SW, SH, SL), stone, -W / 2 - SW / 2, SH / 2, -1);
     { const sr = add(new THREE.BoxGeometry(SW + 0.9, 0.14, SL + 0.9), tile, -W / 2 - SW / 2 - 0.1, SH + 0.75, -1); sr.rotation.z = 0.3;
-      for (let z = -1 - SL / 2 - 0.3; z < -1 + SL / 2 + 0.4; z += 0.3) { const row = add(new THREE.CylinderGeometry(0.1, 0.12, SW + 1, 7).rotateZ(Math.PI / 2), tile, -W / 2 - SW / 2 - 0.1, SH + 0.82, z); row.rotation.z = 0.3; } }
+      if (id !== "fonaments/0") for (let z = -1 - SL / 2 - 0.3; z < -1 + SL / 2 + 0.4; z += 0.3) { const row = add(new THREE.CylinderGeometry(0.1, 0.12, SW + 1, 7).rotateZ(Math.PI / 2), tile, -W / 2 - SW / 2 - 0.1, SH + 0.82, z); row.rotation.z = 0.3; } }
     add(new THREE.BoxGeometry(2.2, 2.4, 0.08), wood, -W / 2 - SW / 2, 1.2, -1 + SL / 2 + 0.03);
     for (let k = 0; k < 15; k++) { const ll = add(new THREE.CylinderGeometry(0.13, 0.13, 1, 7).rotateX(Math.PI / 2), wood, W / 2 + 0.45, 0.15 + Math.floor(k / 5) * 0.26, -2 + (k % 5) * 0.28); ll.userData.kind = "trunk"; }
   } else
@@ -1349,6 +1353,7 @@ export type Character3D = {
   nest: { on: boolean; phase: number; side: number }; // asleep next to someone: curled into a ball that breathes, the light pulsing slowly
   balance: { on: boolean; lean: number; shake: number }; // surfing: crouched, arms out, leaning into the turn (-1..1)
   swim: { on: boolean; moving: boolean }; // in deep water: lying forward, arms doing breaststroke
+  riding: { on: boolean; pitch: number; wide: boolean };
   flight: { airborne: boolean; vy: number; impact: number };
   run: { on: boolean }; // running: a slow, clumsy, bouncing run
   wave: { on: boolean; k: number; glance: number }; // waving goodbye, shyly (k: 0..1, how far the hand has come up)
@@ -1360,7 +1365,7 @@ export type Character3D = {
 // Each layer keeps only the points where there is a hair, and each hair thins towards the tip.
 // All layers are drawn in one go (instances) and the layer number comes from gl_InstanceID.
 const FUR_LAYERS = 22;
-export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number]): THREE.Group {
+export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number], layerCount = FUR_LAYERS): THREE.Group {
   const g = new THREE.Group();
   const vc = !!geo.getAttribute("color"); // if the shape carries colours (spots, stripes), the fur follows them
   const base = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 1, vertexColors: vc }));
@@ -1376,7 +1381,7 @@ export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number,
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nuniform float uLength;\nuniform vec2 uWind;\nvarying float vLayer;\nvarying vec2 vFurUv;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-float layer = (float(gl_InstanceID) + 1.0) / ${FUR_LAYERS}.0;
+float layer = (float(gl_InstanceID) + 1.0) / ${layerCount}.0;
 vLayer = layer;
 vFurUv = uv;
 // Give nearby fibres a common direction and vary the length of each tuft.
@@ -1417,10 +1422,10 @@ diffuseColor.rgb *= mix(.52, 1.08, vLayer) * (.79 + h*.42);`)
         #endif
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => (vc ? "fur-colors" : "fur");
-  const layers = new THREE.InstancedMesh(geo, mat, FUR_LAYERS);
+  mat.customProgramCacheKey = () => (vc ? "fur-colors" : "fur") + layerCount;
+  const layers = new THREE.InstancedMesh(geo, mat, layerCount);
   const id = new THREE.Matrix4();
-  for (let i = 0; i < FUR_LAYERS; i++) layers.setMatrixAt(i, id);
+  for (let i = 0; i < layerCount; i++) layers.setMatrixAt(i, id);
   // culled like any other mesh (off screen, it costs nothing), with room for the hair around the shape
   if (!geo.boundingSphere) geo.computeBoundingSphere();
   layers.boundingSphere = geo.boundingSphere!.clone();
@@ -1726,6 +1731,7 @@ export function buildCharacter(a: Look): Character3D {
   const curled = { on: false };
   const nest = { on: false, phase: 0, side: 1 }; // side: which way it leans, towards the other one
   const balance = { on: false, lean: 0, shake: 0 };
+  const riding = { on: false, pitch: 0, wide: false };
   const flight = { airborne: false, vy: 0, impact: 0 };
   const run = { on: false };
   const wave = { on: false, k: 0, glance: 0 };
@@ -1797,6 +1803,8 @@ export function buildCharacter(a: Look): Character3D {
       tip.rotation.y = .16 * swing + .052 * Math.sin(t * 1.8 + i);
     });
     feet.forEach((foot, i) => {
+      foot.position.x = i ? .32 : -.32;
+      foot.rotation.z = 0;
       const phase = stride + i * Math.PI;
       const lift = Math.max(0, Math.cos(phase)) * motion;
       foot.position.y = .15 + (run.on ? .28 : .18) * lift;
@@ -1926,7 +1934,18 @@ export function buildCharacter(a: Look): Character3D {
       for (const b of blush) b.visible = false;
       eyes.children.forEach((e) => e.rotation.set(0, 0, 0));
     }
-    if (wave.on) wavePose(t);
+    if (riding.on) {
+      rig.rotation.x = .105 + riding.pitch * .54;
+      rig.position.y = -.035;
+      rig.rotation.z = 0;
+      feet.forEach((foot,i) => {
+        const side = i ? 1 : -1;
+        foot.position.set(side*(riding.wide ? 1.08 : .88), -.22, .21);
+        foot.rotation.set(-.27,0,side*.18);
+        arms[i]!.rotation.set(-.94,0,-side*.39);
+      });
+    }
+    else if (wave.on) wavePose(t);
     else if (chop.on && state === "normal") chopPose(t);
     else if (balance.on && state === "normal") balancePose(t);
     else if (swim.on) {
@@ -2006,7 +2025,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, run, wave, animate: animateAll };
+  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
 }
 
 
@@ -2113,7 +2132,8 @@ export type Animal = {
   speed: number; // wandering
   fleeSpeed: number; // fleeing
   animate: (t: number, moving: boolean, fast: boolean, nearby?: boolean) => void;
-  eat: { on: boolean }; // head down, chewing
+  eat: { on: boolean };
+  ride: { on: boolean; airborne: boolean; vy: number; pitch: number; seat: THREE.Object3D | null };
 };
 
 // Organic shapes: a body made by turning a profile (like a lathe) along the z axis, with vertex colours
@@ -2195,8 +2215,35 @@ const noise = (x: number, y: number, z: number) => {
   return v - Math.floor(v);
 };
 
-export function buildAnimal(species: Species): Animal {
-  const g = new THREE.Group();
+const behaviour: Record<Species, Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed">> = {
+  boar: { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5 },
+  goat: { flies: false, aquatic: false, speed: 1.1, fleeSpeed: 3.4 },
+  roeDeer: { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9 },
+  fox: { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7 },
+  squirrel: { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8 },
+  badger: { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5 },
+  genet: { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6 },
+  newt: { flies: false, aquatic: true, speed: 0.25, fleeSpeed: 0.6 },
+  goshawk: { flies: true, aquatic: false, speed: 6, fleeSpeed: 6 },
+};
+
+// Roaming and saves only need species, location and speed. Build the coat,
+// joints and shaders on first approach, then reuse the rig on return.
+export function buildAnimal(species: Species, defer = false): Animal {
+  const animal: Animal = {
+    ...behaviour[species], species, group: new THREE.Group(), eat: { on: false },
+    ride: { on: false, airborne: false, vy: 0, pitch: 0, seat: null },
+    animate(...args) {
+      animal.animate = rigAnimal(animal);
+      animal.animate(...args);
+    },
+  };
+  if (!defer) animal.animate = rigAnimal(animal);
+  return animal;
+}
+
+function rigAnimal(a: Animal): Animal["animate"] {
+  const { group: g, species, ride, eat } = a;
   const mat = (c: string, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, parent: THREE.Object3D = g) => {
     const me = new THREE.Mesh(geo, m);
@@ -2207,7 +2254,7 @@ export function buildAnimal(species: Species): Animal {
   };
   const furs: THREE.Group[] = [];
   const furryBody = (geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number], x = 0, y = 0, z = 0, parent: THREE.Object3D = g) => {
-    const p = furryMesh(geo, vcWhite(geo, color), len, dens);
+    const p = furryMesh(geo, vcWhite(geo, color), len * .69, [dens[0] * 1.65, dens[1] * 1.5], 9);
     p.position.set(x, y, z);
     parent.add(p);
     furs.push(p);
@@ -2218,6 +2265,11 @@ export function buildAnimal(species: Species): Animal {
   const eye = (x: number, y: number, z: number, r: number, parent: THREE.Object3D) => {
     const e = add(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshPhysicalMaterial({ color: "#0d0b0a", roughness: 0.1, clearcoat: 1 }), x, y, z, parent);
     e.castShadow = false;
+    const sign = Math.sign(x);
+    const iris = add(new THREE.SphereGeometry(r*.81,12,8),mat("#97603a",.32),sign*r*.39,0,r*.17,e);
+    iris.scale.set(.84,1,1);
+    add(new THREE.SphereGeometry(r*.61,12,8),mat("#15100e",.14),sign*r*.68,0,r*.26,e).scale.set(.82,1,1);
+    add(new THREE.SphereGeometry(.162*r,6,5),new THREE.MeshBasicMaterial({color:"#fef5d8"}),sign*1.04*r,.3*r,r*.43,e);
     return e;
   };
 
@@ -2226,7 +2278,6 @@ export function buildAnimal(species: Species): Animal {
   const ears: THREE.Object3D[] = [];
   let wings: THREE.Object3D[] = [];
   let bodyGroup: THREE.Object3D | null = null;
-  let a: Pick<Animal, "flies" | "aquatic" | "speed" | "fleeSpeed"> = { flies: false, aquatic: false, speed: 1, fleeSpeed: 5 };
   // ---- a four-legged body, built the way the animal is: a trunk modelled section by section (deep chest, tucked belly,
   // haunches), a neck and a head of their own, and legs of three segments with each joint bending the way it does
   const blend = (c1: string, c2: string, t: number) => "#" + new THREE.Color(c1).lerp(new THREE.Color(c2), Math.min(1, Math.max(0, t))).getHexString();
@@ -2236,7 +2287,7 @@ export function buildAnimal(species: Species): Animal {
     if (fur > 0) { const f = furryBody(geo, color, fur, dens, 0, 0, 0, parent); return f; }
     return add(geo, new THREE.MeshStandardMaterial({ color: paint ? "#ffffff" : color, roughness: 0.85, vertexColors: !!paint }), 0, 0, 0, parent);
   };
-  type Leg = { parts: THREE.Group[]; rest: number[]; walk: number; run: number; rear: boolean };
+  type Leg = { parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
   const legs: Leg[] = [];
   let reach = 0.5; // how high the hips are: sets the length of a stride
   type LegSpec = { y: number; z: number; x: number; len: [number, number, number]; r: [number, number, number, number]; rest?: [number, number, number] };
@@ -2273,7 +2324,8 @@ export function buildAnimal(species: Species): Animal {
       if (look.hoof) add(new THREE.CylinderGeometry(r3 * 1.05, r3 * 1.35, footH, 8).translate(0, -footH / 2 + r3 * 0.2, r3 * 0.25), mFoot, 0, 0, 0, foot);
       else add(new THREE.SphereGeometry(r3 * 1.25, 10, 8).scale(1, 0.72, 1.5).translate(0, -footH * 0.45, r3 * 0.6), mFoot, 0, 0, 0, foot);
       g3.add(foot); g2.add(g3); g1.add(g2); g.add(g1);
-      legs.push({ parts: [g1, g2, g3], rest: [...rest], walk, run, rear: isRear });
+      foot.name = isRear ? "Hind foot" : "Forefoot";
+      legs.push({ parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
     });
   };
   // everything that rides on the legs: trunk, neck, head and tail
@@ -2284,7 +2336,14 @@ export function buildAnimal(species: Species): Animal {
       const ear = new THREE.Group();
       ear.position.set(sd * x, y, z);
       ear.rotation.set(-back, 0, sd * -out);
-      const shape = new THREE.SphereGeometry(1, 12, 10).scale(wide / 2, len / 2, wide * 0.16).translate(0, len / 2, 0);
+      const shape = new THREE.SphereGeometry(1, 16, 12).scale(wide / 2, len / 2, wide * 0.19).translate(0, len / 2, 0);
+      const points = shape.attributes.position!;
+      for(let j=0;j<points.count;j++) {
+        const h = points.getY(j)/len;
+        points.setX(j,points.getX(j)*(1.14-.62*h*h));
+        points.setZ(j,points.getZ(j)+wide*(.23*h*h-.11*h));
+      }
+      shape.computeVertexNormals();
       add(shape, mat(color, 0.95), 0, 0, 0, ear);
       add(new THREE.SphereGeometry(1, 10, 8).scale(wide * 0.3, len * 0.36, wide * 0.05).translate(0, len * 0.46, wide * 0.15), mat(inner, 0.9), 0, 0, 0, ear).castShadow = false;
       parent.add(ear);
@@ -2296,20 +2355,19 @@ export function buildAnimal(species: Species): Animal {
     case "boar": {
       // wild boar: heavy forequarters with a hump at the withers, a back that slopes to a lower rump, a long wedge of a head
       // carried low, short legs, a dark bristly coat with a mane along the spine
-      const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 30), Math.round(y * 30), Math.round(z * 30)); return blend(blend("#54463a", "#3d322a", n), "#211b17", step(0.66, 0.8, y) + step(0.34, 0.26, y) * 0.7); };
+      const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 30), Math.round(y * 30), Math.round(z * 30)); return blend(blend("#907259", "#645043", n), "#392922", step(0.66, 0.8, y) + step(0.34, 0.26, y) * 0.7); };
       bodyGroup = torso;
       part([[-0.66, 0.56, 0.001, 0.001, 0.001], [-0.61, 0.55, 0.15, 0.14, 0.16], [-0.45, 0.53, 0.22, 0.2, 0.24], [-0.2, 0.52, 0.25, 0.22, 0.25], [0.05, 0.53, 0.26, 0.25, 0.26], [0.28, 0.55, 0.26, 0.3, 0.28], [0.46, 0.55, 0.23, 0.28, 0.27], [0.6, 0.53, 0.17, 0.22, 0.22], [0.69, 0.52, 0.001, 0.001, 0.001]], "#463a31", coat, 0.05, [110, 54], torso, 26);
       headY = new THREE.Group();
       headY.position.set(0, 0.57, 0.55);
-      headY.rotation.x = 0.5;
-      part([[-0.12, 0, 0.001, 0.001, 0.001], [-0.04, 0, 0.17, 0.2, 0.18], [0.12, 0, 0.17, 0.18, 0.16], [0.3, -0.01, 0.12, 0.12, 0.11], [0.46, -0.02, 0.08, 0.075, 0.075], [0.56, -0.02, 0.068, 0.064, 0.064], [0.575, -0.02, 0.001, 0.001, 0.001]], "#3f342c", (x, y, z) => blend("#3f342c", "#221c18", step(0.02, 0.12, y) + step(0.4, 0.56, z) * 0.6), 0.05, [44, 26], headY, 20);
+      headY.rotation.x = 0.32;
+      part([[-0.12, 0, 0.001, 0.001, 0.001], [-0.04, 0, 0.17, 0.2, 0.18], [0.12, 0, 0.17, 0.18, 0.16], [0.3, -0.01, 0.12, 0.12, 0.11], [0.46, -0.02, 0.08, 0.075, 0.075], [0.56, -0.02, 0.068, 0.064, 0.064], [0.575, -0.02, 0.001, 0.001, 0.001]], "#3f342c", (x, y, z) => blend("#82624a", "#372720", step(0.02, 0.12, y) + step(0.4, 0.56, z) * 0.6), 0.05, [44, 26], headY, 20);
       add(new THREE.CylinderGeometry(0.066, 0.066, 0.03, 20).rotateX(Math.PI / 2), mat("#4a3632", 0.45), 0, -0.02, 0.57, headY);
       for (const sd of [-1, 1]) {
         add(new THREE.SphereGeometry(0.012, 8, 6), mat("#1a1210", 0.4), sd * 0.024, -0.015, 0.587, headY).castShadow = false; // nostrils
-        const tusk = add(new THREE.ConeGeometry(0.02, 0.13, 8).rotateZ(sd * -0.45).rotateX(-0.35), mat("#efe6d4", 0.3), sd * 0.085, -0.035, 0.44, headY);
-        tusk.castShadow = false;
-        eye(sd * 0.125, 0.1, 0.2, 0.024, headY);
+        eye(sd * 0.134, 0.095, 0.2, 0.024, headY);
       }
+      faceDetails(headY,false);
       leafEar(headY, "#2a221d", "#4a3a33", 0.13, 0.17, 0.02, 0.15, 0.11, 0.45);
       torso.add(headY);
       tail = new THREE.Group();
@@ -2319,7 +2377,6 @@ export function buildAnimal(species: Species): Animal {
       tail.rotation.x = 0.35;
       torso.add(tail);
       placeLegs({ y: 0.5, z: 0.36, x: 0.17, len: [0.2, 0.17, 0.08], r: [0.115, 0.06, 0.04, 0.036] }, { y: 0.5, z: -0.42, x: 0.17, len: [0.22, 0.2, 0.1], r: [0.135, 0.065, 0.04, 0.036] }, { upper: "#33291f", lower: "#211b17", foot: "#141110", hoof: true, fur: 0.045 });
-      a = { flies: false, aquatic: false, speed: 1.2, fleeSpeed: 5.5 };
       break;
     }
     case "goat": {
@@ -2352,7 +2409,6 @@ export function buildAnimal(species: Species): Animal {
       tail = add(new THREE.ConeGeometry(0.035, 0.13, 8).translate(0, 0.065, 0), mat("#e6dece", 0.95), 0, 0.7, -0.46, torso);
       tail.rotation.x = -0.7;
       placeLegs({ y: 0.5, z: 0.3, x: 0.1, len: [0.2, 0.18, 0.09], r: [0.075, 0.036, 0.025, 0.023] }, { y: 0.52, z: -0.32, x: 0.1, len: [0.22, 0.2, 0.11], r: [0.095, 0.04, 0.025, 0.023] }, { upper: "#e9e1d2", lower: "#d9cfbd", foot: "#2a2420", hoof: true, fur: 0.035 });
-      a = { flies: false, aquatic: false, speed: 1.1, fleeSpeed: 3.4 };
       break;
     }
     case "roeDeer": {
@@ -2370,20 +2426,13 @@ export function buildAnimal(species: Species): Animal {
       headY.rotation.x = 1.3;
       part([[-0.07, 0, 0.001, 0.001, 0.001], [-0.02, 0, 0.064, 0.07, 0.064], [0.06, 0, 0.068, 0.074, 0.064], [0.16, -0.01, 0.05, 0.05, 0.045], [0.25, -0.02, 0.033, 0.03, 0.03], [0.275, -0.02, 0.001, 0.001, 0.001]], "#96643c", (x, y, z) => blend(blend("#96643c", "#e8dccb", step(-0.015, -0.045, y)), "#221b17", step(0.215, 0.25, z)), 0.012, [30, 18], headY, 16);
       for (const sd of [-1, 1]) {
-        eye(sd * 0.058, 0.035, 0.09, 0.021, headY);
-        const horn = new THREE.Group();
-        horn.position.set(sd * 0.03, 0.07, 0.01);
-        horn.rotation.set(-0.25, 0, sd * -0.18);
-        add(new THREE.CylinderGeometry(0.008, 0.013, 0.17, 6).translate(0, 0.085, 0), mat("#6a5340", 0.7), 0, 0, 0, horn);
-        add(new THREE.ConeGeometry(0.008, 0.07, 5).translate(0, 0.035, 0), mat("#6a5340", 0.7), 0, 0.09, 0, horn).rotation.x = 0.9; // the front tine
-        add(new THREE.ConeGeometry(0.008, 0.07, 5).translate(0, 0.035, 0), mat("#6a5340", 0.7), 0, 0.16, 0, horn).rotation.x = -0.5; // the back tine
-        headY.add(horn);
+        eye(sd * 0.061, 0.034, 0.09, 0.019, headY);
       }
+      faceDetails(headY,true);
       leafEar(headY, "#8d6040", "#d8c3ac", 0.06, 0.055, -0.03, 0.16, 0.085, 0.55, 0.15);
       neck.add(headY);
       torso.add(neck);
       placeLegs({ y: 0.52, z: 0.3, x: 0.085, len: [0.22, 0.2, 0.1], r: [0.062, 0.03, 0.02, 0.018] }, { y: 0.56, z: -0.36, x: 0.085, len: [0.25, 0.24, 0.14], r: [0.088, 0.034, 0.02, 0.018] }, { upper: "#93623b", lower: "#7a5334", foot: "#1d1815", hoof: true, fur: 0.018 });
-      a = { flies: false, aquatic: false, speed: 1.0, fleeSpeed: 9 };
       break;
     }
     case "fox": {
@@ -2410,7 +2459,6 @@ export function buildAnimal(species: Species): Animal {
       part([[-0.03, 0, 0.001, 0.001, 0.001], [0.02, 0, 0.035, 0.035, 0.035], [0.14, 0, 0.065, 0.065, 0.065], [0.3, 0, 0.085, 0.085, 0.085], [0.42, 0, 0.065, 0.065, 0.065], [0.5, 0, 0.001, 0.001, 0.001]], "#c4632a", (x, y, z) => blend("#c4632a", "#f6f1e8", step(0.38, 0.43, z)), 0.07, [26, 30], tail, 16);
       torso.add(tail);
       placeLegs({ y: 0.3, z: 0.2, x: 0.06, len: [0.12, 0.12, 0.05], r: [0.046, 0.022, 0.016, 0.016] }, { y: 0.31, z: -0.25, x: 0.06, len: [0.13, 0.13, 0.07], r: [0.062, 0.026, 0.016, 0.016] }, { upper: "#b85c27", lower: "#1f1814", foot: "#141110", hoof: false, fur: 0.03 });
-      a = { flies: false, aquatic: false, speed: 1.6, fleeSpeed: 7 };
       break;
     }
     case "squirrel": {
@@ -2434,7 +2482,6 @@ export function buildAnimal(species: Species): Animal {
       part([[-0.02, 0, 0.001, 0.001, 0.001], [0.01, 0, 0.014, 0.014, 0.014], [0.06, 0.006, 0.04, 0.036, 0.036], [0.12, 0.02, 0.05, 0.042, 0.042], [0.18, 0.045, 0.04, 0.034, 0.034], [0.215, 0.06, 0.001, 0.001, 0.001]], "#8e3f1f", undefined, 0.045, [18, 22], tail, 14);
       torso.add(tail);
       placeLegs({ y: 0.055, z: 0.05, x: 0.028, len: [0.025, 0.025, 0.012], r: [0.014, 0.008, 0.006, 0.006] }, { y: 0.06, z: -0.05, x: 0.034, len: [0.035, 0.035, 0.02], r: [0.024, 0.011, 0.007, 0.007] }, { upper: "#8e3f1f", lower: "#7a3519", foot: "#3a1e12", hoof: false, fur: 0.014 });
-      a = { flies: false, aquatic: false, speed: 2.4, fleeSpeed: 8 };
       break;
     }
     case "badger": {
@@ -2456,7 +2503,6 @@ export function buildAnimal(species: Species): Animal {
       torso.add(headY);
       tail = add(new THREE.SphereGeometry(0.05, 10, 8).scale(0.8, 0.7, 1.6), mat("#a8a49c", 1), 0, 0.21, -0.38, torso);
       placeLegs({ y: 0.16, z: 0.2, x: 0.11, len: [0.07, 0.06, 0.03], r: [0.055, 0.034, 0.028, 0.028], rest: [0.15, -0.25, 0.1] }, { y: 0.16, z: -0.22, x: 0.11, len: [0.07, 0.065, 0.035], r: [0.062, 0.036, 0.028, 0.028], rest: [-0.25, 0.7, -0.45] }, { upper: "#1c1b1a", lower: "#141414", foot: "#0f0f0f", hoof: false, fur: 0.03 });
-      a = { flies: false, aquatic: false, speed: 0.8, fleeSpeed: 3.5 };
       break;
     }
     case "genet": {
@@ -2478,7 +2524,6 @@ export function buildAnimal(species: Species): Animal {
       part([[-0.02, 0, 0.001, 0.001, 0.001], [0.02, 0, 0.03, 0.03, 0.03], [0.15, 0, 0.04, 0.04, 0.04], [0.35, 0, 0.036, 0.036, 0.036], [0.45, 0, 0.022, 0.022, 0.022], [0.47, 0, 0.001, 0.001, 0.001]], "#c9bda6", (x, y, z) => (Math.floor(z * 16) % 2 ? "#25211d" : "#d6cbb5"), 0.03, [16, 34], tail, 14);
       torso.add(tail);
       placeLegs({ y: 0.165, z: 0.15, x: 0.045, len: [0.07, 0.07, 0.03], r: [0.03, 0.016, 0.012, 0.012] }, { y: 0.17, z: -0.2, x: 0.045, len: [0.075, 0.075, 0.04], r: [0.04, 0.018, 0.012, 0.012] }, { upper: "#bdb19a", lower: "#3a332c", foot: "#25211d", hoof: false, fur: 0.015 });
-      a = { flies: false, aquatic: false, speed: 1.3, fleeSpeed: 6 };
       break;
     }
     case "newt": {
@@ -2486,7 +2531,6 @@ export function buildAnimal(species: Species): Animal {
       const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.2 });
       const rig = turnIndex([[0.005, -0.3], [0.025, -0.2], [0.045, -0.02], [0.05, 0.1], [0.04, 0.18], [0.005, 0.22]], 18, 0.7, (x, y, z) => (y < -0.015 ? "#c96a2a" : noise(Math.round(x * 60), 1, Math.round(z * 30)) > 0.8 ? "#c9b48a" : "#4a3a2a"));
       bodyGroup = add(rig, skin, 0, 0.04, 0);
-      a = { flies: false, aquatic: true, speed: 0.25, fleeSpeed: 0.6 };
       g.scale.setScalar(1.6);
       break;
     }
@@ -2508,57 +2552,81 @@ export function buildAnimal(species: Species): Animal {
       });
       const tailA = add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.08, -0.3), new THREE.Vector2(-0.08, -0.3)])).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#4a4b4e", side: THREE.DoubleSide }), 0, 0, -0.28);
       tail = tailA;
-      a = { flies: true, aquatic: false, speed: 6, fleeSpeed: 6 };
       break;
     }
   }
 
   if (torso.children.length) g.add(torso);
-  // the two you can ride are drawn a third bigger than life, so they can carry you
-  const bigger = species === "roeDeer" ? 1.35 : species === "goat" ? 1.3 : 1;
+  const bigger = species === "roeDeer" ? 2.12 : species === "boar" ? 1.72 : species === "goat" ? 1.3 : 1;
+  let tack: ReturnType<typeof fitSaddle> | undefined;
+  const advance = advanceGait();
   if (bigger !== 1) { g.scale.setScalar(bigger); reach *= bigger; }
   let gaze = 0;
-  const eat = { on: false };
   function animate(t: number, moving: boolean, fast: boolean, nearby = true) {
     for (const p of furs) {
       const layers = p.userData.layers as THREE.InstancedMesh | undefined;
       if (layers) layers.visible = nearby; // the fur is only drawn up close: from afar it isn't noticed and it is costly
       (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.006, moving ? -0.02 : 0);
     }
-    // strides a second: the faster it goes and the shorter its legs, the quicker the steps
-    const rate = Math.min(4.2, (fast ? a.fleeSpeed : a.speed) / (reach * (fast ? 3.4 : 2.2)));
-    const cycle = t * rate;
-    for (const leg of legs) {
-      // walking, the four feet land one after another (left hind, left fore, right hind, right fore); running, in diagonal pairs
-      const th = (cycle + (fast ? leg.run : leg.walk)) * Math.PI * 2;
-      const swing = moving ? Math.sin(th) : 0, lift = moving ? Math.max(0, Math.cos(th)) : 0;
-      const reachA = fast ? 0.55 : 0.3, fold = fast ? 0.95 : 0.6;
-      leg.parts[0]!.rotation.x = leg.rest[0]! - swing * reachA; // the whole leg swings from the shoulder or the hip
-      if (leg.rear) { leg.parts[1]!.rotation.x = leg.rest[1]! + lift * fold * 0.7; leg.parts[2]!.rotation.x = leg.rest[2]! - lift * fold * 0.9; } // the hock folds
-      else { leg.parts[1]!.rotation.x = leg.rest[1]! + lift * fold; leg.parts[2]!.rotation.x = leg.rest[2]! + lift * fold * 0.6; } // the knee folds back
+    if (ride.on && !tack) {
+      tack = fitSaddle(torso,species==="roeDeer");
+      ride.seat = tack.seat;
     }
-    if (bodyGroup && !a.flies && !a.aquatic) {
-      const y0 = (bodyGroup.userData.y0 ??= bodyGroup.position.y) as number;
-      bodyGroup.position.y = y0 + (moving ? Math.abs(Math.sin(cycle * Math.PI * 2)) * reach * (fast ? 0.07 : 0.02) : Math.sin(t * 1.5) * 0.004);
-      if (legs.length) bodyGroup.rotation.x = moving && fast ? Math.sin(cycle * Math.PI * 2) * 0.05 : 0;
+    if(tack) tack.saddle.visible=ride.on;
+    const air = ride.on && ride.airborne;
+    const gait = advance(t,g.position.x,g.position.z,reach,air);
+    const cycle = gait.phase;
+    if (legs.length) {
+      const h=reach/bigger;
+      const run=gait.running;
+      const yVelocity=THREE.MathUtils.clamp(ride.vy/9.2,-1,1);
+      const bounce = -Math.cos(cycle*4*Math.PI);
+      const bob = moving ? h*(-.043+bounce*(.019+.077*run)) : Math.sin(t*1.5)*.004;
+      ride.pitch = air ? -yVelocity*.29 : moving ? Math.sin(cycle*2*Math.PI)*.088*run : 0;
+      torso.rotation.x=ride.pitch;
+      torso.position.y = air ? 0 : bob - h*gait.impact*.14;
+      for(const leg of legs) {
+        const hip=leg.parts[0]!,rear=leg.rear;
+        const lead = (rear ? .46 : 0) + (hip.position.x>0 ? .137 : 0);
+        const gallop = THREE.MathUtils.smoothstep(gait.speed/reach,6.7,10);
+        const phase = cycle + THREE.MathUtils.lerp(THREE.MathUtils.lerp(leg.walk,leg.run,run),lead,gallop);
+        const path=hoofPath(phase,gait.duty,gait.length/bigger,h,run);
+        const fold = air ? .49+.51*(1-Math.abs(yVelocity)) : moving ? path.swing : 0;
+        const rest = rear ? -.051 : -.049;
+        const z=air ? h*(rear ? -.52-.25*yVelocity : .17-.37*yVelocity) : (moving ? path.forward : 0) + rest*h;
+        const lift = air ? h*(.15+.28*fold) : moving ? path.lift : 0;
+        const rise = torso.position.y - Math.sin(ride.pitch)*leg.z;
+        let terrain=0;
+        if(nearby && !air && !a.aquatic && Math.abs(heightAt(g.position.x,g.position.z)-g.position.y)<.06) {
+          const s=Math.sin(g.rotation.y), c=Math.cos(g.rotation.y);
+          const ground=heightAt(g.position.x+bigger*(c*hip.position.x+s*(leg.z+z)),g.position.z+bigger*(c*(leg.z+z)-s*hip.position.x));
+          terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,-h*.19,h*.19);
+        }
+        const pose=solveLeg(leg.len,leg.y+rise-leg.sole-lift-terrain,z,rear,fold);
+        hip.position.y=leg.y+rise-pose.drop;
+        hip.rotation.x=pose.top;
+        leg.parts[1]!.rotation.x=pose.knee;
+        leg.parts[2]!.rotation.x=pose.ankle;
+        leg.foot.rotation.x=pose.foot+fold*(rear?.28:.49);
+      }
     }
     if (headY) {
       // standing still, it looks around; now and then it lowers its head to eat
-      const down = eat.on ? 1 : !moving && Math.sin(t * 0.3 + g.id) > 0.6 ? 0.6 : 0;
-      gaze = THREE.MathUtils.lerp(gaze, down, down > gaze ? 0.05 : 0.08);
+      const down = eat.on ? 1 : !ride.on && !moving && Math.sin(t * 0.3 + g.id) > 0.6 ? 0.6 : 0;
+      gaze = THREE.MathUtils.lerp(gaze, down, eat.on ? .33 : .18);
       const chew = eat.on ? Math.sin(t * 13) * 0.05 * gaze : 0;
       headY.rotation.y = moving || eat.on ? 0 : Math.sin(t * 0.5 + g.id) * 0.5 * (1 - gaze);
       if (neck) {
         // the neck comes down from the shoulders and the head stays in line with it
-        neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) + gaze * 1.15 + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
-        headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) - gaze * 0.55 + chew;
+        neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) + gaze * (species === "roeDeer" ? 2.19 : 1.48) + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
+        headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) - gaze * (species === "roeDeer" ? 1.34 : .55) + chew;
       } else headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) + gaze * 0.55 + chew;
     }
     ears.forEach((o, i) => { const x0 = (o.userData.x0 ??= o.rotation.x) as number; o.rotation.x = x0 + (Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0); }); // they twitch now and then
     if (tail) tail.rotation.y = ((tail.userData.y0 ??= tail.rotation.y) as number) + Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.2);
     wings.forEach((al, i) => (al.rotation.z = (i ? -1 : 1) * Math.sin(t * 2.5) * 0.15));
   }
-  return { species, group: g, ...a, animate, eat };
+  return animate;
 }
 
 /* ---------- house interior ---------- */

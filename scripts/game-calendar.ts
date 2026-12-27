@@ -16,7 +16,7 @@ export function calendarEntry(markdown: string, fallbackPath: string) {
 }
 
 export function gameCalendar(root: string) {
-  return readdirSync(root, { recursive: true }).flatMap((file) => {
+  return readdirSync(root, { recursive: true, encoding: "utf8" }).flatMap((file) => {
     if (!file.endsWith(".md") || /(^|[/\\])[._]/.test(file)) return [];
     const fallback = "/resources/" + file.replaceAll("\\", "/").slice(0, -3);
     const entry = calendarEntry(readFileSync(join(root, file), "utf8"), fallback);

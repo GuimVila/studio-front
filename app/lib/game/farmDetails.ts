@@ -104,8 +104,8 @@ export function dressFarm(yard: THREE.Group, materials: Materials, origin: [numb
   }
   // Clay troughs sit just below the window sills on wrought iron brackets.
   for (const x of [-4.2, 4.2, 0]) {
-    const y = 4.64,
-      z = front + 0.32;
+    const y = x === 0 ? 5.26 : 4.64,
+      z = front + (x === 0 ? 1.04 : 0.32);
     add(new RoundedBoxGeometry(1.36, 0.23, 0.33, 1, 0.024), clay, x, y, z);
     add(new RoundedBoxGeometry(1.42, 0.061, 0.39, 1, 0.015), rim, x, y + 0.1, z);
     for (const side of [-0.49, 0.49]) {

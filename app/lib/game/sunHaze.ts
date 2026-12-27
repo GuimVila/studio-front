@@ -3,11 +3,11 @@ import { Pass, FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js"
 
 // Integrate sunlight through the air up to the nearest surface. The light's
 // actual depth texture knows about branches, rooflines and the back of a hill.
-// Render at reduced resolution. Only the fraction in sunlight is filtered,
-// so the final pass can still end a shaft at the full-resolution silhouette.
+// A third-resolution pass shares the surface reconstruction between the
+// indirect diffuse colour (RGB) and the fraction in sunlight (alpha).
 export class SunHaze extends Pass {
   private readonly target = new THREE.WebGLRenderTarget(1, 1, {
-    format: THREE.RedFormat,
+    format: THREE.RGBAFormat,
     type: THREE.UnsignedByteType,
     depthBuffer: false,
   });
@@ -25,6 +25,7 @@ export class SunHaze extends Pass {
       depthWrite: false,
       uniforms: {
         uScene: { value: depth },
+        uColour: { value: null },
         uShadow: { value: null },
         uInverse: { value: camera.projectionMatrixInverse },
         uToWorld: { value: camera.matrixWorld },
@@ -41,7 +42,33 @@ export class SunHaze extends Pass {
         varying vec2 vUv;
         uniform mat4 uInverse, uToWorld, uSunMap;
         uniform highp sampler2DShadow uShadow;
-        uniform sampler2D uScene;
+        uniform sampler2D uScene, uColour;
+        vec3 surfacePoint(vec2 uv) {
+          vec4 p = uInverse * vec4(uv*2.-1., texture2D(uScene,uv).r*2.-1., 1.);
+          return p.xyz / p.w;
+        }
+        // A short, diffuse bounce from the HDR scene before bloom. Only
+        // samples above the receiver and within the same metre or two count.
+        vec3 irradiance(vec3 p) {
+          vec3 n = cross(dFdx(p),dFdy(p));
+          n *= inversesqrt(max(dot(n,n),1.e-10));
+          if (-p.z>35. || dot(n,p)>0.) return vec3(0.);
+          vec2 dir=vec2(.83147,.55557);
+          vec3 sum=vec3(0.);
+          vec2 scale=.5 / (max(-p.z,2.)*vec2(uInverse[0][0],uInverse[1][1]));
+          for(int i=0;i<10;i++){
+            vec2 uv=vUv+dir*(.14+.112*float(i))*scale;
+            vec3 delta=surfacePoint(uv)-p;
+            float d2=dot(delta,delta);
+            float cosine=max(0.,dot(n,delta)*inversesqrt(d2+.001)-.08);
+            float weight=cosine*(1.-smoothstep(.15,3.8,d2));
+            vec2 edge=min(uv,1.-uv);
+            weight*=smoothstep(0.,.04,min(edge.x,edge.y));
+            sum+=min(vec3(1.7),texture2D(uColour,uv).rgb)*weight;
+            dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+          }
+          return min(vec3(.94),sum*.245)*(1.-smoothstep(18.,35.,-p.z));
+        }
         uniform vec3 uSunDir;
         void main() {
           float depth = texture2D(uScene, vUv).r;
@@ -63,7 +90,7 @@ export class SunHaze extends Pass {
           }
           float mu = max(0.,dot(ray,uSunDir));
           float forward = .088 + .16 * mu + .55 * pow(mu,8.) + .2 * pow(mu,64.);
-          gl_FragColor = vec4(lit / 16. * forward,0.,0.,1.);
+          gl_FragColor = vec4(irradiance(pos.xyz/pos.w), lit / 16. * forward);
         }`,
     });
     this.quad = new FullScreenQuad(this.material);
@@ -78,7 +105,7 @@ export class SunHaze extends Pass {
     this.target.setSize(Math.max(1, Math.ceil(width / 3)), Math.max(1, Math.ceil(height / 3)));
   }
 
-  override render(renderer: THREE.WebGLRenderer) {
+  override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     const light = this.source,
       map = light?.shadow.map?.depthTexture;
     if (!light || !map || map.compareFunction == null) {
@@ -86,6 +113,7 @@ export class SunHaze extends Pass {
       return;
     }
     const u = this.material.uniforms;
+    u.uColour!.value = read.texture;
     u.uShadow!.value = map;
     u.uSunMap!.value = light.shadow.matrix;
     u.uSunDir!.value.subVectors(light.position, light.target.position).normalize();
