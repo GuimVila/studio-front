@@ -39,42 +39,62 @@
       </div>
     </div>
 
-    <!-- character status -->
-    <section class="game__status" aria-label="El teu personatge">
-      <p v-if="currentWonder" class="game__line game__region">{{ wonderTitle(currentWonder) }}</p>
-      <p v-else-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
-      <div class="game__energy">
-        <span id="body-label">Energia</span>
-        <div
-          class="game__bar"
-          role="meter"
-          aria-labelledby="body-label"
-          :aria-valuenow="Math.round(bodyEnergy)"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuetext="`${Math.round(bodyEnergy)} de 100${sleeping ? ', dormint' : ''}`"
-        >
-          <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ low: bodyEnergy < 20 }" />
+    <div class="game__context">
+      <!-- character status -->
+      <section class="game__status" aria-label="El teu personatge">
+        <p v-if="currentWonder" class="game__line game__region">{{ wonderTitle(currentWonder) }}</p>
+        <p v-else-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
+        <div class="game__energy">
+          <span id="body-label">Energia</span>
+          <div
+            class="game__bar"
+            role="meter"
+            aria-labelledby="body-label"
+            :aria-valuenow="Math.round(bodyEnergy)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuetext="`${Math.round(bodyEnergy)} de 100${sleeping ? ', dormint' : ''}`"
+          >
+            <span :style="{ width: bodyEnergy + '%' }" class="body" :class="{ low: bodyEnergy < 20 }" />
+          </div>
         </div>
-      </div>
-      <p class="game__line">
-        <template v-if="sleeping">Dormint…</template>
-        <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
-        <template v-else-if="bodyEnergy < 12">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}: no pots córrer. Menja o dorm en un llit.</template>
-        <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
-        <template v-else-if="newThisWeek && !found.has(newThisWeek.id)">Novetat · Col·lecció</template>
-        <template v-else-if="valley.festival">Festa a la vall</template>
-      </p>
-      <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
-    </section>
+        <p class="game__line">
+          <template v-if="sleeping">Dormint…</template>
+          <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
+          <template v-else-if="bodyEnergy < 12">{{ byGender("Estàs esgotat", "Estàs esgotada", "No et queden forces") }}: no pots córrer. Menja o dorm en un llit.</template>
+          <template v-else-if="bodyEnergy < 20">Et queda poca energia. Menja o dorm en un llit.</template>
+          <template v-else-if="newThisWeek && !found.has(newThisWeek.id)">Novetat · Col·lecció</template>
+          <template v-else-if="valley.festival">Festa a la vall</template>
+        </p>
+        <p v-if="pets.some((m) => !m.pen)" class="game__line">{{ petsText }}</p>
+      </section>
+
+      <button v-if="showLetter" type="button" class="game__letter" @click="talkToBruna">
+        <svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M5 23c7-5 0-16 11-17 11 1 4 12 11 17H5Zm8 3q3 5 6 0M16 3v3M9 19h14" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span><small>{{ valley.lantern ? 'La Bruna' : 'Una carta de la Bruna' }}</small>
+          {{ valley.lantern ? (valley.festival ? "Festa a la vall" : "El teu poblat") : valley.repaired ? "Encén el fanal" : "La campana muda" }}
+        </span>
+        <kbd v-if="!touch">J</kbd>
+      </button>
+      <button v-if="guide && !editor && !storyOpen && !mapOpen" type="button" class="game__guide" @click="guide = null">
+        {{ guide.node.title }} · {{ guideDistance }} m · Deixa de seguir
+      </button>
+      <!-- safe place: a small tab you open when you want, not a panel in your face -->
+      <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
+        <span class="game__placeTab-name">{{ safe.heading }}</span>
+        <span class="game__placeTab-hint">{{ safe.place ? "Articles d'aquest lloc" : "Ets a recer" }}{{ hint(" · O") }}</span>
+      </button>
+    </div>
 
     <!-- tools: backpack, map and menu -->
     <nav class="game__tools" aria-label="Opcions del joc">
-      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="backpackOpen" aria-controls="game-backpack" @click="toggleBackpack">
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="backpackOpen" :aria-controls="backpackOpen ? 'game-backpack' : undefined" @click="toggleBackpack">
         Motxilla <kbd>I</kbd>
       </button>
-      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="buildOpen" aria-controls="game-build" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
-      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="collectionOpen" aria-controls="game-collection" @click="collectionOpen = !collectionOpen">Col·lecció <kbd>L</kbd></button>
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="buildOpen" :aria-controls="buildOpen ? 'game-build' : undefined" @click="placing ? cancelPlace() : (buildOpen = !buildOpen)">Construeix <kbd>B</kbd></button>
+      <button v-if="!touch" type="button" class="game__tool" :aria-expanded="collectionOpen" :aria-controls="collectionOpen ? 'game-collection' : undefined" @click="collectionOpen = !collectionOpen">Col·lecció <kbd>L</kbd></button>
       <button v-if="!touch" type="button" class="game__tool" @click="mapOpen = true">Mapa <kbd>M</kbd></button>
       <button type="button" class="game__tool" :aria-expanded="menuOpen" aria-controls="game-menu" @click="menuOpen = !menuOpen">Menú</button>
       <div v-show="menuOpen" id="game-menu" class="game__window game__menu-box" @click="($event.target as HTMLElement).closest('button,a') && (menuOpen = false)">
@@ -485,23 +505,6 @@
       </div>
     </div>
 
-    <button v-if="showLetter" type="button" class="game__letter" @click="talkToBruna">
-      <svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-        <path d="M5 23c7-5 0-16 11-17 11 1 4 12 11 17H5Zm8 3q3 5 6 0M16 3v3M9 19h14" stroke-linecap="round" stroke-linejoin="round" />
-      </svg>
-      <span><small>{{ valley.lantern ? 'La Bruna' : 'Una carta de la Bruna' }}</small>
-        {{ valley.lantern ? (valley.festival ? "Festa a la vall" : "El teu poblat") : valley.repaired ? "Encén el fanal" : "La campana muda" }}
-      </span>
-      <kbd v-if="!touch">J</kbd>
-    </button>
-    <button v-if="guide && !editor && !storyOpen && !mapOpen" type="button" class="game__guide" @click="guide = null">
-      {{ guide.node.title }} · {{ guideDistance }} m · Deixa de seguir
-    </button>
-    <!-- safe place: a small tab you open when you want, not a panel in your face -->
-    <button v-if="safe && !safeOpen" type="button" class="game__placeTab" :aria-label="`Obre ${safe.heading}`" @click="safeOpen = true">
-      <span class="game__placeTab-name">{{ safe.heading }}</span>
-      <span class="game__placeTab-hint">{{ safe.place ? "Articles d'aquest lloc" : "Ets a recer" }}{{ hint(" · O") }}</span>
-    </button>
     <aside v-if="safe && safeOpen" class="game__panel" aria-labelledby="safe-title">
       <button type="button" class="game__x" aria-label="Tanca" @click="safeOpen = false">×</button>
       <h2 id="safe-title">{{ safe.heading }}</h2>
@@ -576,7 +579,7 @@
     </div>
 
     <p class="sr-only" aria-live="polite">{{ notice }}</p>
-    <p v-if="notice && !editor" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
+    <p v-if="notice && !editor && !menuOpen && !storyOpen" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
     <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
     <div class="game__blackout" :style="{ opacity: black }" :aria-hidden="!blackText"><p v-if="blackText" role="status">{{ blackText }}</p></div>
     <div class="game__sleep" :style="{ opacity: sleeping && !together ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping && !together">Zzz…</span></div>
@@ -1112,7 +1115,7 @@ const keys = new Set<string>();
 let moveX = 0, moveZ = 0; // the step actually being taken, eased towards what you ask for
 const goalCheck = { best: Infinity, t: 0 }; // walking to a goal on your own: closest so far and when
 let raf = 0;
-let camDistance = 11.4, azimuth = 0.54, tilt = 0.08; // 0.12 = straight view, 1.2 = from above
+let camDistance = 10.1, azimuth = 0.34, tilt = 0.12; // 0.12 = straight view, 1.2 = from above
 
 const safe = shallowRef<null | { heading: string; sub: string; place: Place | null }>(null);
 const safeOpen = ref(false); // the place panel is folded into a small tab until you open it
@@ -1672,7 +1675,7 @@ function hideTree(key: string, animated: boolean) {
   if (!a) return;
   const h = heightAt(a.x, a.z);
   // stump
-  const treeStump: THREE.Object3D = realRocks ? realRocks.treeStump() : new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.45, 9), stumpMat);
+  const treeStump: THREE.Object3D = realRocks?.treeStump() ?? new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.45, 9), stumpMat);
   treeStump.position.set(a.x, h + (treeStump instanceof THREE.Mesh ? 0.2 : 0) + treeStump.position.y, a.z);
   treeStump.castShadow = true;
   scene.add(treeStump);
@@ -2101,7 +2104,12 @@ function refillPickups(initial = false) {
       const goodSpot = f === "mushroom" || f === "chestnut" || f === "hazelnut" ? underTree : !underTree;
       if (goodSpot && Math.random() < p * 1.6) { food = f; break; }
     }
-    if (food) { newPickup(food, x, z); continue; }
+    if (food) {
+      // Keep the opening camera and the trodden yard free of tall berry bushes.
+      const [fx, fz] = placeById["fonaments/0"]!.pos;
+      if (isFruitBush(food) && Math.abs(x - fx) < 9 && z > fz && z < fz + 24) continue;
+      newPickup(food, x, z); continue;
+    }
     const kind: PickupType = underTree ? "branch" : riverDistance(x, z) < 14 || pathDistance(x, z) < 6 || (rockIndex ? rockIndex.any(x, z, 6) : prop(world!.rocks, 6)) ? "stone" : Math.random() < 0.5 ? "branch" : "stone";
     newPickup(kind, x, z);
   }
@@ -5088,7 +5096,7 @@ let reduced = false;
 const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
 function loop(now: number, manual = false) {
   if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
-  if (loading.value || storyOpen.value) { prev = now; return; }
+  if (loading.value || (storyOpen.value && !together.value)) { prev = now; return; }
   // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
   if (world && house && hearth) {
     const inn = !!inside.value;
@@ -5518,15 +5526,16 @@ function loop(now: number, manual = false) {
   if (canPick.value !== what) canPick.value = what;
   // tree to chop
   {
-    let bd = 2.6, b: WorldTree | null = null;
+    let bd = 2.6, nearestIndex = -1;
     treeIndex?.near(player.x, player.z, 3, (i) => {
       const a = worldTrees[i]!;
       const dx = a.x - player.x; if (dx > 3 || dx < -3) return;
       const dz = a.z - player.z; if (dz > 3 || dz < -3) return;
       if (chopped.has(a.key)) return;
       const d = Math.hypot(dx, dz);
-      if (d < bd) { bd = d; b = a; }
+      if (d < bd) { bd = d; nearestIndex = i; }
     });
+    const b = worldTrees[nearestIndex] ?? null;
     if (b !== nearestTree) { nearestTree = b; chopProgress.value = 0; removeNotch(); }
     if (canChop.value !== !!b) canChop.value = !!b;
     if (chopping.value && b && !asleep.value && !surf && !mount) {
@@ -5708,7 +5717,9 @@ function loop(now: number, manual = false) {
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
-  const gaze = 1.6;
+  // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
+  const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
+  const gaze = 1.6 + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
   const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
   const camTarget = inside.value
     ? new THREE.Vector3(
@@ -5758,12 +5769,12 @@ function loop(now: number, manual = false) {
   if (editor.value && character && !ride) {
     // Frame the avatar in the space left by the editor. Do not change the player's heading.
     const portrait = window.innerWidth <= 760 && window.innerHeight > 500;
-    const distance = portrait ? 6.4 : 3.65;
+    const distance = portrait ? 7.3 : 3.65;
     const panel = Math.min(415, window.innerWidth * 0.53);
     const offset = portrait ? 0 : panel / window.innerHeight * distance * 0.46;
     const a = inside.value ? 0 : 0.42;
     camera.position.set(player.x + Math.sin(a) * distance, player.y + 1.24, player.z + Math.cos(a) * distance);
-    camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -0.85 : 0.94), player.z - offset * Math.sin(a));
+    camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -1.32 : 0.94), player.z - offset * Math.sin(a));
     character.group.rotation.y = a - 0.14;
   }
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
@@ -6019,7 +6030,7 @@ onMounted(() => {
   if (!index.value?.articles.length) void refreshIndex();
   indexTimer = setInterval(checkCalendar, 60_000);
   document.addEventListener("visibilitychange", checkCalendar);
-  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, courses, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, armRace, roll: () => roll, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, stations, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, pantry, feedAnimal, mountOrDismount, canFeed, canMount, pets, player,  fauna, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, network, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = { shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: energy.value, body: bodyEnergy.value, asleep: asleep.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { bodyEnergy.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
@@ -6405,7 +6416,12 @@ onBeforeUnmount(() => {
 }
 .game__pad:active, .game__pad[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .game__pad--main { order: 4; width: 4.75rem; height: 4.75rem; font-size: 0.95rem; }
-.game--touch .game__status { top: calc(0.75rem + env(safe-area-inset-top)); left: calc(0.9rem + env(safe-area-inset-left)); width: min(11.5rem, calc(100vw - 12.5rem)); }
+.game--touch .game__context {
+  position: absolute; top: calc(.75rem + env(safe-area-inset-top)); left: calc(.9rem + env(safe-area-inset-left));
+  display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; pointer-events: none;
+}
+.game--touch .game__context button { pointer-events: auto; }
+.game--touch .game__status { position: static; width: min(11.5rem, calc(100vw - 12.5rem)); }
 .game--touch .game__energy { display: grid; gap: 0.15rem; font-size: 0.85rem; }
 .game--touch .game__energy > span:first-child { width: auto; }
 .game--touch .game__energy .game__bar { flex: none; width: 100%; }
@@ -6414,7 +6430,7 @@ onBeforeUnmount(() => {
 .game--touch .game__tool { padding: 0 1rem; white-space: nowrap; }
 .game--touch .game__menu-box { width: min(17rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 5.5rem); overflow: auto; background: var(--glass-strong); }
 .game--touch .game__minimap { top: calc(4.25rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); bottom: auto; width: 88px; height: 88px; border-width: 2px; }
-.game--touch .game__placeTab { top: calc(8.5rem + env(safe-area-inset-top)); left: calc(0.9rem + env(safe-area-inset-left)); right: auto; max-width: calc(100vw - 8.5rem); }
+.game--touch .game__placeTab { position: static; max-width: calc(100vw - 8.5rem); }
 .game--touch .game__hud--actions { bottom: calc(12rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 1.5rem); }
 .game--touch .game__race { top: calc(11.5rem + env(safe-area-inset-top)); }
 .game--touch .game__fish { top: auto; bottom: calc(12rem + env(safe-area-inset-bottom)); width: min(19rem, calc(100vw - 1.5rem)); min-width: 0; }
@@ -6451,7 +6467,7 @@ onBeforeUnmount(() => {
 
 .game__quality { max-width: 9.5rem; color: var(--accent); background: transparent; cursor: pointer; }
 .game__quality option { color: #17241d; }
-.game__world-ui { display: contents; }
+.game__world-ui, .game__context { display: contents; }
 .game__status { max-width: 13.5rem; padding: 0.6rem 0.85rem; border-radius: 0.9rem; background: linear-gradient(115deg, rgb(9 22 17 / .87), rgb(12 24 20 / .68)); border: 1px solid var(--edge); }
 .game__energy, .game__status .game__line { font-size: .81rem; }
 .game__energy > span:first-child { width: auto; }
@@ -6477,8 +6493,9 @@ onBeforeUnmount(() => {
 .game__letter small { display: block; font-size: .76rem; font-weight: 500; }
 .game__letter svg, .game__letter small { color: var(--accent); }
 .game__guide { font-size: .85rem; }
-.game--touch :is(.game__letter,.game__guide) { top: calc(5.2rem + env(safe-area-inset-top)); left: .85rem; bottom: auto; max-width: calc(100vw - 8rem); padding: .5rem .7rem; font-size: .86rem; gap: .55rem; }
-.game--touch .game__placeTab { top: calc(9.8rem + env(safe-area-inset-top)); }
-@media (max-height: 500px) { .game--touch .game__placeTab { display: none; } }
+.game--touch :is(.game__letter,.game__guide) { position: static; max-width: calc(100vw - 8rem); padding: .5rem .7rem; font-size: .86rem; gap: .55rem; }
+@media (max-height: 500px) {
+  .game--touch :is(.game__letter,.game__guide) { position: absolute; top: 0; bottom: auto; left: calc(50vw - .9rem - env(safe-area-inset-left)); width: max-content; transform: translateX(-50%); max-width: 35vw; }
+}
 @media (max-height: 850px) { .game__editor .game__option { margin-top: .55rem; } .game__editor .game__field { margin-top: .55rem; } }
 </style>

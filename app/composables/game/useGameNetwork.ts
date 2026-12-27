@@ -99,8 +99,8 @@ export function useGameNetwork() {
       forceTLS: scheme === "https",
       enabledTransports: ["ws", "wss"],
       authorizer: (ch: { name: string }) => ({
-        authorize: (socketId: string, cb: (err: Error | null, data: unknown) => void) => {
-          $fetch(`${apiBase}/broadcasting/auth`, {
+        authorize: (socketId, cb) => {
+          $fetch<{ auth: string; channel_data?: string }>(`${apiBase}/broadcasting/auth`, {
             method: "POST",
             headers: { Accept: "application/json", Authorization: `Bearer ${token.value}` },
             body: { socket_id: socketId, channel_name: ch.name },

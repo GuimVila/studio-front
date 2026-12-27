@@ -50,6 +50,7 @@
     "@nuxt/image": "^2.0.0",
     "@nuxtjs/i18n": "^10.3.0",
     "@nuxtjs/sitemap": "^7.5.0",
+    "@types/three": "^0.187.0",
     "@vue/test-utils": "^2.4.6",
     "happy-dom": "^20.1.0",
     "vitest": "^3.2.4"

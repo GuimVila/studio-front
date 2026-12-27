@@ -19,7 +19,7 @@ function stripLocalePrefix(pathname: string) {
   const parts = pathname.split("/").filter(Boolean);
   const first = parts[0];
 
-  if (SUPPORTED_LOCALES.has(first)) {
+  if (first && SUPPORTED_LOCALES.has(first)) {
     parts.shift();
   }
 

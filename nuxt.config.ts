@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const roadmap = JSON.parse(
+const roadmap: { nodes: { categorySlug: string; path: string }[] } = JSON.parse(
   readFileSync(new URL("./data/roadmap.json", import.meta.url), "utf8")
 );
 
@@ -109,6 +109,7 @@ export default defineNuxtConfig({
     preset: "vercel",
     // the game's models and textures: the browser keeps them instead of asking for 28 MB again on every visit
     routeRules: {
+      "/api/game-articles": { headers: { "cache-control": "no-store" } },
       "/game/**": { headers: { "cache-control": "public, max-age=604800, stale-while-revalidate=2592000" } },
     },
     prerender: {

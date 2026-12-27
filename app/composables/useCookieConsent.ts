@@ -10,7 +10,7 @@ function removePlausibleScript() {
   if (!import.meta.client) return;
 
   document.getElementById("plausible-script")?.remove();
-  delete (window as Window & { plausible?: unknown }).plausible;
+  delete (window as { plausible?: unknown }).plausible;
 }
 
 export function useCookieConsent() {

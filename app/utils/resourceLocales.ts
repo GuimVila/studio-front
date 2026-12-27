@@ -39,7 +39,7 @@ function normalizeResourcePath(value: string | null | undefined) {
     const parsed = new URL(raw, "https://local.invalid");
     return parsed.pathname.replace(/\/+$/g, "") || "/";
   } catch {
-    return raw.split(/[?#]/)[0].replace(/\/+$/g, "") || "/";
+    return (raw.split(/[?#]/)[0] ?? "").replace(/\/+$/g, "") || "/";
   }
 }
 
