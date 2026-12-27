@@ -1,4 +1,5 @@
 import { TerrainCover, terrainView } from "./terrainView";
+import { surfaceGrid } from "./surfaceGrid";
 import type { FarmOcclusion } from "./farmOcclusion";
 import { surfaceLights } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
@@ -30,14 +31,7 @@ const smooth = (a: number, b: number, x: number) => {
 export const WORLD = { W: 2600, D: 2000 };
 // Interpolate the same two triangles as the high-detail ground mesh. The
 // underlying height field also has bumps too fine for that mesh to display.
-export function surfaceHeight(x: number, z: number) {
-  const x0 = Math.floor(x / 2) * 2, z0 = Math.floor(z / 2) * 2;
-  const u = (x - x0) * .5, v = (z - z0) * .5;
-  const b = heightAt(x0 + 2, z0), c = heightAt(x0, z0 + 2);
-  return u + v <= 1
-    ? (1 - u - v) * heightAt(x0, z0) + u * b + v * c
-    : (u + v - 1) * heightAt(x0 + 2, z0 + 2) + (1 - v) * b + (1 - u) * c;
-}
+export const surfaceHeight = surfaceGrid(heightAt);
 
 export const GROUND_TILE = 200; // metres
 const AREA_GROWTH = (WORLD.W * WORLD.D) / (900 * 700); // scatter counts keep the same density
@@ -386,13 +380,13 @@ const MASIA_SOLIDS: [number, number, number][] = [
 // the riverside wood opens into glades here and there
 const riversideWood = (x: number, z: number) => Math.sin(x * 0.06 + Math.sin(z * 0.05) * 2) <= 0.4;
 /** How wooded the ground is where you stand (0..1): riverside woods, the beech wood and the forest slopes. */
-export function woodedAt(x: number, z: number) {
-  const dr = riverDistance(x, z);
-  if (dr < 2.4 || pathDistance(x, z) < 2.6) return 0;
+export function woodedAt(x: number, z: number, height?: number, dr = riverDistance(x, z), path?: number) {
+  if (dr < 2.4 || (path ?? pathDistance(x, z)) < 2.6) return 0;
   if (dr < 34 && riversideWood(x, z)) return 1 - smooth(26, 34, dr);
   const w = WONDERS.beechFog;
   if (Math.hypot(x - w.x, z - w.z) < w.r) return 1;
-  const h = heightAt(x, z);
+  // Tile heights are Float32. Recheck a rounded boundary at full precision.
+  const h = height === undefined || height === 34 || height === 76 ? heightAt(x, z) : height;
   if (h < 34 || h > 76) return 0;
   return (1 - smooth(0.1, 0.55, meadowsA(x, z))) * 0.8;
 }
@@ -438,7 +432,9 @@ export function heightAt(x: number, z: number) {
   }
   // places sit on a shelf
   for (const p of flats()) {
-    const d = Math.hypot(x - p.x, z - p.z);
+    const dx = x - p.x, dz = z - p.z;
+    if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
+    const d = Math.hypot(dx, dz);
     if (d > 60) continue;
     // on a slope, the shelf blends into the mountain gradually (otherwise you get a wall)
     const r2 = 14 + Math.min(46, Math.abs(h - p.h) * 1.4);
@@ -449,6 +445,7 @@ export function heightAt(x: number, z: number) {
   h -= (1 - smooth(2.5, 7, dr)) * 2.2;
   for (let k = 0; k < POOLS.length; k++) {
     const [gx, gz, gr] = POOLS[k]!;
+    if (Math.abs(x - gx) >= gr * 1.4 || Math.abs(z - gz) >= gr * 1.4) continue;
     const d = Math.hypot(x - gx, z - gz);
     if (d >= gr * 1.4) continue;
     if (gr < 20) { h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3; continue; }
@@ -550,7 +547,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const dFog = Math.hypot(x - WONDERS.beechFog.x, z - WONDERS.beechFog.z);
       const beech = Math.max(1 - smooth(WONDERS.beechFog.r * 0.86, WONDERS.beechFog.r * 1.04, dFog), smooth(36, 48, h) * (1 - smooth(70, 78, h)) * (1 - smooth(0.1, 0.55, meadows)) * 0.85);
       const rocky = Math.max(smooth(24, 40, h) * (1 - beech * 0.92), smooth(0.8, 1.4, Math.hypot(gx, gz)));
-      const dc = Math.min(pathDistance(x, z), yardDistance(x, z)), dr = riverDistance(x, z);
+      const path = pathDistance(x, z), dc = Math.min(path, yardDistance(x, z)), dr = riverDistance(x, z);
       const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
       tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
       tmp.lerp(cRock, rocky * 0.85);
@@ -562,7 +559,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       cols[k * 3] = tmp.r; cols[k * 3 + 1] = tmp.g; cols[k * 3 + 2] = tmp.b;
       // weights for the realistic style: rock, leaf litter, snow, riverbed
       weights[k * 4] = rocky;
-      weights[k * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z)); // leaf litter also under the riverside woods
+      weights[k * 4 + 1] = Math.max(1 - smooth(0.1, 0.55, meadows), woodedAt(x, z, h, dr, path)); // leaf litter also under the riverside woods
       weights[k * 4 + 2] = snow;
       weights[k * 4 + 3] = 1 - smooth(3, 6, dr);
       weightsB[k * 2] = 1 - smooth(1.2, 3.2, dc);

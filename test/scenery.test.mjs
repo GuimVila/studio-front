@@ -15,6 +15,30 @@ const terrain = {
   woodedAt: () => 0,
 };
 
+test("vegetation uses exact terrain triangles across negative coordinates, wraps and teleports", async () => {
+  const { surfaceGrid } = await import("../app/lib/game/surfaceGrid.ts");
+  let samples = 0;
+  const h = (x,z) => 11.9 + Math.cos(x*.17)*Math.sin(z*.43)*18 + z*.02;
+  const sample = surfaceGrid((x,z) => { samples++; return h(x,z); });
+  const previous = (x,z) => {
+    const a = Math.floor(x/2)*2, b = Math.floor(z/2)*2;
+    const u = (x-a)*.5, v = (z-b)*.5;
+    return u+v <= 1
+      ? (1-u-v)*h(a,b) + u*h(a+2,b) + v*h(a,b+2)
+      : (u+v-1)*h(a+2,b+2) + (1-v)*h(a+2,b) + (1-u)*h(a,b+2);
+  };
+  for (const [x,z] of [[0,0],[.5,.25],[.5,1.5],[1.75,1.625],[.3,.7]]) {
+    assert.equal(sample(x,z), previous(x,z));
+  }
+  assert.equal(samples,4);
+  for (const step of [0,128,-128,512,-896,0]) {
+    for (let i=0; i<1250; i++) {
+      const x = step - 8.25 + 12*Math.sin(i), z = -step + .375 + 21*Math.cos(i/17);
+      assert.equal(sample(x,z),previous(x,z));
+    }
+  }
+});
+
 test("walking between patch cells keeps each overlapping plant in place", () => {
   const a = plantPatches(terrain, 0, 0, 18, [], false),
     b = plantPatches(terrain, -3.3, 1.42, 14, [], false);

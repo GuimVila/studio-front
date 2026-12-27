@@ -111,7 +111,11 @@ export function createGrass(station: Station): Grass {
   const cell = (x: number, z: number, out: Float32Array, k: number) => {
     const h = heightAt(x, z);
     out[k] = h;
-    out[k + 1] = THREE.MathUtils.smoothstep(Math.min(pathDistance(x, z), yardDistance(x, z)), 1.8, 3.5) * THREE.MathUtils.smoothstep(riverDistance(x, z), 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34)) * (1 - .63 * woodedAt(x, z));
+    if (h >= 34) { out[k + 1] = 0; return; }
+    const path = pathDistance(x, z), river = riverDistance(x, z);
+    out[k + 1] = THREE.MathUtils.smoothstep(Math.min(path, yardDistance(x, z)), 1.8, 3.5)
+      * THREE.MathUtils.smoothstep(river, 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34))
+      * (1 - .63 * woodedAt(x, z, h, river, path));
   };
   const data = new Float32Array(N * N * 4);
   const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.FloatType);
