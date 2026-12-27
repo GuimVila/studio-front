@@ -1,3 +1,22 @@
+// A square ring of world cells. Store empty results (null) too. A sample
+// outside today's radius stays undefined until it is close enough to test.
+// Checking both coordinates keeps early instance caps and teleports safe.
+export function cellWindow<T>(side: number, sample: (i: number, j: number, x: number, z: number) => T | undefined) {
+  const size = side * side;
+  const col = new Int32Array(size), row = new Int32Array(size);
+  const values: (T | undefined)[] = new Array(size);
+  const wrap = (i: number) => (i % side + side) % side;
+  return (i: number, j: number, x: number, z: number) => {
+    const id = wrap(i) * side + wrap(j);
+    if (values[id] === undefined || col[id] !== i || row[id] !== j) {
+      values[id] = sample(i, j, x, z);
+      col[id] = i;
+      row[id] = j;
+    }
+    return values[id];
+  };
+}
+
 type Terrain = {
   builtNear: (x: number, z: number) => boolean;
   waterSurfaceAt: (x: number, z: number) => number | null;
@@ -19,9 +38,7 @@ export function plantScatter(
   seed: number, where: (x: number, z: number) => number,
 ) {
   const n = Math.ceil(radius / cell), side = 2 * n + 1;
-  const col = new Int32Array(side * side), row = new Int32Array(side * side);
-  const roots: (Root | null | undefined)[] = new Array(side * side);
-  const wrap = (i: number) => (i % side + side) % side;
+  const at = cellWindow<Root | null>(side, sample);
 
   function sample(gx: number, gz: number, x: number, z: number) {
     if (hash(gx, gz, seed) > keep) return null;
@@ -43,18 +60,8 @@ export function plantScatter(
     const cx = Math.round(x / cell), cz = Math.round(z / cell);
     let count = 0;
     for (let gx = cx - n; gx <= cx + n && count < max; gx++) {
-      const start = wrap(gx) * side;
-      let slot = start + wrap(cz - n);
       for (let gz = cz - n; gz <= cz + n && count < max; gz++) {
-        const id = slot++;
-        if (slot === start + side) slot = start;
-        let root = roots[id];
-        if (root === undefined || col[id] !== gx || row[id] !== gz) {
-          root = sample(gx, gz, x, z);
-          col[id] = gx;
-          row[id] = gz;
-          roots[id] = root;
-        }
+        const root = at(gx, gz, x, z);
         if (!root) continue;
         const d = Math.hypot(root.x - x, root.z - z);
         if (d > radius) continue;

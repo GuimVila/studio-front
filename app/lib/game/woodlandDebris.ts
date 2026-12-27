@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { surfaceHeight, pathDistance, woodedAt, yardDistance, riverDistance, type Station } from "./world3d";
+import { cellWindow } from "./plantScatter";
 import { groundLook } from "./groundLook";
 
 // Include a few real curled leaves and pieces of scree within reach of the player.
@@ -86,11 +87,40 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
     scale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0),
     normal = new THREE.Vector3(),
-    q = new THREE.Quaternion(),
     turn = new THREE.Quaternion();
   const hues = ["#a59883", "#716551", "#867965", "#575440", "#b29d7c"].map((h) => new THREE.Color(h));
   const deciduous = station === "winter" || station === "autumn";
-  const tint = new THREE.Color();
+  // The slope, tint and pebble offsets are fixed. Only distance fade and
+  // snow cover change when revisiting a cell of the forest floor.
+  const at = cellWindow(37, (i, j, x, z) => {
+    const px = i + random(i, j, 1), pz = j + random(i, j, 2);
+    if (Math.hypot(px - x, pz - z) > 18) return undefined;
+    const wood = woodedAt(px, pz), path = Math.min(yardDistance(px, pz), pathDistance(px, pz));
+    const bank = riverDistance(px, pz);
+    if (bank < 1.6 || path < -0.1) return null;
+    const foliage = wood > 0.2 && random(i, j, 3) < wood * (deciduous ? 0.94 : 0.54);
+    const rubble = random(i, j, 4) < (bank < 6 ? 0.87 : path > 1.3 && path < 3.6 ? 0.66 : 0.14);
+    if (!foliage && !rubble) return null;
+    normal.set(
+      surfaceHeight(px - 0.35, pz) - surfaceHeight(px + 0.35, pz),
+      0.7,
+      surfaceHeight(px, pz - 0.35) - surfaceHeight(px, pz + 0.35),
+    ).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(up, normal).multiply(turn.setFromAxisAngle(up, random(i, j, 5) * 6.28));
+    const leaf = foliage ? {
+      height: surfaceHeight(px, pz) + 0.014,
+      size: 0.66 + 0.48 * random(i, j, 6),
+      tint: new THREE.Color().setHSL(0.044 + random(i, j, 7) * 0.074, 0.34 + random(i, j, 8) * 0.22, 0.25 + random(i, j, 9) * 0.26),
+    } : null;
+    const rocks = rubble ? Array.from({ length: 4 }, (_, k) => {
+      const a = px + (random(i, j, 10 + k) - 0.5) * 0.81, b = pz + (random(i, j, 16 + k) - 0.5) * 0.81;
+      return {
+        x: a, z: b, y: surfaceHeight(a,b), size: 0.023 + random(i, j, 21 + k) ** 2 * 0.108,
+        hue: hues[Math.floor(random(i, j, 26 + k) * hues.length)]!,
+      };
+    }) : null;
+    return { px, pz, q, leaf, rocks };
+  });
   let lastX = Infinity,
     lastZ = Infinity;
   return (x: number, z: number) => {
@@ -103,47 +133,26 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
       pebbles = 0;
     for (let i = Math.floor(x) - 18; i <= x + 18; i++)
       for (let j = Math.floor(z) - 18; j <= z + 18; j++) {
-        const px = i + random(i, j, 1),
-          pz = j + random(i, j, 2);
+        const spot = at(i, j, x, z);
+        if (!spot) continue;
+        const { px, pz, q, leaf, rocks } = spot;
         const dist = Math.hypot(px - x, pz - z);
         if (dist > 18) continue;
-        const wood = woodedAt(px, pz),
-          path = Math.min(yardDistance(px, pz), pathDistance(px, pz));
-        const bank = riverDistance(px, pz);
-        if (bank < 1.6 || path < -0.1) continue;
-        const foliage = wood > 0.2 && random(i, j, 3) < wood * (deciduous ? 0.94 : 0.54);
-        const rubble = random(i, j, 4) < (bank < 6 ? 0.87 : path > 1.3 && path < 3.6 ? 0.66 : 0.14);
-        if (!foliage && !rubble) continue;
-        const h = surfaceHeight(px, pz);
-        normal
-          .set(
-            surfaceHeight(px - 0.35, pz) - surfaceHeight(px + 0.35, pz),
-            0.7,
-            surfaceHeight(px, pz - 0.35) - surfaceHeight(px, pz + 0.35),
-          )
-          .normalize();
-        q.setFromUnitVectors(up, normal).multiply(turn.setFromAxisAngle(up, random(i, j, 5) * 6.28));
         const fade = THREE.MathUtils.smoothstep(18 - dist, 0, 5);
-        if (foliage && leaves < loose.instanceMatrix.count) {
-          const k = (0.66 + 0.48 * random(i, j, 6)) * fade;
-          matrix.compose(pos.set(px, h + 0.014, pz), q, scale.setScalar(k));
+        if (leaf && leaves < loose.instanceMatrix.count) {
+          matrix.compose(pos.set(px, leaf.height, pz), q, scale.setScalar(leaf.size * fade));
           loose.setMatrixAt(leaves, matrix);
-          tint.setHSL(0.044 + random(i, j, 7) * 0.074, 0.34 + random(i, j, 8) * 0.22, 0.25 + random(i, j, 9) * 0.26);
-          loose.setColorAt(leaves++, tint);
+          loose.setColorAt(leaves++, leaf.tint);
         }
-        if (rubble)
-          for (let k = 0; k < 4 && pebbles < stones.instanceMatrix.count; k++) {
-            const a = px + (random(i, j, 10 + k) - 0.5) * 0.81,
-              b = pz + (random(i, j, 16 + k) - 0.5) * 0.81;
-            const size = (0.023 + random(i, j, 21 + k) ** 2 * 0.108) * fade * (k === 0 ? 1.34 : 0.72);
-            matrix.compose(
-              pos.set(a, surfaceHeight(a, b) - size * 0.092, b),
-              q,
-              scale.set(size, size * 0.87, size * 0.73),
-            );
+        if (rocks) {
+          for (let k = 0; k < rocks.length && pebbles < stones.instanceMatrix.count; k++) {
+            const rock = rocks[k]!;
+            const size = rock.size * fade * (k === 0 ? 1.34 : 0.72);
+            matrix.compose(pos.set(rock.x, rock.y - size * 0.092, rock.z), q, scale.set(size, size * 0.87, size * 0.73));
             stones.setMatrixAt(pebbles, matrix);
-            stones.setColorAt(pebbles++, hues[Math.floor(random(i, j, 26 + k) * hues.length)]!);
+            stones.setColorAt(pebbles++, rock.hue);
           }
+        }
       }
     loose.count = leaves;
     stones.count = pebbles;

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createJiti } from "jiti";
 import * as THREE from "three";
 import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plantPatches.ts";
-import { plantScatter } from "../app/lib/game/plantScatter.ts";
+import { cellWindow, plantScatter } from "../app/lib/game/plantScatter.ts";
 import { ForestDepth } from "../app/lib/game/forestDepth.ts";
 
 const { frameScenery, SUN_LAYER } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
@@ -40,6 +40,24 @@ test("vegetation uses exact terrain triangles across negative coordinates, wraps
       assert.equal(sample(x,z),previous(x,z));
     }
   }
+});
+
+test("the forest floor remembers empty cells but rechecks corners as they enter the circle", () => {
+  let queries = 0;
+  const sample = cellWindow(5,(i,j,x,z) => {
+    queries++;
+    if (Math.hypot(i-x,j-z)>2) return undefined;
+    return i>0 ? null : [i,j];
+  });
+  assert.equal(sample(2,2,0,0),undefined);
+  assert.equal(sample(2,2,1,1),null);
+  assert.equal(sample(2,2,1.5,1.5),null);
+  assert.equal(queries,2);
+  assert.deepEqual(sample(-3,-3,-3,-3),[-3,-3]);
+  assert.deepEqual(sample(-3,-3,-2,-2),[-3,-3]);
+  assert.equal(queries,3);
+  assert.equal(sample(2,2,1,1),null);
+  assert.equal(queries,4);
 });
 
 test("large plant grids preserve order, height and fading across corners, caps and long rides", () => {
