@@ -4697,6 +4697,7 @@ function nameWithArticle(f: Beast) {
 type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; meal: Food };
 let feedAnim: FeedAnim | null = null;
 const offerFrame = new THREE.Vector2();
+let portraitFocus = 0;
 // how far in front of its middle each animal's mouth is when its head is down
 const MOUTH: Partial<Record<Species, number>> = { boar: 1.6, goat: 1.1, roeDeer: 1.26, fox: 0.55, badger: 0.52, genet: 0.38, squirrel: 0.17 };
 function feedAnimal(which?: Food) {
@@ -5854,7 +5855,15 @@ function loop(now: number, manual = false) {
   const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
   // Keep the framing stable in woods. Foliage on the viewing ray fades locally.
   let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : raceV ? Math.max(3.8, Math.min(camDistance, 6.2 - raceV * 0.08))  : camDistance;
-  if (mount || feedAnim) dCam = Math.max(dCam, camera.aspect < .85 ? 7.3 : 5.1);
+  // In portrait, preview the gift before the tap. Keep both characters in
+  // view until mounting, without panning towards animals as we walk past.
+  const narrow = 1 - THREE.MathUtils.smoothstep(camera.aspect, .48, .85);
+  const preview = narrow && !walking && !mount && !inside.value && !editor.value && player.grounded
+    ? canFeed.value?.f ?? canMount.value : null;
+  const offering = feeding.value ?? preview;
+  portraitFocus += ((offering ? narrow : 0) - portraitFocus) * (reduced ? 1 : perFrame(.09));
+  if (mount) dCam = Math.max(dCam, 5.1 + 3.2 * narrow);
+  else if (offering) dCam = Math.max(dCam, 5.1 + 4.3 * narrow);
   {
     const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
     // Never look at the back of a wall.
@@ -5905,7 +5914,8 @@ function loop(now: number, manual = false) {
     const v = surf ? surf.v : rollV;
     // A wall limits the camera to just behind the character at the doorway.
     const roomFov = 64 + 14 * (1 - THREE.MathUtils.smoothstep(camera.aspect, .48, 1));
-    const fov = inside.value ? roomFov : 50 + Math.min(24, Math.max(0, v - 6) * 1.1);
+    const widen = mount ? 5 * narrow : 14 * portraitFocus;
+    const fov = inside.value ? roomFov : 50 + widen + Math.min(24, Math.max(0, v - 6) * 1.1);
     if (raceV && !reduced) {
       const k = Math.max(0, raceV - 14) * 0.0025;
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
@@ -5927,11 +5937,11 @@ function loop(now: number, manual = false) {
   }
   // on steep slopes the camera can never go below ground (not even while moving)
   if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
-  const offering = feeding.value;
   const pan = reduced ? 1 : perFrame(.1);
   offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;
   offerFrame.y += ((offering ? (offering.z-player.z)*.46 : 0) - offerFrame.y)*pan;
-  camera.lookAt(player.x+offerFrame.x, frameY + gaze + lookUp * camDist * 1.5, player.z+offerFrame.y);
+  const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
+  camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);
