@@ -3,6 +3,7 @@
 // so the same fern is always in the same spot.
 import * as THREE from "three";
 import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { understory } from "./understory";
 import { woodlandDebris } from "./woodlandDebris";
 import { lightPlant, roundCrown } from "./plantLight";
 
@@ -10,7 +11,7 @@ const FERNS = 1500, FERN_CELL = 1.7, FERN_R = 46;
 const BUSHES = 170, BUSH_CELL = 4.6, BUSH_R = 60;
 const REEDS = 2600, REED_CELL = 0.8, REED_R = 44;
 
-export type ForestFloor = { group: THREE.Group; update: (x: number, z: number, time: number) => void };
+export type ForestFloor = ReturnType<typeof understory> & { group: THREE.Group };
 
 const hash = (x: number, y: number, k: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); };
 let seed = 5;
@@ -85,6 +86,7 @@ function fernGeometry(FRONDS: number, length: number, rise: number) {
 export async function createForestFloor(station: Station): Promise<ForestFloor> {
   const group = new THREE.Group();
   const scatter = woodlandDebris(group, station);
+  const detail = understory(group, station);
 
   const fernMat = new THREE.MeshPhongMaterial({ map: frondTexture(station), alphaTest: 0.45, side: THREE.DoubleSide });
   lightPlant(fernMat, { leaf: true });
@@ -184,6 +186,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
 
   function update(x: number, z: number, time: number) {
     scatter(x, z);
+    detail.update(x, z, time);
     shrub.update(time); // wind in the bush leaves
     if (Math.hypot(x - lastX, z - lastZ) < 7) return;
     lastX = x; lastZ = z;
@@ -206,5 +209,5 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     twigs.count = leaves.count = n;
     twigs.instanceMatrix.needsUpdate = leaves.instanceMatrix.needsUpdate = true;
   }
-  return { group, update };
+  return { group, ...detail, update };
 }

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { buildCharacter, heightAt, MASIA } from "./world3d";
 import { buildStructure } from "./building";
+import { bellTrim, castBronze, cutTimber, farmTools } from "./craft";
 import { fitPorch } from "./porch";
 import { dressFarm } from "./farmDetails";
 import { mergeStatic } from "./performance";
@@ -14,7 +15,7 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   const floor = heightAt(x, z), front = MASIA.frontZ;
   root.position.set(x, floor, z);
   root.add(yard, swinging);
-  const bronze = new THREE.MeshStandardMaterial({ color: "#b28a47", roughness: 0.43, metalness: 0.77 });
+  const bronze = castBronze();
   const iron = new THREE.MeshStandardMaterial({ color: "#312b26", metalness: 0.7, roughness: 0.6 });
   const oak = materials.planks;
   function put(parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, a: number, b: number, c: number) {
@@ -40,16 +41,18 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   for (const dz of [.12, 1.26]) put(yard, new THREE.BoxGeometry(.23, .21, .06), iron, -2.39, 3.49, front + dz);
 
   // The woodpile and herb pots leave a clear route to the door.
-  const end = new THREE.MeshStandardMaterial({ color: "#bc895e", roughness: 1 });
+  bellTrim(swinging);
+  const end = cutTimber();
   for (let row = 0; row < 4; row++) for (let i = 0; i < 7 - row; i++) {
     const offset = -5.38 + row * .155 + i * .31;
     const h = .14 + row * .26 + .012 * Math.cos(i * 3 + row), depth = .68 + .14 * Math.sin(i * 5 + row);
     put(yard, new THREE.CylinderGeometry(.144, .152, depth, 10), materials.wood, offset, h, front + .4).rotation.x = Math.PI / 2;
-    put(yard, new THREE.CircleGeometry(.112 + Math.sin(i * 2 + row) * .014, 10), end, offset, h, front + .403 + depth / 2);
+    put(yard, end.face(i + row * 4), end.material, offset, h, front + .403 + depth / 2).rotation.z = i * 2.4 + row;
   }
   dressFarm(yard, materials, origin);
   const porch = fitPorch(root, yard, oak, front);
   mergeStatic(yard, 60);
+  farmTools(root);
 
   const lamp = buildStructure("lanternPost", materials).group;
   root.add(lamp);

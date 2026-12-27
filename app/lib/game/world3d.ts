@@ -359,7 +359,10 @@ export function yardDistance(x: number, z: number) {
     const dx = x - cx, dz = z - cz;
     if (Math.abs(dx) > 15 || dz < -8 || dz > 18) continue;
     const apron = Math.max(Math.abs(dx) - 5.2, Math.abs(dz - 4.5) - 2.5);
-    const trail = Math.max(Math.abs(dx - Math.max(0, dz - 6) * 0.55), dz - 13, 5 - dz);
+    // Follow the same bend as the individual flagstones at the first farmhouse.
+    const paved = cx === farmsteads[0]?.[0] && cz === farmsteads[0]?.[1];
+    const bend = paved ? Math.pow(Math.max(0, dz - 6.62) / 7.31, 1.44) * 4.23 : Math.max(0, dz - 6) * 0.55;
+    const trail = Math.max(Math.abs(dx - bend) - (paved ? .73 : 0), dz - 13, 5 - dz);
     return Math.min(apron + 1.1, trail);
   }
   return 20;
@@ -1035,6 +1038,7 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
     // openings of the front: [centre x, sill height, width, height, round top]
     const shade = ["#395044", "#733f2b", "#384e5d", "#64502d"][Number(id.split("/")[1]) % 4] ?? "#395044";
     const shutter = new THREE.MeshStandardMaterial({ color: shade, roughness: 0.81 });
+    shutter.userData.realKind = "shutter" + (Number(id.split("/")[1]) % 4 || 0);
     const PORTAL = { w: 2.5, spring: 2.3 };
     const OPEN: [number, number, number, number][] = [[-4.2, 1.5, 0.8, 1.0], [4.2, 1.5, 0.8, 1.0], [-4.2, 4.75, 1.1, 1.4], [0, 4.75, 1.1, 1.4], [4.2, 4.75, 1.1, 1.4], [0, 7.3, 0.65, 0.75]];
     const front = outline();

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { groundLook } from "./groundLook";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { buildStructure } from "./building";
 import { heightAt, surfaceHeight, MASIA } from "./world3d";
@@ -227,6 +228,25 @@ export function dressFarm(yard: THREE.Group, materials: Materials, origin: [numb
   const slate = ["#89755d", "#786d60", "#6c5e51", "#827360"].map((color) => {
     const m = (materials.paving as THREE.MeshStandardMaterial).clone();
     m.color.set(color);
+    m.map = (materials.rock as THREE.MeshStandardMaterial).map;
+    m.normalScale.set(0.56, 0.56);
+    // Warm weathered slate, with mineral flecks and rain-polished faces.
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uRain = groundLook.rain;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float uRain;")
+        .replace(
+          "#include <map_fragment>",
+          `
+        #ifdef USE_MAP
+        vec3 vein = texture2D(map, vMapUv).rgb;
+        float grain = dot(vein,vec3(.31,.59,.10));
+        diffuseColor.rgb *= (.44 + grain*2.52) * vec3(1.,1.05,1.13) * (1.-.33*uRain);
+        #endif`,
+        )
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = .88 - .59 * uRain;");
+    };
+    m.customProgramCacheKey = () => "worn-pavers";
     m.polygonOffset = false;
     return m;
   });
@@ -248,6 +268,7 @@ export function dressFarm(yard: THREE.Group, materials: Materials, origin: [numb
         const u = a + 0.061 * Math.sin(7 * b + 11 * a + x);
         const v = b + 0.032 * Math.sin(11 * a + 9 * b + z);
         const ground = surfaceHeight(ox + x + u * cos + v * sin, oz + dz + v * cos - u * sin);
+        geo.getAttribute("uv").setXY(i, (x + u) * 0.63, (dz + v + pos.getY(i) * 0.56) * 0.63);
         pos.setXYZ(i, u, pos.getY(i) + ground - floor - h + 0.012 * Math.sin(10 * a + 9 * b), v);
       }
       geo.computeVertexNormals();

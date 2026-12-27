@@ -49,12 +49,19 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       }
       return { color, normal, arm };
     };
-    const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, plaster, waterNormal] = await Promise.all([
+    const dirt = async (name: string) => {
+      const t = await tl.loadAsync(BASE + name + (highRes ? ".webp" : "_small.webp"));
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return t;
+    };
+    const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, plaster, waterNormal, soil, relief] = await Promise.all([
       surface("leafy_grass"), tex("leafLitter"), tex("rock"), tex("bark", 1), tex("snow"), tex("riverbed"),
       new HDRLoader().loadAsync(`${BASE}sky.hdr`),
       surface("old_stone_wall"), surface("clay_roof_tiles"), surface("weathered_planks"), surface("white_plaster_rough_01"),
-      tl.loadAsync(`${BASE}water_normal.jpg`),
+      tl.loadAsync(`${BASE}water_normal.jpg`), dirt("earth"), dirt("earth_surface"),
     ]);
+    soil.colorSpace = THREE.SRGBColorSpace;
     waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -65,6 +72,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
     const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
     ground.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, {
+        tSoil: { value: soil }, tRelief: { value: relief }, uRain: groundLook.rain,
         nGrass: { value: grass.normal }, nLeaf: { value: leaf.normal },
         nRock: { value: rock.normal }, nShore: { value: riverbed.normal },
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
@@ -77,6 +85,8 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
 uniform sampler2D nGrass, nLeaf, nRock, nShore;
+uniform sampler2D tSoil, tRelief;
+uniform float uRain;
 uniform sampler2D tGrass, tLeaf, tRock, tSnow, tRiverbed;
 uniform vec4 uContact;
 uniform vec3 uBeechLitter;
@@ -116,13 +126,26 @@ if (vBeech > 0.0) {
   float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
   c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
 }
+// The packed surface stores normal XY, roughness and height. Offset the
+// colour lookup along the viewing ray close to the camera. The moisture
+// mask follows hollows in the scan, so raised gravel stays matte in rain.
+float tread = 0., wetFilm = 0.;
+vec4 relief = vec4(.5,.5,.92,.4);
 if (wPath > 0.0) {
-  vec3 grit = readAt(tRiverbed, p, .46).rgb;
-  float stone = smoothstep(.05,.34,grit.g);
-  float tread = smoothstep(.25,.78,wPath+.47*(grain-.28));
-  vec3 soil = mix(litter*vec3(.76,.56,.39),grit*vec3(.79,.60,.45),.45+.4*stone);
-  c = mix(c,soil*(.87+.28*tread),smoothstep(.02,.84,wPath+(stone-.45)*.24));
+  vec2 bed = p + .08 * sin(p.yx * .88);
+  relief = readAt(tRelief,bed,.35);
+  vec3 eye = normalize(vViewPosition * mat3(viewMatrix));
+  bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43,eye.y);
+  vec3 dirt = readAt(tSoil,bed,.35).rgb;
+  float pebbles = smoothstep(.34,.62,relief.a);
+  tread = smoothstep(.014,.83,wPath+.25*(grain-.28)+(pebbles-.42)*.27);
+  wetFilm = uRain * (1.-smoothstep(.26,.55,relief.a)) * tread;
+  dirt *= vec3(1.09,1.,.86) * (.79 + .43*macro + .21*pebbles);
+  c=mix(c,dirt,tread);
 }
+wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
+wetFilm *= 1.-max(wSnow,uSnowCover);
+c *= 1.-.33*wetFilm;
 float crag = smoothstep(.07,.6,grain)*.28 + .84;
 c *= mix(1.,crag,closeDetail);
 if (wSnow > 0.0 || uSnowCover > 0.0) {
@@ -140,6 +163,9 @@ vec3 delta = vWorldPos - uContact.xyz;
 float foot = dot(delta.xz, delta.xz) + delta.y * delta.y * 1.9;
 c *= 1.0 - uContact.w * (0.55 * exp(-foot * 2.2) + 0.34 * exp(-foot * 8.0));
 diffuseColor.rgb *= c;`)
+        .replace("#include <roughnessmap_fragment>", `
+float roughnessFactor = mix(.96, clamp(relief.b,.51,1.),tread);
+roughnessFactor = mix(roughnessFactor,.24,wetFilm);`)
         .replace("#include <normal_fragment_maps>", `
 // Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
 if (closeDetail > 0.0) {
@@ -148,7 +174,7 @@ if (closeDetail > 0.0) {
   if (leaves > 0.0) slope = mix(slope, readAt(nLeaf, p, 0.22).rg, leaves);
   if (wRock > 0.0) slope = mix(slope, readAt(nRock, p, 0.112).rg, wRock);
   if (wWet > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, wWet);
-  if (wPath > 0.0) slope = mix(slope, readAt(nShore, p, .46).rg, wPath);
+  if (tread > 0.0) slope = mix(slope, relief.rg, tread * (1. - .32 * wetFilm));
   slope = (slope * 2.0 - 1.0) * closeDetail * (1.0 - max(wSnow, uSnowCover)) * 0.86;
   normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 }`);
@@ -169,6 +195,8 @@ if (closeDetail > 0.0) {
       wood: triplanar(wood, 0.49),
       ashlar: triplanar(rock, 0.46, "#cfbea5", 0.24, true), // dressed stone: quoins, window frames, voussoirs
       render: triplanar(plaster, 0.255, "#efdfbd", 0.26, true, true),
+      ...Object.fromEntries(["#395044", "#733f2b", "#384e5d", "#64502d"].map((shade, i) =>
+        ["shutter" + i, triplanar(wood, .63, shade, .38, false, false, true)])),
     };
     return { materials, sky: hdr, surroundings };
   })();
@@ -227,18 +255,19 @@ normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)
 // triplanar texture: doesn't depend on the geometry's UVs
 // `even` > 0 tones the texture down towards a plain colour: smooth stone with just its grain
 // `snow`: settled snow whitens the faces that look up (stone and roofs out of doors; not wood, which is mostly floors and furniture)
-function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = false, plaster = false): THREE.Material {
+function triplanar(t: Tex, scale: number, color = "#ffffff", even = 0, snow = false, plaster = false, painted = false): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.92, color });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tTri = { value: t.color };
     sh.uniforms.nTri = { value: t.normal };
+    sh.uniforms.uRain = groundLook.rain;
     if (t.arm) sh.uniforms.armTri = { value: t.arm };
     sh.uniforms.uSnowCover = groundLook.snowCover;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvPosTri = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvNorTri = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri, nTri, armTri;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D tTri, nTri, armTri; uniform float uRain;\nuniform float uSnowCover;\nvarying vec3 vPosTri;\nvarying vec3 vNorTri;")
       .replace("#include <map_fragment>", `
 vec3 w = pow(abs(normalize(vNorTri)), vec3(4.0));
 w /= (w.x + w.y + w.z);
@@ -247,7 +276,14 @@ vec3 cTri = texture2D(tTri, p3.zy).rgb * w.x + texture2D(tTri, p3.xz).rgb * w.y 
 ${even ? `cTri = mix(vec3(dot(cTri, vec3(0.333))) * 1.6, vec3(1.0), ${even.toFixed(2)});` : ""}
 vec2 surface = vec2(1.0, 0.87);
 ${t.arm ? `surface = texture2D(armTri, p3.zy).rg * w.x + texture2D(armTri, p3.xz).rg * w.y + texture2D(armTri, p3.xy).rg * w.z;` : ""}
-diffuseColor.rgb *= cTri * mix(0.28, 1.0, surface.r);
+// A second scale of pitting breaks up repeating rows, with higher contrast in the joints.
+vec2 face = vec2(w.z > w.x ? vPosTri.x : vPosTri.z, w.y > .5 ? vPosTri.z : vPosTri.y);
+float patina = texture2D(tTri,face*vec2(.115,.073)).r;
+float rain = uRain * step(vPosTri.x,1600.) * clamp(.5+patina+vNorTri.y*.3,0.,1.);
+diffuseColor.rgb *= cTri * mix(0.28, 1.0, surface.r) * (.91+.29*patina) * (1.-.29*rain);
+${painted ? `float scratch = texture2D(tTri,face*vec2(2.4,.51)).g;
+float chip = smoothstep(.37,.69,scratch + .22*(1.-surface.r));
+diffuseColor.rgb = mix(diffuseColor.rgb*1.72, vec3(.32,.213,.127)*scratch,chip);` : ""}
 ${plaster ? `// Limewash varies in broad coats and fine vertical runnels below the eaves.
 vec2 facade = vec2((w.z > w.x ? vPosTri.x : vPosTri.z), vPosTri.y);
 float coat = texture2D(tTri,facade*.081).r;
@@ -255,7 +291,7 @@ float stain = texture2D(tTri,facade*vec2(.72,.108)).g;
 diffuseColor.rgb *= mix(vec3(.77,.70,.59),vec3(1.11,1.08,1.03),smoothstep(.22,.62,coat*.7+stain*.3));` : ""}
 ${snow ? `// settled snow on whatever faces up (roofs, the top of walls); never in the room indoors, which is kept far to the east of the land
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(surface.g, 0.38, 1.0);")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(surface.g - .27 * rain, 0.29, 1.0);")
       .replace("#include <normal_fragment_maps>", `
 // Convert the three tangent-space gradients to world axes, then project onto the surface.
 vec2 nx = texture2D(nTri, p3.zy).rg * 2.0 - 1.0;
@@ -265,7 +301,7 @@ vec3 detail = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(n
 detail = mat3(viewMatrix) * detail;
 normal = normalize(normal + (detail - normal * dot(normal, detail)) * (1.0 - smoothstep(16.0, 52.0, length(vViewPosition))) * 0.92);`);
   };
-  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow + "-" + !!t.arm + "-" + plaster;
+  m.customProgramCacheKey = () => "triplanar-" + scale + "-" + even + "-" + snow + "-" + !!t.arm + "-" + plaster + "-" + painted;
   return m;
 }
 

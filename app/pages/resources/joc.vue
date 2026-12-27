@@ -625,6 +625,7 @@ import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clo
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
+import { frameScenery } from "~/lib/game/frameScenery";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
@@ -1615,6 +1616,7 @@ function setQuality(level: number) {
   renderer.setPixelRatio(pixels);
   postProcess?.quality(pixels, quality.samples, quality.bloom);
   grass?.density(quality.grass);
+  forestFloor?.density(quality.grass);
   if (skyInside) lightRoom?.(sky.sun, sky.dusk, cloudCover, quality.bloom);
   realForest?.reach(quality.trees);
   const shadow = world.sun.shadow;
@@ -2908,6 +2910,7 @@ function updateSky(force = false) {
   const w = weather;
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
   cloudCover = overcast;
+  groundLook.rain.value = w?.rain ?? 0;
   const hemi = world.group.children.find((o): o is THREE.HemisphereLight => !!(o as THREE.HemisphereLight).isHemisphereLight);
   outdoorLight(scene, world.sun, hemi, sky, overcast, skyInside);
   if (skyInside) lightRoom?.(sky.sun, sky.dusk, overcast, quality.bloom);
@@ -5487,7 +5490,9 @@ function loop(now: number, manual = false) {
       // no grass through the floors near you: paths, decks, chutes, cabins (the sixteen nearest)
       if (time - grassCleared > 1) {
         grassCleared = time;
-        grass.clear(sites.filter((st) => blueprintById[st.bp].clears && st.built > 0 && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 16).map((st) => [st.x, st.z, st.rot, ...blueprintById[st.bp].clears!]));
+        const clearings: [number, number, number, number, number][] = sites.filter((st) => blueprintById[st.bp].clears && st.built > 0 && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 16).map((st) => [st.x, st.z, st.rot, ...blueprintById[st.bp].clears!]);
+        grass.clear(clearings);
+        forestFloor?.clear(clearings);
       }
     }
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
@@ -5782,7 +5787,9 @@ function loop(now: number, manual = false) {
         Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(camera.aspect < .8 ? 1.73 : 1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
     : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
-  if (reduced) camera.position.copy(camTarget); else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
+  // A fast-travel jump can put the old camera on the other side of a hill.
+  if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
+  else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
   // a jolt: an axe blow, a tree hitting the ground
   if (camShake > 0.002 && !reduced) {
     camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
@@ -5879,6 +5886,7 @@ function loop(now: number, manual = false) {
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   drawWaterMirror();
+  if (!inside.value) frameScenery(camera, realForest?.group, realRocks?.group, forestFloor?.group);
   if (postProcess) postProcess.render(); else renderer!.render(scene, camera);
 }
 // the rivers show the trees and banks upside down: one more small drawing of the world, every other frame,
@@ -6133,6 +6141,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointermove", onPointerMove);
   soundModule?.mute(true);
   realForest?.dispose();
+  forestFloor?.dispose();
   rtDoor?.dispose();
   postProcess?.dispose();
   renderer?.dispose();

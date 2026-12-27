@@ -1,0 +1,266 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { placeById } from "~/composables/game/useWorldData";
+import { herbs } from "./herbs";
+import { groundLook } from "./groundLook";
+import { cleared, plants, plantPatches, type Plant, type Clearing } from "./plantPatches";
+import {
+  builtNear,
+  pathDistance,
+  riverDistance,
+  surfaceHeight,
+  waterSurfaceAt,
+  woodedAt,
+  type Station,
+} from "./world3d";
+
+const terrain = { builtNear, pathDistance, riverDistance, surfaceHeight, waterSurfaceAt, woodedAt };
+const up = new THREE.Vector3(0, 1, 0);
+const capacity = 84;
+const essential: Plant[] = ["fern_02", "shrub_03", "periwinkle_plant", "weed_plant_02"];
+
+// Keep the stems rooted. The canopy bends coherently in a gust, while
+// smaller blade movements and the amount of translucency vary by plant.
+function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUniform<number>) {
+  m.alphaToCoverage = true;
+  m.alphaTest = 0.28;
+  m.normalScale.set(0.66, 0.66);
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.windTime = clock;
+    shader.uniforms.plantHeight = { value: height };
+    shader.uniforms.snowField = groundLook.snowCover;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+      varying float stem;
+      uniform float windTime,plantHeight;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      stem = clamp(position.y/plantHeight,0.,1.);
+      vec2 p = instanceMatrix[3].xz;
+      float gust = sin(dot(p,vec2(.52,.3))-windTime*1.73)+.5*sin(p.x*1.8+windTime*3.1);
+      transformed.xz += plantHeight*stem*stem*(vec2(.082,.045)*gust+.019*sin(40.*position.xz+windTime*5.));
+    `,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+      varying float stem;
+      uniform float snowField;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+      diffuseColor.rgb *= mix(.5,1.18,smoothstep(.02,.85,stem));
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.78,.83,.88),snowField*smoothstep(.28,.92,stem));
+    `,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `
+      #if NUM_DIR_LIGHTS > 0
+        float through = max(dot(-normalize(vViewPosition),directionalLights[0].direction),0.);
+        outgoingLight += diffuseColor.rgb * directionalLights[0].color * (.041+.23*through*through)*stem;
+      #endif
+      #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => "valley-herbs";
+}
+
+export function understory(parent: THREE.Group, season: Station) {
+  const batches = new Map<Plant, THREE.InstancedMesh[]>(),
+    loader = new GLTFLoader();
+  const clock = { value: 0 },
+    started = new Set<Plant>();
+  const matrix = new THREE.Matrix4(),
+    rotation = new THREE.Quaternion(),
+    tilt = new THREE.Quaternion(),
+    position = new THREE.Vector3(),
+    scale = new THREE.Vector3(),
+    color = new THREE.Color();
+  let radius = 0,
+    lastX = Infinity,
+    lastZ = Infinity,
+    boxes: Clearing[] = [],
+    disposed = false;
+  const [ox, oz] = placeById["fonaments/0"]!.pos;
+  const border = [
+    [-6.4, 6.17, 1.08],
+    [-5.92, 6.64, 0.85],
+    [-5.34, 6.94, 0.76],
+    [-5.64, 7.44, 0.55],
+    [-3.35, 7, 0.55],
+    [-2.47, 7.6, 0.64],
+    [-2.7, 7.38, 0.83],
+    [-3.14, 8.52, 0.62],
+    [5.82, 6.71, 0.69],
+    [6.68, 7.12, 0.84],
+    [7.24, 6.98, 1.05],
+    [7.8, 6.26, 0.94],
+    [5.52, 8.3, 0.83],
+    [6.1, 8.61, 0.62],
+    [6.36, 8.23, 0.57],
+    [-4.3, 11.7, 1.12],
+    [-4.82, 11.85, 0.78],
+    [-4.1, 12.25, 0.84],
+    [-3.61, 11.43, 0.93],
+    [8.05, 11.16, 1.02],
+    [8.65, 11.6, 0.78],
+    [8.11, 12.21, 0.68],
+  ] as const;
+  const flowers = [true, false].map((tall) => {
+    const mesh = new THREE.InstancedMesh(
+      herbs(tall, season === "winter" || season === "autumn"),
+      new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 }),
+      36,
+    );
+    foliage(mesh.material, tall ? 0.72 : 0.49, clock);
+    mesh.name = tall ? "Valley sage" : "Valley herbs";
+    mesh.count = 0;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    parent.add(mesh);
+    return mesh;
+  });
+  function addFlower(x: number, y: number, z: number, size: number, index: number) {
+    const flower = flowers[index % 2]!;
+    if (flower.count >= flower.instanceMatrix.count) return;
+    flower.setMatrixAt(
+      flower.count++,
+      matrix.compose(position.set(x, y, z), rotation.setFromAxisAngle(up, index * 2.39), scale.setScalar(size)),
+    );
+  }
+  async function load(kind: Plant) {
+    if (started.has(kind)) return;
+    started.add(kind);
+    const source = await loader.loadAsync("/game/models/valley/" + kind + ".glb");
+    const meshes: THREE.InstancedMesh[] = [];
+    const log = kind === "dead_tree_trunk";
+    source.scene.traverse((o) => {
+      const part = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+      if (!part.isMesh) return;
+      const mat = part.material.clone(),
+        geo = part.geometry;
+      geo.computeBoundingBox();
+      if (!log) foliage(mat, geo.boundingBox!.max.y, clock);
+      if (mat.map) mat.map.anisotropy = 4;
+      const mesh = new THREE.InstancedMesh(geo, mat, log ? 8 : capacity);
+      mesh.name = "Valley " + part.name;
+      mesh.count = 0;
+      mesh.castShadow = log;
+      mesh.receiveShadow = true;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.userData.noAO = !log;
+      meshes.push(mesh);
+    });
+    if (disposed) {
+      free(meshes);
+      return;
+    }
+    batches.set(kind, meshes);
+    parent.add(...meshes);
+    lastX = Infinity;
+  }
+  function density(quality: number) {
+    const next = quality >= 0.55 ? 18 : quality >= 0.35 ? 14 : 10;
+    if (next === radius) return;
+    radius = next;
+    lastX = Infinity;
+    for (const k of radius === 10 ? essential : plants)
+      void load(k).catch(() => {
+        /* Procedural vegetation remains available. */
+      });
+  }
+  function clear(next: Clearing[]) {
+    if (boxes.length !== next.length || boxes.some((b, i) => b.some((v, j) => v !== next[i]![j]))) lastX = Infinity;
+    boxes = next;
+  }
+  function update(x: number, z: number, t: number) {
+    clock.value = t;
+    if (Math.hypot(x - lastX, z - lastZ) < 1.75) return;
+    lastX = x;
+    lastZ = z;
+    for (const meshes of batches.values()) for (const m of meshes) m.count = 0;
+    for (const mesh of flowers) mesh.count = 0;
+    for (const [index, [a, b, k]] of border.entries()) {
+      const px = ox + a,
+        pz = oz + b,
+        dist = Math.hypot(px - x, pz - z);
+      if (dist > 23 || cleared(px, pz, boxes, 0.34)) continue;
+      addFlower(px, surfaceHeight(px, pz), pz, k * THREE.MathUtils.smoothstep(23 - dist, 0, 6), index);
+    }
+    const patch = plantPatches(terrain, x, z, radius, boxes, season === "winter");
+    for (const p of patch) {
+      const set = batches.get(p.kind);
+      if (!set?.length || (radius === 10 && !essential.includes(p.kind))) continue;
+      const mesh = set[Math.floor(p.variant * set.length)]!;
+      if (mesh.count >= mesh.instanceMatrix.count) continue;
+      const log = p.kind === "dead_tree_trunk";
+      const grow = THREE.MathUtils.smoothstep(radius - p.distance, 0, log ? 4.5 : 5.8),
+        s = p.scale * grow;
+      if (s < 0.024) continue;
+      if (p.kind === "shrub_03" && p.tint < 0.48 && woodedAt(p.x, p.z) < 0.33) {
+        addFlower(p.x, p.y, p.z, s * 0.71, Math.floor(p.variant * 100));
+        continue;
+      }
+      position.set(p.x, p.y - 0.016, p.z);
+      rotation.setFromAxisAngle(up, p.turn);
+      if (log) {
+        // Fit both ends to the slope. Reject convex ridges that would
+        // leave the trunk suspended high above a hollow.
+        const dx = Math.cos(p.turn) * p.scale * 1.35,
+          dz = -Math.sin(p.turn) * p.scale * 1.35;
+        const a = surfaceHeight(p.x + dx, p.z + dz),
+          b = surfaceHeight(p.x - dx, p.z - dz);
+        if (Math.abs((a + b) * 0.5 - p.y) > 0.13 || Math.abs(a - b) > 1.5) continue;
+        rotation.multiply(tilt.setFromAxisAngle(axis, Math.atan2(a - b, 2.7 * p.scale)));
+        position.y = (a + b) * 0.25 + p.y * 0.5 - 0.057;
+      }
+      const idx = mesh.count++;
+      mesh.setMatrixAt(idx, matrix.compose(position, rotation, scale.set(s, s * (0.91 + 0.2 * p.tint), s)));
+      const winter = season === "winter" || season === "autumn",
+        v = p.tint - 0.5;
+      color.setRGB(1 + 0.26 * v + (winter ? 0.17 : 0), 1.01 - 0.18 * v, 0.88 - 0.27 * v);
+      if (log) color.setScalar(0.93 + p.tint * 0.34);
+      mesh.setColorAt(idx, color);
+    }
+    for (const mesh of flowers) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    for (const meshes of batches.values())
+      for (const m of meshes)
+        if (m.count) {
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }
+  }
+  const axis = new THREE.Vector3(0, 0, 1);
+  function free(meshes: THREE.InstancedMesh[]) {
+    const maps = new Set<THREE.Texture>();
+    for (const m of meshes) {
+      const mat = m.material as THREE.MeshStandardMaterial;
+      for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.aoMap, mat.metalnessMap]) if (tex) maps.add(tex);
+      m.removeFromParent();
+      m.dispose();
+      mat.dispose();
+      m.geometry.dispose();
+    }
+    for (const tex of maps) tex.dispose();
+  }
+  return {
+    update,
+    clear,
+    density,
+    dispose() {
+      disposed = true;
+      free(flowers);
+      for (const meshes of batches.values()) free(meshes);
+      batches.clear();
+    },
+  };
+}
