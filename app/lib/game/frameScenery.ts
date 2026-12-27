@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { ForestDepth } from "./forestDepth";
+import { touchesPlane, type ForestDepth } from "./forestDepth";
 import type { ShadowFootprint } from "./shadowFootprint";
 import type { TerrainCover } from "./terrainView";
 
@@ -111,16 +111,7 @@ type Occlusion = { terrain?: TerrainCover; shadows?: ShadowFootprint; depth?: Fo
 // Test the actual oriented box on borderline instances, without allocating
 // world corners or axis-aligned boxes as the player turns.
 function treeVisible(box: THREE.Box3, view: THREE.Frustum) {
-  const e = matrix.elements;
-  for (const plane of view.planes) {
-    const { x, y, z } = plane.normal;
-    const a = x*e[0] + y*e[1] + z*e[2];
-    const b = x*e[4] + y*e[5] + z*e[6];
-    const c = x*e[8] + y*e[9] + z*e[10];
-    const offset = x*e[12] + y*e[13] + z*e[14] + plane.constant;
-    if (offset + a*(a < 0 ? box.min.x : box.max.x) + b*(b < 0 ? box.min.y : box.max.y)
-        + c*(c < 0 ? box.min.z : box.max.z) < -.02) return false;
-  }
+  for (const plane of view.planes) if (!touchesPlane(box, matrix, plane)) return false;
   return true;
 }
 
@@ -226,7 +217,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     mesh.getMatrixAt(i, matrix);
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
-    if (caster && (!cache?.reusable || cache.reachesEdge(bounds))
+    if (caster && (!cache?.reusable || cache.reachesEdge(bounds, tree, matrix))
         && lightView!.intersectsSphere(bounds) && (!tree || treeVisible(tree, lightView!))
         && (cache?.fullMap || !cover?.shadows || cover.shadows.intersects(bounds))) {
       // Moving sunlight changes the shadow map, but often the exact same

@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createJiti } from "jiti";
 import * as THREE from "three";
 import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plantPatches.ts";
-import { frameScenery, SUN_LAYER } from "../app/lib/game/frameScenery.ts";
 import { ForestDepth } from "../app/lib/game/forestDepth.ts";
+
+const { frameScenery, SUN_LAYER } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
 
 const terrain = {
   surfaceHeight: (x, z) => 15 + x * 0.1 - z * 0.02,
@@ -817,6 +819,42 @@ test("moving shadow copies use the original capture in all four directions and r
     depth.prepare(light);
     draw();
   }
+  depth.dispose();
+});
+
+test("the moving sun clips oriented shapes only when all their corners miss both strips", () => {
+  const { depth, draw, light } = forestLight();
+  const base = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(.23,.41,-.73));
+  base.premultiply(new THREE.Matrix4().makeScale(.012,.009,.02)).setPosition(.5,.5,.5);
+  light.shadow.matrix.copy(base);
+  depth.prepare(light);
+  depth.prepare(light);
+  draw();
+  const local = new THREE.Box3(new THREE.Vector3(-1,-6,-2),new THREE.Vector3(1,6,2));
+  const sphere = local.getBoundingSphere(new THREE.Sphere());
+  let kept = 0, skipped = 0;
+  for (const [dx,dy] of [[5,0],[0,-3],[-4,2],[9,-4]]) {
+    light.shadow.matrix.copy(base);
+    light.shadow.matrix.elements[12] += dx/512;
+    light.shadow.matrix.elements[13] += dy/512;
+    depth.prepare(light);
+    assert.ok(depth.reusable);
+    for (let i=0; i<300; i++) {
+      const pose = new THREE.Matrix4().makeRotationY(.13*i).scale(new THREE.Vector3(1,2,.8))
+        .setPosition(52*Math.sin(i), 4, 45*Math.cos(2.4*i));
+      const world = sphere.clone().applyMatrix4(pose);
+      if (!depth.reachesEdge(world)) continue;
+      if (depth.reachesEdge(world,local,pose)) { kept++; continue; }
+      skipped++;
+      for (let k=0; k<8; k++) {
+        const corner = new THREE.Vector3(k&1 ? 1 : -1,k&2 ? 6 : -6,k&4 ? 2 : -2);
+        const uv = corner.applyMatrix4(pose).applyMatrix4(base);
+        if (dx) assert.ok(dx>0 ? uv.x>0 : uv.x<1);
+        if (dy) assert.ok(dy>0 ? uv.y>0 : uv.y<1);
+      }
+    }
+  }
+  assert.ok(kept>0 && skipped>0);
   depth.dispose();
 });
 
