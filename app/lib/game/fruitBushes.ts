@@ -42,7 +42,11 @@ export function prepareFruitBushes(): Promise<void> {
       const proto = new THREE.Group();
       t.position.set(-(box.min.x + box.max.x) / 2 * sw, -box.min.y * s, -(box.min.z + box.max.z) / 2 * sw);
       t.scale.set(sw, s, sw);
-      proto.add(t);
+      // Tree.clone() first creates two empty meshes in the Tree constructor,
+      // then appends the two generated ones. Clone a plain, static group instead.
+      const bush = new THREE.Group().copy(t, false);
+      bush.add(...t.children.slice());
+      proto.add(bush);
       proto.traverse((m) => { if ((m as THREE.Mesh).isMesh) { m.castShadow = true; m.receiveShadow = true; } });
       // fruit hangs on the outer part of the foliage: sample leaf positions far from the centre
       proto.updateMatrixWorld(true);
