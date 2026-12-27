@@ -44,6 +44,14 @@ type View = {
 };
 const views = new WeakMap<THREE.InstancedMesh, View>();
 
+// Three tracks instance matrices and colours on the mesh, separately
+// from its shared geometry. Retire the old renderer's listeners without
+// destroying CPU data, morph textures or the corresponding sun caster.
+export function releaseInstanceBuffers(mesh: THREE.InstancedMesh) {
+  const event = { type: "dispose" as const, contextLost: true };
+  mesh.dispatchEvent(event);
+}
+
 function sameInstances(mesh: THREE.InstancedMesh, batch: View) {
   return batch.transforms === mesh.instanceMatrix && batch.version === mesh.instanceMatrix.version &&
     batch.count === mesh.count && batch.geometry === mesh.geometry;
@@ -97,7 +105,8 @@ function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
   mesh.castShadow = false;
   (cache?.trees ?? mesh).add(caster);
   cache?.invalidate();
-  mesh.addEventListener("dispose", () => {
+  mesh.addEventListener("dispose", (event) => {
+    if ("contextLost" in event && event.contextLost) return;
     caster.removeFromParent();
     cache?.invalidate();
     caster.dispose();

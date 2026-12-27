@@ -639,7 +639,7 @@ import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type 
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { ForestDepth } from "~/lib/game/forestDepth";
-import { frameScenery, SUN_LAYER } from "~/lib/game/frameScenery";
+import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import type { TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
@@ -6285,6 +6285,7 @@ function loseGraphics() {
   // delete buffers and vertex arrays belonging to the previous context.
   const geometry = new Set<THREE.BufferGeometry>();
   scene.traverse(o => {
+    if (o instanceof THREE.InstancedMesh) releaseInstanceBuffers(o);
     const mesh = o as THREE.Mesh;
     if (mesh.geometry) geometry.add(mesh.geometry);
     if (o instanceof THREE.DirectionalLight || o instanceof THREE.PointLight || o instanceof THREE.SpotLight) {

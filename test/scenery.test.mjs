@@ -7,7 +7,7 @@ import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plan
 import { cellWindow, plantScatter } from "../app/lib/game/plantScatter.ts";
 import { ForestDepth } from "../app/lib/game/forestDepth.ts";
 
-const { frameScenery, SUN_LAYER } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
+const { frameScenery, releaseInstanceBuffers, SUN_LAYER } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
 
 const terrain = {
   surfaceHeight: (x, z) => 15 + x * 0.1 - z * 0.02,
@@ -1353,4 +1353,37 @@ test("sunlight keeps PCF depth precision, comparison and filtering with a single
   renderer.shadowMap.type = THREE.VSMShadowMap;
   setSunShadow(shadow, 1024, renderer);
   assert.equal(shadow.map, null);
+});
+
+test("losing a GL context releases instance buffers without detaching live shadows or fruit", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), shrubs = new THREE.Group();
+  const shrub = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1, 2, 2, 2), new THREE.MeshStandardMaterial(), 1);
+  shrub.castShadow = shrub.userData.fixedShadow = true;
+  shrubs.add(shrub);
+  const frame = () => frameScenery(camera, light, { depth }, shrubs);
+  frame(); frame(); draw();
+  const caster = depth.trees.children[0];
+  const berries = new THREE.InstancedMesh(shrub.geometry, shrub.material, 5);
+  const releases = [];
+  for (const mesh of [berries, shrub, caster]) {
+    const retired = () => {
+      mesh.removeEventListener("dispose", retired);
+      releases.push(mesh);
+    };
+    mesh.addEventListener("dispose", retired);
+    releaseInstanceBuffers(mesh);
+  }
+  assert.deepEqual(releases, [berries, shrub, caster]);
+  assert.equal(berries.count, 5);
+  depth.releaseTarget();
+  frame();
+  assert.equal(depth.trees.children.length, 1);
+  assert.equal(caster.parent, depth.trees);
+  assert.equal(caster.count, 1);
+  shrub.dispose();
+  assert.equal(caster.parent, null);
+  berries.dispose();
+  assert.equal(releases.length, 3);
+  depth.dispose();
 });
