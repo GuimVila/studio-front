@@ -3,6 +3,7 @@
 // so the same fern is always in the same spot.
 import * as THREE from "three";
 import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { hash, plantScatter } from "./plantScatter";
 import { understory } from "./understory";
 import { woodlandDebris } from "./woodlandDebris";
 import { lightPlant, roundCrown } from "./plantLight";
@@ -13,7 +14,6 @@ const REEDS = 2600, REED_CELL = 0.8, REED_R = 44;
 
 export type ForestFloor = ReturnType<typeof understory> & { group: THREE.Group };
 
-const hash = (x: number, y: number, k: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); };
 let seed = 5;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
@@ -172,26 +172,10 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   const fernPatch = (px: number, pz: number) => { const w = woodedAt(px, pz); return w < 0.25 ? 0 : w * Math.min(1, Math.max(0, (noise(px * 0.11, pz * 0.11) - 0.34) * 3.2)); };
   // the bank: a strip on both sides of every river, thickest right at the water
   const onBank = (px: number, pz: number) => { const d = riverDistance(px, pz); return d < 1.8 || d > 6.5 ? 0 : 1 - Math.max(0, (d - 3.5) / 3) * 0.85; };
-  function lay(x: number, z: number, cell: number, radius: number, max: number, keep: number, k: number, where: (px: number, pz: number) => number, put: (i: number, px: number, pz: number, size: number, turn: number, pick: number) => void) {
-    const cx = Math.round(x / cell), cz = Math.round(z / cell), n = Math.ceil(radius / cell);
-    let count = 0;
-    for (let i = -n; i <= n && count < max; i++) for (let j = -n; j <= n && count < max; j++) {
-      const gx = cx + i, gz = cz + j;
-      if (hash(gx, gz, k) > keep) continue;
-      const px = (gx + hash(gx, gz, k + 1) - 0.5) * cell, pz = (gz + hash(gx, gz, k + 2) - 0.5) * cell;
-      const d = Math.hypot(px - x, pz - z);
-      if (d > radius) continue;
-      const wood = where(px, pz);
-      if (wood < 0.2 || hash(gx, gz, k + 3) > wood) continue;
-      if (builtNear(px, pz)) continue; // not against a building
-      const water = waterSurfaceAt(px, pz);
-      if (water !== null && heightAt(px, pz) < water + 0.05) continue; // not in the water
-      // plants shrink towards the edge of the laid-out circle, so they do not pop in at full size
-      const edge = Math.min(1, (radius - d) / 9);
-      put(count++, px, pz, (0.45 + hash(gx, gz, k + 4) * 0.5) * (0.35 + 0.65 * edge), hash(gx, gz, k + 5) * 6.2832, hash(gx, gz, k + 6));
-    }
-    return count;
-  }
+  const terrain = { builtNear, waterSurfaceAt, heightAt };
+  const placeFerns = plantScatter(terrain, FERN_CELL, FERN_R, FERNS, 0.9, 1, fernPatch);
+  const placeReeds = plantScatter(terrain, REED_CELL, REED_R, REEDS, 0.8, 21, onBank);
+  const placeShrubs = plantScatter(terrain, BUSH_CELL, BUSH_R, BUSHES, 0.5, 11, inWood);
 
   function update(x: number, z: number, time: number) {
     scatter(x, z);
@@ -200,19 +184,19 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     if (Math.hypot(x - lastX, z - lastZ) < 7) return;
     lastX = x; lastZ = z;
     const counts = [0, 0, 0];
-    lay(x, z, FERN_CELL, FERN_R, FERNS, 0.9, 1, fernPatch, (_i, px, pz, size, turn, pick) => {
+    placeFerns(x, z, (_i, { x: px, y, z: pz, turn, pick }, size) => {
       const kind = pick < .52 ? 0 : pick < .7 ? 1 : 2, big = size * (.84 + pick * .78);
-      ferns[kind]!.setMatrixAt(counts[kind]!++, m.compose(v.set(px, heightAt(px, pz), pz), q.setFromAxisAngle(up, turn), s.set(big, big * (.68 + pick * .26 + .22 * Math.sin(turn)), big * (.9 + .18 * Math.cos(turn)))));
+      ferns[kind]!.setMatrixAt(counts[kind]!++, m.compose(v.set(px, y, pz), q.setFromAxisAngle(up, turn), s.set(big, big * (.68 + pick * .26 + .22 * Math.sin(turn)), big * (.9 + .18 * Math.cos(turn)))));
     });
     ferns.forEach((im, k) => { im.count = counts[k]!; im.instanceMatrix.needsUpdate = true; });
-    reeds.count = lay(x, z, REED_CELL, REED_R, REEDS, 0.8, 21, onBank, (i, px, pz, size, turn) => {
+    reeds.count = placeReeds(x, z, (i, { x: px, y, z: pz, turn }, size) => {
       const k = size * 1.15;
-      reeds.setMatrixAt(i, m.compose(v.set(px, heightAt(px, pz) - 0.03, pz), q.setFromAxisAngle(up, turn), s.set(k, k * 1.15, k)));
+      reeds.setMatrixAt(i, m.compose(v.set(px, y - 0.03, pz), q.setFromAxisAngle(up, turn), s.set(k, k * 1.15, k)));
     });
     reeds.instanceMatrix.needsUpdate = true;
-    const n = lay(x, z, BUSH_CELL, BUSH_R, BUSHES, 0.5, 11, inWood, (i, px, pz, size, turn) => {
+    const n = placeShrubs(x, z, (i, { x: px, y, z: pz, turn }, size) => {
       const k = size * 1.7 * shrubScale;
-      m.compose(v.set(px, heightAt(px, pz) - 0.1, pz), q.setFromAxisAngle(up, turn), s.set(k, k * (.7 + turn * .09), k * 1.13));
+      m.compose(v.set(px, y - 0.1, pz), q.setFromAxisAngle(up, turn), s.set(k, k * (.7 + turn * .09), k * 1.13));
       twigs.setMatrixAt(i, m); leaves.setMatrixAt(i, m);
     });
     twigs.count = leaves.count = n;

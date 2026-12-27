@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createJiti } from "jiti";
 import * as THREE from "three";
 import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plantPatches.ts";
+import { plantScatter } from "../app/lib/game/plantScatter.ts";
 import { ForestDepth } from "../app/lib/game/forestDepth.ts";
 
 const { frameScenery, SUN_LAYER } = await createJiti(import.meta.url).import("../app/lib/game/frameScenery.ts");
@@ -37,6 +38,44 @@ test("vegetation uses exact terrain triangles across negative coordinates, wraps
     for (let i=0; i<1250; i++) {
       const x = step - 8.25 + 12*Math.sin(i), z = -step + .375 + 21*Math.cos(i/17);
       assert.equal(sample(x,z),previous(x,z));
+    }
+  }
+});
+
+test("large plant grids preserve order, height and fading across corners, caps and long rides", () => {
+  const land = {
+    heightAt: (x,z) => 4 + .25*x - .5*z,
+    builtNear: (x,z) => x > 0 && z < 0 && x < 5,
+    waterSurfaceAt: (x,z) => Math.abs(z) < 1 ? 12 : null,
+  };
+  const radius = 15;
+  for (const limit of [7,1500]) {
+    let queries = 0;
+    const make = () => plantScatter(land,1.7,radius,limit,.91,1,() => { queries++; return .83; });
+    const grid = make();
+    const read = (sample, x, z) => {
+      const entries = [];
+      const n = sample(x,z,(index,p,size) => {
+        assert.equal(index, entries.length);
+        assert.equal(p.y,land.heightAt(p.x,p.z));
+        assert.ok(!land.builtNear(p.x,p.z));
+        const water = land.waterSurfaceAt(p.x,p.z);
+        assert.ok(water === null || p.y >= water+.05);
+        const d = Math.hypot(p.x-x,p.z-z);
+        assert.ok(d <= radius);
+        assert.equal(size, p.size*(.35+.65*Math.min(1,(radius-d)/9)));
+        entries.push([p.x,p.y,p.z,p.turn,p.pick,size]);
+      });
+      assert.equal(n, entries.length);
+      assert.ok(limit === 7 ? n === 7 : n > 40);
+      return entries;
+    };
+    const start = read(grid,0,0);
+    queries = 0;
+    assert.deepEqual(read(grid,0,0),start);
+    assert.equal(queries,0);
+    for (const [x,z] of [[5.2,5.1],[-1.95,6.6],[-7,-18],[91,35],[-510,507],[0,0]]) {
+      assert.deepEqual(read(grid,x,z),read(make(),x,z));
     }
   }
 });
