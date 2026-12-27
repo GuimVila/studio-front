@@ -19,9 +19,9 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
   const target = plane.getRenderTarget();
   return {
     get active() { return mirror.on.value === 1; },
-    needsDraw(camera: THREE.Camera, y: number, reuse: boolean) {
-      if (reuse && mirror.on.value && water.select(camera, mirror.y.value, true) === "reuse") return false;
-      if (water.select(camera, y) === "off") {
+    needsDraw(camera: THREE.Camera, y: number, reuse: boolean, cover?: TerrainCover) {
+      if (reuse && mirror.on.value && water.select(camera, mirror.y.value, true, cover) === "reuse") return false;
+      if (water.select(camera, y, false, cover) === "off") {
         mirror.on.value = 0;
         return false;
       }

@@ -1,24 +1,26 @@
 import * as THREE from "three";
+import type { TerrainCover } from "./terrainView";
 
 // liveWater samples the reflection within 46 m of the eye and 2.2 m
 // of the reflecting plane. Bound the actual triangles, including both
 // banks of bends and the fans used for pools.
+type Strip = { box: THREE.Box3; points: THREE.Vector3[] };
 function banks(meshes: THREE.Mesh[]) {
-  const groups: { bounds: THREE.Box3; strips: THREE.Box3[] }[] = [];
-  const point = new THREE.Vector3();
+  const groups: { bounds: THREE.Box3; strips: Strip[] }[] = [];
   for (const mesh of meshes) {
     mesh.updateWorldMatrix(true, false);
     const position = mesh.geometry.getAttribute("position"), index = mesh.geometry.index;
     const count = index?.count ?? position.count;
     for (let begin = 0; begin < count; begin += 6 * 16) {
-      const bounds = new THREE.Box3(), strips: THREE.Box3[] = [];
+      const bounds = new THREE.Box3(), strips: Strip[] = [];
       for (let i = begin; i < Math.min(count, begin + 6 * 16); i += 6) {
-        const box = new THREE.Box3();
+        const box = new THREE.Box3(), points: THREE.Vector3[] = [];
         for (let j = i; j < Math.min(i + 6, count); j++) {
-          point.fromBufferAttribute(position, index ? index.getX(j) : j).applyMatrix4(mesh.matrixWorld);
+          const point = new THREE.Vector3().fromBufferAttribute(position, index ? index.getX(j) : j).applyMatrix4(mesh.matrixWorld);
+          points.push(point);
           box.expandByPoint(point);
         }
-        strips.push(box.expandByScalar(.05));
+        strips.push({ box: box.expandByScalar(.05), points });
         bounds.union(box);
       }
       groups.push({ bounds, strips });
@@ -32,18 +34,42 @@ function reaches(box: THREE.Box3, eye: THREE.Vector3, y: number, view: THREE.Fru
     box.distanceToPoint(eye) <= 46 && view.intersectsBox(box);
 }
 
-// On the reflector plane Three's virtual eye maps x to -x and keeps
-// y. Project the four corners at the shader's plane height, even when
-// the actual water slopes. Fall back to the full target at the eye.
+// A bend can straddle the camera while only a narrow part of it is
+// visible. Clip actual water triangles in world space before projecting
+// onto the level mirror. A convex triangle gains at most one vertex per
+// clipping plane. Reuse both scratch polygons for the whole river.
+function polygon() {
+  return Array.from({ length: 11 }, () => new THREE.Vector3());
+}
+
+function clip(input: THREE.Vector3[], count: number, output: THREE.Vector3[], plane: THREE.Plane) {
+  let prev = input[count - 1]!, from = plane.distanceToPoint(prev) + .05, n = 0;
+  for (let i = 0; i < count; i++) {
+    const next = input[i]!, to = plane.distanceToPoint(next) + .05;
+    if ((from < 0) !== (to < 0)) output[n++]!.lerpVectors(prev, next, from / (from - to));
+    if (to >= 0) output[n++]!.copy(next);
+    prev = next;
+    from = to;
+  }
+  return n;
+}
+
+// On the reflector plane Three's virtual eye maps x to -x and keeps y.
 export class RiverView {
   private readonly groups: ReturnType<typeof banks>;
   private readonly current = new THREE.Matrix4();
   private readonly previous = new THREE.Matrix4();
   private readonly view = new THREE.Frustum();
+  private readonly planes = [...this.view.planes,
+    new THREE.Plane(new THREE.Vector3(0, 1, 0)), new THREE.Plane(new THREE.Vector3(0, -1, 0))];
+  private readonly a = polygon();
+  private readonly b = polygon();
   private readonly corner = new THREE.Vector4();
   private readonly size: number;
   readonly rect = new THREE.Vector4();
   private plane = NaN;
+  private cover?: TerrainCover;
+  private revision = -1;
 
   constructor(meshes: THREE.Mesh[], size: number) {
     this.size = size;
@@ -52,31 +78,47 @@ export class RiverView {
 
   // On intervening frames the shader still uses the previous matrix.
   // Reuse it only if every newly visible sample also fits in its crop.
-  select(camera: THREE.Camera, y: number, reuse = false) {
+  select(camera: THREE.Camera, y: number, reuse = false, cover?: TerrainCover) {
     this.current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    if (y === this.plane && this.current.equals(this.previous)) return reuse ? "reuse" : "draw";
+    const revision = cover?.revision ?? -1;
+    if (y === this.plane && this.current.equals(this.previous) &&
+        this.cover === cover && revision === this.revision) return reuse ? "reuse" : "draw";
     this.view.setFromProjectionMatrix(this.current);
+    this.planes[6]!.constant = 2.2 - y;
+    this.planes[7]!.constant = 2.2 + y;
     const projection = reuse ? this.previous : this.current;
     const { size, rect, corner } = this;
     let left = 1, right = 0, bottom = 1, top = 0, visible = false;
     scan: for (const { bounds, strips } of this.groups) {
       if (!reaches(bounds, camera.position, y, this.view)) continue;
-      for (const box of strips) {
-        if (!reaches(box, camera.position, y, this.view)) continue;
-        visible = true;
-        const { min, max } = box;
-        for (let i = 0; i < 4; i++) {
-          corner.set(i & 1 ? min.x : max.x, y, i & 2 ? min.z : max.z, 1).applyMatrix4(projection);
-          if (corner.w <= .001) {
-            left = bottom = 0;
-            right = top = 1;
-            break scan;
+      for (const { box, points } of strips) {
+        if (!reaches(box, camera.position, y, this.view) || cover?.hidesWater(box)) continue;
+        for (let t = 0; t + 2 < points.length; t += 3) {
+          let count = 3, input = this.a, output = this.b;
+          for (let i = 0; i < 3; i++) input[i]!.copy(points[t + i]!);
+          for (const plane of this.planes) {
+            count = clip(input, count, output, plane);
+            if (count === 0) break;
+            const temp = input;
+            input = output;
+            output = temp;
           }
-          const u = .5 - .5 * corner.x / corner.w, v = .5 + .5 * corner.y / corner.w;
-          left = Math.min(left, u);
-          right = Math.max(right, u);
-          bottom = Math.min(bottom, v);
-          top = Math.max(top, v);
+          if (count === 0) continue;
+          visible = true;
+          for (let i = 0; i < count; i++) {
+            const point = input[i]!;
+            corner.set(point.x, y, point.z, 1).applyMatrix4(projection);
+            if (corner.w <= .001) {
+              left = bottom = 0;
+              right = top = 1;
+              break scan;
+            }
+            const u = .5 - .5 * corner.x / corner.w, v = .5 + .5 * corner.y / corner.w;
+            left = Math.min(left, u);
+            right = Math.max(right, u);
+            bottom = Math.min(bottom, v);
+            top = Math.max(top, v);
+          }
         }
       }
     }
@@ -90,6 +132,8 @@ export class RiverView {
     const endY = Math.min(size, Math.ceil(top * size) + pad);
     if (reuse) return x >= rect.x && bottomPixel >= rect.y && endX <= rect.x + rect.z && endY <= rect.y + rect.w
       ? "reuse" : "refresh";
+    this.cover = cover;
+    this.revision = revision;
     this.previous.copy(this.current);
     rect.set(x, bottomPixel, endX - x, endY - bottomPixel);
     this.plane = y;

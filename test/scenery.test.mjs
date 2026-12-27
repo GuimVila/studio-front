@@ -1505,3 +1505,62 @@ test("switching between a river bank and its reflection reuses both terrain inde
   }
   check(main, [0,1,2]);
 });
+
+test("bends that cross behind the camera keep every visible wave tap on sloping water", async () => {
+  const { RiverView } = await import("../app/lib/game/riverView.ts");
+  const eye = new THREE.PerspectiveCamera(54, 1.6, .1, 200);
+  const a = new THREE.Vector3(-3,-.6,3), b = new THREE.Vector3(1,.4,-34), c = new THREE.Vector3(6,1.1,-13);
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([a,b,c]));
+  const sample = new THREE.Vector3(), plane = new THREE.Vector3();
+  for (const size of [384,640]) {
+    const view = new RiverView([mesh],size);
+    let covered = 0, narrow = 0;
+    for (let k=0;k<15;k++) {
+      eye.position.set(Math.sin(k)*2, 1+k*.35, 0);
+      eye.lookAt(6*Math.cos(k),.5,-12);
+      eye.setViewOffset(1440,900,k*13,0,1440,900);
+      eye.updateMatrixWorld();
+      const action = view.select(eye,0);
+      const {x,y,z:w,w:h} = view.rect;
+      if (w*h < .9*size*size) narrow++;
+      for (let i=0;i<=52;i++) for (let j=0;j<=52-i;j++) {
+        sample.copy(a).multiplyScalar((52-i-j)/52).addScaledVector(b,i/52).addScaledVector(c,j/52);
+        plane.copy(sample).setY(0).project(eye);
+        sample.project(eye);
+        if (Math.max(Math.abs(sample.x),Math.abs(sample.y),Math.abs(sample.z)) > 1) continue;
+        covered++;
+        assert.equal(action, "draw");
+        for (const shift of [-.042,.042]) {
+          const tap = v => THREE.MathUtils.clamp(.5+.5*v+shift,.002,.998)*size;
+          const u = tap(-plane.x), v = tap(plane.y);
+          assert.ok(Math.floor(u-.5)>=x && Math.ceil(u-.5)<x+w);
+          assert.ok(Math.floor(v-.5)>=y && Math.ceil(v-.5)<y+h);
+        }
+      }
+    }
+    assert.ok(covered>5000 && narrow>0);
+  }
+});
+
+test("a river hidden by a narrow bank reappears when the bank opens, even at a fixed eye", async () => {
+  const { RiverView } = await import("../app/lib/game/riverView.ts");
+  const { TerrainCover } = await import("../app/lib/game/terrainView.ts");
+  const eye = new THREE.PerspectiveCamera(50, 1, .1, 200);
+  eye.position.set(0,3,0);
+  eye.lookAt(0,0,-34);
+  eye.updateMatrixWorld();
+  const cover = new TerrainCover(), mesh = new THREE.Mesh(new THREE.PlaneGeometry(3,3));
+  mesh.rotation.x = -Math.PI/2;
+  mesh.position.z = -34;
+  const water = new RiverView([mesh],640);
+  for (const gap of [false,true,false,true]) {
+    const grid = new THREE.BufferGeometry(), points = [];
+    for (let z=-42;z<=42;z+=2) for (let x=-42;x<=42;x+=2) {
+      points.push(x,z===-16 && (!gap || x!==0) ? 5 : -1,z);
+    }
+    grid.userData.surface = points.length / 3;
+    grid.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+    cover.update(eye,grid);
+    assert.equal(water.select(eye,0,false,cover), gap ? "draw" : "off");
+  }
+});

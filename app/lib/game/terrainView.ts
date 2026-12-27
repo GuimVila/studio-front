@@ -70,7 +70,13 @@ export class TerrainCover {
     return !!this.farm?.hidesBox(box) || this.behindRidge(box);
   }
 
-  private behindRidge(box: THREE.Box3) {
+  // Only a few river strips can reflect into the current view. Check
+  // every grid line along their sightlines, including narrow banks.
+  hidesWater(box: THREE.Box3) {
+    return !!this.farm?.hidesBox(box) || this.behindRidge(box, true);
+  }
+
+  private behindRidge(box: THREE.Box3, water = false) {
     const pos = this.grid;
     if (!pos) return false;
     const { min, max } = box, { eye, step, row } = this;
@@ -86,7 +92,7 @@ export class TerrainCover {
     // Project the whole box onto a few grid lines. If the highest ray
     // lies below every vertex spanning the interval, every ray has hit
     // the ground already. At gaps and tile edges keep the patch.
-    for (let offset = 5; offset < row; offset *= 2) {
+    for (let offset = 5; offset < row; offset = water ? offset + 1 : offset * 2) {
       const line = Math.round(start) + sign*offset;
       const distance = Math.abs(line-start)*step;
       if (line < 0 || line >= row || distance >= near-.1) break;

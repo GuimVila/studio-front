@@ -5992,10 +5992,12 @@ function loop(now: number, manual = false) {
     nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
-  const reflectionY = prepareWaterMirror();
   if (!inside.value) {
     farmCover.update(camera.position, farm?.root.position);
     occlusion.terrain = world.ground.frame(camera, farmCover);
+  }
+  const reflectionY = prepareWaterMirror();
+  if (!inside.value) {
     if (grass?.mesh.visible) grass.frame(camera, farmCover);
     const reflect = reflectionY !== undefined || !!waterMirror?.active;
     const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);
@@ -6040,7 +6042,7 @@ function prepareWaterMirror() {
     }
     return;
   }
-  if (waterMirror.needsDraw(camera, y, frameCount % 2 === 1)) return y;
+  if (waterMirror.needsDraw(camera, y, frameCount % 2 === 1, occlusion.terrain)) return y;
 }
 function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
