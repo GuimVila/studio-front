@@ -1387,3 +1387,25 @@ test("losing a GL context releases instance buffers without detaching live shado
   assert.equal(releases.length, 3);
   depth.dispose();
 });
+
+test("the sun keeps only shrubs crossing the exposed strip even when all their spheres overlap it", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera();
+  const group = new THREE.Group();
+  const stems = new THREE.InstancedMesh(new THREE.BoxGeometry(.2, 4, .2, 2, 2, 2), new THREE.MeshStandardMaterial(), 3);
+  stems.castShadow = true;
+  stems.userData.fixedShadow = true;
+  group.add(stems);
+  // A thin bush just inside, one straddling the old edge, one still outside.
+  [4.6, 5.05, 5.9].forEach((x, i) => stems.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 2, 0)));
+  const frame = () => frameScenery(camera, light, { depth }, group);
+  frame(); frame(); draw();
+  const caster = depth.trees.children[0];
+  assert.equal(caster.count, 2);
+  light.position.x = light.target.position.x = 16 * 10 / 512;
+  frame();
+  assert.ok(depth.reusable && depth.trees.visible);
+  assert.equal(caster.count, 1);
+  assert.equal(caster.instanceMatrix.array[12], Math.fround(5.05));
+  depth.dispose();
+});

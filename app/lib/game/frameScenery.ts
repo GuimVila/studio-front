@@ -222,14 +222,22 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   const lightView = shadow?.getFrustum();
   const tree = mesh.userData.treeBounds as THREE.Box3 | undefined;
   if (selected.length < mesh.count) selected = new Uint32Array(mesh.instanceMatrix.count);
+  // Fern and shrub colour shaders can move in the wind. Their fixed
+  // depth pass uses the original geometry, so its tighter box is safe
+  // for the sun without changing the existing colour or mirror bounds.
+  let shadowBox = tree;
+  if (caster && !shadowBox && mesh.userData.fixedShadow) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    shadowBox = mesh.geometry.boundingBox!;
+  }
   let visible = 0, shadows = 0;
   let shadowStart = Infinity, shadowEnd = 0;
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix);
     bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(matrix);
     bounds.radius += 0.42;
-    if (caster && (!cache?.reusable || cache.reachesEdge(bounds, tree, matrix))
-        && lightView!.intersectsSphere(bounds) && (!tree || treeVisible(tree, lightView!))
+    if (caster && (!cache?.reusable || cache.reachesEdge(bounds, shadowBox, matrix))
+        && lightView!.intersectsSphere(bounds) && (!shadowBox || treeVisible(shadowBox, lightView!))
         && (cache?.fullMap || !cover?.shadows || cover.shadows.intersects(bounds))) {
       // Moving sunlight changes the shadow map, but often the exact same
       // trees still cast into it. Compare to the last submitted transforms.
