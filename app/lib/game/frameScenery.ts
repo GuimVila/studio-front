@@ -136,7 +136,9 @@ function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged
   if (changes && unchanged && changes <= 8) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  } else if (changes) {
+  } else if (changes || (!unchanged && mesh.count > 0)) {
+    // A replacement patch supersedes any swaps still waiting for a draw,
+    // even if its new visible prefix happens to be in the right order.
     upload(mesh.instanceMatrix, mesh.count);
     if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
   }

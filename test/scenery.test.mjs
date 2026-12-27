@@ -1292,3 +1292,36 @@ test("the grass upload budget skips a large late gap even after eleven equal gap
   for (const {start,count} of off.updateRanges) gpu.set(data.subarray(start,start+count),start);
   assert.deepEqual(gpu.subarray(0,geo.instanceCount*4), data.subarray(0,geo.instanceCount*4));
 });
+
+test("relocating a clump supersedes pending swaps and uploads only the populated prefix", () => {
+  const group = new THREE.Group();
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.2), new THREE.MeshBasicMaterial(), 1024);
+  group.add(mesh);
+  const camera = new THREE.PerspectiveCamera(54,1,.1,80);
+  const place = (positions) => {
+    mesh.count = positions.length;
+    positions.forEach((z,i) => {
+      mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0,0,z));
+      mesh.setColorAt(i, new THREE.Color((z+20)/40,.3,.2));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+  };
+  const frame = () => {
+    camera.updateMatrixWorld();
+    frameScenery(camera, undefined, undefined, group);
+  };
+  place([-3,-4,-5,2]);
+  frame();
+  const attributes = [mesh.instanceMatrix,mesh.instanceColor];
+  for (const attr of attributes) attr.clearUpdateRanges();
+  camera.rotation.y = Math.PI;
+  frame();
+  assert.ok(mesh.instanceMatrix.updateRanges.length > 0);
+  // Before the deferred draw, a new patch replaces every slot in order.
+  place([4,5,6,7,8,9]);
+  frame();
+  for (const attr of attributes) {
+    assert.deepEqual(attr.updateRanges,[{ start:0, count:6*attr.itemSize }]);
+  }
+});
