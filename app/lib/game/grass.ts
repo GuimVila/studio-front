@@ -8,7 +8,7 @@ import * as THREE from "three";
 import type { FarmOcclusion } from "./farmOcclusion";
 import { meadowMap } from "./meadowMap";
 import { meadowBatch, meadowView } from "./meadowView";
-import { heightAt, pathDistance, riverDistance, yardDistance, woodedAt, type Station } from "./world3d";
+import { steepFace, surfaceHeight, pathDistance, riverDistance, yardDistance, woodedAt, type Station } from "./world3d";
 
 const SIDE = 90;
 const BLADES = 310000;
@@ -106,9 +106,9 @@ vec2 press = (wxz - uCenter) * part / max(dist, .04);`;
 
 export function createGrass(station: Station): Grass {
   const cell = (x: number, z: number, out: Float32Array, k: number) => {
-    const h = heightAt(x, z);
+    const h = surfaceHeight(x, z);
     out[k] = h;
-    if (h >= 34) { out[k + 1] = 0; return; }
+    if (h >= 34 || steepFace(x, z, 1.7)) { out[k + 1] = 0; return; }
     const path = pathDistance(x, z), river = riverDistance(x, z);
     out[k + 1] = THREE.MathUtils.smoothstep(Math.min(path, yardDistance(x, z)), 1.8, 3.5)
       * THREE.MathUtils.smoothstep(river, 3, 5) * (1 - THREE.MathUtils.smoothstep(h, 26, 34))

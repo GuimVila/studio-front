@@ -11,13 +11,13 @@ import {
   builtNear,
   pathDistance,
   riverDistance,
-  surfaceHeight,
+  surfaceHeight, steepFace,
   waterSurfaceAt,
   woodedAt,
   type Station,
 } from "./world3d";
 
-const terrain = { builtNear, pathDistance, riverDistance, surfaceHeight, waterSurfaceAt, woodedAt };
+const terrain = { builtNear: (x: number, z: number) => builtNear(x,z) || steepFace(x,z), pathDistance, riverDistance, surfaceHeight, waterSurfaceAt, woodedAt };
 const up = new THREE.Vector3(0, 1, 0);
 const capacity = 84;
 const essential: Plant[] = ["fern_02", "shrub_03", "periwinkle_plant", "weed_plant_02"];
@@ -205,7 +205,7 @@ export function understory(parent: THREE.Group, season: Station) {
   }
   function update(x: number, z: number, t: number) {
     clock.value = t;
-    if (Math.hypot(x - lastX, z - lastZ) < 1.75) return;
+    if (Math.hypot(x - lastX, z - lastZ) < .75) return;
     lastX = x;
     lastZ = z;
     for (const meshes of batches.values()) for (const m of meshes) m.count = 0;

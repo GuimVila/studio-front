@@ -45,12 +45,14 @@ function fallTexture(seed: number) {
   x.clearRect(0, 0, 128, 256);
   for (let i = 0; i < 128; i++) {
     const u = i / 127, edge = smooth(0, 0.16, u) * smooth(1, 0.84, u);
-    const base = 0.45 + R() * 0.35;
+    const base = .12 + R() * .15;
     for (let j = 0; j < 256; j += 4) {
       const streak = Math.sin(j * 0.05 + i * 1.7 + R() * 0.3) * 0.5 + 0.5;
-      const a = edge * (base * 0.6 + streak * 0.45);
-      const w = 200 + Math.round(streak * 55);
-      x.fillStyle = `rgba(${w},${w + 2 > 255 ? 255 : w + 2},255,${Math.min(1, a).toFixed(3)})`;
+      const ribbon = Math.sin(i*.27 + Math.sin(j*Math.PI/64)*.57 + seed) * .5 + .5;
+      const breakUp = Math.sin(i*.08 + j*Math.PI/128 + seed) * .5 + .5;
+      const a = edge * (.085 + (base + streak * .33) * ribbon + .18*breakUp);
+      const w = 161 + Math.round(streak * 78);
+      x.fillStyle = `rgba(${w},${Math.min(255,w+21)},255,${Math.min(1, a).toFixed(3)})`;
       x.fillRect(i, j, 1, 4);
     }
   }
@@ -131,8 +133,8 @@ export function buildWonders(): Wonders {
   /* ---------- the waterfall ---------- */
   {
     const w = WONDERS.waterfall, [px, pz, pr] = WATERFALL_POOL;
-    const lipX = w.x + w.r - 3.5;
-    const topY = heightAt(w.x + w.r - 6, w.z) + 0.3;
+    const lipX = w.x + w.r - 4.2;
+    const topY = waterLevel(lipX, w.z) + .4;
     const waterY = waterLevel(px, pz) + 0.3;
     const drop = topY - waterY;
     // the falling sheet: leaves the lip, arcs out a little and lands in the pool
@@ -141,11 +143,12 @@ export function buildWonders(): Wonders {
       for (let j = 0; j <= segL; j++) {
         const v = j / segL;
         // it shoots out from the lip and falls clear of the face (the face leans out about 10 m over the drop)
-        const x = lipX + out * Math.sqrt(v) * 3 + v * 10.5, y = topY - drop * (v * v * 0.55 + v * 0.45);
-        const wide = width * (1 + v * 0.35);
+        const x = lipX + (out + 14.5) * v, y = topY - drop * v * v;
+        const wide = width * (1 + v * .22 + .06 * Math.sin(v * 17 + seed));
         for (let i = 0; i <= segW; i++) {
           const u = i / segW;
-          pos.push(x + Math.sin(u * 9 + seed) * 0.15, y, w.z + (u - 0.5) * wide);
+          pos.push(x + Math.sin(u * 9 + seed) * .27 + v * (.24 * Math.sin(u*19 + v*12) + .38 * Math.sin(v*18 + seed)),
+            y, w.z + (u - .5) * wide + v * .58 * Math.cos(seed + v * 9));
           uv.push(u, 1 - v);
         }
       }
@@ -163,39 +166,9 @@ export function buildWonders(): Wonders {
       m.renderOrder = 2;
       return { m, tex };
     };
-    // the rock face behind the fall: the terrain grid can't draw a sheer face (it turns into dark steps), so a real
-    // wall of wet, dark rock stands in front of it, leaning out like the face, and sinks into the ground at its sides
-    {
-      const H = topY - waterY + 3, SEGS = 72, ROWS = 28, half = 0.42;
-      const geo = new THREE.CylinderGeometry(w.r - 2, w.r + 8, H, SEGS, ROWS, true, Math.PI / 2 - half, half * 2);
-      const pa = geo.attributes.position as THREE.BufferAttribute, cols: number[] = [];
-      const Rr = rng(41);
-      const bumps: [number, number, number][] = Array.from({ length: 9 }, () => [Rr() * 6, Rr() * 6, 0.6 + Rr() * 1.6]);
-      for (let i = 0; i < pa.count; i++) {
-        const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
-        const ang = Math.atan2(x, z) - Math.PI / 2, rad = Math.hypot(x, z);
-        const side = Math.abs(ang) / half; // 0 in the middle, 1 at the edges
-        // ledges and cracks: layered rock, strongest across, a little down the face
-        let n = 0.9 * Math.sin(y * 0.55 + Math.sin(ang * 9) * 1.5) + 0.5 * Math.sin(ang * 31 + y * 0.12);
-        for (const [a, b, k] of bumps) n += k * 0.35 * Math.sin(ang * (7 + a * 3) + b) * Math.sin(y * (0.08 + a * 0.02) + b);
-        const out = 0.8 + n * 0.6 - Math.pow(side, 3) * 6; // the sides sink back into the hill
-        const r2 = rad + out;
-        pa.setXYZ(i, Math.sin(ang + Math.PI / 2) * r2, y, Math.cos(ang + Math.PI / 2) * r2);
-        // wet near the fall (darker), drier and warmer towards the sides; dark streaks where water runs down
-        const wet = Math.max(0, 1 - Math.abs(ang) / 0.16);
-        const streak = 0.5 + 0.5 * Math.sin(ang * 140 + Math.sin(y * 0.05) * 2);
-        const v = 0.36 + 0.1 * n * 0.5 - wet * 0.12 - streak * 0.04 + Rr() * 0.03;
-        cols.push(v * 1.05, v * 0.98, v * 0.9);
-      }
-      geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
-      geo.computeVertexNormals();
-      const face = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }));
-      face.position.set(w.x, waterY - 2 + H / 2, w.z);
-      face.receiveShadow = true;
-      face.userData.kind = "rock";
-      group.add(face);
-    }
-    const sheets = [build(7, 1.8, 3), build(5.2, 2.4, 8)];
+    // Use the walkable terrain as the face. A second cylinder here used
+    // to hide the character several metres before reaching the real cliff.
+    const sheets = [build(5.4, 2.15, 3), build(3.9, 2.32, 8), build(2.4, 1.94, 12)];
     for (const s of sheets) group.add(s.m);
     // spray rising where it lands
     const spray: { s: THREE.Sprite; t0: number; x: number; z: number }[] = [];
@@ -237,7 +210,7 @@ export function buildWonders(): Wonders {
         const sz = 3 + k * 7;
         p.s.scale.set(sz, sz, 1);
         p.s.visible = k > 0;
-        (p.s.material as THREE.SpriteMaterial).opacity = 0.32 * Math.sin(Math.PI * k);
+        (p.s.material as THREE.SpriteMaterial).opacity = .089 * Math.sin(Math.PI * k);
       }
       foam.scale.setScalar(1 + Math.sin(t * 3) * 0.06);
       const show = Math.max(0, sun - 0.35) / 0.65;

@@ -106,6 +106,7 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
       0.7,
       surfaceHeight(px, pz - 0.35) - surfaceHeight(px, pz + 0.35),
     ).normalize();
+    if (normal.y < .74) return null;
     const q = new THREE.Quaternion().setFromUnitVectors(up, normal).multiply(turn.setFromAxisAngle(up, random(i, j, 5) * 6.28));
     const leaf = foliage ? {
       height: surfaceHeight(px, pz) + 0.014,
@@ -126,7 +127,7 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
   return (x: number, z: number) => {
     loose.visible = groundLook.snowCover.value < 0.42;
     stones.visible = groundLook.snowCover.value < 0.76;
-    if (Math.hypot(lastX - x, lastZ - z) < 3) return;
+    if (Math.hypot(lastX - x, lastZ - z) < 1.2) return;
     lastX = x;
     lastZ = z;
     let leaves = 0,

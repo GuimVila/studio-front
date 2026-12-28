@@ -32,10 +32,11 @@ export function nearestRiver(x: number, z: number, reach: number): Surf | null {
       const px = a.x + dx * t, pz = a.y + dz * t;
       const d = Math.hypot(x - px, z - pz);
       if (d < bestD) {
-        bestD = d;
         const len = Math.sqrt(len2), fx = dx / len, fz = dz / len;
         const u = (x - px) * -fz + (z - pz) * fx; // right of the flow is (-fz, fx)
         const halfW = c.halfWidth(i);
+        if (halfW < 1.32) continue;
+        bestD = d;
         best = { r, i, t, u: Math.max(-halfW + 0.6, Math.min(halfW - 0.6, u)), v: 0, fx, fz, x: px, z: pz, y: 0, halfW, bump: 0 };
       }
     }
@@ -48,7 +49,9 @@ function place(s: Surf) {
   const c = all()[s.r]!, a = c.points[s.i]!, b = c.points[s.i + 1]!;
   const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz) || 1;
   s.fx = dx / len; s.fz = dz / len;
-  s.halfW = c.halfWidth(s.i);
+  s.halfW = THREE.MathUtils.lerp(c.halfWidth(s.i), c.halfWidth(s.i + 1), s.t);
+  const reach = Math.max(0, s.halfW - .61);
+  s.u = THREE.MathUtils.clamp(s.u, -reach, reach);
   const cx = a.x + dx * s.t, cz = a.y + dz * s.t;
   s.x = cx + -s.fz * s.u; s.z = cz + s.fx * s.u;
   s.y = THREE.MathUtils.lerp(c.alt[s.i]!, c.alt[s.i + 1]!, s.t) - 0.4; // the water surface, as drawn (always downhill)
@@ -69,7 +72,7 @@ export function rideRiver(s: Surf, dt: number, forward: number, right: number): 
   s.v += (target - s.v) * Math.min(1, dt * (target > s.v ? 1.4 : 0.9));
   // steering across the river: quicker the faster you go
   s.u += right * (4.5 + s.v * 0.12) * dt;
-  const edge = s.halfW - 0.55;
+  const edge = Math.max(0, s.halfW - .69);
   if (Math.abs(s.u) > edge) { s.u = Math.sign(s.u) * edge; if (s.bump <= 0) { s.v *= 0.8; s.bump = 0.4; } }
   s.bump = Math.max(0, s.bump - dt);
   // along the course

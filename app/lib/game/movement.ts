@@ -103,3 +103,48 @@ export function chooseMeal(pantry: Partial<Record<Food, number>>, energy: number
 export function jumpBoost(direction: number) {
   return { vx: Math.sin(direction) * 4.5, vz: Math.cos(direction) * 4.5 };
 }
+
+type Surface = (x: number, z: number) => number;
+
+// Sample the same triangles that are drawn under the player. A fixed "step"
+// per frame turns a wall into a staircase at high FPS. Limit rise per metre
+// instead, and allow existing clearance above a bank, e.g. on a bridge.
+export function traversable(x: number, z: number, nx: number, nz: number, feet: number, height: Surface) {
+  const dx = nx - x, dz = nz - z, distance = Math.hypot(dx, dz);
+  if (!distance) return true;
+  const steps = Math.ceil(distance / .38), rise = 1.12 * distance / steps;
+  let previous = height(x, z);
+  for (let i = 1; i <= steps; i++) {
+    const next = height(x + dx * i / steps, z + dz * i / steps);
+    if (next > previous + rise + 1e-6 && next > feet + 1e-6) return false;
+    previous = next;
+  }
+  return true;
+}
+
+export function terrainStep(x: number, z: number, nx: number, nz: number, feet: number, height: Surface): [number, number] {
+  if (traversable(x, z, nx, nz, feet, height)) return [nx, nz];
+  // Slide along the contour without gaining altitude by pressing diagonally.
+  const a = height(nx + .22, nz) - height(nx - .22, nz);
+  const b = height(nx, nz + .22) - height(nx, nz - .22);
+  const normal = ((nx - x) * a + (nz - z) * b) / (a * a + b * b || 1);
+  if (normal <= 0) return [x, z];
+  const sx = nx - normal * a, sz = nz - normal * b;
+  return traversable(x, z, sx, sz, feet, height) ? [sx, sz] : [x, z];
+}
+
+// A climb is explicit. Cap both vertical speed and the energy spent on
+// actual ascent, independent of input rate and frame time.
+export function climbStep(x: number, z: number, nx: number, nz: number, dt: number, energy: number, height: Surface) {
+  const start = height(x,z), limit = Math.min(2.6 * dt, energy / 1.15);
+  if (limit <= 0 || height(nx,nz) <= start) return null;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 10; i++) {
+    const t = (lo + hi) / 2;
+    if (height(x + t * (nx - x), z + t * (nz - z)) - start <= limit) lo = t;
+    else hi = t;
+  }
+  const tx = x + lo * (nx - x), tz = z + lo * (nz - z);
+  const ascent = height(tx,tz) - start;
+  return ascent > 0 ? { x: tx, z: tz, cost: ascent * 1.15 } : null;
+}

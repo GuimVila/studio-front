@@ -35,6 +35,13 @@ export const WORLD = { W: 2600, D: 2000 };
 // underlying height field also has bumps too fine for that mesh to display.
 export const surfaceHeight = surfaceGrid(heightAt);
 
+// Reject loose debris and roots on faces steeper than their footprint.
+export function steepFace(x: number, z: number, span = .5) {
+  const dx = surfaceHeight(x + span, z) - surfaceHeight(x - span, z);
+  const dz = surfaceHeight(x, z + span) - surfaceHeight(x, z - span);
+  return dx * dx + dz * dz > 3.24 * span * span;
+}
+
 export const GROUND_TILE = 200; // metres
 const AREA_GROWTH = (WORLD.W * WORLD.D) / (900 * 700); // scatter counts keep the same density
 // the wonders: four places made only to be beautiful, out in the new land, each with a track from the nearest village
@@ -91,7 +98,7 @@ const PEAKS: [number, number, number, number][] = [
   [-1000, -380, 820, 190], [-1150, 340, 560, 160], // west
   [-900, -760, 760, 180], [120, -640, 620, 160], [560, -640, 560, 150], // north
 ];
-type River = { points: THREE.Vector2[]; alt: number[] };
+type River = { points: THREE.Vector2[]; alt: number[]; run: number[] };
 function river(ctrl: [number, number, number][]): River {
   const curve = new THREE.SplineCurve(ctrl.map(([x, z]) => new THREE.Vector2(x, z)));
   const n = Math.round(curve.getLength() / 1.5);
@@ -100,9 +107,12 @@ function river(ctrl: [number, number, number][]): River {
     const t = i / n;
     points.push(curve.getPoint(t));
     const f = t * (ctrl.length - 1), k = Math.min(ctrl.length - 2, Math.floor(f));
-    alt.push(THREE.MathUtils.lerp(ctrl[k]![2], ctrl[k + 1]![2], f - k) * M);
+    const metres = ctrl[k]![2], fall = metres - ctrl[k + 1]![2];
+    alt.push((metres - fall * (f - k)) * M);
   }
-  return { points, alt };
+  const run = [0];
+  for (let i = 1; i < points.length; i++) run.push(run[i - 1]! + points[i]!.distanceTo(points[i - 1]!));
+  return { points, alt, run };
 }
 const RIVERS: River[] = [
   // the big river: rises below the north-west pass, runs down through the mountain village and the valley, and turns east
@@ -112,28 +122,78 @@ const RIVERS: River[] = [
   // north-east stream
   river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130], [560, -112, 112], [660, -104, 96], [780, -60, 84], [900, 20, 72], [990, 120, 58], [1020, 228, 47]]), // it now joins the big river in the east
   // stream coming down through the village on the north-eastern slope to the valley
-  river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 128, 112]]),
+  river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 138, 109]]),
   // the outer land: a river along the south, running west; one down from the western plateau; one across the north, running east
   river([[200, 480, 330], [120, 600, 250], [-20, 700, 200], [-200, 760, 170], [-420, 800, 150], [-700, 840, 130], [-1000, 880, 110], [-1310, 900, 95]]),
   river([[-700, -40, 560], [-820, -120, 420], [-950, -140, 330], [-1080, -60, 260], [-1180, 80, 200], [-1310, 140, 170]]),
   river([[-520, -420, 800], [-480, -560, 520], [-380, -700, 380], [-200, -800, 300], [0, -860, 260], [250, -900, 230], [520, -880, 200], [800, -930, 170], [1050, -960, 150], [1310, -940, 135]]),
+  // Two fictional side valleys. Keep a level reach across each lake and
+  // follow the fall line beyond its outlet until meeting the next river.
+  river([[944, -620, 865], [952, -566, 781], [978, -521, 617], [998, -484, 432], [1010, -430, 432], [1030, -378, 432], [1025, -340, 378], [991, -255, 294], [960, -125, 179], [920, -53, 117], [900, 20, 72]]),
+  river([[-1050, 353, 354], [-1020, 400, 309], [-977, 455, 268], [-941, 493, 231], [-900, 520, 231], [-894, 566, 231], [-850, 615, 202], [-870, 720, 166], [-840, 859, 121]]),
+  // The headstream, falling sheet and outlet share the lip and pool levels.
+  river([[-614, 256, 863], [-592, 259, 850], [-568, 248, 841], [-545, 251, 833], [-529, 250, 827]]),
+  river([[-511, 250, 205], [-501, 255, 205], [-478, 282, 200], [-421, 333, 189], [-409, 430, 174], [-467, 517, 147], [-514, 667, 143], [-477, 752, 139], [-450, 804, 137]]),
 ];
+// The two banks follow different contours. Keep the downhill centreline
+// intact for racing, but let the channel narrow at springs and open into pools.
+function bankWidth(r: River, i: number, side: number) {
+  const d = r.run[i]!, t = d / r.run[r.run.length - 1]!;
+  const scale = r === RIVERS[0] ? 3.15 + 1.53 * t : 2.45;
+  return THREE.MathUtils.lerp(.48, scale + .54 * Math.sin(d * .143 + side * 1.38)
+    + .39 * Math.sin(d * .347 + side * 2.1) + .21 * Math.sin(d * .86 + side), smooth(0, 31, d));
+}
+
+// A short list per 16 m cell avoids scanning all rivers in terrain generation.
+// Use the actual nearest segment for the bed rather than the nearest sampled point.
+const channels = new Map<number, { river: River; index: number }[]>();
+const reachKey = (x: number, z: number) => x * 512 + z;
+for (const river of RIVERS) for (let index = 0; index + 1 < river.points.length; index++) {
+  const a = river.points[index]!, b = river.points[index + 1]!;
+  const reach = { river, index };
+  for (let x = Math.floor((Math.min(a.x, b.x) - 10) / 16); x <= Math.floor((Math.max(a.x, b.x) + 10) / 16); x++)
+    for (let z = Math.floor((Math.min(a.y, b.y) - 10) / 16); z <= Math.floor((Math.max(a.y, b.y) + 10) / 16); z++) {
+      const key = reachKey(x, z);
+      if (!channels.has(key)) channels.set(key, []);
+      channels.get(key)!.push(reach);
+    }
+}
+function channelAt(x: number, z: number) {
+  const near = channels.get(reachKey(Math.floor(x / 16), Math.floor(z / 16)));
+  if (!near) return null;
+  let best = 100, r: River | undefined, i = 0, u = 0, side = 0;
+  for (const { river, index } of near) {
+    const a = river.points[index]!, b = river.points[index + 1]!;
+    const dx = b.x - a.x, dz = b.y - a.y, px = x - a.x, pz = z - a.y;
+    const t = Math.min(1, Math.max(0, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+    const sq = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
+    if (sq >= best) continue;
+    best = sq; r = river; i = index; u = t; side = dx * pz > dz * px ? 1 : -1;
+  }
+  if (!r) return null;
+  const mix = THREE.MathUtils.lerp;
+  return {
+    distance: Math.sqrt(best), y: mix(r.alt[i]!, r.alt[i + 1]!, u) - .4,
+    run: mix(r.run[i]!, r.run[i + 1]!, u),
+    width: mix(bankWidth(r, i, side), bankWidth(r, i + 1, side), u),
+  };
+}
 const RIVER_POINTS = RIVERS.flatMap((r) => r.points);
 export const riverPoints = () => RIVER_POINTS;
 export const rivers = () => RIVERS.map((r) => r.points);
 // for riding the current: centre line (downstream order), height of the bed line and half width of the water
-export const riverCourses = () => RIVERS.map((r, k) => ({
+export const riverCourses = () => RIVERS.map((r) => ({
   points: r.points, alt: r.alt,
-  halfWidth: (i: number) => (k === 0 ? 3 + 2 * (i / r.points.length) : 2.2),
+  halfWidth: (i: number) => Math.min(bankWidth(r, i, -1), bankWidth(r, i, 1)),
 }));
 // reservoir (in the upper valley, below the peaks) and pools along the streams
 export const POOLS: [number, number, number][] = [
   [-62, -102, 13],
-  [20, -20, 6],
-  [70, -300, 6],
-  [-300, -110, 6],
+  [14, -20, 6],
+  [70, -329, 6],
+  [-310, -110, 6],
   WATERFALL_POOL,
-  // the outer land: two lakes of still water
+  // The two broad, level reaches of the side streams.
   [1010, -430, 46],
   [-900, 520, 38],
 ];
@@ -162,6 +222,10 @@ function meander(A: THREE.Vector2, B: THREE.Vector2, R: () => number, amplitude:
   ctrl.push(B.clone());
   return new THREE.SplineCurve(ctrl).getSpacedPoints(Math.max(8, Math.round(d / 1.2)));
 }
+// From the pool, contour around the northern shoulder before gaining the rim.
+export const summitTrail = new THREE.SplineCurve([
+  [-478,252], [-497,222], [-503,192], [-531,166], [-565,151], [-608,158], [-625,178], [-613,204], [-584,214], [-547,232],
+].map(([x,z]) => new THREE.Vector2(x,z))).getSpacedPoints(235);
 const WORLD_PATHS: Path[] = (() => {
   const R = rng(31);
   const items: Path[] = [];
@@ -171,6 +235,7 @@ const WORLD_PATHS: Path[] = (() => {
   for (const w of Object.values(WONDERS)) items.push({ points: meander(hub[w.from]!, new THREE.Vector2(w.end[0], w.end[1]), R, 30), wide: 2.2, track: true });
   // the outer land: a track from the nearest village out to each far station, and on to the two lakes
   for (const [from, x, z] of OUTER_TRACKS) items.push({ points: meander(typeof from === "string" ? hub[from]! : new THREE.Vector2(from[0], from[1]), new THREE.Vector2(x, z), R, 34), wide: 2.2, track: true });
+  items.push({ points: summitTrail, wide: 2.4, track: false });
   return items;
 })();
 export const worldPaths = () => WORLD_PATHS;
@@ -187,6 +252,10 @@ const GW = WORLD.W + 1, GD = WORLD.D + 1;
 // whole numbers in two bytes instead of four-byte decimals: half the memory, and the land is big. k: steps per unit
 // (distances to 1/64, heights to 1/128)
 type Grid = { a: Uint16Array | Int16Array; k: number };
+export function lakeRadius(radius: number, angle: number) {
+  return radius * (.91 + .105 * Math.sin(angle * 3 + radius)
+    + .079 * Math.cos(angle * 5 + .4) + .049 * Math.sin(angle * 9 + 1.1) + .027 * Math.sin(17 * angle));
+}
 let gRiver: Grid | null = null, gRiverH: Grid | null = null, gPath: Grid | null = null, gPathH: Grid | null = null;
 function stamp(g: Grid, x: number, z: number, radius: number, h?: { arr: Grid; v: number }) {
   const cx = Math.round(x + WORLD.W / 2), cz = Math.round(z + WORLD.D / 2), r = Math.ceil(radius);
@@ -206,7 +275,7 @@ function prepareRiver() {
   gRiver = { a: new Uint16Array(GW * GD).fill(999 * 64), k: 64 };
   gRiverH = { a: new Int16Array(GW * GD), k: 128 };
   // each river valley is up to 70 units (about 1.5 km) wide
-  for (const r of RIVERS) r.points.forEach((p, i) => { if (i % 2 === 0) stamp(gRiver!, p.x, p.y, 70, { arr: gRiverH!, v: r.alt[i]! }); });
+  for (const r of RIVERS) r.points.forEach((p, i) => { if (i % 2 === 0) stamp(gRiver!, p.x, p.y, r === RIVERS[9] ? 9 : 70, { arr: gRiverH!, v: r.alt[i]! }); });
 }
 function prepare() {
   if (gPath) return;
@@ -217,6 +286,12 @@ function prepare() {
     // the path's height is the smoothed relief: cut and fill, like a real track
     const hs = c.points.map((p) => baseRelief(p.x, p.y));
     const smoothed = hs.map((_, i) => { let t = 0, n = 0; for (let k = -6; k <= 6; k++) { const v = hs[i + k]; if (v !== undefined) { t += v; n++; } } return t / n; });
+    if (c.points === summitTrail) {
+      // Preserve the approaches. The climb follows a continuous grade
+      // instead of tracing the near-vertical cliff below the trail.
+      const start = hs[0]!, top = hs[hs.length - 1]!;
+      for (let i = 0; i < hs.length; i++) smoothed[i] = THREE.MathUtils.lerp(start, top, smooth(.05,.81,i/(hs.length-1)));
+    }
     c.points.forEach((p, i) => stamp(gPath!, p.x, p.y, c.wide + 4, { arr: gPathH!, v: smoothed[i]! }));
   }
 }
@@ -402,7 +477,13 @@ function mountainMetres(x: number, z: number) {
   m += mountainness * (70 * Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * Math.cos(z * 0.05) + 35 * Math.sin(x * 0.11 + z * 0.09));
   m += 18 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
   // the waterfall's table mountain: a flat top and a sheer face all round
-  const wf = WONDERS.waterfall, dm = Math.hypot(x - wf.x, z - wf.z);
+  const wf = WONDERS.waterfall;
+  let dm = Math.hypot(x - wf.x, z - wf.z);
+  // Recesses and buttresses around the rim, preserving the waterfall lip.
+  if (Math.abs(dm - wf.r) < 17) {
+    const cut = 2.9 * Math.sin(x * .17 + z * .29) + 1.46 * Math.sin(x * .46 - z * .53) + .57 * Math.cos(x * .93 + z);
+    dm += cut * smooth(4, 17, Math.hypot(x - wf.x - wf.r, z - wf.z));
+  }
   if (dm < wf.r + 10) m = Math.max(m, THREE.MathUtils.lerp(m, wf.top + 25 * Math.sin(x * 0.09) * Math.cos(z * 0.08), 1 - smooth(wf.r - 3, wf.r + 7, dm)));
   return m;
 }
@@ -411,7 +492,14 @@ function baseRelief(x: number, z: number) {
   let h = mountainMetres(x, z) * M;
   // rivers cut their way: near them the ground drops to the bed
   const dr = sampleGrid(gRiver!, x, z);
-  if (dr < 70) h = THREE.MathUtils.lerp(sampleGrid(gRiverH!, x, z) + 0.4, Math.max(h, sampleGrid(gRiverH!, x, z)), smooth(3, 70, dr) ** 0.8);
+  if (dr < 70) {
+    // At the waterfall the two reaches overlap in plan but are 37 m apart
+    // vertically. Do not lift the valley or cut down the cliff between them.
+    const wf = WONDERS.waterfall;
+    const table = Math.hypot(x - wf.x,z - wf.z);
+    const influence = smooth(wf.r + 6, wf.r + 29, table);
+    if (influence > 0) h = THREE.MathUtils.lerp(h, sampleGrid(gRiverH!, x, z) + .4, influence * (1 - smooth(3,70,dr) ** .8));
+  }
   return h + 0.7 * Math.sin(x * 0.11) * Math.cos(z * 0.09) + 0.35 * Math.sin(x * 0.27 + z * 0.21);
 }
 let _flats: { x: number; z: number; h: number }[] | null = null;
@@ -441,18 +529,37 @@ export function heightAt(x: number, z: number) {
   }
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
-  h -= (1 - smooth(2.5, 7, dr)) * 2.2;
+  if (dr < 10) {
+    const c = channelAt(x, z);
+    if (c) {
+      // The mesh extends under the banks. The shoreline is its intersection
+      // with the ground, never an exposed edge of the strip. Bury the head.
+      const offset = c.distance - c.width;
+      const depth = .68 + .94 * smooth(2, 25, c.run);
+      const rim = 1.18 + .21 * Math.sin(x * 1.15 + z * .51) + .29 * Math.sin(z * .91 - x * .38);
+      const section = THREE.MathUtils.lerp(-depth, rim, smooth(-Math.min(c.width, 2), 1.68, offset));
+      const spring = 1.83 * (1 - smooth(0, 4.8, c.run));
+      h = THREE.MathUtils.lerp(c.y + section + spring, h, smooth(1.3, 3.8, offset));
+    }
+  }
   for (let k = 0; k < POOLS.length; k++) {
     const [gx, gz, gr] = POOLS[k]!;
     if (Math.abs(x - gx) >= gr * 1.4 || Math.abs(z - gz) >= gr * 1.4) continue;
     const d = Math.hypot(x - gx, z - gz);
     if (d >= gr * 1.4) continue;
+    if (gx === WATERFALL_POOL[0]) {
+      const level = waterLevel(gx,gz) + .3;
+      h = THREE.MathUtils.lerp(Math.min(h, level - 2.5), h, smooth(.56,1.02,d/gr));
+      continue;
+    }
     if (gr < 20) { h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3; continue; }
-    // a lake: on a slope a dip is not enough, the ground would stick out of the water. A level basin instead,
-    // with a low rim, blended into the land around
-    const level = (lakeLevel[k] ??= baseRelief(gx, gz) - 0.9);
-    const basin = level + 0.35 * smooth(gr * 0.98, gr * 1.06, d) - 2.6 * (1 - smooth(gr * 0.5, gr, d));
-    h = THREE.MathUtils.lerp(basin, h, smooth(gr * 1.06, gr * 1.4, d));
+    const level = (lakeLevel[k] ??= waterLevel(gx,gz) + .3);
+    const edge = lakeRadius(gr, Math.atan2(z-gz, x-gx));
+    const shore = d - edge;
+    // The stream cuts through the rim, but the lake cannot flood the valley.
+    const basin = level - 2.85 + 3.74 * smooth(-9, 3.8, shore);
+    const rim = THREE.MathUtils.lerp(basin, h, smooth(4, 12, shore));
+    h = THREE.MathUtils.lerp(Math.min(rim,h), rim, smooth(4.5, 8.5, dr));
   }
   return h;
 }
@@ -460,8 +567,15 @@ const lakeLevel: number[] = [];
 // the height of the water surface (as drawn) where you stand, or null if there is no water there
 export function waterSurfaceAt(x: number, z: number): number | null {
   prepareRiver();
-  if (sampleGrid(gRiver!, x, z) < 6) return sampleGrid(gRiverH!, x, z) - 0.4;
-  for (const [gx, gz, gr] of POOLS) if (Math.hypot(x - gx, z - gz) < gr * 1.05) return waterLevel(gx, gz) + 0.3;
+  if (sampleGrid(gRiver!, x, z) < 9) {
+    const c = channelAt(x, z);
+    if (c && c.distance <= c.width + 1.5 && surfaceHeight(x, z) < c.y) return c.y;
+  }
+  for (const [gx, gz, gr] of POOLS) {
+    if (Math.hypot(x-gx,z-gz) >= gr * (gr < 20 ? 1.05 : 1.29)) continue;
+    const y = waterLevel(gx, gz) + .3;
+    if (surfaceHeight(x,z) < y) return y;
+  }
   return null;
 }
 /** The height of the river surface near where you stand (within about 45 m of a river), for its reflection. */
@@ -473,6 +587,10 @@ export function waterLevel(x: number, z: number) {
   prepareRiver();
   // in a river, the water follows the bed line, which only ever goes down: the bumps of the ground
   // must not make the water climb
+  if (x === WATERFALL_POOL[0] && z === WATERFALL_POOL[1]) return 205 * M - .7;
+  // Align lake faces with the level river through them.
+  if (x === 1010 && z === -430) return 432 * M - .7;
+  if (x === -900 && z === 520) return 231 * M - .7;
   if (sampleGrid(gRiver!, x, z) < 12) return sampleGrid(gRiverH!, x, z) - 0.8;
   return baseRelief(x, z) - 1.2;
 }
@@ -687,21 +805,42 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const riverGeo = new THREE.BufferGeometry();
   const vs: number[] = [], idx: number[] = [], flow: number[] = [];
   for (const r of RIVERS) {
-  const pts = r.points.filter((_, i) => i % 2 === 0);
-  const alts = r.alt.filter((_, i) => i % 2 === 0);
+  const pts = r.points, alts = r.alt;
   const base = vs.length / 3;
   pts.forEach((p, i) => {
     const n = pts[Math.min(i + 1, pts.length - 1)]!.clone().sub(pts[Math.max(i - 1, 0)]!).normalize();
-    const nx = -n.y, nz = n.x, w = r === RIVERS[0] ? 3 + 2 * (i / pts.length) : 2.2; // the big river widens downstream
+    const nx = -n.y, nz = n.x;
+    const left = bankWidth(r, i, 1) + 1.54, right = bankWidth(r, i, -1) + 1.54;
     const y = alts[i]! - 0.4; // always downhill, like real water
-    vs.push(p.x + nx * w, y, p.y + nz * w, p.x - nx * w, y, p.y - nz * w);
+    vs.push(p.x + nx * left, y, p.y + nz * left, p.x - nx * right, y, p.y - nz * right);
     // the current, for the waves: downstream, faster where the river drops (metres per second)
     const a0 = alts[Math.max(i - 1, 0)]!, a1 = alts[Math.min(i + 1, pts.length - 1)]!;
     const run = pts[Math.max(i - 1, 0)]!.distanceTo(pts[Math.min(i + 1, pts.length - 1)]!) || 1;
     const speed = THREE.MathUtils.clamp(1.3 + ((a0 - a1) / run) * 40, 1.3, 7);
     flow.push(n.x * speed, n.y * speed, n.x * speed, n.y * speed);
+    const lake = r === RIVERS[7] ? POOLS[5] : r === RIVERS[8] ? POOLS[6] : null;
+    if (lake && Math.hypot(p.x-lake[0],p.y-lake[1]) < lake[2] * .64) return;
     if (i < pts.length - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   });
+  }
+  // Place boulders on the lips of each spring and gravel bars in clusters.
+  // A separate seed leaves the layout of trees and saved villages untouched.
+  const shore = rng(3141);
+  for (const r of RIVERS) {
+    for (let i = 1; i < r.points.length - 1; i++) {
+      const source = r.run[i]! < 8;
+      if (source && r === RIVERS[10]) continue;
+      if (!source && shore() > .034) continue;
+      const p = r.points[i]!, dir = r.points[i + 1]!.clone().sub(p).normalize();
+      const side = i % 2 ? 1 : -1;
+      const count = source ? 2 : 3 + Math.floor(shore() * 4);
+      for (let k = 0; k < count; k++) {
+        const along = (shore() - .5) * 4, cross = (bankWidth(r, i, side) + shore() * 1.42 - .46) * side;
+        const x = p.x + dir.x * along - dir.y * cross, z = p.y + dir.y * along + dir.x * cross;
+        if (pathDistance(x, z) < 3 || builtNear(x, z)) continue;
+        rockPositions.push([x, z, source ? .53 + shore() * 1.1 : .15 + shore() ** 2 * .64]);
+      }
+    }
   }
   riverGeo.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
   riverGeo.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
@@ -712,15 +851,16 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   landscapeRanges([river], { terrain: cover });
   group.add(river);
   for (const [gx, gz, gr] of POOLS) {
-    const g = new THREE.Mesh(new THREE.CircleGeometry(gr * 1.05, 40), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
+    const g = new THREE.Mesh(new THREE.CircleGeometry(gr * (gr < 20 ? 1.05 : 1.29), 64), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
     g.rotation.x = -Math.PI / 2;
-    g.position.set(gx, waterLevel(gx, gz) + 0.3, gz);
+    g.position.set(gx, waterLevel(gx, gz) + (gr < 20 ? .3 : .292), gz);
     g.userData.kind = "water";
     group.add(g);
     // rocks around the pool
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + R();
-      const rx = gx + Math.cos(a) * gr * 1.15, rz = gz + Math.sin(a) * gr * 1.15;
+      const radius = gr < 20 ? gr * 1.15 : lakeRadius(gr, a);
+      const rx = gx + Math.cos(a) * radius, rz = gz + Math.sin(a) * radius;
       const rr = 0.8 + R() * 1.2;
       rockPositions.push([rx, rz, rr]); // realRocks.ts puts a scanned rock there
     }

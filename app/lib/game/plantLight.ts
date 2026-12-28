@@ -3,12 +3,6 @@ import { landscapeLights, landscapeShadows } from "./surfaceLight";
 // everything else in the scene gets: without this, whatever is in the shade is black.
 import * as THREE from "three";
 
-// In positive-depth view space, as used by the Phong shader's vViewPosition.
-const playerView = { value: new THREE.Vector3() };
-export function framePlants(camera: THREE.Camera, player: { x: number; y: number; z: number }) {
-  playerView.value.set(player.x, player.y + .87, player.z).applyMatrix4(camera.matrixWorldInverse).negate();
-}
-
 const sunView = { value: new THREE.Vector3(0, 1, 0) }, through = { value: 0 }; // where the sun is, seen from the camera, and how strongly it shines through a leaf
 /** Leaves between you and the sun light up. Called every frame with the sun direction in camera space. */
 export function backlightPlants(dirInView: THREE.Vector3, strength: number) { sunView.value.copy(dirInView); through.value = strength; }
@@ -45,24 +39,11 @@ export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, gr
   const before = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
     before(shader, renderer);
-    shader.uniforms.playerView = playerView;
     shader.uniforms.skyLift = lift;
     shader.uniforms.sunView = sunView;
     shader.uniforms.sunThrough = through;
     let f = "uniform float skyLift;\nuniform vec3 sunView;\nuniform float sunThrough;\n" + shader.fragmentShader;
     if (leaf) f = f.replace("#include <opaque_fragment>", "outgoingLight += diffuseColor.rgb * (0.072 + vec3(1.7, 1.4, 0.46) * pow(max(dot(-normalize(vViewPosition), sunView), 0.0), 2.5)) * sunThrough;\n#include <opaque_fragment>");
-    // Clear just the line of sight to the player. A narrow, screen-door
-    // transition keeps depth writes and shadows intact, even on mobile.
-    f = "uniform vec3 playerView;\n" + f.replace("#include <clipping_planes_fragment>", `
-      #include <clipping_planes_fragment>
-      if (!isOrthographic && playerView.z > .1 && vViewPosition.z < playerView.z) {
-        float along = vViewPosition.z / playerView.z;
-        vec2 delta = vViewPosition.xy - playerView.xy * along;
-        delta.y *= .77;
-        float edge = smoothstep(.54, 1.04, length(delta) / max(along, .35));
-        float threshold = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
-        if (min(edge, smoothstep(.18, .65, vViewPosition.z)) <= threshold) discard;
-      }`);
     // both faces of a leaf take the light of the crown
     if (leaf) f = f.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
     f = f.replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.72), ${grey.toFixed(2)});`);

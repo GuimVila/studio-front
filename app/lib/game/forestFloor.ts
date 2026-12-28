@@ -3,7 +3,7 @@
 // so the same fern is always in the same spot.
 import * as THREE from "three";
 import { boundScenery } from "./frameScenery";
-import { builtNear, heightAt, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { builtNear, surfaceHeight, steepFace, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
 import { hash, plantScatter } from "./plantScatter";
 import { understory } from "./understory";
 import { woodlandDebris } from "./woodlandDebris";
@@ -178,7 +178,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   const fernPatch = (px: number, pz: number) => { const w = woodedAt(px, pz); return w < 0.25 ? 0 : w * Math.min(1, Math.max(0, (noise(px * 0.11, pz * 0.11) - 0.34) * 3.2)); };
   // the bank: a strip on both sides of every river, thickest right at the water
   const onBank = (px: number, pz: number) => { const d = riverDistance(px, pz); return d < 1.8 || d > 6.5 ? 0 : 1 - Math.max(0, (d - 3.5) / 3) * 0.85; };
-  const terrain = { builtNear, waterSurfaceAt, heightAt };
+  const terrain = { builtNear: (x: number, z: number) => builtNear(x,z) || steepFace(x,z), waterSurfaceAt, heightAt: surfaceHeight };
   const placeFerns = plantScatter(terrain, FERN_CELL, FERN_R, FERNS, 0.9, 1, fernPatch);
   const placeReeds = plantScatter(terrain, REED_CELL, REED_R, REEDS, 0.8, 21, onBank);
   const placeShrubs = plantScatter(terrain, BUSH_CELL, BUSH_R, BUSHES, 0.5, 11, inWood);
@@ -187,7 +187,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     scatter(x, z);
     detail.update(x, z, time);
     shrub.update(time); // wind in the bush leaves
-    if (Math.hypot(x - lastX, z - lastZ) < 7) return;
+    if (Math.hypot(x - lastX, z - lastZ) < 1.6) return;
     lastX = x; lastZ = z;
     const counts = [0, 0, 0];
     placeFerns(x, z, (_i, { x: px, y, z: pz, turn, pick }, size) => {
