@@ -250,6 +250,7 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
       ground,
       outcrop: Object.assign(triplanar({ ...rock, normal: nRock }, .31, "#e4d7c3", 0, true), { vertexColors:true }),
       rock: new THREE.MeshStandardMaterial({ map: rock.color, normalMap: rock.normal, roughness: 0.9 }),
+      packedSnow: new THREE.MeshStandardMaterial({map:snow.color,normalMap:snow.normal,normalScale:new THREE.Vector2(.47,.47),vertexColors:true,roughness:.89}),
       charcoal: new THREE.MeshStandardMaterial({map:riverbed.color,normalMap:riverbed.normal,vertexColors:true,roughness:1,side:THREE.DoubleSide}),
       oldBark: new THREE.MeshStandardMaterial({map:bark.color,normalMap:bark.normal,vertexColors:true,roughness:.93}),
       trunk: new THREE.MeshStandardMaterial({ map: bark.color, normalMap: bark.normal, roughness: 0.95 }),

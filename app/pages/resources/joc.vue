@@ -670,6 +670,7 @@ import { specialty, restoreCompanions } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
+import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { clearTerrain, clearWalls } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
@@ -2866,8 +2867,11 @@ function startCharge() {
   if (!chargeExplained) { chargeExplained = true; say(touch.value ? "Mantén «Bola» per agafar embranzida i deixa anar per sortir disparat." : "Mantén C per agafar embranzida i deixa anar per sortir disparat."); }
 }
 let chargeExplained = false;
+function trackHeight(x:number,z:number) {
+  return Math.max(surfaceHeight(x,z), snowWell.floor(x,z));
+}
 function snowUnderfoot() {
-  return groundLook.snowCover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
+  return snowWell.packed(player.x,player.z) || groundLook.snowCover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
 }
 const SNOW_BITS = ["#fefefe","#c6d9e8","#d2e4f1"];
 const GRASS_BITS = ["#716043", "#9d834e", "#596331", "#7a6a48"];
@@ -3414,7 +3418,7 @@ function baseY(bp: BlueprintId, x: number, z: number) {
 }
 // where you stand inside a home with a wooden floor
 function floorAt(x: number, z: number): number {
-  const platform=platformFloor(x,z,heightAt);
+  const platform=Math.max(snowWell.floor(x,z),platformFloor(x,z,heightAt));
   const home = homeAt(x, z, -0.2);
   let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : platform;
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
@@ -6462,7 +6466,7 @@ function loop(now: number, manual = false) {
     const snowy = snowUnderfoot();
     const contact = snowy && player.grounded && !inside.value && !ride && !surf && !sleeping.value &&
       !swimming && !wading && !fainting && !editor.value && waterSurfaceAt(player.x,player.z)===null &&
-      Math.abs(player.y-surfaceHeight(player.x,player.z))<.05 && !steepFace(player.x,player.z);
+      Math.abs(player.y-trackHeight(player.x,player.z))<.05 && !steepFace(player.x,player.z);
     const paw=contact && !roll && !mount && character ? character.feet[character.gait.strike] : undefined;
     tracks?.update(dt,player.x,player.z,paw ? character!.group.rotation.y : player.dir,contact,falling,
       !!roll,paw,mount?.a.ride.strikes);
@@ -6712,7 +6716,7 @@ onMounted(() => {
   void loadRealistic(renderer, useHD()).catch(() => {});
   for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
-  tracks = snowTracks(surfaceHeight);
+  tracks = snowTracks(trackHeight);
   scene.add(tracks.mesh);
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
   { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }

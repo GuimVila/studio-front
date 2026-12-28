@@ -5,6 +5,7 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { makeSnowWell } from "./snowWell";
 import { makeCamp } from "./charcoalCamp";
 import { windTerrace } from "./windTerrace";
 import { makeMill, mill } from "./riverMill";
@@ -88,6 +89,10 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   const solids: Wonders["solids"] = [];
   const updates: Wonders["update"][] = [];
   const puff = puffTexture();
+  const well=makeSnowWell(puff);
+  group.add(well.root);
+  solids.push(...well.solids);
+  updates.push((t,_dt,cam,night)=>well.update(t,cam.x,cam.z,night));
   const camp=makeCamp(puff);
   group.add(camp.root);
   solids.push(...camp.solids);
