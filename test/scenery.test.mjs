@@ -1852,3 +1852,32 @@ test("static scenery trims a colour draw only, even when shadow traversal interv
   assert.deepEqual(geo.drawRange,full);
   assert.deepEqual([...geo.index.array],indices);
 });
+
+test("the river trims hidden ends but preserves both faces and the order of bends", async () => {
+  const { TerrainCover, landscapeRanges } = await import("../app/lib/game/terrainView.ts");
+  const camera = new THREE.PerspectiveCamera(54,1,.1,80);
+  const terrain = new TerrainCover(), eye = new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  terrain.update(camera);
+  const pos = [], indices = [];
+  for (const x of [-30,1,18,0,20]) {
+    const i = pos.length/3;
+    pos.push(x,0,-10, x,0,-11, x+1,0,-10);
+    for (let j=0; j<32; j++) indices.push(i,i+1,i+2);
+  }
+  const geo = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setIndex(indices);
+  const material = new THREE.MeshPhysicalMaterial({ transparent:true, side:THREE.DoubleSide });
+  const river = new THREE.Mesh(geo,material), other = new THREE.Mesh(geo.clone(),material);
+  river.userData.kind = "water";
+  const original = other.intersectsFrustum;
+  landscapeRanges([river,other],{terrain});
+  assert.equal(other.intersectsFrustum,original);
+  assert.ok(river.intersectsFrustum(eye));
+  river.onBeforeRender(null,null,camera);
+  assert.deepEqual(geo.drawRange,{start:96,count:288});
+  assert.deepEqual([...geo.index.array],indices);
+  assert.equal(material.side,THREE.DoubleSide);
+  assert.equal(material.forceSinglePass,false);
+  river.onAfterRender();
+  assert.deepEqual(geo.drawRange,{start:0,count:Infinity});
+});

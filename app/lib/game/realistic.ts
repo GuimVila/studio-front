@@ -254,13 +254,17 @@ function liveWater(normal: THREE.Texture): THREE.Material {
       .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
       // trees, banks and sky upside down on the water: only near the height the picture was taken at, since rivers run downhill
       .replace("#include <opaque_fragment>", `{
-  vec4 mp = uMirrorMatrix * vec4(vWaterPos.x, uMirrorY, vWaterPos.z, 1.0);
-  vec2 muv = mp.xy / mp.w + wave * 0.06;
-  vec3 seen = texture2D(tMirror, clamp(muv, 0.002, 0.998)).rgb;
-  float facing = max(dot(normalize(vViewPosition), normal), 0.0);
-  float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 4.0);
   float valid = uMirrorOn * (1. - smoothstep(30., 46., length(vViewPosition))) * (1.0 - smoothstep(0.7, 2.2, abs(vWaterPos.y - uMirrorY)));
-  outgoingLight = mix(outgoingLight, seen * 0.9, valid * clamp(fresnel * 1.25 + 0.12, 0.0, 0.94));
+  if (valid > 0.) {
+    vec4 mp = uMirrorMatrix * vec4(vWaterPos.x, uMirrorY, vWaterPos.z, 1.0);
+    vec2 muv = mp.xy / mp.w + wave * 0.06;
+    // The reflector has a single level. Avoid implicit derivatives in
+    // divergent fragments at the edge of the height and distance fades.
+    vec3 seen = textureLod(tMirror, clamp(muv, 0.002, 0.998), 0.).rgb;
+    float facing = max(dot(normalize(vViewPosition), normal), 0.0);
+    float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 4.0);
+    outgoingLight = mix(outgoingLight, seen * 0.9, valid * clamp(fresnel * 1.25 + 0.12, 0.0, 0.94));
+  }
 }
 #include <opaque_fragment>`)
       .replace("#include <normal_fragment_maps>", `
@@ -280,7 +284,7 @@ vec2 wave = (n1.xy + n2.xy) * normalScale;
 // the water is almost horizontal: the normal is built in world space and passed to camera space
 normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => "live-water";
+  m.customProgramCacheKey = () => "live-water-clipped";
   return m;
 }
 // triplanar texture: doesn't depend on the geometry's UVs

@@ -1,4 +1,4 @@
-import { TerrainCover, terrainView } from "./terrainView";
+import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
 import { peakField } from "./peakField";
@@ -707,7 +707,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   riverGeo.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
   riverGeo.setIndex(idx);
   riverGeo.computeVertexNormals();
-  { const river = new THREE.Mesh(riverGeo, waterMat); river.userData.kind = "water"; group.add(river); }
+  const river = new THREE.Mesh(riverGeo, waterMat);
+  river.userData.kind = "water";
+  landscapeRanges([river], { terrain: cover });
+  group.add(river);
   for (const [gx, gz, gr] of POOLS) {
     const g = new THREE.Mesh(new THREE.CircleGeometry(gr * 1.05, 40), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
     g.rotation.x = -Math.PI / 2;

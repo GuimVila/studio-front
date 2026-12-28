@@ -233,10 +233,13 @@ export function landscapeRanges(meshes: THREE.Mesh[], scene: { terrain?: Terrain
   const identity = new THREE.Matrix4(), vertex = new THREE.Vector3();
   for (const mesh of meshes) {
     const geo = mesh.geometry, index = geo.index, material = mesh.material;
-    if (!index || index.count < 384 || Array.isArray(material) || material.transparent ||
+    // The river is a fixed, transparent strip. Keep the order of every
+    // overlapping bend and use the same range for both sides of the water.
+    const water = mesh.userData.kind === "water";
+    if (!index || index.count < 384 || Array.isArray(material) || (material.transparent && !water) ||
         ("displacementMap" in material && material.displacementMap) || geo.drawRange.start || geo.drawRange.count !== Infinity) continue;
     const pos = geo.getAttribute("position"), boxes: THREE.Box3[] = [];
-    const step = 3 * 128;
+    const step = 3 * (water ? 32 : 128);
     for (let begin = 0; begin < index.count; begin += step) {
       const box = new THREE.Box3();
       const end = Math.min(begin + step, index.count);
@@ -255,9 +258,9 @@ export function landscapeRanges(meshes: THREE.Mesh[], scene: { terrain?: Terrain
       // colour range pending and let the sun use the complete geometry.
       if (!main && visible === view) return true;
       let first = 0, last = boxes.length - 1;
-      while (first <= last && (!visible.intersectsBox(boxes[first]!) || (main && cover.hides(boxes[first]!)))) first++;
+      while (first <= last && (!visible.intersectsBox(boxes[first]!) || (main && cover.hides(boxes[first]!, water)))) first++;
       if (first > last) return false;
-      while (last > first && (!visible.intersectsBox(boxes[last]!) || (main && cover.hides(boxes[last]!)))) last--;
+      while (last > first && (!visible.intersectsBox(boxes[last]!) || (main && cover.hides(boxes[last]!, water)))) last--;
       target = main ? cover.viewCamera : cover.river?.viewCamera;
       start = first * step;
       count = Math.min(index.count, (last + 1) * step) - start;
