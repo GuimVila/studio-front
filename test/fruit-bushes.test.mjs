@@ -6,7 +6,12 @@ test("cloning a fruit bush shares its leaves and bark without creating empty mes
   const document = globalThis.document;
   const stroke = () => {};
   const ctx = {
-    translate: stroke, beginPath: stroke, lineTo: stroke, moveTo: stroke, fill: stroke, stroke,
+    translate: stroke,
+    beginPath: stroke,
+    lineTo: stroke,
+    moveTo: stroke,
+    fill: stroke,
+    stroke,
     createLinearGradient: () => ({ addColorStop: stroke }),
   };
   globalThis.document = {
@@ -18,10 +23,13 @@ test("cloning a fruit bush shares its leaves and bark without creating empty mes
     else delete globalThis.document;
   });
   const loader = createJiti(import.meta.url);
-  const { prepareFruitBushes, fruitBush } = await loader.import("../app/lib/game/fruitBushes.ts");
+  const { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } = await loader.import(
+    "../app/lib/game/fruitBushes.ts",
+  );
   await prepareFruitBushes();
   for (const kind of ["strawberryTree", "blackberry", "strawberry"]) {
-    const first = fruitBush(kind), second = fruitBush(kind);
+    const first = fruitBush(kind),
+      second = fruitBush(kind);
     const parts = (root) => {
       const meshes = [];
       root.traverse((o) => {
@@ -31,21 +39,54 @@ test("cloning a fruit bush shares its leaves and bark without creating empty mes
       });
       return meshes;
     };
-    const leaves = parts(first.children[0]), copies = parts(second.children[0]);
-    assert.ok(leaves.length > 0);
+    const leaves = parts(first.children[0]),
+      copies = parts(second.children[0]);
+    assert.equal(leaves.length, 2);
     assert.equal(leaves.length, copies.length);
-    if (kind === "strawberry") assert.equal(leaves.length, 2);
-    const fruit = parts(first.children[1]), shared = new Set(parts(second.children[1]).map(m => m.geometry));
-    assert.equal(fruit.reduce((n, m) => n + m.count, 0), kind === "blackberry" ? 22 : 18);
-    const triangles = parts(first).reduce((n,m) =>
-      n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) * (m.count ?? 1) / 3, 0);
-    assert.equal(triangles, { strawberry: 4002, strawberryTree: 23594, blackberry: 45872 }[kind]);
-    if (kind === "strawberry") {
-      assert.equal(fruit.length, 3);
-      assert.ok(fruit.every(m => m.count === 6));
-      assert.deepEqual(fruit[0].instanceMatrix.array, fruit[1].instanceMatrix.array);
-      assert.deepEqual(fruit[0].instanceMatrix.array, fruit[2].instanceMatrix.array);
-    }
+    const fruit = parts(first.children[1]),
+      shared = new Set(parts(second.children[1]).map((m) => m.geometry));
+    assert.equal(fruit.length, 1, "all ripeness stages share a draw");
+    const cluster = fruit[0];
+    assert.equal(cluster.count, { strawberry: 6, strawberryTree: 18, blackberry: 22 }[kind]);
+    assert.ok(cluster.instanceColor.array.every(Number.isFinite));
+    const poses = cluster.instanceMatrix.array,
+      tips = new Set();
+    for (let i = 0; i < cluster.count; i++) tips.add(poses.slice(i * 16 + 12, i * 16 + 15).join(","));
+    assert.equal(tips.size, cluster.count, "each berry has its own stem");
+    const triangles = parts(first).reduce(
+      (n, m) => n + ((m.geometry.index?.count ?? m.geometry.attributes.position.count) * (m.count ?? 1)) / 3,
+      0,
+    );
+    assert.ok(
+      triangles <= { strawberry: 4002, strawberryTree: 16000, blackberry: 24000 }[kind],
+      kind + " exceeded its mesh budget: " + triangles,
+    );
+    assert.ok(parts(first).every((m) => m.geometry.attributes.position.array.every(Number.isFinite)));
+
+    const nearShape = cluster.geometry;
+    const before = cluster.instanceMatrix.array.slice();
+    fruitDetail(first, kind, 30);
+    assert.equal(cluster.geometry.attributes.position.count, 60);
+    assert.equal(second.children[1].geometry, nearShape);
+    fruitDetail(first, kind, 20);
+    assert.notEqual(cluster.geometry, nearShape);
+    fruitDetail(first, kind, 18);
+    assert.equal(cluster.geometry, nearShape);
+    assert.deepEqual(cluster.instanceMatrix.array, before);
+    first.position.set(-50, 5, 120);
+    const picked = harvestBush(first);
+    assert.ok(picked.position.distanceTo(first.position) < 2);
+    assert.equal(picked.geometry, cluster.geometry);
+    assert.equal(cluster.visible, false);
+    assert.equal(harvestBush(first), undefined);
+    assert.ok(leaves.every((m) => m.visible));
+    assert.ok(second.children[1].visible);
+    let freed = false;
+    picked.material.addEventListener("dispose", () => {
+      freed = true;
+    });
+    picked.dispatchEvent({ type: "removed" });
+    assert.ok(freed);
     const released = new Set();
     const retired = new Set();
     leaves.forEach((m, i) => {

@@ -694,7 +694,7 @@ import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
-import { prepareFruitBushes, fruitBush, fruitBushesReady } from "~/lib/game/fruitBushes";
+import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
@@ -1909,7 +1909,7 @@ const pickKey = "E";
 // the valley. Keep each slot separate so a save cannot duplicate food.
 const gatheredWeek: number[] = chestnut.nuts.map(() => -1);
 const groveWeek = () => Math.floor((Date.parse(editorialDay(new Date())) / 86400000 + 3) / 7);
-type Pickup = { grove?: number; m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
+type Pickup = { picked?: boolean; grove?: number; m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
 const pickups: Pickup[] = [];
 let nearestPickup: Pickup | null = null;
 let crouchKey = 0; // crouch-to-pick-up animation
@@ -2220,7 +2220,7 @@ function pickupWithCleanup(kind: PickupType) {
   const m = pickupMesh(kind);
   // The detailed bushes share their prototype and release their own fruit clusters.
   // Other pickups own their geometry, even when the surface is shared with the world.
-  if (!isFruitBush(kind) || !fruitBushesReady()) {
+  if (!isFruitBush(kind)) {
     m.addEventListener("removed", () => {
       const materials = new Set<THREE.Material>();
       m.traverse((child) => {
@@ -2240,7 +2240,7 @@ function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
   // Replenishment runs after the visibility pass. Never show a full-size
   // model for that one frame beyond the outer edge.
   m.visible = Math.hypot(player.x-x, player.z-z) < 61;
-  m.position.set(x, surfaceHeight(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
+  m.position.set(x, surfaceHeight(x, z) + (isFruitBush(kind) ? -0.02 : 0.08), z);
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);
   pickups.push({ m, kind, x, z, grove });
@@ -2325,32 +2325,8 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
     hat.scale.y = stump ? 0.65 : 0.35; hat.position.y = 0.15;
     g.add(foot, hat);
     m = g;
-  } else if ((kind === "strawberryTree" || kind === "blackberry" || kind === "strawberry") && fruitBushesReady()) {
-    m = fruitBush(kind)!;
-  } else if (kind === "strawberryTree" || kind === "blackberry" || kind === "strawberry") {
-    // fruit bush, simple version while the real ones are being made: strawberry tree (round, rough fruit, orange and red), bramble (black blackberries)
-    // or a small wild strawberry plant (small and red)
-    const g = new THREE.Group();
-    const alt = kind === "strawberryTree" ? 0.9 : kind === "blackberry" ? 0.55 : 0.12;
-    const leaf = new THREE.MeshStandardMaterial({ color: kind === "strawberryTree" ? "#2f4a2a" : kind === "blackberry" ? "#3d5530" : "#4f7a36", roughness: 0.75 });
-    for (let k = 0; k < (kind === "strawberry" ? 5 : 7); k++) {
-      const r = kind === "strawberry" ? 0.06 : alt * (0.26 + Math.random() * 0.1);
-      const b = new THREE.Mesh(lumpyGeometry(r, 0.35, 2, 0.85), leaf);
-      const a = k * 2.1;
-      b.scale.y = kind === "strawberry" ? 0.35 : 0.8;
-      b.position.set(Math.cos(a) * r * 0.9, alt * 0.4 + (k % 3) * alt * 0.17 - (kind === "strawberry" ? alt * 0.25 : 0), Math.sin(a) * r * 0.9);
-      g.add(b);
-    }
-    const colors = kind === "strawberryTree" ? ["#d8361c", "#e8731f", "#c9241c"] : kind === "blackberry" ? ["#1b1220", "#2a1426", "#5a1a2a"] : ["#d21f2a"];
-    const n = kind === "strawberry" ? 6 : 12;
-    for (let k = 0; k < n; k++) {
-      const geo = kind === "strawberryTree" ? new THREE.IcosahedronGeometry(0.06, 1) : kind === "blackberry" ? new THREE.DodecahedronGeometry(0.045, 1) : new THREE.ConeGeometry(0.022, 0.045, 8).rotateX(Math.PI);
-      const f = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colors[k % colors.length], roughness: 0.35 }));
-      const a = k * 2.399, r = (kind === "strawberry" ? 0.1 : alt * 0.5) * (0.6 + (k % 3) * 0.2);
-      f.position.set(Math.cos(a) * r * 1.15, kind === "strawberry" ? 0.04 : alt * (0.3 + (k % 4) * 0.16), Math.sin(a) * r * 1.15);
-      g.add(f);
-    }
-    m = g;
+  } else if (isFruitBush(kind)) {
+    m = fruitBush(kind);
   } else if (kind === "chestnut") {
     // open burrs with the chestnuts inside
     const g = new THREE.Group();
@@ -2396,16 +2372,6 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
   return m;
 }
 function isFruitBush(k: PickupType) { return k === "strawberryTree" || k === "blackberry" || k === "strawberry"; }
-// once the bushes with real leaves are made, the simple ones already out there are swapped for them
-function upgradeFruitBushes() {
-  for (const c of pickups) {
-    if (!isFruitBush(c.kind) || c.flies) continue;
-    scene.remove(c.m);
-    c.m = pickupMesh(c.kind);
-    c.m.position.set(c.x, surfaceHeight(c.x, c.z) - 0.02, c.z);
-    scene.add(c.m);
-  }
-}
 // keeps a few branches and stones around you; new ones spawn out of sight
 function refillPickups(initial = false) {
   refillX = player.x; refillZ = player.z;
@@ -4183,7 +4149,7 @@ const lastReview = ref<Record<string, number>>({});
 function cull() {
   if (!canPick.value) return;
   const c = nearestPickup;
-  if (!c || c.flies) return;
+  if (!c || c.flies || c.picked) return;
   const k = c.kind;
   if (c.grove !== undefined) gatheredWeek[c.grove] = groveWeek();
   const count = tracked(k) ? 2 : 1;
@@ -4191,7 +4157,15 @@ function cull() {
   else if (k === "stone") stones.value += count;
   else if (k === "trunk") logs.value += count;
   else pantry[k] += count;
-  c.flies = 0.001; c.y0 = c.m.position.y; // starts the animation: it rises towards you and disappears
+  const berry = isFruitBush(k) && harvestBush(c.m);
+  if (berry) {
+    c.picked = true;
+    scene.add(berry);
+    pickups.push({ kind: k, m: berry, x: berry.position.x, z: berry.position.z, y0: berry.position.y, flies: .001 });
+  } else {
+    c.flies = .001;
+    c.y0 = c.m.position.y;
+  }
   crouchKey = 0.45;
   player.dir = Math.atan2(c.x - player.x, c.z - player.z);
   say(count === 2 ? `×2 · ${PICKUP_NAME[k]} T’ha ajudat ${nameWithArticle(companion.value!)}.` : PICKUP_NAME[k]);
@@ -6109,13 +6083,15 @@ function loop(now: number, manual = false) {
       continue;
     }
     const d = Math.hypot(c.x - player.x, c.z - player.z);
-    if (d < best) { best = d; nearestPickup = c; what = c.kind; }
+    if (!c.picked && d < best) { best = d; nearestPickup = c; what = c.kind; }
   }
   // the nearest item glows a little so you know what you'll pick up
   for (const c of pickups) if (!c.flies) {
-    const fade = 1 - THREE.MathUtils.smoothstep(Math.hypot(c.x-player.x, c.z-player.z), 45, 61);
+    const distance = Math.hypot(c.x-player.x, c.z-player.z);
+    const fade = 1 - THREE.MathUtils.smoothstep(distance, 45, 61);
+    if (fade > 0 && isFruitBush(c.kind)) fruitDetail(c.m, c.kind, distance);
     c.m.visible = fade > 0;
-    c.m.scale.setScalar(c === nearestPickup ? 1.12 + Math.sin(time * 6) * .06 : fade);
+    c.m.scale.setScalar(c === nearestPickup && !isFruitBush(c.kind) ? 1.12 + Math.sin(time * 6) * .06 : fade);
   }
   // Replenish beyond the visible band as we travel, never on a timer.
   if (!inside.value && (pickups.length < 36 || Math.hypot(player.x-refillX, player.z-refillZ) > 4)) refillPickups();
@@ -6750,8 +6726,8 @@ onMounted(() => {
   indexSolids();
   prepareMapBackdrop();
   prepareLight();
+  prepareFruitBushes();
   refillPickups(true);
-  prepareFruitBushes().then(upgradeFruitBushes).catch(() => {});
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
   if (!wardrobe.value.some(p=>p.zone===look.weave)) delete look.weave;
