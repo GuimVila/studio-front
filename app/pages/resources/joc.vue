@@ -7360,7 +7360,7 @@ onBeforeUnmount(() => {
   .game__bar span, .game__sleep, .game__canvas { transition: none; }
 }
 
-.game__quality { max-width: 9.5rem; color: var(--accent); background: transparent; cursor: pointer; }
+.game__quality { max-width: 9.5rem; padding-inline: 0.5rem 0.15rem; font: inherit; color: var(--accent); background: transparent; cursor: pointer; }
 .game__quality option { color: #17241d; }
 .game__world-ui, .game__context { display: contents; }
 .game__status { max-width: 13.5rem; padding: 0.6rem 0.85rem; border-radius: 0.9rem; background: linear-gradient(115deg, rgb(9 22 17 / .87), rgb(12 24 20 / .68)); border: 1px solid var(--edge); }
