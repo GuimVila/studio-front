@@ -69,3 +69,56 @@ test("both larger lakes have an incoming and outgoing reach, and irregular banks
     assert.ok(level !== null && stream.alt[0]-.4>level && stream.alt.at(-1)-.4<level);
   }
 });
+
+test("speed spikes cannot launch a roll and ordinary hops cannot damage the player", async () => {
+  const { crestSpeed, landingDamage } = await import("../app/lib/game/movement.ts");
+  for (const fps of [15,30,60,90,120,240]) {
+    const vertical=crestSpeed(12,1/fps,19);
+    assert.ok(vertical<=5.2 && 2*vertical/32*19<7);
+    assert.equal(crestSpeed(4,1/fps,0),0);
+  }
+  assert.equal(landingDamage(-12),0);
+  assert.ok(landingDamage(-32)>landingDamage(-22));
+  assert.equal(landingDamage(-1000),65);
+});
+
+test("eight field trips can each pay once, even after a save round trip", async ()=>{
+  const {excursions,arrive,explored}=await import("../app/lib/game/excursions.ts");
+  let seen=explored(["invalid"]);
+  assert.equal(seen.size,0);
+  for (const trip of excursions) {
+    assert.equal(arrive(seen,trip.x,trip.z),trip);
+    seen.add(trip.zone);
+    seen=explored(JSON.parse(JSON.stringify([...seen])));
+    assert.equal(arrive(seen,trip.x,trip.z),undefined);
+    assert.ok(trip.kit.some(x=>x>0));
+  }
+  assert.equal(seen.size,8);
+});
+
+test("landmark bases stay level at the final position after river avoidance", async () => {
+  const { MARKERS }=await loader.import("../app/lib/game/world3d.ts");
+  for(const {x,z,zone} of MARKERS) {
+    const h=height(x,z);
+    for(let i=0;i<32;i++) {
+      const px=x+Math.sin(i*Math.PI/16)*6.15,pz=z+Math.cos(i*Math.PI/16)*6.15;
+      assert.ok(Math.abs(height(px,pz)-h)<.13,zone+" "+(height(px,pz)-h));
+    }
+  }
+});
+
+test("snow trails follow the slope, skip jumps, age out and reuse a single buffer", async ()=>{
+  const { snowTracks }=await loader.import("../app/lib/game/snowTracks.ts");
+  const {mesh,update}=snowTracks((x,z)=>3+.2*x+.4*z);
+  update(.01,0,0,0,false,true,0);
+  update(.1,.8,0,0,false,false,0);
+  assert.equal(mesh.visible,false);
+  update(.1,2,0,0,false,true,0);
+  const position=mesh.geometry.attributes.position;
+  assert.ok(mesh.visible);
+  for (let i=0;i<25;i++) assert.ok(Math.abs(position.getY(i)-3.013-.2*position.getX(i)-.4*position.getZ(i))<.001);
+  for (let i=0;i<200;i++) update(.2,3+i,0,0,true,true,0);
+  assert.ok(mesh.geometry.drawRange.count<=mesh.geometry.index.count);
+  update(15,204,0,0,true,false,1);
+  assert.equal(mesh.visible,false);
+});

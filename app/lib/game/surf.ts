@@ -218,17 +218,50 @@ export function bankBeside(s: Surf): [number, number] {
 }
 
 // the board and its wake, built from the game's own wood
-export function buildBoard(wood: THREE.Material) {
+export function buildBoard() {
   const group = new THREE.Group();
-  const shape = new THREE.Shape();
-  // a plank with a rounded nose
-  shape.moveTo(-0.3, -0.85); shape.lineTo(0.3, -0.85); shape.lineTo(0.3, 0.55);
-  shape.quadraticCurveTo(0.3, 0.95, 0, 1.0); shape.quadraticCurveTo(-0.3, 0.95, -0.3, 0.55); shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 });
-  geo.rotateX(Math.PI / 2);
-  const board = new THREE.Mesh(geo, wood);
-  board.castShadow = true; board.receiveShadow = true;
-  board.position.y = 0.07;
+  // Rounded rails, an upturned nose and a flatter tail. The stringer and
+  // coloured pinlines follow the changing width of every cross section.
+  const positions:number[]=[], colors:number[]=[], indices:number[]=[];
+  const ribs=56, sides=48;
+  const timber=new THREE.Color("#b87840"), honey=new THREE.Color("#dfac68");
+  const rail=new THREE.Color("#104e50"), cream=new THREE.Color("#f6e5bb");
+  const inlay=new THREE.Color("#6b3720"), grip=new THREE.Color("#193235");
+  for(let i=0;i<=ribs;i++){
+    const t=i/ribs, z=(t-.47)*2.67;
+    const rocker=.059+.178*t**5+.075*(1-t)**4;
+    const w=.48*(.57+.43*Math.sin(Math.PI*t)**.54)*Math.sqrt(1-t**5)*Math.min(1,.24+t*17);
+    for(let j=0;j<sides;j++){
+      const a=j*2*Math.PI/sides, u=Math.sin(a), v=Math.cos(a);
+      positions.push(u*w,rocker+Math.sign(v)*Math.abs(v)**.58*(.049+.014*Math.sin(t*Math.PI)),z);
+      const tint=timber.clone().lerp(honey,.5+.28*Math.sin(u*27+t*.67)+.15*Math.sin(u*34+t*3));
+      if(Math.abs(u)>.89 || v<0) tint.copy(rail);
+      else if(Math.abs(u)>.82 || (i===45 && Math.abs(u)<.76)) tint.copy(cream);
+      else if(Math.abs(u)<.05) tint.copy(inlay);
+      if(v>0 && t<.34 && t>.07 && Math.abs(u)<.66 && Math.abs(u)>.07) tint.copy(grip).multiplyScalar(i%2?.78:1.26);
+      colors.push(tint.r,tint.g,tint.b);
+      if(i){
+        const b=i*sides+j,c=i*sides+(j+1)%sides;
+        indices.push(b-sides,b,c,c,c-sides,b-sides);
+      }
+    }
+  }
+  for(let i=1;i<sides-1;i++) indices.push(0,i,i+1);
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices); geo.computeVertexNormals();
+  const board=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.27,metalness:.06,side:THREE.DoubleSide}));
+  board.castShadow=board.receiveShadow=true;
+  const finMat=new THREE.MeshStandardMaterial({color:rail,roughness:.34});
+  for(const side of [-1,0,1]) {
+    const sweep=new THREE.Shape();
+    sweep.moveTo(0,0);sweep.quadraticCurveTo(.12,-.14,.28,-.2);sweep.quadraticCurveTo(.21,-.055,.33,0);sweep.closePath();
+    const fin=new THREE.Mesh(new THREE.ExtrudeGeometry(sweep,{depth:.012,bevelSize:.006,bevelThickness:.006,bevelSegments:2}),finMat);
+    fin.rotation.y=Math.PI/2;
+    fin.position.set(side*.16,.056,side?-.41:-.72);
+    board.add(fin);
+  }
   group.add(board);
   // wake: two pale streaks spreading behind
   const wakeMat = new THREE.MeshBasicMaterial({ map: foamTexture(), color: "#f4fbfc", transparent: true, opacity: 0.5, depthWrite: false });
@@ -239,7 +272,7 @@ export function buildBoard(wood: THREE.Material) {
     const m = new THREE.Mesh(geo, wakeMat);
     m.rotation.x = -Math.PI / 2;
     m.rotation.z = -side * 0.38;
-    m.position.set(side * 0.22, 0.02, -0.7);
+    m.position.set(side * .31, .018, -1.02);
     group.add(m); wake.push(m);
   }
   group.visible = false;

@@ -148,3 +148,11 @@ export function climbStep(x: number, z: number, nx: number, nz: number, dt: numb
   const ascent = height(tx,tz) - start;
   return ascent > 0 ? { x: tx, z: tz, cost: ascent * 1.15 } : null;
 }
+
+// Never turn a terrain seam or an obstacle correction into launch energy.
+export function crestSpeed(rise: number, dt: number, speed: number) {
+  return Math.max(-speed, Math.min(5.2, speed * .42, rise / Math.max(dt,.001)));
+}
+export function landingDamage(speed: number) {
+  return Math.round(Math.min(65, Math.max(0, -speed - 18) * 1.65));
+}

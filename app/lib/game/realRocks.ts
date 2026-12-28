@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { boundScenery } from "./frameScenery";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { heightAt } from "./world3d";
+import { surfaceHeight } from "./world3d";
 import { fixedDielectric } from "./surfacePbr";
 
 const MODELS = ["rock_moss_set_01", "rock_moss_set_02"];
@@ -49,7 +49,7 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
     const turn = ((i * 2.399) % (Math.PI * 2));
     const scl = (r * 2.1) / variants[v]!.size;
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(x, heightAt(x, z) - r * 0.25, z),
+      new THREE.Vector3(x, surfaceHeight(x, z) - r * 0.25, z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
       new THREE.Vector3(scl, scl, scl),
     );

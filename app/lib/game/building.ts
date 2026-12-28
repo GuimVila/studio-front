@@ -103,39 +103,51 @@ const CLAY = new THREE.MeshStandardMaterial({ color: "#b0653c", roughness: 0.85 
 const POND = new THREE.MeshStandardMaterial({ color: "#3f6f7d", roughness: 0.15, metalness: 0.1 });
 const IRON = new THREE.MeshStandardMaterial({ color: "#2e2c2a", roughness: 0.6, metalness: 0.6 });
 const GLOW = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 1.6, roughness: 0.6 });
-const GREENS = ["#4c8a3b", "#3f7a35", "#63a046"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, side: THREE.DoubleSide }));
-const PETALS = ["#d9534f", "#e8c547", "#e9e4f0", "#c76fb5"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-// a small plant: a lump of leaves with a few flowers on it
-function plant(m: BuildMaterials, r: number, x: number, y: number, z: number, seed: number, flowers = 4) {
-  const grp = new THREE.Group();
-  const leaves = new THREE.Mesh(lumpyGeometry(r, 0.35, 2, 0.85, seed), GREENS[seed % GREENS.length]!);
-  leaves.position.set(x, y + r * 0.6, z);
-  grp.add(leaves);
-  for (let k = 0; k < flowers; k++) {
-    const a = seed * 1.7 + k * 2.4, e = 0.5 + ((k * 37 + seed * 11) % 10) / 25;
-    const f = new THREE.Mesh(new THREE.SphereGeometry(r * 0.17, 6, 5), PETALS[(seed + k) % PETALS.length]!);
-    f.position.set(x + Math.cos(a) * Math.cos(e) * r * 0.9, y + r * 0.6 + Math.sin(e) * r * 0.75, z + Math.sin(a) * Math.cos(e) * r * 0.9);
-    grp.add(f);
+// Build a small plant as one coloured mesh. Each strip has a central vein,
+// a cupped cross section and a changing pitch from petiole to tip.
+const TOMATO = new THREE.MeshStandardMaterial({color:"#a12d19",roughness:.52});
+const BOTANICAL = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.84, side:THREE.DoubleSide });
+function plant(radius: number, x: number, y: number, z: number, seed: number, flowers: number) {
+  const pos: number[] = [], rgb: number[] = [], idx: number[] = [];
+  const palette = ["#344725","#536931","#73813d","#486037","#879453"];
+  const blossom = ["#ba3530","#f1cf82","#bf4544","#f1ede0","#ab81b2","#ad3334"][seed%6]!;
+  const vertex = (a:number,b:number,c:number,tint:THREE.Color,light:number) => {
+    pos.push(a,b,c); rgb.push(tint.r*light,tint.g*light,tint.b*light);
+  };
+  function blade(bx:number,by:number,bz:number, angle:number,length:number,lift:number,bow:number,width:number,colour:string,steps=6) {
+    const start = pos.length / 3, cs = Math.cos(angle), sn = Math.sin(angle), tint = new THREE.Color(colour);
+    for(let i=0; i<=steps; i++) {
+      const t=i/steps, spread = .025 + Math.sin(t*Math.PI)**.72;
+      for(let j=-1;j<=1;j++){
+        const w = width*spread*j, along=length*t;
+        vertex(bx+cs*along-sn*w, by+t*lift+bow*t*(1-t)*4 + Math.abs(w)*.28 + w*t*.25,
+          bz+sn*along+cs*w,tint,(.42+.59*t)*(j===0?1.18:j===1?.96:.81));
+        if (i && j>-1) {
+          const b=start+i*3+j+1;
+          idx.push(b-4,b-1,b,b-4,b,b-3);
+        }
+      }
+    }
   }
-  return grp;
-}
-
-// a leafy vegetable: a rosette of pointed leaves opening upwards
-function sprout(r: number, x: number, y: number, z: number, seed: number) {
-  const grp = new THREE.Group(), n = 7;
-  for (let k = 0; k < n; k++) {
-    const a = (k / n) * Math.PI * 2 + seed, lean = k === 0 ? 0 : 0.55 + ((k * 13 + seed * 7) % 5) * 0.07;
-    const geo = new THREE.ConeGeometry(r * 0.42, r * 1.7, 5);
-    geo.scale(1, 1, 0.3);
-    geo.translate(0, r * 0.85, 0);
-    const leaf = new THREE.Mesh(geo, GREENS[(k + seed) % GREENS.length]!), pivot = new THREE.Group();
-    leaf.rotation.x = lean;
-    pivot.rotation.y = a;
-    pivot.position.set(x, y, z);
-    pivot.add(leaf);
-    grp.add(pivot);
+  const vegetable = flowers < 0;
+  for(let k=0;k<(vegetable?14:27);k++) {
+    const a=seed+k*2.39996, t=.5+.5*Math.sin(k*17+seed);
+    blade(0,0,0,a,.54+.78*t,1.28-.95*t,.22+.18*t,vegetable?.32:.227,palette[(k+seed)%5]!);
   }
-  return grp;
+  for(let k=0;k<flowers;k++) {
+    const a=k*2.4+seed, dist=k===0?.08:.51+.29*Math.sin(a*4.4);
+    const px=dist*Math.cos(a), pz=dist*Math.sin(a), h=1.38+.35*Math.sin(a*2.9);
+    for(const angle of [a,a+Math.PI]) blade(0,0,0,angle,k===0?0:dist*(angle===a?1:-1),h,0,.033,"#415224",3);
+    for(let j=0;j<7;j++) blade(px,h,pz,j*.897+a,.32+.04*Math.sin(j+a),.075+.09*Math.sin(j*4),.065,.149,blossom,4);
+    for(let j=0;j<5;j++) blade(px,h+.06,pz,j*1.257,.117,.041,.046,.09,"#ce8317",3);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(rgb,3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo,BOTANICAL);
+  mesh.position.set(x,y,z); mesh.scale.setScalar(radius);
+  return mesh;
 }
 
 // solid: a wall segment in local coordinates [x1, z1, x2, z2] (or several, for a curved wall) that blocks walking once this piece is built
@@ -600,25 +612,34 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
   if (id === "pot") {
     const jar = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.15, 0.34, 14), CLAY);
-    body.position.y = 0.17;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.028, 6, 16), CLAY);
-    rim.rotation.x = Math.PI / 2; rim.position.y = 0.34;
+    const profile = [[.01,0],[.144,0],[.157,.016],[.157,.041],[.151,.05],[.21,.26],[.218,.268],
+      [.218,.28],[.229,.286],[.231,.297],[.242,.306],[.242,.345],[.235,.356],[.208,.356],[.198,.341],[.197,.312]];
+    const turned = new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),48);
+    const body = new THREE.Mesh(turned, CLAY);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(.221,.005,6,48),new THREE.MeshStandardMaterial({color:"#e5b684", roughness:.84}));
+    band.rotation.x = Math.PI / 2; band.position.y = .28;
     const soil = new THREE.Mesh(new THREE.CircleGeometry(0.21, 14), m.earth);
     soil.rotation.x = -Math.PI / 2; soil.position.y = 0.325;
-    jar.add(body, rim, soil);
+    jar.add(body, band, soil);
     add(jar, "stone", 1);
-    add(plant(m, 0.25, 0, 0.3, 0, 5, 5), "branch", 1);
+    add(plant(.27, 0, .318, 0, 5, 8), "branch", 1);
   }
   if (id === "planter") {
     const W = 1.5, D = 0.5, crate = new THREE.Group();
     for (const z of [-D / 2, D / 2]) for (const y of [0.13, 0.33]) crate.add(box(m.planks, W, 0.18, 0.045, 0, y, z));
     for (const x of [-W / 2, W / 2]) for (const y of [0.13, 0.33]) crate.add(box(m.planks, 0.045, 0.18, D, x, y, 0));
     for (const x of [-W / 2 + 0.03, W / 2 - 0.03]) for (const z of [-D / 2 + 0.03, D / 2 - 0.03]) crate.add(box(m.planks, 0.07, 0.46, 0.07, x, 0.23, z));
+    for (const z of [-1,1]) {
+      crate.add(box(m.wood,W+.12,.046,.08,0,.43,z*D/2));
+      for(const x of [-.665,.665]) {
+        crate.add(box(m.wood,.064,.43,.045,x,.218,z*(D/2+.039)));
+        for(const y of [.11,.35]) crate.add(box(IRON,.023,.023,.017,x,y,z*(D/2+.063)));
+      }
+    }
     crate.add(box(m.earth, W - 0.08, 0.04, D - 0.08, 0, 0.38, 0));
     add(crate, "log", 1, [[-0.75, 0, 0.75, 0]]);
     const green = new THREE.Group();
-    for (let k = 0; k < 4; k++) green.add(plant(m, 0.2 + (k % 2) * 0.04, -0.52 + k * 0.35, 0.36, ((k * 5) % 3 - 1) * 0.04, k + 2, 4));
+    for (let k = 0; k < 4; k++) green.add(plant(.212 + (k % 2) * .056, -.52 + k * .35, .39, ((k * 5) % 3 - 1) * 0.04, k + 2, 4));
     add(green, "branch", 2);
   }
   if (id === "gardenBed") {
@@ -633,12 +654,12 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const rows = new THREE.Group();
     for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) {
       const x = -1.0 + k * 0.4, z = -0.42 + r * 0.42;
-      if (r !== 1) { rows.add(sprout(0.15 + ((k + r) % 3) * 0.015, x, 0.15, z, r * 6 + k)); continue; }
+      if (r !== 1) { rows.add(plant(.15 + ((k + r) % 3) * .015, x, .15, z, r * 6 + k, -1)); continue; }
       // the middle row: plants tied to a stake, with red fruit
       const stake = post(m, 0.75, 0.015, x, z);
       stake.position.y = 0.15 + 0.375;
-      rows.add(stake, plant(m, 0.17, x, 0.3, z, k, 0));
-      for (let f = 0; f < 3; f++) { const fr = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), PETALS[0]!); fr.position.set(x + Math.cos(f * 2.1 + k) * 0.14, 0.36 + f * 0.07, z + Math.sin(f * 2.1 + k) * 0.14); rows.add(fr); }
+      rows.add(stake, plant(.21, x, .15, z, k, 0), plant(.19, x, .36, z, k+4, 0), plant(.14,x,.54,z,k+1,0));
+      for (let f = 0; f < 3; f++) { const fr = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), TOMATO); fr.position.set(x + Math.cos(f * 2.1 + k) * 0.14, 0.36 + f * 0.07, z + Math.sin(f * 2.1 + k) * 0.14); rows.add(fr); }
     }
     add(rows, "branch", 2);
   }

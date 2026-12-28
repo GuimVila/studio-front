@@ -17,25 +17,43 @@
     <!-- minimap (the full map opens with M) -->
     <canvas ref="miniEl" v-show="!inside" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
     <div v-if="mapOpen" class="game__map" role="dialog" aria-modal="true" aria-labelledby="map-title" @click.self="mapOpen = false">
-      <div class="game__map-box">
-        <h2 id="map-title">Mapa del Montseny</h2>
-        <canvas ref="mapEl" width="880" height="680" aria-hidden="true" @wheel.prevent="zoomMap($event.deltaY < 0 ? 1.2 : 1 / 1.2)" @pointerdown="mapDragStart" @pointermove="mapDragMove" @pointerup="mapDragEnd" @pointercancel="mapDragEnd" />
-        <div class="game__map-tools">
-          <button type="button" class="game__btn" aria-label="Apropa el mapa" :disabled="mapZoom >= MAP_ZOOM_MAX" @click="zoomMap(1.5)">+</button>
-          <button type="button" class="game__btn" aria-label="Allunya el mapa" :disabled="mapZoom <= MAP_ZOOM_MIN" @click="zoomMap(1 / 1.5)">−</button>
-          <button type="button" class="game__btn" @click="mapZoom = MAP_ZOOM_MIN; mapPan = null">Tot el territori</button>
-          <button type="button" class="game__btn" @click="mapZoom = MAP_ZOOM_NEAR; mapPan = null">On soc</button>
+      <div class="game__map-box game__atlas">
+        <header class="atlas-head">
+          <h2 id="map-title">Montseny</h2>
+          <div class="atlas-controls">
+            <button type="button" aria-label="Allunya el mapa" :disabled="mapZoom <= MAP_ZOOM_MIN" @click="zoomMap(1/1.5)">−</button>
+            <button type="button" aria-label="Apropa el mapa" :disabled="mapZoom >= MAP_ZOOM_MAX" @click="zoomMap(1.5)">+</button>
+            <button type="button" @click="mapZoom = MAP_ZOOM_MIN; mapPan = null">Tot el mapa</button>
+            <button type="button" @click="mapZoom = MAP_ZOOM_NEAR; mapPan = null">On soc</button>
+          </div>
+          <button type="button" class="game__close" aria-label="Tanca el mapa" @click="mapOpen = false">Tanca{{ hint(" · M") }}</button>
+        </header>
+        <div class="atlas-body">
+          <div class="atlas-chart">
+            <canvas ref="mapEl" width="880" height="680" aria-label="Mapa del Montseny orientat al nord. També pots triar els indrets a la llista."
+              @wheel.prevent="zoomMap($event.deltaY < 0 ? 1.2 : 1 / 1.2)" @pointerdown="mapDragStart" @pointermove="mapDragMove"
+              @pointerup="mapDragEnd" @pointercancel="mapDrag = null" @pointerleave="hovered = null" />
+          </div>
+          <aside class="atlas-side">
+            <div class="atlas-progress"><span>Excursions</span><strong>{{ visited.size }} / {{ excursions.length }}</strong></div>
+            <div class="atlas-stamps"><i v-for="e in excursions" :key="e.zone" :class="{ visited: visited.has(e.zone) }" /></div>
+            <select aria-label="Explora els indrets" :value="selectedPoint?.id" @change="pickPoint(($event.target as HTMLSelectElement).value)">
+              <optgroup v-for="kind in pointKinds" :key="kind" :label="kind">
+                <option v-for="item in points.filter(p => p.kind === kind)" :key="item.id" :value="item.id">{{ item.title }}</option>
+              </optgroup>
+            </select>
+            <article v-if="pointCard" class="atlas-card" aria-live="polite">
+              <small>{{ pointCard.topic || pointCard.kind }} · {{ Math.round(Math.hypot(pointCard.x - player.x, pointCard.z - player.z)) }} m</small>
+              <h3>{{ pointCard.title }}</h3>
+              <p>{{ pointCard.detail }}</p>
+              <p v-if="pointCard.trip" class="atlas-gain">{{ visited.has(pointCard.trip.zone) ? 'Recorregut completat' : 'En arribar guanyes ' + supplies(pointCard.trip) }}</p>
+              <button type="button" class="game__btn game__btn--primary" @click="followPoint(pointCard)">Marca el destí</button>
+              <button v-if="pointCard.place" type="button" class="game__btn" @click="destination = pointCard.place; goTo(); mapOpen = false">Ves-hi caminant</button>
+            </article>
+            <p class="atlas-hint">Toca un indret per fixar-ne la fitxa. Arrossega el mapa per explorar-lo.</p>
+            <p class="atlas-key"><span>◆ Excursió</span><span>▲ Cim</span><span>▣ Estació</span></p>
+          </aside>
         </div>
-        <label class="game__goto">
-          <span>Vés a</span>
-          <select v-model="destination" @change="goTo(); mapOpen = false">
-            <option value="">Tria un destí</option>
-            <option v-for="l in openDestinations" :key="l.id" :value="l.id">{{ catLabel(l.zone) }}: {{ l.name }}</option>
-          </select>
-        </label>
-        <p v-if="guide" class="game__note">El rombe daurat marca «{{ guide.node.title }}» · {{ guideDistance }} m</p>
-        <p class="game__help">Apropa i allunya amb la roda o amb + i −; arrossega per moure el mapa. Tu ets la fletxa. Colors: destins oberts en taronja, ja apresos en verd, tancats en gris. Les casetes de teulada vermella són les estacions de tren, i les estrelles, llocs bonics per descobrir.</p>
-        <button type="button" class="game__btn" @click="mapOpen = false">Tanca el mapa{{ hint(" (M)") }}</button>
       </div>
     </div>
 
@@ -630,7 +648,9 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
 import { specialty, restoreCompanions } from "~/lib/game/companions";
-import { climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
+import { snowTracks } from "~/lib/game/snowTracks";
+import { crestSpeed, landingDamage, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -664,7 +684,7 @@ import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -718,20 +738,97 @@ const logs = ref(0);
 const menuOpen = ref(false);
 // the big map: how close it looks (screen points per metre) and where it is centred (null: on you)
 const MAP_W = 880, MAP_H = 680, MAP_ZOOM_MIN = Math.min(MAP_W / WORLD.W, MAP_H / WORLD.D), MAP_ZOOM_NEAR = 0.72, MAP_ZOOM_MAX = 3;
-const mapZoom = ref(MAP_ZOOM_NEAR);
+const mapZoom = ref(MAP_ZOOM_MIN);
 const mapPan = ref<[number, number] | null>(null);
 function zoomMap(by: number) { mapZoom.value = Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, mapZoom.value * by)); }
-let mapDrag: { x: number; y: number; from: [number, number] } | null = null;
-function mapDragStart(e: PointerEvent) {
-  mapDrag = { x: e.clientX, y: e.clientY, from: mapPan.value || [player.x, player.z] };
+type MapPoint = { id:string; kind:string; title:string; detail:string; x:number; z:number; topic?:string; trip?:Excursion; place?:string; find?:string };
+const visited = ref(explored(null));
+const points = shallowRef<MapPoint[]>([]);
+const pointKinds = computed(() => [...new Set(points.value.map(p=>p.kind))]);
+const selectedPoint = shallowRef<MapPoint|null>(null);
+const hovered = shallowRef<MapPoint|null>(null);
+const pointCard = computed(()=>hovered.value || selectedPoint.value);
+const hits: { x:number; y:number; w:number; h:number; point:MapPoint }[] = [];
+function preparePoints() {
+  const list: MapPoint[] = excursions.map(trip=>({ id:trip.zone, kind:"Excursions", title:trip.name, detail:trip.story, topic:catLabel(trip.zone), x:trip.x, z:trip.z, trip }));
+  const issue = newThisWeek.value;
+  const find = finds?.all.find(f=>f.id===issue?.id && !found.value.has(f.id));
+  if (find) list.unshift({id:find.id,find:find.id,kind:"Aquesta setmana",title:find.node.title,x:find.x,z:find.z,detail:"Recull l’article nou i desa’l a la col·lecció."});
+  for (const [title,lat,lon] of [["Matagalls",41.806,2.387],["Les Agudes",41.7893,2.4439],["Turó de l’Home",41.7765,2.4349]] as const) {
+    const [x,z] = geo(lat,lon);
+    list.push({id:title,kind:"Cims",x,z,title,detail:"Mirador del massís. Busca un coll per pujar-hi o grimpa a peu si tens energia."});
+  }
+  list.push({id:"spring",kind:"Aigua",title:"Capçalera de la Tordera",x:-267,z:-216,detail:"Ressegueix el curs de la Tordera fins a la vall. Quan la llera s’eixampli, hi podràs fer surf."});
+  list.push({id:"falls",kind:"Aigua",title:"El salt d’aigua",x:-478,z:252,detail:"El sender que surt del gorg pel nord puja al mirador de Disseny de so."});
+  for (const c of courses()) list.push({id:"race-"+c.id,kind:"Curses",title:c.name,x:c.gates[0]!.x,z:c.gates[0]!.z,detail:c.hint+" Passa per les portes i millora el temps."});
+  for (const st of stations) list.push({id:"rail-"+st.zone,kind:"Estacions",title:"Estació "+st.name,x:st.x,z:st.z,detail:"Espera el tren a l’andana i tria on baixar per escurçar el trajecte."});
+  for (const l of openDestinations.value) list.push({id:l.id,place:l.id,kind:"Poblats",x:l.pos[0],z:l.pos[1],title:l.name,topic:catLabel(l.zone),detail:placeState.value[l.id]==="complete" ? "Bloc complet. Torna-hi per repassar el que has après." : "Entra al poblat i consulta els articles d’aquest bloc."});
+  for (const [i,c] of caves().entries()) list.push({id:"cave"+i,kind:"Coves",title:"Cova "+(i+1),x:c.x,z:c.z,detail:"Busca la boca de la cova al vessant de la muntanya."});
+  for (const [i,[x,z]] of shelters.value.entries()) list.push({id:"shelter"+i,kind:"Refugis",title:"Refugi "+(i+1),x,z,detail:"Un lloc per recuperar forces i passar la nit."});
+  points.value = list;
+  hovered.value=null;
+  selectedPoint.value=list.find(p=>p.id===guide.value?.id) || list.find(p=>p.find || (p.trip&&!visited.value.has(p.trip.zone))) || list[0]!;
+}
+function pickPoint(id:string) {
+  const p = points.value.find(p=>p.id===id);
+  if (!p) return;
+  hovered.value=null;
+  selectedPoint.value=p;
+  mapPan.value=[p.x,p.z];
+  if (!p.trip) mapZoom.value=Math.max(mapZoom.value,1.3);
+}
+function followPoint(p:MapPoint) {
+  guide.value = {id:p.id, x:p.x, z:p.z, node:{title:p.title}, waypoint:!p.find};
+  guideDistance.value = Math.round(Math.hypot(p.x-player.x,p.z-player.z));
+  player.goal = null; mapOpen.value=false;
+  say("Segueix el rombe del minimapa fins a "+p.title+".");
+}
+function pointAt(e:PointerEvent) {
+  const box=mapEl.value!.getBoundingClientRect();
+  const x=(e.clientX-box.left)*MAP_W/box.width, y=(e.clientY-box.top)*MAP_H/box.height;
+  let best:MapPoint|null=null, dist=Infinity;
+  for (const p of hits) {
+    if (Math.abs(x-p.x)>p.w || Math.abs(y-p.y)>p.h) continue;
+    const d=Math.hypot(x-p.x,y-p.y);
+    if (d<dist) { best=p.point; dist=d; }
+  }
+  return best;
+}
+let mapDrag: { x:number; y:number; from:[number,number]; moved:boolean } | null = null;
+function mapDragStart(e:PointerEvent) {
+  mapDrag = { x:e.clientX, y:e.clientY, from:mapCentre(), moved:false };
   (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
 }
-function mapDragMove(e: PointerEvent) {
-  if (!mapDrag || !mapEl.value) return;
-  const k = MAP_W / mapEl.value.getBoundingClientRect().width / mapZoom.value; // metres per point on screen
-  mapPan.value = [mapDrag.from[0] - (e.clientX - mapDrag.x) * k, mapDrag.from[1] - (e.clientY - mapDrag.y) * k];
+function mapCentre():[number,number] {
+  const [x,z]=mapPan.value || [player.x,player.z], f=mapZoom.value;
+  const hx=Math.max(0,WORLD.W/2-MAP_W/f/2), hz=Math.max(0,WORLD.D/2-MAP_H/f/2);
+  return [Math.max(-hx,Math.min(hx,x)),Math.max(-hz,Math.min(hz,z))];
 }
-function mapDragEnd() { mapDrag = null; }
+function mapDragMove(e:PointerEvent) {
+  if (!mapEl.value) return;
+  if (!mapDrag) {
+    hovered.value=pointAt(e);
+    mapEl.value.style.cursor=hovered.value?"pointer":"grab";
+    return;
+  }
+  if (!mapDrag.moved && Math.hypot(e.clientX-mapDrag.x,e.clientY-mapDrag.y)<5) return;
+  mapDrag.moved=true;
+  hovered.value=null;
+  const k=MAP_W/mapEl.value.getBoundingClientRect().width/mapZoom.value;
+  mapPan.value=[mapDrag.from[0]-(e.clientX-mapDrag.x)*k,mapDrag.from[1]-(e.clientY-mapDrag.y)*k];
+}
+function mapDragEnd(e:PointerEvent) {
+  if (mapDrag && !mapDrag.moved) {
+    const p = pointAt(e);
+    if (p) selectedPoint.value=p;
+    else if (mapZoom.value===MAP_ZOOM_MIN) {
+      const box=mapEl.value!.getBoundingClientRect();
+      mapPan.value=[((e.clientX-box.left)/box.width-.5)*MAP_W/mapZoom.value,((e.clientY-box.top)/box.height-.5)*MAP_H/mapZoom.value];
+      zoomMap(2);
+    }
+  }
+  mapDrag=null;
+}
 const backpackOpen = ref(false);
 const animalPage = ref(false);
 function toggleAnimals() {
@@ -746,7 +843,7 @@ const found = ref(new Set<string>());
 const canFind = shallowRef<null | import("~/lib/game/finds").Find>(null);
 let finds: import("~/lib/game/finds").Finds | null = null;
 const findTotal = computed(() => published.value.size);
-const guide = shallowRef<import("~/lib/game/finds").Find | null>(null);
+const guide = shallowRef<{ id:string; node:{title:string}; x:number; z:number; waypoint?:boolean } | null>(null);
 const guideDistance = ref(0);
 let createFinds: typeof import("~/lib/game/finds").createFinds | undefined;
 function placeArticles() {
@@ -755,7 +852,7 @@ function placeArticles() {
   canFind.value = null;
   finds = createFinds({ has: (id) => found.value.has(id) }, fixedSolids, (id) => published.value.has(id));
   scene.add(finds.group);
-  if (guide.value && !published.value.has(guide.value.id)) guide.value = null;
+  if (guide.value && !guide.value.waypoint && !published.value.has(guide.value.id)) guide.value = null;
 }
 watch(() => [...published.value].sort().join(","), placeArticles);
 function trackFind(id: string) {
@@ -898,7 +995,7 @@ function saveGame() {
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
-    valley,
+    valley, excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
@@ -920,7 +1017,7 @@ const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
 type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
-const footing = animalGround(heightAt, waterSurfaceAt, WORLD);
+const footing = animalGround(surfaceHeight, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
 const player = { x: 0, z: 0, y: 0, vy: 0, grounded: true, dir: 0, running: false, crouching: false, goal: null as null | [number, number] };
 // second jump in the air: the character curls into a ball, spins forward and gets an extra push
@@ -1320,6 +1417,10 @@ function updateHide() {
 }
 let forcedSnow: number | null = null; // development: settled snow set by hand
 const mapOpen = ref(false);
+watch(mapOpen, open => {
+  mapDrag=null;
+  if (open) { releaseKeys(); preparePoints(); }
+});
 const miniEl = ref<HTMLCanvasElement>();
 const mapEl = ref<HTMLCanvasElement>();
 let mapBackdrop: HTMLCanvasElement | null = null;
@@ -1399,85 +1500,99 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   x2.setTransform(ratio, 0, 0, ratio, 0, 0);
   const W = cv.width / ratio, H = cv.height / ratio;
   // names are collected and written at the end, the important ones first, so that none sits on another
-  const tags: { t: string; x: number; y: number; font: string; fill: string; first: boolean }[] = [];
+  const tags: { t: string; x: number; y: number; font: string; fill: string; first: boolean; point?:MapPoint }[] = [];
   // world → screen conversion
   const ox = centre ? W / 2 - (centre[0] + MW / 2) * scale : (W - MW * scale) / 2;
   const oz = centre ? H / 2 - (centre[1] + MD / 2) * scale : (H - MD * scale) / 2;
   const px = (x: number) => ox + (x + MW / 2) * scale, pz = (z: number) => oz + (z + MD / 2) * scale;
   x2.fillStyle = "#cfd8c4"; x2.fillRect(0, 0, W, H);
   x2.drawImage(mapBackdrop, ox, oz, MW * scale, MD * scale);
+  if (mode!=="mini") {
+    hits.length=0;
+    x2.fillStyle="rgba(238,232,193,.47)"; x2.fillRect(0,0,W,H);
+  }
   // contour lines, drawn as lines so the shape of the land stays sharp however close the map is
   if (mapContours && mode !== "mini") {
     x2.save();
     x2.translate(ox, oz); x2.scale(scale, scale);
-    x2.strokeStyle = "rgba(60, 46, 28, 0.38)"; x2.lineWidth = 0.8 / scale; x2.stroke(mapContours.thin);
-    x2.strokeStyle = "rgba(60, 46, 28, 0.6)"; x2.lineWidth = 1.4 / scale; x2.stroke(mapContours.thick);
+    x2.strokeStyle = "rgba(67,63,38,.22)"; x2.lineWidth = 0.8 / scale; x2.stroke(mapContours.thin);
+    x2.strokeStyle = "rgba(67,63,38,.35)"; x2.lineWidth = 1.4 / scale; x2.stroke(mapContours.thick);
     x2.restore();
   }
-  // rivers, pools and paths are drawn as lines every time, so they stay sharp however close the map is
-  x2.strokeStyle = "#4d97c0"; x2.lineCap = "round"; x2.lineJoin = "round";
-  rivers().forEach((r, k) => {
-    x2.lineWidth = Math.max(1.2, (k === 0 ? 7 : 4) * scale); x2.beginPath();
-    r.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, px(p.x), pz(p.y)));
-    x2.stroke();
-  });
-  x2.fillStyle = "#3f8fb8";
-  for (const [gx, gz, gr] of POOLS) { x2.beginPath(); x2.arc(px(gx), pz(gz), gr * 1.1 * scale, 0, 7); x2.fill(); }
+  const mini = mode === "mini";
+  const compact = !mini && cv.clientWidth < 565;
+  x2.lineCap="round"; x2.lineJoin="round";
   for (const cm of worldPaths()) {
-    x2.strokeStyle = cm.track ? "#7a5c3a" : "#8f7350"; x2.lineWidth = Math.max(0.8, (cm.track ? 4 : 2.2) * scale); x2.setLineDash(cm.track ? [] : [Math.max(3, 5 * scale), Math.max(2, 3 * scale)]);
+    if (!cm.track && cm.points!==summitTrail && scale<.85) continue;
+    x2.strokeStyle=cm.points===summitTrail?"#80381a":cm.track?"#795c40":"#966c49";
+    x2.lineWidth=Math.max(.95,Math.min(5,(cm.track?3:2)*scale));
+    x2.setLineDash(cm.track ? [] : [4,3]);
     x2.beginPath();
-    cm.points.forEach((p, i) => (i ? x2.lineTo : x2.moveTo).call(x2, px(p.x), pz(p.y)));
+    for (const p of cm.points) x2.lineTo(px(p.x),pz(p.y));
     x2.stroke();
   }
   x2.setLineDash([]);
-  // caves: dark mouth in a half-circle of rock
-  for (const c of caves()) {
-    x2.fillStyle = "#6f6a62"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 7, 0, Math.PI, true); x2.closePath(); x2.fill();
-    x2.fillStyle = "#24211d"; x2.beginPath(); x2.arc(px(c.x), pz(c.z), 3.6, 0, Math.PI, true); x2.closePath(); x2.fill();
-  }
-  // the wonders: a star and their name
-  for (const wd of Object.values(WONDERS)) {
-    const sx = px(wd.end[0]), sz = pz(wd.end[1]);
-    x2.fillStyle = "#fff4c2"; x2.strokeStyle = "#5b4a1f"; x2.lineWidth = 1.5;
+  rivers().forEach((course,i)=>{
+    const width=Math.max(i===0?3:1.55,(i===0?7:4)*scale);
     x2.beginPath();
-    for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 3.5 : 8; x2.lineTo(sx + Math.cos(a) * r, sz + Math.sin(a) * r); }
-    x2.closePath(); x2.fill(); x2.stroke();
-    if (!all) tags.push({ t: wonderTitle(wd.name), x: sx, y: sz + 20, font: "italic 600 12px system-ui, sans-serif", fill: "#3a2f14", first: false });
+    for (const p of course) x2.lineTo(px(p.x),pz(p.y));
+    if (!mini) { x2.strokeStyle="#f2f2da"; x2.lineWidth=width+1.65; x2.stroke(); }
+    x2.strokeStyle=i===0?"#166287":"#3186a4"; x2.lineWidth=width; x2.stroke();
+  });
+  for (const [gx,gz,gr] of POOLS) {
+    x2.fillStyle="#237a99"; x2.beginPath();
+    for(let i=0;i<64;i++){
+      const a=i*Math.PI/32, r=lakeRadius(gr,a);
+      x2.lineTo(px(gx+Math.cos(a)*r),pz(gz+Math.sin(a)*r));
+    }
+    x2.fill();
   }
-  // train stations: a little station building with its platform, and its name
-  for (const st of stations) {
-    const sx = px(st.x), sz = pz(st.z);
-    x2.fillStyle = "#3b3f4a"; x2.fillRect(sx - 9, sz + 3, 18, 3); // platform
-    x2.fillStyle = "#c8553d"; x2.beginPath(); x2.moveTo(sx - 7, sz - 2); x2.lineTo(sx, sz - 8); x2.lineTo(sx + 7, sz - 2); x2.fill(); // roof
-    x2.fillStyle = "#f3eee4"; x2.fillRect(sx - 5.5, sz - 2, 11, 5); x2.strokeStyle = "#3b3f4a"; x2.lineWidth = 1; x2.strokeRect(sx - 5.5, sz - 2, 11, 5);
-    if (!all) tags.push({ t: `Estació ${st.name}`, x: sx, y: sz + 17, font: "600 11px system-ui, sans-serif", fill: "#2b2e36", first: false });
+  if (!mini) {
+    const blue=compact ? "italic 700 26px Georgia, serif" : "italic 700 14px Georgia, serif";
+    const reaches = [[608,90],[-315,38],[76,332],[1076,213]] as const;
+    const reach = reaches.find(([x,z])=>px(x)>75 && px(x)<W-75 && pz(z)>35 && pz(z)<H-35);
+    if (reach) tags.push({ t:"La Tordera", x:px(reach[0]), y:pz(reach[1]), font:blue, fill:"#074f71", first:true });
+    if(!all) for (const [name,x,z] of [["Gualba",125,85],["Riells",95,-95],["Sant Marçal",-262,-236],["Pla de la Calma",-430,0]] as const)
+      tags.push({t:name,x:px(x),y:pz(z)-14,font:"italic 600 15px Georgia, serif",fill:"#313e31",first:true});
   }
-  for (const [rx, rz] of shelters.value) {
-    x2.fillStyle = "#5d7a45"; x2.beginPath(); x2.moveTo(px(rx), pz(rz) - 7); x2.lineTo(px(rx) + 6, pz(rz) + 5); x2.lineTo(px(rx) - 6, pz(rz) + 5); x2.fill();
-  }
-  for (const l of PLACES) {
-    x2.fillStyle = PLACE_COLOR[placeState.value[l.id]!]!;
-    x2.strokeStyle = "#fff"; x2.lineWidth = 2;
-    x2.beginPath(); x2.arc(px(l.pos[0]), pz(l.pos[1]), all ? 2.5 : 5, 0, 7); x2.fill(); if (!all) x2.stroke();
-  }
-  if (mode !== "mini") {
-    for (const z of ZONES) tags.push({ t: catLabel(z.slug), x: px(z.centre[0]), y: pz(z.centre[1]) - (all ? 16 : 44), font: all ? "700 13px system-ui, sans-serif" : "700 20px system-ui, sans-serif", fill: all ? "#1d1d20" : z.color, first: true });
-    if (!all) for (const l of PLACES) if (placeState.value[l.id] === "open" || placeState.value[l.id] === "complete") tags.push({ t: l.name, x: px(l.pos[0]), y: pz(l.pos[1]) - 10, font: "600 13px system-ui, sans-serif", fill: "#1d1d20", first: false });
-  }
-  if (companion.value && !all && !inside.value) {
-    x2.fillStyle = "#ffdd76"; x2.strokeStyle = "#38240f"; x2.lineWidth = 1.5;
-    for (const c of pickups) {
-      if (c.flies || !tracked(c.kind) || Math.hypot(c.x-player.x,c.z-player.z) > 46) continue;
-      const x = px(c.x), y = pz(c.z);
-      x2.beginPath(); x2.moveTo(x,y-4); x2.lineTo(x+3.3,y); x2.lineTo(x,y+4); x2.lineTo(x-3.3,y); x2.closePath();
-      x2.fill(); x2.stroke();
+  const glyphs:Record<string,string>={ Cims:"▲", Estacions:"▣", Curses:"⚑", Coves:"◒", Refugis:"⌂", Aigua:"≈", Poblats:"●" };
+  const displayPoints = mini ? [] : points.value;
+  for (const item of displayPoints) {
+    const x=px(item.x),y=pz(item.z);
+    const chosen=item.id===pointCard.value?.id;
+    const visitedHere=item.trip && visited.value.has(item.trip.zone);
+    const major=item.trip || item.find;
+    if (!major && !chosen) {
+      if(all && item.kind!=="Cims" && !(item.kind==="Estacions" && item.id.startsWith("rail-outer"))) continue;
+      if (scale<.89 && (item.kind==="Poblats" || item.kind==="Coves")) continue;
+    }
+    if (x < -5 || y < -5 || x>W+5 || y>H+5) continue;
+    const rad=compact ? (major?19:12) : (major?10:7);
+    hits.push({x,y,w:rad+6,h:rad+6,point:item});
+    x2.fillStyle=visitedHere?"#215f4c":major?"#63381d":item.kind==="Aigua"?"#125775":"#253e39";
+    x2.beginPath(); x2.arc(x,y,rad,0,Math.PI*2);x2.fill();
+    x2.strokeStyle=chosen?"#ffbb4a":"#fff7e2";x2.lineWidth=chosen?3:1.25;x2.stroke();
+    x2.font="bold "+(compact?rad+3:major?12:10)+"px system-ui, sans-serif";x2.textAlign="center";
+    x2.fillStyle=major?"#ffdc87":"#fff9e6";
+    x2.fillText(visitedHere?"✓":item.find?"★":major?"◆":glyphs[item.kind]||"•",x,y+(compact?7:3.6));
+    if(major || item.kind==="Cims" || chosen || (!all && item.kind!=="Coves")) {
+      const t=major && item.topic ? item.topic : item.title;
+      tags.push({t,x,y:y-rad-6,font:compact ? (major?"bold 27px system-ui":"600 23px system-ui") : major?"bold 15px system-ui, sans-serif":"600 12px system-ui, sans-serif",fill:major?"#342716":"#153029",first:!!major,point:item});
     }
   }
-  // race starts: a small red flag; during a race, the next gate
-  for (const c of courses()) {
-    const g0 = c.gates[0]!, fx = px(g0.x), fz = pz(g0.z);
-    x2.strokeStyle = "#3b2a1c"; x2.lineWidth = 2; x2.beginPath(); x2.moveTo(fx, fz); x2.lineTo(fx, fz - 14); x2.stroke();
-    x2.fillStyle = "#c0392b"; x2.beginPath(); x2.moveTo(fx, fz - 14); x2.lineTo(fx + 10, fz - 10.5); x2.lineTo(fx, fz - 7); x2.closePath(); x2.fill();
+  if (mini) {
+    for (const l of PLACES) {
+      if (placeState.value[l.id]!=="open" && placeState.value[l.id]!=="complete") continue;
+      x2.fillStyle=PLACE_COLOR[placeState.value[l.id]!]!;
+      x2.beginPath(); x2.arc(px(l.pos[0]),pz(l.pos[1]),4,0,7); x2.fill();
+    }
+    for (const st of stations) {
+      x2.fillStyle="#203530";x2.fillRect(px(st.x)-4,pz(st.z)-4,8,8);
+    }
+    for (const c of courses()) {
+      const g=c.gates[0]!;
+      x2.fillStyle="#a3402b"; x2.fillRect(px(g.x),pz(g.z)-5,6,6);
+    }
   }
   if (race) {
     const g = race.c.gates[race.next];
@@ -1491,17 +1606,20 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
     x2.beginPath(); x2.arc(px(v.x), pz(v.z), 6, 0, 7); x2.fill(); x2.stroke();
   }
   // the names: a big one that would sit on another moves up or down; a small one with no room is left out
-  const taken: [number, number, number, number][] = [];
+  const taken: [number,number,number,number][] = mini ? [] :
+    [[W-88,0,W,88],[px(player.x)-9,pz(player.z)-10,px(player.x)+9,pz(player.z)+10],
+     ...hits.map(({x,y,w}):[number,number,number,number]=>[x-w+5,y-w+5,x+w-5,y+w-5])];
   x2.textAlign = "center";
   if (mode === "mini") tags.length = 0;
   for (const g of tags.sort((a, b) => Number(b.first) - Number(a.first))) {
     x2.font = g.font;
     const w = x2.measureText(g.t).width / 2 + 3, h = Number(/(\d+)px/.exec(g.font)![1]);
     if (g.x + w < 0 || g.x - w > W || g.y < 0 || g.y - h > H) continue;
-    const free = (y: number) => !taken.some(([a, b, c, d]) => g.x - w < c && g.x + w > a && y - h < d && y + 3 > b);
+    const free = (y: number) => y>h+3 && y<H-3 && g.x>=w && g.x+w<=W && !taken.some(([a, b, c, d]) => g.x - w < c && g.x + w > a && y - h < d && y + 3 > b);
     const y = (g.first ? [0, -h - 4, h + 4, -2 * h - 8, 2 * h + 8, -3 * h - 12, 3 * h + 12] : [0, h + 3]).map((d) => g.y + d).find(free);
     if (y === undefined) continue;
-    taken.push([g.x - w, y - h, g.x + w, y + 3]);
+    taken.push([g.x-w,y-h,g.x+w,y+3]);
+    if(g.point) hits.push({point:g.point,x:g.x,y:y-h/2,w,h:h*.65});
     x2.lineWidth = g.first ? 5 : 3; x2.strokeStyle = "rgba(255,253,248,0.9)"; x2.lineJoin = "round";
     x2.strokeText(g.t, g.x, y);
     x2.fillStyle = g.fill; x2.fillText(g.t, g.x, y);
@@ -1520,6 +1638,19 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   x2.fillStyle = "#c94f3d"; x2.strokeStyle = "#fff"; x2.lineWidth = 2;
   x2.beginPath(); x2.moveTo(0, -9); x2.lineTo(6, 7); x2.lineTo(0, 3); x2.lineTo(-6, 7); x2.closePath(); x2.fill(); x2.stroke();
   x2.restore();
+  x2.save();
+  x2.translate(mini?W/2:W-45,mini?19:45);
+  x2.fillStyle="rgba(22,46,41,.88)";
+  x2.beginPath(); x2.arc(0,0,mini?12:35,0,7);x2.fill();
+  x2.textAlign="center";x2.font="700 13px system-ui";x2.fillStyle="#fff6d8";
+  x2.fillText("N",0,mini?4:-18);
+  if (!mini) {
+    x2.fillText("E",25,5);x2.fillText("S",0,30);x2.fillText("O",-25,5);
+    for(const colour of ["#e8a84e","#faf1d5"]) {
+      x2.fillStyle=colour;x2.beginPath();x2.moveTo(0,-16);x2.lineTo(-5,3);x2.lineTo(0,0);x2.lineTo(5,3);x2.fill();x2.rotate(Math.PI);
+    }
+  }
+  x2.restore();
 }
 let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
@@ -1531,6 +1662,7 @@ let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
 let warmup: ReturnType<typeof geometryWarmup> | undefined;
 let postProcess: import("~/lib/game/postProcess").PostProcess | null = null;
+let tracks: ReturnType<typeof snowTracks> | null = null;
 let grass: import("~/lib/game/grass").Grass | null = null;
 let forestFloor: import("~/lib/game/forestFloor").ForestFloor | null = null;
 const sunInView = new THREE.Vector3();
@@ -2228,7 +2360,7 @@ function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 6);
   if (!r) return;
-  if (!board) { board = buildBoard(buildMaterials().planks); fish = buildFish(); scene.add(board.group, fish); }
+  if (!board) { board = buildBoard(); fish = buildFish(); scene.add(board.group, fish); }
   surf = r;
   surf.v = 3;
   surfing.value = true;
@@ -2474,18 +2606,16 @@ function updateObstacles() {
     const dx = player.x - o.x, dz = player.z - o.z;
     const along = dx * o.fx + dz * o.fz;
     // you cross its line: under its top and within its stretch, you crash into it
-    if (!o.hit && o.along < 0.3 && along >= -0.6) {
+    if (!crash && !o.hit && o.along < 0.3 && along >= -0.6) {
       const u = dx * -o.fz + dz * o.fx;
       const lift = player.y - (surf.y + 0.14);
       if (u > o.u0 - 0.35 && u < o.u1 + 0.35 && lift < o.h) {
         o.hit = true;
-        surf.v = Math.min(surf.v, 3);
-        surf.bump = 0.8;
-        // a cartoon wipe-out: you're thrown up in a somersault, the board cartwheels off your feet,
-        // you land with a squash and go about with stars round your head for a moment
-        player.vy = 10; player.grounded = false;
-        crash = { t: 0, landed: false, squash: 0, side: Math.random() < 0.5 ? -1 : 1 };
-        tNow.value = Date.now(); dazedUntil.value = Date.now() + 2600;
+        const impact = THREE.MathUtils.clamp(surf.v / 15,.3,1);
+        surf.v = Math.max(1.3, Math.min(surf.v*.26,3.8));
+        surf.bump = .51;
+        player.vy = 2.7 + impact*2.7; player.grounded = false;
+        crash = { t:0, landed:false, squash:0, side:u > (o.u0+o.u1)*.5 ? 1 : -1 };
         const lost = takeHit(6);
         splash(player.x, surf.y + 0.3, player.z, 40, 1.4);
         say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
@@ -2523,12 +2653,16 @@ function updateSurf(dt: number, forward: number, right: number) {
   surfDeck = deck;
   board.group.position.set(surf.x, Math.max(surf.y + bob * (deck ? 0 : 1) + deck, player.y - 0.14), surf.z);
   board.group.rotation.set(0, player.dir, 0);
-  if (crash && !crash.landed) {
-    // the board pops out from under you and cartwheels a little ahead before slapping back on the water
-    const k = Math.min(1, crash.t / 0.85);
-    board.group.position.y = surf.y + bob + Math.sin(Math.PI * k) * 1.7;
-    board.group.position.x += surf.fx * k * 0.9; board.group.position.z += surf.fz * k * 0.9;
-    board.group.rotation.z = crash.side * k * Math.PI * 4;
+  if (crash && !reduced) {
+    // The rail catches the water. As the rider falls forward the board
+    // stays in the current, slipping sideways then righting itself.
+    const recoil = Math.sin(Math.min(1,crash.t/.58)*Math.PI) * Math.exp(-crash.t*1.8);
+    board.group.position.y = surf.y + bob + deck + recoil*.1;
+    board.group.position.x += (surf.fz*crash.side*.55 - surf.fx*.35)*recoil;
+    board.group.position.z -= (surf.fx*crash.side*.55 + surf.fz*.35)*recoil;
+    board.group.rotation.z = crash.side * recoil*.71;
+    board.group.rotation.y -= crash.side * recoil*.63;
+    board.group.rotation.x = recoil*.19;
   }
   // banks into the turn, rides over the ripples, and lifts its nose the faster it goes
   board.board.rotation.z = -surfLean * 0.32 + Math.sin(time * 3.3) * 0.04;
@@ -2642,8 +2776,9 @@ function updateRoll(dt: number, forward: number, right: number) {
   let speed = Math.hypot(r.vx, r.vz);
   const dx = speed > 0.1 ? r.vx / speed : Math.sin(player.dir), dz = speed > 0.1 ? r.vz / speed : Math.cos(player.dir);
   if (player.grounded) {
-    r.vx -= 32 * (5 / 7) * gx * dt;
-    r.vz -= 32 * (5 / 7) * gz * dt;
+    const pull = 32 * (5 / 7) * dt / (1 + gx*gx + gz*gz);
+    r.vx -= gx * pull;
+    r.vz -= gz * pull;
     // steering, as in the professional games: the ball heads where you point (relative to the camera),
     // turning at a limited rate (slower when fast), pointing against the roll brakes it, and on the flat you can push it along
     const wx = -Math.sin(azimuth) * forward + Math.cos(azimuth) * right, wz = -Math.cos(azimuth) * forward - Math.sin(azimuth) * right;
@@ -2676,7 +2811,8 @@ function updateRoll(dt: number, forward: number, right: number) {
     if (speed > 0) { const k = Math.max(0, speed - (0.6 + speed * 0.05) * dt) / speed; r.vx *= k; r.vz *= k; }
   }
   speed = Math.hypot(r.vx, r.vz);
-  if (speed > 26) { r.vx *= 26 / speed; r.vz *= 26 / speed; speed = 26; }
+  const cap = race ? 23 : 19;
+  if (speed > cap) { r.vx *= cap / speed; r.vz *= cap / speed; speed = cap; }
   // move, and bounce off whatever stands in the way
   const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + r.vx * dt));
   const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + r.vz * dt));
@@ -2704,8 +2840,11 @@ function updateRoll(dt: number, forward: number, right: number) {
   const after = rollGround(player.x, player.z);
   // over a crest the ground falls away faster than the ball: it flies
   if (player.grounded) {
-    if (player.y + r.groundVy * dt - 16 * dt * dt > after + 0.06 && r.groundVy > -40) { player.grounded = false; player.vy = r.groundVy; }
-    r.groundVy = (after - before) / Math.max(dt, 1e-3);
+    if (player.y + r.groundVy * dt - 16 * dt * dt > after + .07) {
+      player.grounded = false;
+      player.vy = Math.min(5.2,r.groundVy);
+      r.groundVy = 0;
+    } else r.groundVy = crestSpeed(after-before,dt,speed);
   }
   // landing: it squashes, and a landing on ground that falls away ahead turns the fall into speed
   if (!player.grounded) { r.air += dt; r.fall = Math.min(r.fall, player.vy); }
@@ -2713,7 +2852,7 @@ function updateRoll(dt: number, forward: number, right: number) {
     const e2 = 1.2, ahead = (rollGround(player.x + dx * e2, player.z + dz * e2) - rollGround(player.x - dx * e2, player.z - dz * e2)) / (2 * e2);
     const drop = Math.max(0, -r.fall);
     if (ahead < -0.08 && speed > 2) {
-      const gain = Math.min(7, drop * Math.min(1, -ahead * 1.6)), k = Math.min(26, speed + gain) / speed;
+      const gain = Math.min(2, drop * Math.min(.25, -ahead * .48)), k = Math.min(cap, speed + gain) / speed;
       r.vx *= k; r.vz *= k;
     }
     r.pulse = Math.max(r.pulse, Math.min(1, drop / 10));
@@ -3152,7 +3291,7 @@ function floorAt(x: number, z: number): number {
   return y;
 }
 // the ground the ball rolls on: the land, or a built deck over it
-const rollGround = (x: number, z: number) => Math.max(heightAt(x, z), floorAt(x, z));
+const rollGround = (x: number, z: number) => Math.max(surfaceHeight(x, z), floorAt(x, z));
 // inside your home the roof hides, so you can see what you are doing
 let roofOf: Site | null = null;
 function updateRoofs() {
@@ -5531,7 +5670,17 @@ function loop(now: number, manual = false) {
   if (!player.grounded) {
     player.y += (player.vy - 16 * dt) * dt;
     player.vy -= 32 * dt;
-    if (player.y <= ground) { player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0; }
+    if (player.y <= ground) {
+      const damage = landingDamage(player.vy);
+      player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0;
+      if (damage && !surf && !swimming && !ride && !inside.value && !editor.value && !loading.value) {
+        const lost = takeHit(damage);
+        if (lost) {
+          if (roll) { roll.vx *= .45; roll.vz *= .45; roll.groundVy = 0; }
+          say("Caiguda forta · Salut −"+lost);
+        }
+      }
+    }
   } else player.y = ground;
   if (character) {
     if (mount) {
@@ -5630,20 +5779,13 @@ function loop(now: number, manual = false) {
     character.riding.on = !!mount;
     if (mount) character.group.scale.setScalar(.51);
     else if (!fainting) character.group.scale.set(PLAYER_SCALE, PLAYER_SCALE * (player.crouching && !surf ? 0.72 : 1), PLAYER_SCALE);
-    if (crash && surf) {
-      if (!crash.landed) {
-        // a full backwards somersault while in the air, arms and fur flailing with a wobble
-        const k = Math.min(1, crash.t / 0.8), ease = 1 - (1 - k) ** 2;
-        character.group.rotation.x = -ease * Math.PI * 2;
-        character.group.rotation.z = Math.sin(crash.t * 22) * 0.25 * (1 - k) * crash.side;
-      } else {
-        // lands flat as a pancake and springs back, wobbling like jelly
-        const q = crash.squash, wob = Math.sin((1 - q) * 18) * q;
-        character.group.rotation.x = 0;
-        character.group.rotation.z = wob * 0.12;
-        character.group.scale.set(PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08), PLAYER_SCALE * (1 - q * 0.45 - wob * 0.1), PLAYER_SCALE * (1 + q * 0.45 + wob * 0.08));
-      }
-    }
+    if (crash && surf && !reduced) {
+      const pitch = Math.sin(Math.min(1,crash.t/.43)*Math.PI);
+      const recovery = crash.squash * Math.sin((1-crash.squash)*Math.PI*1.55);
+      character.group.rotation.x = pitch*.63 - recovery*.24;
+      character.group.rotation.z = crash.side * (.4*pitch - .18*recovery);
+      character.group.scale.y *= 1-.11*crash.squash;
+    } else if (surf) character.group.rotation.z=0;
     character.run.on = player.running && !surf && !swimming && !roll && !ride;
     // getting on the train: the ride moves and turns the character itself
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
@@ -5654,6 +5796,28 @@ function loop(now: number, manual = false) {
     pose.impact = reduced || !onFoot || !player.grounded ? 0 : airborne ? 1 : pose.impact * Math.exp(-dt * 13);
     if (pose.impact < .005) pose.impact = 0;
     character.animate(time, ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, bodyEnergy.value, ride ? "normal" : sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal");
+    if (onFoot && !inside.value && player.grounded && !sleeping.value && !surf && !roll) {
+      // Solve each sole at its animated local offset. The lower foot must
+      // still reach the ground when lifting the body over the uphill foot.
+      const yaw=character.group.rotation.y, cs=Math.cos(yaw), sn=Math.sin(yaw);
+      const sy=character.group.scale.y;
+      let raise=0;
+      for (const foot of character.feet) {
+        const px=player.x+PLAYER_SCALE*(cs*foot.position.x+sn*foot.position.z);
+        const pz=player.z+PLAYER_SCALE*(cs*foot.position.z-sn*foot.position.x);
+        const contact=Math.max(surfaceHeight(px,pz),floorAt(px,pz));
+        const forward=surfaceHeight(px+sn*.16,pz+cs*.16)-surfaceHeight(px-sn*.16,pz-cs*.16);
+        const cross=surfaceHeight(px+cs*.13,pz-sn*.13)-surfaceHeight(px-cs*.13,pz+sn*.13);
+        const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
+        foot.position.y+=(rise+.015)/sy;
+        foot.rotation.x-=THREE.MathUtils.clamp(Math.atan2(forward,.32),-.7,.7);
+        foot.rotation.z+=THREE.MathUtils.clamp(Math.atan2(cross,.26),-.7,.7);
+        raise=Math.max(raise,rise);
+      }
+      raise=Math.min(.25,raise*.78);
+      character.group.position.y+=raise;
+      for (const foot of character.feet) foot.position.y-=raise/sy;
+    }
   }
   updateFriends(dt, time);
   updateSafety();
@@ -5893,15 +6057,26 @@ function loop(now: number, manual = false) {
     const penNow = !pen || mount ? null : companion.value && !companion.value.pen ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
     if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
     lastMap = time;
-    if (guide.value) guideDistance.value = Math.round(Math.hypot(player.x - guide.value.x, player.z - guide.value.z));
+    if (guide.value) {
+      guideDistance.value = Math.round(Math.hypot(player.x-guide.value.x,player.z-guide.value.z));
+      if (guide.value.waypoint && guideDistance.value < 9 && !ride) guide.value=null;
+    }
+    if (!inside.value && !editor.value && !loading.value && !ride && player.grounded && !fainting) {
+      const trip=arrive(visited.value,player.x,player.z);
+      if (trip) {
+        visited.value.add(trip.zone);
+        branches.value+=trip.kit[0]; stones.value+=trip.kit[1]; logs.value+=trip.kit[2];
+        if (guide.value?.id===trip.zone) guide.value=null;
+        saveGame();
+        say(trip.name+" · "+supplies(trip)+" per al poblat. Excursions "+visited.value.size+"/"+excursions.length+".");
+      }
+    }
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) {
       // as many pixels as the screen has, so names and lines are sharp; centred on you or where you dragged it, never beyond the land
       const cv = mapEl.value, z = mapZoom.value, k = Math.min(2, window.devicePixelRatio || 1);
       if (cv.width !== MAP_W * k) { cv.width = MAP_W * k; cv.height = MAP_H * k; }
-      const [cx, cz] = mapPan.value || [player.x, player.z];
-      const hx = Math.max(0, MW / 2 - MAP_W / z / 2), hz = Math.max(0, MD / 2 - MAP_H / z / 2);
-      drawMap(cv, [Math.max(-hx, Math.min(hx, cx)), Math.max(-hz, Math.min(hz, cz))], z, z < 0.5 ? "all" : "near", k);
+      drawMap(cv, mapCentre(), z, z < .58 ? "all" : "near", k);
     }
   }
   world.update(time);
@@ -6069,6 +6244,11 @@ function loop(now: number, manual = false) {
   {
     const falling = forcedSnow ?? weather?.snow ?? 0;
     const cover = groundLook.snowCover;
+    const snowy = cover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
+    const contact = snowy && player.grounded && !inside.value && !ride && !roll && !surf && !sleeping.value &&
+      !swimming && !wading && !fainting && !editor.value && waterSurfaceAt(player.x,player.z)===null &&
+      Math.abs(player.y-surfaceHeight(player.x,player.z))<.05 && !steepFace(player.x,player.z);
+    tracks?.update(dt,player.x,player.z,player.dir,!!mount,contact,falling);
     cover.value = forcedSnow !== null ? forcedSnow : Math.max(0, Math.min(1, cover.value + (falling > 0 ? (dt * falling) / 120 : -dt / 300)));
   }
   if (weather && (weather.rain || weather.snow)) {
@@ -6265,6 +6445,7 @@ onMounted(() => {
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
+      visited.value = explored(d.excursions);
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       if (Array.isArray(d.pets)) { savedFriends = d.pets; savedActive = d.following; }
       if (Array.isArray(d.penned)) savedPenned = (d.penned as [string, string][]).filter((p) => Array.isArray(p) && p.length === 2);
@@ -6304,6 +6485,8 @@ onMounted(() => {
   void loadRealistic(renderer, useHD()).catch(() => {});
   for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
+  tracks = snowTracks(surfaceHeight);
+  scene.add(tracks.mesh);
   // leaves under the beeches: copper while they are fresh (autumn, winter), dull brown the rest of the year
   { const s = currentSeason(); if (s === "winter" || s === "autumn") groundLook.beechLitter.value.setRGB(1.3, 0.74, 0.4); else groundLook.beechLitter.value.setRGB(0.82, 0.62, 0.44); }
   world.ground.update(player.x, player.z, 9); // the fine land where you start, before anything shows
@@ -6567,7 +6750,8 @@ onBeforeUnmount(() => {
 .game__plan-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: rgb(220 184 76 / 0.08); }
 .game__plan-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .game__plan-pic { aspect-ratio: 4 / 3; border-radius: 0.6rem; overflow: hidden; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 78%, #6b6a4a 0%, #3d4434 45%, #1f2a22 100%); }
-.game__plan-pic img { width: 100%; height: 100%; object-fit: contain; }
+.game__plan-pic img { width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 .55rem .36rem #050b0999); }
+.game__plan-card .game__plan-pic { background:radial-gradient(ellipse at 50% 77%,#86745755,transparent 58%),linear-gradient(150deg,#39473f,#202d28); }
 .game__plan-card--locked .game__plan-pic img { filter: grayscale(0.85) brightness(0.75); opacity: 0.8; }
 .game__plan-tag { position: absolute; top: 0.85rem; left: 0.85rem; max-width: calc(100% - 1.7rem); padding: 0.28rem 0.5rem; border-radius: 0.5rem; background: var(--accent); color: var(--accent-text); font-size: 0.78rem; font-weight: 700; }
 .game__plan-name { margin: 0.2rem 0.2rem 0; font-size: 0.95rem; font-weight: 800; }
@@ -6686,7 +6870,39 @@ onBeforeUnmount(() => {
   max-width: calc(100vw - 2rem); max-height: calc(100vh - 2rem); overflow: auto; box-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
 }
 .game__map-box h2 { margin: 0 0 0.7rem; font-size: 1.25rem; font-weight: 800; }
-.game__map-box:not(.game__help-box) { width: min(calc(880px + 2.4rem), calc(100vw - 2rem), calc((100dvh - 19rem) * 1.294 + 2.4rem)); min-width: min(22rem, calc(100vw - 2rem)); } /* as wide as the map: the text under it wraps */
+.game .game__map-box.game__atlas { width:min(1220px,calc(100vw - 2rem),calc((100dvh - 7rem)*1.294 + 20rem)); min-width:min(36rem,calc(100vw - 2rem)); padding:1rem; background:#142722; border:1px solid #536159; color:#f6f1dc; max-height:calc(100dvh - 2rem); }
+.atlas-head,.atlas-progress,.atlas-controls,.atlas-key { display:flex; align-items:center; gap:.45rem; }
+.atlas-head { justify-content:space-between; margin-bottom:.8rem; flex-wrap:wrap; }
+.game__atlas .atlas-head h2 { font:600 1.65rem Georgia,serif; margin:0; }
+.atlas-controls button,.atlas-side select { background:#233932; font:600 .85rem system-ui; color:#f2efd9; border:1px solid #44564b; border-radius:.5rem; min-height:2.5rem; min-width:2.5rem; padding:.46rem .76rem; cursor:pointer; }
+.atlas-controls button:hover,.atlas-side select:hover { background:#355146; }
+.atlas-controls button:disabled { opacity:.48; }
+.atlas-body { display:grid; grid-template-columns:minmax(0,1fr) 16.8rem; align-items:start; gap:1.15rem; }
+.atlas-side { min-width:0; padding:.5rem .3rem 0 0; }
+.atlas-side select { width:100%; text-overflow:ellipsis; }
+.atlas-progress { justify-content:space-between; font-size:.84rem; font-weight:650; }
+.atlas-stamps { display:flex; gap:4px; margin:.6rem 0 1.1rem; }
+.atlas-stamps i { flex:1; height:.22rem; background:#40564c; border-radius:1rem; }
+.atlas-stamps i.visited { background:#e9c07c; }
+.atlas-card { margin:1.35rem 0 .7rem; }
+.atlas-card small { color:#e7c181; text-transform:uppercase; letter-spacing:.075em; font-weight:700; font-size:.72rem; }
+.atlas-card h3 { font:600 1.56rem/1.12 Georgia,serif; margin:.45rem 0 .75rem; }
+.atlas-card p { margin:.5rem 0; color:#e1e4d6; font-size:.92rem; line-height:1.48; }
+.atlas-card .atlas-gain { padding:.8rem 0; color:#ecd1a3; border-top:1px solid #3c5044; font-weight:600; }
+.atlas-card button { width:100%; margin-top:.4rem; }
+.atlas-key,.atlas-hint { color:#b5c5b7; font-size:.81rem; line-height:1.4; }
+.atlas-key { flex-wrap:wrap; justify-content:space-between; }
+@media(max-width:850px) {
+  .game .game__map-box.game__atlas { min-width:0; width:min(100%,36rem); padding:.75rem; }
+  .atlas-body { grid-template-columns:minmax(0,1fr); gap:.5rem; }
+  .atlas-head { gap:.45rem; }
+  .atlas-controls { order:3; width:100%; }
+  .atlas-controls button { flex:auto; padding:.35rem; }
+  .atlas-stamps { margin:.4rem 0 .6rem; }
+  .atlas-card { margin:.65rem 0; }
+  .atlas-card h3 { font-size:1.25rem; margin:.32rem 0; }
+  .atlas-side { padding:0; }
+}
 .game__map-box canvas { display: block; width: 100%; height: auto; border-radius: 0.7rem; cursor: grab; touch-action: none; }
 .game__map-box canvas:active { cursor: grabbing; }
 .game__map-tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }

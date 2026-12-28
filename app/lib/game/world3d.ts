@@ -139,7 +139,14 @@ const RIVERS: River[] = [
 // intact for racing, but let the channel narrow at springs and open into pools.
 function bankWidth(r: River, i: number, side: number) {
   const d = r.run[i]!, t = d / r.run[r.run.length - 1]!;
-  const scale = r === RIVERS[0] ? 3.15 + 1.53 * t : 2.45;
+  let scale = r === RIVERS[0] ? 3.15 + 1.53 * t : 2.45;
+  const p = r.points[i]!;
+  if (p.x > -340 && p.x < 94 && p.y < 0 && p.y > -360) {
+    for (const [x,z,radius] of POOLS) {
+      if (Math.abs(x-p.x)>24 || Math.abs(z-p.y)>24) continue;
+      scale += Math.min(2.4,radius*.37) * (1-smooth(1, radius*1.72,Math.hypot(p.x-x,p.y-z)));
+    }
+  }
   return THREE.MathUtils.lerp(.48, scale + .54 * Math.sin(d * .143 + side * 1.38)
     + .39 * Math.sin(d * .347 + side * 2.1) + .21 * Math.sin(d * .86 + side), smooth(0, 31, d));
 }
@@ -426,7 +433,7 @@ export const PLACE_SIZE: Record<string, { front: number; top: number; solids: [n
   gravacio: { front: 4.1, top: 7, solids: [[0, -1.2, 4.3], [-4.5, 0.5, 2.5], [4.3, 0.2, 2.3], [-1.9, 2.9, 1], [1.9, 2.9, 1]] }, // cave
   edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3]] }, // mill
   mescla: { front: 3.3, top: 19.5, solids: [[0, 0, 3.4]] }, // lighthouse
-  "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // observatory
+  "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // hillside lookout
 };
 /** The masia of Fonaments: half its depth (the door is on the +z front), and the circles that make it solid (house and side shed). */
 // Trampled yards break up the grass at each farmhouse and lead out towards the paths.
@@ -505,7 +512,8 @@ function baseRelief(x: number, z: number) {
 let _flats: { x: number; z: number; h: number }[] | null = null;
 const flats = () => (_flats ||= [
   ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]) })),
-  ...ZONES.map((z) => ({ x: z.centre[0] - 10, z: z.centre[1] - 10, h: baseRelief(z.centre[0] - 10, z.centre[1] - 10) })),
+  // Markers may have moved away from a river. Level their actual footprint.
+  ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z)})),
 ]);
 
 export function heightAt(x: number, z: number) {
@@ -523,9 +531,11 @@ export function heightAt(x: number, z: number) {
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const d = Math.hypot(dx, dz);
     if (d > 60) continue;
+    // The foundation takes precedence over a neighbouring terrace's apron.
+    if (d < 9.5) { h = p.h; break; }
     // on a slope, the shelf blends into the mountain gradually (otherwise you get a wall)
-    const r2 = 14 + Math.min(46, Math.abs(h - p.h) * 1.4);
-    if (d < r2) h = THREE.MathUtils.lerp(p.h, h, smooth(8, r2, d));
+    const r2 = 15 + Math.min(45, Math.abs(h - p.h) * 1.4);
+    if (d < r2) h = THREE.MathUtils.lerp(p.h, h, smooth(9.5, r2, d));
   }
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
@@ -552,7 +562,7 @@ export function heightAt(x: number, z: number) {
       h = THREE.MathUtils.lerp(Math.min(h, level - 2.5), h, smooth(.56,1.02,d/gr));
       continue;
     }
-    if (gr < 20) { h -= (1 - smooth(gr * 0.5, gr * 1.25, d)) * 3; continue; }
+    if (gr < 20) continue;
     const level = (lakeLevel[k] ??= waterLevel(gx,gz) + .3);
     const edge = lakeRadius(gr, Math.atan2(z-gz, x-gx));
     const shore = d - edge;
@@ -572,6 +582,7 @@ export function waterSurfaceAt(x: number, z: number): number | null {
     if (c && c.distance <= c.width + 1.5 && surfaceHeight(x, z) < c.y) return c.y;
   }
   for (const [gx, gz, gr] of POOLS) {
+    if (gr < 20 && gx !== WATERFALL_POOL[0]) continue;
     if (Math.hypot(x-gx,z-gz) >= gr * (gr < 20 ? 1.05 : 1.29)) continue;
     const y = waterLevel(gx, gz) + .3;
     if (surfaceHeight(x,z) < y) return y;
@@ -855,7 +866,8 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     g.rotation.x = -Math.PI / 2;
     g.position.set(gx, waterLevel(gx, gz) + (gr < 20 ? .3 : .292), gz);
     g.userData.kind = "water";
-    group.add(g);
+    if (gr >= 20 || gx === WATERFALL_POOL[0]) group.add(g);
+    else { g.geometry.dispose(); g.material.dispose(); }
     // rocks around the pool
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + R();
@@ -880,7 +892,8 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const rr = 0.25 + R() * 0.35;
       const pe = new THREE.Mesh(lumpyGeometry(rr, 0.22, 2), edgeStone);
       pe.scale.y = 0.6;
-      pe.position.set(x, heightAt(x, z) + rr * 0.2, z);
+      if (steepFace(x,z) || waterSurfaceAt(x,z)!==null) continue;
+      pe.position.set(x, surfaceHeight(x,z) - rr * .075, z);
       pe.castShadow = true;
       pe.userData.kind = "rock";
       group.add(pe);
@@ -902,9 +915,18 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const H = c.height, Lp = len * PX, W = c.width;
       const X = (v: number) => (mirror ? W - v : v); // from behind, the tip is on the left
       x2.beginPath(); x2.moveTo(X(4), 4); x2.lineTo(X(Lp), 4); x2.lineTo(X(W - 6), H / 2); x2.lineTo(X(Lp), H - 4); x2.lineTo(X(4), H - 4); x2.closePath();
-      x2.fillStyle = "#d9b44a"; x2.fill();
+      const grain=x2.createLinearGradient(0,0,0,H);
+      grain.addColorStop(0,"#98805f"); grain.addColorStop(.21,"#705039");
+      grain.addColorStop(.68,"#604330"); grain.addColorStop(1,"#483122");
+      x2.fillStyle = grain; x2.fill();
+      x2.save(); x2.clip();
+      for (let i=0;i<32;i++) {
+        x2.strokeStyle=i%2?"rgba(255,211,149,.14)":"rgba(38,22,10,.23)";
+        x2.beginPath(); x2.moveTo(0,i*3.6); x2.quadraticCurveTo(W*.57,i*3.6+Math.sin(i)*9,W,i*3.6-2); x2.stroke();
+      }
+      x2.restore();
       x2.lineWidth = 7; x2.strokeStyle = "#8a6a2a"; x2.stroke();
-      x2.fillStyle = "#2b2116"; x2.font = "700 46px system-ui, sans-serif"; x2.textBaseline = "middle";
+      x2.fillStyle = "#fff1bd"; x2.font = "700 46px system-ui, sans-serif"; x2.textBaseline = "middle";
       x2.fillText(txt, mirror ? W - Lp + 28 : 28, H / 2 + 2);
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
@@ -920,16 +942,24 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   for (const z of ZONES) {
     const x = z.centre[0] + 4, zz = z.centre[1] + 4;
     const pole = new THREE.Group();
-    pole.position.set(x, heightAt(x, zz), zz);
+    pole.position.set(x, surfaceHeight(x, zz) - .08, zz);
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3, 6).translate(0, 1.5, 0), poleWood);
+    stem.userData.kind = "wood";
     stem.castShadow = true;
     pole.add(stem);
     const destination = TRACKS.filter(([a, b]) => a === z.slug || b === z.slug).map(([a, b]) => (a === z.slug ? b : a));
     destination.forEach((slug, k) => {
-      const o = ZONES.find((q) => q.slug === slug)!;
-      const dx = o.centre[0] - z.centre[0], dz = o.centre[1] - z.centre[1];
-      const metres = Math.round(Math.hypot(dx, dz) / 10) * 10;
-      const { t: tex, tB, shape, total } = makePlate(`${zoneName(slug)} · ${metres} m`);
+      const index = TRACKS.findIndex(([a,b])=>(a===z.slug && b===slug)||(b===z.slug && a===slug));
+      const track = WORLD_PATHS[index]!;
+      const route = TRACKS[index]![0] === z.slug ? track.points : [...track.points].reverse();
+      const p = route[Math.min(13,route.length-1)]!;
+      const dx=p.x-x, dz=p.y-zz;
+      let metres = Math.hypot(route[0]!.x-x,route[0]!.y-zz);
+      for(let i=1;i<route.length;i++) {
+        const a=route[i-1]!,b=route[i]!;
+        metres+=Math.hypot(b.x-a.x,b.y-a.y,surfaceHeight(b.x,b.y)-surfaceHeight(a.x,a.y));
+      }
+      const { t: tex, tB, shape, total } = makePlate(zoneName(slug)+" · "+Math.round(metres)+" m");
       const mat = [new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), new THREE.MeshStandardMaterial({ color: "#8a6a2a", roughness: 0.9 })]; // face and edge
       const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false });
       const uv = geo.attributes.uv as THREE.BufferAttribute, pp = geo.attributes.position as THREE.BufferAttribute;
@@ -1070,7 +1100,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
     fg.scale.setScalar(MARKER_SCALE);
-    fg.position.set(f.x, heightAt(f.x, f.z) - 0.3, f.z);
+    fg.position.set(f.x, surfaceHeight(f.x, f.z) - .05, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     group.add(fg);
@@ -1481,13 +1511,29 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
         for (const y of [5.4, 9.4, 12.6]) windowAt(0, y, at(y + 0.5), 0.6, 1.0);
         break;
       }
-      default: { // observatory: a stone drum 9 m across and a metal dome with its slit
-        cyl(stone, 4.5, 4.6, 3.8, 1.9, 32);
-        cyl(ashlar, 4.72, 4.72, 0.3, 3.95, 32);
-        const metal = accent.clone(); metal.metalness = 0.55; metal.roughness = 0.42;
-        add(new THREE.SphereGeometry(4.45, 48, 20, 0, Math.PI * 2, 0, Math.PI / 2), metal, 0, 4.1, 0);
-        add(new THREE.SphereGeometry(4.48, 8, 20, Math.PI / 2 - 0.13, 0.26, 0, Math.PI / 2 - 0.12), dark, 0, 4.1, 0); // the slit, towards the front
-        cyl(iron, 4.5, 4.5, 0.12, 4.12, 32);
+      default: { // Round stone lookout with a timber lantern and tiled eaves.
+        cyl(stone, 4.5, 4.61, 4.38, 1.6, 40);
+        cyl(ashlar, 4.67, 4.78, .44, .12, 40);
+        cyl(wood, 4.69, 4.65, .21, 3.78, 40);
+        cyl(wood, 5.02, 4.92, .16, 3.99, 32);
+        for (let k=0; k<16; k++) {
+          const a = k * Math.PI/8;
+          box(wood,.14,.24,.74,4.59*Math.sin(a),3.76,4.59*Math.cos(a)).rotation.y = a;
+        }
+        // Separate overlapping courses give the eaves a stepped silhouette.
+        for (let j=0; j<5; j++) {
+          const r = 5.11 - j*.77;
+          cyl(tile, r-.88,r,.55,4.29 + j*.46, 32);
+        }
+        cyl(ashlar,1.34,1.41,.2,6.37,16);
+        cyl(dark,1.14,1.14,1.03,6.94,12);
+        for (let k=0; k<8; k++) {
+          const a = k * Math.PI/4;
+          box(wood,.16,1.15,.16,1.17*Math.sin(a),6.95,1.17*Math.cos(a)).rotation.y=a;
+        }
+        cyl(wood,1.57,1.51,.13,7.5,16);
+        cyl(tile,.12,1.68,.95,8.02,16);
+        cyl(iron,.055,.14,.32,8.52,12);
         doorway(4.6);
         for (const x of [-2.6, 2.6]) windowAt(x, 1.5, Math.sqrt(4.55 * 4.55 - x * x), 0.7, 1.1);
       }
@@ -1548,6 +1594,7 @@ function buildAxe() {
 }
 
 export type Character3D = {
+  feet: THREE.Group[];
   group: THREE.Group;
   bulbs: THREE.Mesh[]; // the antenna's light balls
   antennas: THREE.Group[];
@@ -2230,7 +2277,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
+  return { group, feet, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
 }
 
 
