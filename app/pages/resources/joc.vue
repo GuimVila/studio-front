@@ -2483,7 +2483,7 @@ function startSurf() {
   player.vy = 5; player.grounded = false; // hop onto the board
   fishLeap.next = time + 25 + Math.random() * 50;
   nextObstacle = time + 5 + Math.random() * 5;
-  say(boardHint);
+  if (!touch.value) say(boardHint);
 }
 function stopSurf() {
   if (!surf) return;
@@ -2732,7 +2732,7 @@ function updateObstacles() {
       b.group.rotation.y = Math.atan2(at.fx, at.fz);
       scene.add(b.group);
       riverObstacles.push({ ...b, kind, x: at.x, z: at.z, along: -distance, hit: false });
-      if (!obstacleHinted.has(kind)) { obstacleHinted.add(kind); say(OBSTACLE_HINT[kind]); }
+      if (!touch.value && !obstacleHinted.has(kind)) { obstacleHinted.add(kind); say(OBSTACLE_HINT[kind]); }
     }
   }
   for (let k = riverObstacles.length - 1; k >= 0; k--) {
@@ -2747,7 +2747,7 @@ function updateObstacles() {
       airJump.spin = 0;
       const lost = takeHit(6);
       splash(player.x + surf.fx, surf.y + .2, player.z + surf.fz, 48, 1.6);
-      say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
+      if (!touch.value) say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
     }
     // left behind (or the river took you elsewhere): gone
     if (o.along > 40 || Math.hypot(dx, dz) > 260) {
@@ -5700,7 +5700,9 @@ function loop(now: number, manual = false) {
   mx = stepVelocity.x; mz = stepVelocity.z;
   // the first time you walk down a steep slope, it tells you how to roll down it as a ball
   if (!rollHinted && (mx || mz) && player.grounded && !surf && !roll && !mount && !inside.value && !swimming) {
-    if (rollingSlope(player.x,player.z,player.dir,surfaceHeight)) {
+    // Facing lags behind a turn. Check the actual direction of travel
+    // so an uphill approach does not trigger a downhill prompt.
+    if (rollingSlope(player.x,player.z,Math.atan2(mx,mz),surfaceHeight)) {
       rollHinted = true;
       say(touch.value ? "Baixada! Prem «Bola» mentre camines per lliscar. Un altre cop, per aixecar-te." : "Baixada! Prem C mentre camines per fer la bola i lliscar (amb comandament, mantén RB). C un altre cop per aixecar-te.");
     }
