@@ -1,5 +1,29 @@
 import * as THREE from "three";
 
+// Height-field normals supply slopes along two world axes. Use the same
+// decoded image and sampler, but upload only those two channels as RG8.
+// Other materials still need the original blue component for tangent space.
+export function slopeMap(normal: THREE.Texture) {
+  const xy = normal.clone();
+  xy.format = THREE.RGFormat;
+  return xy;
+}
+
+// Shared by rivers and pools. Only the optics are fixed: the flow, normals,
+// geometric roughness, lights and both kinds of reflections remain live.
+export const waterOptics = Object.freeze({
+  metalness: 0, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.05, ior: 1.5, specularIntensity: 1,
+});
+
+export function fixedWaterOptics(source: string) {
+  // Keep Three's physical lighting chunks intact. A renamed declaration
+  // simply stays a uniform with the value from the material.
+  for (const [name, value] of Object.entries(waterOptics)) {
+    source = source.replace(`uniform float ${name};`, `const float ${name} = float(${value});`);
+  }
+  return source.replace("uniform vec3 specularColor;", "const vec3 specularColor = vec3(1.0);");
+}
+
 const prepared = new WeakSet<THREE.MeshStandardMaterial>();
 const aoRead = "texture2D( aoMap, vAoMapUv )";
 const sharedAO = THREE.ShaderChunk.aomap_fragment.replace(aoRead, "texelRoughness");

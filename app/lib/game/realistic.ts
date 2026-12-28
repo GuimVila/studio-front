@@ -1,5 +1,5 @@
 import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
-import { fixedDielectric } from "./surfacePbr";
+import { fixedDielectric, fixedWaterOptics, slopeMap, waterOptics } from "./surfacePbr";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -69,12 +69,18 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
     // same PMREM once per renderer and can regenerate it after a GPU reset.
 
     // terrain: texture blend based on each vertex's weights
+    // Prepare once, even if the shader is compiled for several light setups.
+    // On small devices reuse shared RGB normals to avoid extra GPU storage.
+    const nGrass = slopeMap(grass.normal);
+    const nLeaf = highRes ? slopeMap(leaf.normal) : leaf.normal;
+    const nRock = highRes ? slopeMap(rock.normal) : rock.normal;
+    const nShore = highRes ? slopeMap(riverbed.normal) : riverbed.normal;
     const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
     ground.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, {
         tSoil: { value: soil }, tRelief: { value: relief }, uRain: groundLook.rain,
-        nGrass: { value: grass.normal }, nLeaf: { value: leaf.normal },
-        nRock: { value: rock.normal }, nShore: { value: riverbed.normal },
+        nGrass: { value: nGrass }, nLeaf: { value: nLeaf },
+        nRock: { value: nRock }, nShore: { value: nShore },
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
         tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
         uContact: groundLook.contact, uBeechLitter: groundLook.beechLitter, uSnowCover: groundLook.snowCover,
@@ -218,7 +224,7 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
       earth: new THREE.MeshStandardMaterial({ map: riverbed.color, roughness: 1, color: "#d2b38c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), // trodden earth: the pebbly texture, stretched and browned
       paving: new THREE.MeshStandardMaterial({ normalMap: rock.normal, roughness: 0.85, color: "#a8a297", polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), // flat stones laid on a path
       gravel: new THREE.MeshStandardMaterial({ map: riverbed.color, normalMap: riverbed.normal, roughness: 1, color: "#e6e1d8", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-      water: liveWater(waterNormal),
+      water: liveWater(slopeMap(waterNormal)),
       // buildings: texture projected by world position, so stones and tiles have a real size
       wall: triplanar(wall, 0.36, "#f7eadd", 0, true),
       roof: triplanar(tile, 0.6, "#ffffff", 0, true),
@@ -241,8 +247,8 @@ const clock = { value: 0 };
 export function animateRealistic(t: number) { clock.value = t; }
 function liveWater(normal: THREE.Texture): THREE.Material {
   const m = new THREE.MeshPhysicalMaterial({
-    color: "#27382a", roughness: 0.06, metalness: 0, transparent: true, opacity: 0.9, // dark, tea-coloured river water: the sky and the trees show on it
-    envMapIntensity: 1.4, clearcoat: 1, clearcoatRoughness: 0.05, normalMap: normal, normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide,
+    ...waterOptics, specularColor: 0xffffff, color: "#27382a", transparent: true, opacity: 0.9,
+    envMapIntensity: 1.4, normalMap: normal, normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide,
   });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = clock;
@@ -250,7 +256,7 @@ function liveWater(normal: THREE.Texture): THREE.Material {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWaterPos;\nattribute vec2 flow;\nvarying vec2 vFlow;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", surfaceLights)
+    sh.fragmentShader = fixedWaterOptics(sh.fragmentShader).replace("#include <lights_fragment_begin>", surfaceLights)
       .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
       // trees, banks and sky upside down on the water: only near the height the picture was taken at, since rivers run downhill
       .replace("#include <opaque_fragment>", `{
@@ -284,7 +290,7 @@ vec2 wave = (n1.xy + n2.xy) * normalScale;
 // the water is almost horizontal: the normal is built in world space and passed to camera space
 normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => "live-water-clipped";
+  m.customProgramCacheKey = () => "live-water-dielectric";
   return m;
 }
 // triplanar texture: doesn't depend on the geometry's UVs

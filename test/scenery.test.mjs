@@ -471,6 +471,39 @@ test("landscape lighting leaves water normals alone and skips only opaque fog on
   assert.ok(groundLights.includes("textureLod( dfgLUT"));
 });
 
+test("slope maps keep the exact image and filtering without changing shared tangent normals", async () => {
+  const { slopeMap } = await import("../app/lib/game/surfacePbr.ts");
+  const original = new THREE.Texture({ width: 2048, height: 2048 });
+  original.wrapS = original.wrapT = THREE.RepeatWrapping;
+  original.anisotropy = 8;
+  original.repeat.set(2, 3);
+  const xy = slopeMap(original);
+  assert.equal(xy.source, original.source);
+  assert.equal(xy.format, THREE.RGFormat);
+  assert.equal(original.format, THREE.RGBAFormat);
+  assert.ok(xy.version > 0);
+  for (const key of ["type", "flipY", "colorSpace", "anisotropy", "wrapS", "wrapT", "generateMipmaps", "minFilter", "magFilter"]) {
+    assert.equal(xy[key], original[key]);
+  }
+  assert.deepEqual(xy.repeat, original.repeat);
+});
+
+test("water specialises only its fixed optical constants and keeps the full BRDF", async () => {
+  const { fixedWaterOptics, waterOptics } = await import("../app/lib/game/surfacePbr.ts");
+  const source = THREE.ShaderLib.physical.fragmentShader;
+  const compiled = fixedWaterOptics(source);
+  for (const [name, value] of Object.entries(waterOptics)) {
+    assert.ok(source.includes(`uniform float ${name};`));
+    assert.ok(compiled.includes(`const float ${name} = float(${value});`));
+  }
+  assert.ok(compiled.includes("const vec3 specularColor = vec3(1.0);"));
+  for (const part of ["uniform float opacity;", "#include <lights_physical_fragment>", "#include <normal_fragment_maps>",
+    "#include <clearcoat_normal_fragment_begin>", "#include <lights_fragment_maps>", "clearcoatSpecularIndirect"]) {
+    assert.ok(compiled.includes(part), part);
+  }
+  assert.equal(THREE.ShaderLib.physical.fragmentShader, source);
+});
+
 test("PBR only reuses an identical packed texture and keeps the original shader hooks", async () => {
   const { fixedDielectric } = await import("../app/lib/game/surfacePbr.ts");
   const texture = new THREE.Texture();
