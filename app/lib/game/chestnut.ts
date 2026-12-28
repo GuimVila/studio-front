@@ -1,3 +1,4 @@
+import { clearWalls } from "./surfaceGrid";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Solid, Station } from "./world3d";
@@ -100,14 +101,7 @@ export function makeChestnut(ground:Ground,season:Station) {
   const walls=solids.slice();
   function armLength(px:number,pz:number,dx:number,dz:number,limit:number) {
     if((px-x)**2+(pz-z)**2>(limit+3.1)**2)return limit;
-    for(const [wx,wz,r] of walls) {
-      const vx=wx-px,vz=wz-pz;
-      const along=vx*dx+vz*dz;
-      if(along<=0 || along>limit+1)continue;
-      const chord=(r+.37)**2-(vx*dz-vz*dx)**2;
-      if(chord>0) limit=Math.min(limit,Math.max(.05,along-Math.sqrt(chord)));
-    }
-    return limit;
+    return clearWalls(walls,px,pz,dx,dz,limit);
   }
 
   // Parallel-transport the cross-section down a branch so that the

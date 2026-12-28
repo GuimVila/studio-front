@@ -1,3 +1,4 @@
+import { camp, campTree } from "./charcoalCamp";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
@@ -307,7 +308,7 @@ const WORLD_PATHS: Path[] = (() => {
 export const worldPaths = () => WORLD_PATHS;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
-  if (rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
+  if (camp.clear(x,z) || rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
   // Leave the dry floor and the approach clear of shrubs and fallen logs.
   if (x > -430 && x < 430 && z > -330 && z < 330) {
     for (const c of caves()) {
@@ -636,6 +637,7 @@ const flats = () => (_flats ||= [
 const levels = new Map<Line,number>();
 export function heightAt(x: number, z: number) {
   const h = terrainRelief(x,z);
+  if(x>153 && x<179 && z>-633 && z< -607) return camp.ground(x,z,h);
   if(x < -523 && x > -537 && z > 235 && z < 245) return terrace(x,z,h);
   const line = lineAt(x,z);
   if (line && sampleGrid(gRiver!,x,z)>7) {
@@ -1265,7 +1267,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       tree.setPosition(x,surfaceHeight(x,z),z);
       continue;
     }
-    const grove=groveTree(x,z);
+    const grove=groveTree(x,z) ?? campTree(x,z);
     if(grove) {
       const [px,pz]=grove;
       shifted.set(x,[px,pz]);
@@ -1408,6 +1410,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
   for(const rock of rockPositions) {
+    if(Math.hypot(rock[0]-camp.x,rock[1]-camp.z)<10.3) rock[0]-=21;
     if(Math.hypot(rock[0]-chestnut.x,rock[1]-chestnut.z)<7) rock[0]-=13;
     const line = lineAt(rock[0],rock[1]);
     if (line) {

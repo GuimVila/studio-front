@@ -55,3 +55,16 @@ export function clearTerrain(camera:Position, player:Position, height:(x:number,
   camera.z=z+dz*length;
   camera.y=Math.max(eye+rise*length,height(camera.x,camera.z)+.4);
 }
+
+// Keep the camera inside a narrow shelter when its boom crosses
+// the side or rear. The open doorway still frames the landscape.
+export function clearWalls(walls: readonly [number,number,number,number?][], px:number,pz:number,dx:number,dz:number,limit:number) {
+  for(const [wx,wz,r] of walls) {
+    const vx=wx-px,vz=wz-pz;
+    const along=vx*dx+vz*dz;
+    if(along<=0 || along>limit+r+.37)continue;
+    const chord=(r+.37)**2-(vx*dz-vz*dx)**2;
+    if(chord>0) limit=Math.min(limit,Math.max(.05,along-Math.sqrt(chord)));
+  }
+  return limit;
+}

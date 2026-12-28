@@ -5,6 +5,7 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { makeCamp } from "./charcoalCamp";
 import { windTerrace } from "./windTerrace";
 import { makeMill, mill } from "./riverMill";
 import { mistBow } from "./mistBow";
@@ -70,6 +71,7 @@ function fallTexture(seed: number) {
 
 export type Wonders = {
   group: THREE.Group;
+  camp: ReturnType<typeof makeCamp>;
   solids: [number, number, number, number?][];
   // night and sun: 0..1 from the sky; cam: the camera position
   update: (t: number, dt: number, cam: THREE.Vector3, night: number, sun: number, dir: THREE.Vector3) => void;
@@ -86,6 +88,10 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   const solids: Wonders["solids"] = [];
   const updates: Wonders["update"][] = [];
   const puff = puffTexture();
+  const camp=makeCamp(puff);
+  group.add(camp.root);
+  solids.push(...camp.solids);
+  updates.push((t,_dt,cam,night)=>camp.update(t,cam.x,cam.z,night));
   const sawmill=makeMill(waterSurfaceAt(mill.x,mill.riverZ)!,surfaceHeight,puff);
   group.add(sawmill.root);
   solids.push(...sawmill.solids);
@@ -311,5 +317,5 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   // see-through things (spray, foam, falling water, mist, light shafts, the rainbow, fireflies) must stay out of the
   // ambient-occlusion pass, or it draws them as dark blocks
   group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.transparent) o.userData.noAO = true; });
-  return { group, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
+  return { group, camp, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
 }

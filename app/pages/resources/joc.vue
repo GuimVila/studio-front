@@ -656,7 +656,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import * as THREE from "three";
 import { specialty, restoreCompanions } from "~/lib/game/companions";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
-import { clearTerrain } from "~/lib/game/surfaceGrid";
+import { camp } from "~/lib/game/charcoalCamp";
+import { clearTerrain, clearWalls } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
@@ -1092,6 +1093,7 @@ let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
 let coffer: ReturnType<typeof makeCoffer> | null = null;
 let keepOpened = false;
+let charcoalFire: Fire | undefined;
 let grove:ReturnType<typeof makeChestnut> | null = null;
 let cacheGifts = 0, nextGift = 0;
 function visitKeep() {
@@ -4085,7 +4087,7 @@ function safePlace(x: number, z: number): { kind: "destination"; place: Place } 
   }
   for (const [rx, rz] of shelterSpots()) if (Math.hypot(x - rx, z - rz) < SAFE_SHELTER) return { kind: "shelter" };
   if (homeAt(x, z, -0.2)) return { kind: "shelter" };
-  if (atShelter(x,z) || chestnut.inside(x,z)) return { kind: "shelter" };
+  if (atShelter(x,z) || camp.indoors(x,z) || chestnut.inside(x,z)) return { kind: "shelter" };
   return null;
 }
 
@@ -5245,13 +5247,14 @@ const cooking = ref(false);
 // cooking: the character holds a long green stick over the flames, the food turns slowly and browns,
 // and when it is done it flies into the backpack
 type CookMat = { m: THREE.MeshStandardMaterial; from: THREE.Color; to: THREE.Color };
-let cookAnim: { stick: THREE.Group; food: THREE.Object3D; mats: CookMat[]; t: number; fx: number; fz: number } | null = null;
+let cookAnim: { stick: THREE.Group; food: THREE.Object3D; mats: CookMat[]; t: number; fx: number; fz: number; chestnuts: number; trout: number } | null = null;
 function fireSpot(): [number, number] {
   if (inside.value) return [HEARTH_FIRE.x, HEARTH_FIRE.z];
+  if (byCampFire()) return camp.hearth;
   let best: [number, number] = [player.x + Math.sin(player.dir) * 2, player.z + Math.cos(player.dir) * 2], bd = 1e9;
   const v = new THREE.Vector3();
   for (const st of sites) {
-    if (!st.fire) continue;
+    if (!st.fire?.group.visible || st.bp === "torch") continue;
     st.fire.group.getWorldPosition(v);
     const d = Math.hypot(v.x - player.x, v.z - player.z);
     if (d < bd) { bd = d; best = [v.x, v.z]; }
@@ -5291,24 +5294,37 @@ function startCookAnim(kind: "trout" | "chestnut") {
   });
   scene.add(stick);
   const [fx, fz] = fireSpot();
-  cookAnim = { stick, food, mats, t: 0, fx, fz };
+  cookAnim = { stick, food, mats, t: 0, fx, fz, chestnuts: pantry.chestnut, trout: pantry.trout };
 }
-function endCookAnim(cooked: "grilledTrout" | "roastedChestnuts") {
+function endCookAnim(cooked?: "grilledTrout" | "roastedChestnuts") {
   if (!cookAnim) return;
-  // the cooked food flies off the stick into the backpack, like anything you pick up
-  const p = cookAnim.food.getWorldPosition(new THREE.Vector3());
-  const m = pickupMesh(cooked);
-  m.position.copy(p);
-  scene.add(m);
-  pickups.push({ m, kind: "chestnut", x: p.x, z: p.z, flies: 0.001, y0: p.y });
+  if (cooked) {
+    const p = cookAnim.food.getWorldPosition(new THREE.Vector3());
+    const m = pickupMesh(cooked);
+    m.position.copy(p);
+    scene.add(m);
+    pickups.push({ m, kind: "chestnut", x: p.x, z: p.z, flies: 0.001, y0: p.y });
+  }
   scene.remove(cookAnim.stick);
-  cookAnim.stick.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  cookAnim.stick.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.geometry.dispose();
+      if (!Array.isArray(o.material)) o.material.dispose();
+    }
+  });
+  cooking.value = false;
   cookAnim = null;
   if (character && !fishing && !torch) character.holding.on = false;
 }
 function updateCooking(dt: number) {
   if (!cookAnim || !character) return;
   const a = cookAnim;
+  // A paused game cannot finish cooking. Stepping away or losing the
+  // flame cancels this batch while its ingredients are still in the bag.
+  if (fainting || ride || surf || mount || !fireNearby() || Math.hypot(a.fx-player.x,a.fz-player.z)>3.5) {
+    endCookAnim();
+    return;
+  }
   a.t += dt;
   // face the fire and hold the stick out over it
   const want = Math.atan2(a.fx - player.x, a.fz - player.z);
@@ -5318,40 +5334,45 @@ function updateCooking(dt: number) {
   const hand = character.grip.getWorldPosition(new THREE.Vector3());
   const reach = Math.hypot(a.fx - hand.x, a.fz - hand.z);
   // tilt so that the tip comes down over the flames (about 40 cm above the ground there)
-  const drop = hand.y - (heightAt(a.fx, a.fz) + 0.45);
-  const tilt = Math.atan2(Math.min(reach, 1.55), drop); // from vertical
-  a.stick.rotation.set(0, character.group.rotation.y, 0);
-  a.stick.rotateX(Math.min(1.45, Math.max(0.7, tilt)) + Math.sin(a.t * 2.1) * 0.03);
-  a.stick.position.copy(hand).sub(new THREE.Vector3(0, 0.2, 0).applyEuler(a.stick.rotation));
+  const drop = hand.y - ((inside.value ? INTERIOR.y : surfaceHeight(a.fx,a.fz)) + .54);
+  const target = new THREE.Vector3(a.fx - hand.x, -drop, a.fz - hand.z);
+  target.y += .028*Math.sin(a.t*2.1);
+  a.stick.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),target.normalize());
+  a.stick.position.copy(hand).addScaledVector(target,-.2);
+  a.stick.scale.y = Math.min(1.43,Math.max(.79,(Math.hypot(reach,drop)+.2)/1.52));
   // the food turns on the stick and browns over the three seconds
   a.food.rotation.y += dt * 2.4;
   const k = Math.min(1, a.t / 3);
   for (const c of a.mats) c.m.color.copy(c.from).lerp(c.to, k);
+  if (a.t >= 3) finishCooking(a.chestnuts, a.trout);
+}
+function byCampFire() {
+  return charcoalFire?.group.visible && (camp.hearth[0]-player.x)**2+(camp.hearth[1]-player.z)**2 < 2.48**2;
 }
 function fireNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - HEARTH_FIRE.x, player.z - HEARTH_FIRE.z) < 3.2;
-  return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 3)
+  return byCampFire() || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 3)
     || sites.some((st) => st.bp === "hearth" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.2)
     || sites.some((st) => st.bp === "campfire" && st.fire?.group.visible && Math.hypot(player.x - st.x, player.z - st.z) < 2.6);
 }
 function cook() {
-  if (sleeping.value || fainting || cooking.value || !fireNearby() || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
+  if (!character || sleeping.value || fainting || surf || roll || mount || fishing || cooking.value || !fireNearby() || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
   cooking.value = true;
   startCookAnim(pantry.trout > 0 ? "trout" : "chestnut");
   const chestnuts = pantry.chestnut, trout = pantry.trout;
   const both = chestnuts > 0 && trout > 0;
   say(both ? "Les castanyes es torren i les truites es fan a la brasa…" : pantry.trout > 0 ? "Les truites es fan a la brasa…" : "Les castanyes es torren al foc…");
-  setTimeout(() => {
-    const n = Math.min(chestnuts, pantry.chestnut), t = Math.min(trout, pantry.trout);
-    pantry.roastedChestnuts += n; pantry.chestnut -= n;
-    pantry.grilledTrout += t; pantry.trout -= t;
-    cooking.value = false;
-    endCookAnim(t > 0 ? "grilledTrout" : "roastedChestnuts");
-    const parts = [n ? (n === 1 ? "una castanya torrada" : `${n} castanyes torrades`) : "", t ? (t === 1 ? "una truita a la brasa" : `${t} truites a la brasa`) : ""].filter(Boolean);
-    const txt = parts.join(" i ");
-    say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
-    saveGame();
-  }, 3000);
+}
+function finishCooking(chestnuts: number, trout: number) {
+  const n = Math.min(chestnuts, pantry.chestnut), t = Math.min(trout, pantry.trout);
+  pantry.roastedChestnuts += n; pantry.chestnut -= n;
+  pantry.grilledTrout += t; pantry.trout -= t;
+  endCookAnim(t > 0 ? "grilledTrout" : n > 0 ? "roastedChestnuts" : undefined);
+  if (!n && !t) return;
+  const parts = [n ? (n === 1 ? "una castanya torrada" : `${n} castanyes torrades`) : "", t ? (t === 1 ? "una truita a la brasa" : `${t} truites a la brasa`) : ""].filter(Boolean);
+  const txt = parts.join(" i ");
+  say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
+  saveGame();
 }
 const cookLabel = computed(() => (cooking.value ? "Cuinant…" : pantry.chestnut > 0 && pantry.trout > 0 ? "Cuina al foc (E)" : pantry.trout > 0 ? "Fes les truites a la brasa (E)" : "Torra les castanyes (E)"));
 function eat() {
@@ -5373,7 +5394,7 @@ function eatOne(k: Dish) {
 }
 function bedNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
-  return chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
+  return camp.indoors(player.x,player.z) || chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
     || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.3);
 }
 // where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
@@ -5729,6 +5750,13 @@ function loop(now: number, manual = false) {
       player.y = Math.max(ground, cave.floor + (mount ? .3 : 1.49));
       player.vy = Math.min(0,player.vy);
     }
+    if (Math.abs(player.x-camp.x)<9 && Math.abs(player.z-camp.z)<9) {
+      const ceiling=camp.headroom(player.x,player.z);
+      if (player.y+1.98>ceiling) {
+        player.y=Math.max(ground,ceiling-1.98);
+        player.vy=Math.min(0,player.vy);
+      }
+    }
     if (player.y <= ground) {
       const damage = landingDamage(player.vy);
       player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0;
@@ -5905,6 +5933,11 @@ function loop(now: number, manual = false) {
     hearth.light.intensity *= 1.3;
   }
   const pouring = !!weather && (weather.rain > 0.5 || weather.storm);
+  if (charcoalFire) {
+    charcoalFire.group.visible = !inside.value && !pouring && Math.abs(player.x-camp.x)<82 && Math.abs(player.z-camp.z)<82;
+    if (wonders) wonders.camp.hearthGlow.visible=charcoalFire.group.visible;
+    if (charcoalFire.group.visible) charcoalFire.update(dt,time);
+  }
   for (const f of shelterFires) {
     f.group.visible = !(f.group.userData.open && pouring);
     if (f.group.visible && f.group.parent && Math.abs(f.group.parent.position.x - player.x) < 60 && Math.abs(f.group.parent.position.z - player.z) < 60) f.update(dt, time);
@@ -5952,7 +5985,7 @@ function loop(now: number, manual = false) {
     if (canExit.value !== ps) canExit.value = ps;
     const tc = !torch && !fishing && !inside.value && fireNearby();
     if (canTorch.value !== tc) canTorch.value = tc;
-    const cu = !sleeping.value && !fainting && fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
+    const cu = !sleeping.value && !fainting && !surf && !roll && !mount && !fishing && fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
     if (canCook.value !== cu) canCook.value = cu;
     sleepToDawn.value = canSkipNight();
     const ll = !sleeping.value && !cooking.value && !editor.value && !fainting && !ride && !mount && !surf && !roll && !placing.value && !fishing
@@ -6271,18 +6304,28 @@ function loop(now: number, manual = false) {
   // Resolve the *smoothed* camera as it rotates. When a wall is nearer
   // than the character's shoulders, look out from eye height instead.
   let closeView = false;
-  if (grove && !inside.value && !ride && !editor.value && Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32) {
+  const byHut = Math.abs(player.x-camp.x)<32 && Math.abs(player.z-camp.z)<32 && player.y<camp.y+2.7;
+  if (wonders && grove && !inside.value && !ride && !editor.value &&
+    (byHut || (Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32))) {
     const dx = camera.position.x-player.x, dz = camera.position.z-player.z;
     const dist = Math.hypot(dx,dz);
     if (dist > .001) {
-      const free = grove.armLength(player.x,player.z,dx/dist,dz/dist,dist);
+      const free = byHut
+        ? clearWalls(wonders.camp.colliders,player.x,player.z,dx/dist,dz/dist,dist)
+        : grove.armLength(player.x,player.z,dx/dist,dz/dist,dist);
       if (free < dist) {
         const ratio = free/dist;
         camera.position.x = player.x+dx*ratio;
         camera.position.z = player.z+dz*ratio;
         camera.position.y = frameY + 1.65 + Math.min(.95,inc*free);
       }
-      closeView = free < 1.28;
+      const underRoof = byHut && camp.indoors(player.x,player.z);
+      closeView = free < (underRoof ? 2.55 : 1.28);
+      if (underRoof) {
+        // Keep the eye below the lintel when looking in from the yard.
+        // Against the back wall look through the door at standing height.
+        camera.position.y = Math.min(camera.position.y,camp.y + (closeView ? 1.47 : 1.92));
+      }
       if (closeView && character) character.group.visible = false;
     }
   }
@@ -6596,6 +6639,10 @@ onMounted(() => {
   scene.add(hearth.group);
   world.solids.push(...house.solids);
   wonders = buildWonders(player);
+  charcoalFire = createFire(.67);
+  charcoalFire.group.remove(charcoalFire.light);
+  charcoalFire.group.position.set(camp.hearth[0]-camp.x,.16,camp.hearth[1]-camp.z);
+  wonders.camp.root.add(charcoalFire.group);
   grove=makeChestnut(surfaceHeight,currentSeason());
   wonders.group.add(grove.group);
   wonders.solids.push(...grove.solids);
