@@ -1,3 +1,4 @@
+import { mill } from "./riverMill";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
@@ -148,8 +149,13 @@ function bankWidth(r: River, i: number, side: number) {
       scale += Math.min(2.4,radius*.37) * (1-smooth(1, radius*1.72,Math.hypot(p.x-x,p.y-z)));
     }
   }
-  return THREE.MathUtils.lerp(.48, scale + .54 * Math.sin(d * .143 + side * 1.38)
+  const width = THREE.MathUtils.lerp(.48, scale + .54 * Math.sin(d * .143 + side * 1.38)
     + .39 * Math.sin(d * .347 + side * 2.1) + .21 * Math.sin(d * .86 + side), smooth(0, 31, d));
+  if (r === RIVERS[0] && side === 1 && Math.abs(p.x - mill.x) < 15) {
+    // Cut a short, deep mill leat. Bank noise cannot intrude on the floats.
+    return THREE.MathUtils.lerp(7.6, width, smooth(4, 15, Math.abs(p.x - mill.x)));
+  }
+  return width;
 }
 
 // A short list per 16 m cell avoids scanning all rivers in terrain generation.
@@ -192,7 +198,13 @@ export const rivers = () => RIVERS.map((r) => r.points);
 // for riding the current: centre line (downstream order), height of the bed line and half width of the water
 export const riverCourses = () => RIVERS.map((r) => ({
   points: r.points, alt: r.alt,
-  halfWidth: (i: number) => Math.min(bankWidth(r, i, -1), bankWidth(r, i, 1)),
+  halfWidth: (i: number) => {
+    const width = Math.min(bankWidth(r, i, -1), bankWidth(r, i, 1));
+    if (r !== RIVERS[0]) return width;
+    // Keep the rider in the main current alongside the projecting bearings.
+    const blend = smooth(4, 13, Math.abs(r.points[i]!.x - mill.x));
+    return THREE.MathUtils.lerp(Math.min(3.55, width), width, blend);
+  },
 }));
 // reservoir (in the upper valley, below the peaks) and pools along the streams
 export const POOLS: [number, number, number][] = [
@@ -1064,6 +1076,25 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const shifted = new Map<number, [number, number]>();
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
+    // A gap through the trees frames the turning wheel from the farmyard.
+    if (z > 293 && z < 320) {
+      const centre = 3 + (mill.x - 3) * (z - 291) / (mill.z - 291);
+      if (Math.abs(x - centre) < 3.8) {
+        const px = x + (x < centre ? -4.25 : 4.25);
+        if (pathDistance(px,z)>1.8 && riverDistance(px,z)>5) {
+          shifted.set(x,[px,z]);
+          tree.setPosition(px,surfaceHeight(px,z),z);
+          continue;
+        }
+      }
+    }
+    if(Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14) {
+      const px=mill.x+(x<mill.x?-1:1)*(9.3+Math.abs(x-mill.x)*.86);
+      const pz=Math.max(z,mill.z+1)+Math.sin(4*x);
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
     if (x<keep.x-23 || x>keep.x+9 || Math.abs(z-keep.z)>15) continue;
     const rx=x + 2.5*Math.sin(z*1.35);
     const rz=keep.z+Math.sign(z-keep.z || 1)*(16+Math.abs(z-keep.z)*.55);
@@ -1174,6 +1205,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
   for(const rock of rockPositions) {
+    if (Math.abs(rock[0]-mill.x)<5 && Math.abs(rock[1]-mill.z)<3) rock[0]+=9;
     if (Math.abs(rock[0]-keep.x+8)<16 && Math.abs(rock[1]-keep.z)<3.5) rock[1]+=5.5;
   }
   // caves: a big rock mass on the slope with a dark arched mouth, facing downhill

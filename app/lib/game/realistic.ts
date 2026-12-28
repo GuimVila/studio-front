@@ -259,6 +259,8 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
       wall: triplanar(wall, 0.36, "#f7eadd", 0, true),
       roof: triplanar(tile, 0.6, "#ffffff", 0, true),
       wood: triplanar(wood, 0.49),
+      // A turning wheel needs grain fixed to the plank, not the world.
+      movingWood: new THREE.MeshStandardMaterial({map:wood.color,normalMap:wood.normal,color:"#ffe1b9",roughness:.77}),
       ashlar: triplanar({ ...rock, normal: nRock }, 0.46, "#cfbea5", 0.24, true), // dressed stone: quoins, window frames, voussoirs
       render: triplanar(plaster, 0.255, "#efdfbd", 0.26, true, true),
       ...Object.fromEntries(["#395044", "#733f2b", "#384e5d", "#64502d"].map((shade, i) =>

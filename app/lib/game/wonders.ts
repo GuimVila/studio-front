@@ -5,8 +5,9 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { makeMill, mill } from "./riverMill";
 import { makeKeep } from "./lookouts";
-import { surfaceHeight, heightAt, lumpyGeometry, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
+import { waterSurfaceAt, surfaceHeight, heightAt, lumpyGeometry, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -76,15 +77,19 @@ export function mistAt(x: number, z: number) {
   return 1 - smooth(w.r * 0.55, w.r + 30, Math.hypot(x - w.x, z - w.z));
 }
 
-export function buildWonders(): Wonders {
+export function buildWonders(player: {x:number; z:number}): Wonders {
   const group = new THREE.Group();
   const solids: Wonders["solids"] = [];
   const updates: ((t: number, dt: number, cam: THREE.Vector3, night: number, sun: number) => void)[] = [];
   const puff = puffTexture();
+  const sawmill=makeMill(waterSurfaceAt(mill.x,mill.riverZ)!,surfaceHeight,puff);
+  group.add(sawmill.root);
+  solids.push(...sawmill.solids);
+  updates.push((_t,dt,cam,night)=>sawmill.update(dt,cam.x,cam.z,night));
   const hillfort = makeKeep(surfaceHeight);
   group.add(hillfort.root);
   solids.push(...hillfort.solids);
-  updates.push((t,_dt,cam,night)=>hillfort.update(cam.x,cam.z,t,night));
+  updates.push((t,_dt,_cam,night)=>hillfort.update(player.x,player.z,t,night));
 
   /* ---------- the beech wood in the fog ---------- */
   {

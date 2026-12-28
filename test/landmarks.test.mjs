@@ -58,3 +58,56 @@ test("supply cache needs feet at the opening, reloading skips the reveal",()=>{
   update(1,140,true,false);
   assert.equal(group.visible,false);
 });
+
+test("the wheel dips into flowing water while the board can pass on either edge",async()=>{
+  const {makeMill,mill}=await loader.import("../app/lib/game/riverMill.ts");
+  const {nearestRiver,rideRiver}=await loader.import("../app/lib/game/surf.ts");
+  const water=waterSurfaceAt(mill.x,mill.riverZ);
+  assert.notEqual(water,null);
+  for(let dx=-1.7; dx<=1.7; dx+=.1) for(const dz of [-.74,0,.74]) {
+    const level=waterSurfaceAt(mill.x+dx,mill.z+dz);
+    assert.ok(level!==null && level>water+mill.shaft-mill.radius);
+    assert.ok(height(mill.x+dx,mill.z+dz)<water+mill.shaft-mill.radius-.12);
+  }
+  const {solids}=makeMill(water,height);
+  for(const turn of [-1,0,1]){
+    const s=nearestRiver(8,321,6);
+    assert.ok(s);
+    for(let i=0;i<240 && s.x<43;i++) {
+      assert.equal(rideRiver(s,1/60,.68,turn),true);
+      if(Math.abs(s.x-mill.x)<3.5) {
+        assert.ok(s.z<mill.z-1.6,"board intersects a moving paddle");
+        for (const [x,z,r] of solids) assert.ok(Math.hypot(s.x-x,s.z-z)>r+.55,"rider hits the frame");
+      }
+    }
+    assert.ok(s.x>=43);
+  }
+});
+
+test("mill linkage stays attached to the shaft throughout a full revolution",async()=>{
+  const {makeMill,mill}=await loader.import("../app/lib/game/riverMill.ts");
+  const plant=makeMill(9,height);
+  for(let i=0;i<640;i++) {
+    plant.update(1/60,30,310);
+    const {wheel,carriage,rod}=plant;
+    const px=-Math.sin(wheel.rotation.z)*.5, py=mill.shaft+Math.cos(wheel.rotation.z)*.5;
+    assert.ok(Math.abs(Math.hypot(px,carriage.position.y+.81-py)-1.84)<1e-6);
+    assert.ok(Math.abs(rod.position.y-(py+carriage.position.y+.81)*.5)<1e-6);
+  }
+  plant.update(1/60,-800,-200);
+  assert.equal(plant.root.visible,false);
+});
+
+test("dismounts go towards the nearer bank without warping or inheriting chute speed",async()=>{
+  const {nearestRiver,dismountVelocity}=await loader.import("../app/lib/game/surf.ts");
+  const board=nearestRiver(15,322,6);
+  for(const sign of [-1,1]) {
+    board.v=37;
+    board.u=sign*.33;
+    const before={...board};
+    const {vx,vz}=dismountVelocity(board);
+    assert.deepEqual(board,before);
+    assert.ok(sign*(vz*board.fx-vx*board.fz)>7);
+    assert.ok(Math.hypot(vx,vz)<9.2);
+  }
+});

@@ -210,11 +210,13 @@ export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: 
   return { group, u0, u1, h, foam: foamMat };
 }
 
-// a dry spot on the nearer bank to step off to
-export function bankBeside(s: Surf): [number, number] {
+// Jump towards the nearer bank with a little remaining drift downstream.
+// The impulse is bounded even when leaving a fast chute or a water ramp.
+export function dismountVelocity(s: Surf) {
   const side = s.u >= 0 ? 1 : -1;
-  const out = s.halfW + 2.6;
-  return [s.x + -s.fz * side * (out - Math.abs(s.u)), s.z + s.fx * side * (out - Math.abs(s.u))];
+  const across = side * Math.min(8.8, (s.halfW - Math.abs(s.u) + 1.16) * 2.2);
+  const drift = Math.min(2.4, s.v * .16);
+  return { vx: -s.fz * across + s.fx * drift, vz: s.fx * across + s.fz * drift };
 }
 
 // the board and its wake, built from the game's own wood

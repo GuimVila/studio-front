@@ -230,9 +230,15 @@ export function jackdaws(gateLevel:number[]) {
       const low=i<8, f=low ? rise : 1;
       const a=i*2.39+time*(.36+.043*(i%6)), rx=17+(i%6)*3.1;
       const radius=rx+4.4*Math.cos(time*.61+i);
-      const ca=Math.cos(a),sa=Math.sin(a);
-      const x=ca*radius*f+(i<4?-1:1)*(3.45+(i%4)*1.3)*(1-f);
-      const z=sa*radius*f+15.48*(1-f);
+      // Perched birds face out along the curtain. Turn into the tangent
+      // during take-off without spinning around the perch every frame.
+      const fixed = (i<4?-1:1)*.52 + .18*Math.sin(i*3.3);
+      const blend = THREE.MathUtils.smoothstep(f,0,.35);
+      const heading = blend>=1 ? a : Math.atan2(
+        Math.sin(fixed)*(1-blend)+Math.sin(a)*blend, Math.cos(fixed)*(1-blend)+Math.cos(a)*blend);
+      const ca=Math.cos(heading),sa=Math.sin(heading);
+      const x=Math.cos(a)*radius*f+(i<4?-1:1)*(3.45+(i%4)*1.3)*(1-f);
+      const z=Math.sin(a)*radius*f+15.48*(1-f);
       const y=(gateLevel[i] ?? 2.8)*(1-f)+(20+(i%5)*1.75+Math.sin(.92*time+i)*3.75)*f+8*Math.sin(Math.PI*f);
       const flap=time*(20+i%4)+i*4.8;
       const beat=low&&f<.96?1:THREE.MathUtils.smoothstep(Math.sin(2.15*time+i),-.73,.21);

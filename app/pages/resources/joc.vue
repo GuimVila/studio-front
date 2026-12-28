@@ -684,7 +684,7 @@ import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
-import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
+import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
@@ -2383,6 +2383,8 @@ function pick(key: string, value: string) {
   (look as Record<string, string>)[key] = value;
   rebuildCharacter();
 }
+const boardHint = "A l'aigua! El corrent t'emporta riu avall. A i D per apartar-te, espai per saltar, V per baixar.";
+const swimHint = "Neda! W per avançar. El corrent t'arrossega riu avall; per sortir, salta on la riba sigui a tocar.";
 function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 6);
@@ -2396,14 +2398,19 @@ function startSurf() {
   player.vy = 5; player.grounded = false; // hop onto the board
   fishLeap.next = time + 25 + Math.random() * 50;
   nextObstacle = time + 5 + Math.random() * 5;
-  say("A l'aigua! El corrent t'emporta riu avall. A i D per apartar-te, espai per saltar, V per baixar.");
+  say(boardHint);
 }
 function stopSurf() {
   if (!surf) return;
   surfDeck = 0;
-  const [bx, bz] = bankBeside(surf);
-  player.x = bx; player.z = bz;
-  player.vy = 6; player.grounded = false;
+  // Use the ordinary jump and collision path. Mid-air dismounts preserve
+  // vertical speed, and a wide channel may still require a few swim strokes.
+  if (!fainting && !sleeping.value) {
+    Object.assign(airJump, dismountVelocity(surf));
+    if (player.grounded) player.vy = 8.6;
+    player.grounded = false;
+  }
+  if (notice.value === boardHint) notice.value = "";
   surf = null;
   surfing.value = false;
   if (character) character.balance.on = false;
@@ -2556,7 +2563,9 @@ function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading
       if (r) {
         const drift = 1.8 * Math.max(0, 1 - Math.abs(r.u) / (r.halfW + 1)); // strongest in the middle
         const tx = player.x + r.fx * drift * dt, tz = player.z + r.fz * drift * dt;
-        if (waterSurfaceAt(tx,tz) !== null) { player.x = tx; player.z = tz; }
+        // The current must also slide past rocks, piers and the mill wheel.
+        const [rx,rz] = resolveCollision(tx,tz);
+        if (waterSurfaceAt(rx,rz) !== null) { player.x = rx; player.z = rz; }
       }
       if (torch) dropTorch("La torxa s'ha apagat a l'aigua.");
     } else if (wading && walking && time > nextStep) {
@@ -2566,7 +2575,11 @@ function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading
       if (time > nextRing) { nextRing = time + 0.5; ring(player.x, wSurf, player.z); }
     }
   }
-  if (now === "swim" && waterWas !== "swim" && !toldSwim) { toldSwim = true; say("Neda! W per avançar. El corrent t'arrossega riu avall; per sortir, salta on la riba sigui a tocar."); }
+  if (now === "swim" && waterWas !== "swim" && !toldSwim && airPeak - (wSurf ?? player.y) < 3) {
+    toldSwim = true;
+    say(swimHint);
+  }
+  if (now !== "swim" && notice.value === swimHint) notice.value = "";
   waterWas = now;
   if (drops) {
     const d = drops;
@@ -6528,7 +6541,7 @@ onMounted(() => {
   hearth.light.shadow.camera.far = 14; // only the room: by default it would draw everything within 500 m, six times
   scene.add(hearth.group);
   world.solids.push(...house.solids);
-  wonders = buildWonders();
+  wonders = buildWonders(player);
   coffer=makeCoffer(surfaceHeight(cacheSite.x,cacheSite.z),keepOpened);
   wonders.group.add(coffer.group);
   wonders.solids.push([cacheSite.x,cacheSite.z,.69,1.08]);
