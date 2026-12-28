@@ -131,6 +131,10 @@ export default defineNuxtConfig({
     },
   },
 
+  // Both variable families are bundled below. Do not query remote font
+  // providers for these names or the system fallbacks during the build.
+  ui: { fonts: false },
+
   css: [
     "~/assets/css/layers.css",
     "@fontsource-variable/schibsted-grotesk/wght.css",
