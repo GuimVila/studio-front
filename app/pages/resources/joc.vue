@@ -1930,14 +1930,28 @@ const DEBRIS = 260;
 let debris: { mesh: THREE.InstancedMesh; p: Float32Array; v: Float32Array; r: Float32Array; life: Float32Array; size: Float32Array; next: number } | null = null;
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3();
 function spawnDebris(x: number, y: number, z: number, n: number, o: { colors: string[]; speed: number; up: number; size: number; dir?: [number, number]; flat?: boolean }) {
+  if (o.colors===GRASS_BITS) {
+    // Powder drops quickly. Dry fragments should be small even up close.
+    if (snowUnderfoot()) {
+      o.colors=SNOW_BITS; o.flat=false; o.size*=.48; o.up*=.76; n=Math.ceil(n*1.6);
+    } else o.size*=.43;
+  }
   if (!debris) {
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.85 }), DEBRIS);
+    const chips=new THREE.IcosahedronGeometry(.54,0);
+    const v=chips.attributes.position!;
+    for(let i=0;i<v.count;i++) {
+      const x=v.getX(i),z=v.getZ(i);
+      v.setXYZ(i,x,v.getY(i)+x*x*.6,z*(1+.72*x));
+    }
+    chips.computeVertexNormals();
+    const mesh = new THREE.InstancedMesh(chips, new THREE.MeshStandardMaterial({ roughness: 0.85 }), DEBRIS);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false; mesh.castShadow = true; mesh.userData.noAO = true;
     for (let i = 0; i < DEBRIS; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, new THREE.Color()); }
     scene.add(mesh);
     debris = { mesh, p: new Float32Array(DEBRIS * 3), v: new Float32Array(DEBRIS * 3), r: new Float32Array(DEBRIS * 3), life: new Float32Array(DEBRIS), size: new Float32Array(DEBRIS * 3), next: 0 };
   }
+  debris.mesh.visible=true;
   const d = debris, col = new THREE.Color();
   for (let k = 0; k < n; k++) {
     const i = d.next; d.next = (d.next + 1) % DEBRIS;
@@ -1949,7 +1963,7 @@ function spawnDebris(x: number, y: number, z: number, n: number, o: { colors: st
     d.r[i * 3] = Math.random() * 6; d.r[i * 3 + 1] = Math.random() * 6; d.r[i * 3 + 2] = Math.random() * 6;
     const sz = o.size * (0.6 + Math.random() * 0.8);
     d.size[i * 3] = sz; d.size[i * 3 + 1] = o.flat ? sz * 0.15 : sz * 0.35; d.size[i * 3 + 2] = sz * (o.flat ? 0.8 : 0.55);
-    d.life[i] = 1.4 + Math.random() * 1.2;
+    d.life[i] = o.colors===SNOW_BITS ? .42+Math.random()*.38 : 1.4+Math.random()*1.2;
     d.mesh.setColorAt(i, col.set(o.colors[Math.floor(Math.random() * o.colors.length)]!).multiplyScalar(0.85 + Math.random() * 0.3));
   }
   d.mesh.instanceColor!.needsUpdate = true;
@@ -1957,9 +1971,12 @@ function spawnDebris(x: number, y: number, z: number, n: number, o: { colors: st
 function updateDebris(dt: number) {
   if (!debris) return;
   const d = debris;
+  if (!d.mesh.visible) return;
+  let alive=false;
   for (let i = 0; i < DEBRIS; i++) {
     if (d.life[i]! <= 0) continue;
     d.life[i]! -= dt;
+    if (d.life[i]!>0) alive=true;
     const leafy = d.size[i * 3 + 1]! < d.size[i * 3]! * 0.2; // leaves flutter down slowly
     d.v[i * 3 + 1]! -= (leafy ? 3 : 14) * dt;
     if (leafy) { d.v[i * 3 + 1] = Math.max(d.v[i * 3 + 1]!, -1.2); d.v[i * 3]! += Math.sin(time * 5 + i) * dt * 2; }
@@ -1973,6 +1990,7 @@ function updateDebris(dt: number) {
     tmpS.set(d.size[i * 3]! * fade, d.size[i * 3 + 1]! * fade, d.size[i * 3 + 2]! * fade);
     d.mesh.setMatrixAt(i, d.life[i]! > 0 ? tmpM.compose(tmpP.set(px, py, pz), tmpQ, tmpS) : ZERO);
   }
+  d.mesh.visible=alive;
   d.mesh.instanceMatrix.needsUpdate = true;
 }
 let camShake = 0;
@@ -2781,7 +2799,11 @@ function startCharge() {
   if (!chargeExplained) { chargeExplained = true; say(touch.value ? "Mantén «Bola» per agafar embranzida i deixa anar per sortir disparat." : "Mantén C per agafar embranzida i deixa anar per sortir disparat."); }
 }
 let chargeExplained = false;
-const GRASS_BITS = ["#6f8f3a", "#86a548", "#5d7a33", "#7a6a48"];
+function snowUnderfoot() {
+  return groundLook.snowCover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
+}
+const SNOW_BITS = ["#fefefe","#c6d9e8","#d2e4f1"];
+const GRASS_BITS = ["#716043", "#9d834e", "#596331", "#7a6a48"];
 function stopRoll() {
   if (!roll) return;
   // uncurls with a little hop, carrying on in the direction it was rolling
@@ -5818,11 +5840,13 @@ function loop(now: number, manual = false) {
       for (const foot of character.feet) {
         const px=player.x+PLAYER_SCALE*(cs*foot.position.x+sn*foot.position.z);
         const pz=player.z+PLAYER_SCALE*(cs*foot.position.z-sn*foot.position.x);
-        const contact=Math.max(surfaceHeight(px,pz),floorAt(px,pz));
-        const forward=surfaceHeight(px+sn*.16,pz+cs*.16)-surfaceHeight(px-sn*.16,pz-cs*.16);
-        const cross=surfaceHeight(px+cs*.13,pz-sn*.13)-surfaceHeight(px-cs*.13,pz+sn*.13);
+        const height=surfaceHeight(px,pz), deck=floorAt(px,pz);
+        const contact=Math.max(height,deck);
+        const forward=deck>height ? 0 : surfaceHeight(px+sn*.16,pz+cs*.16)-surfaceHeight(px-sn*.16,pz-cs*.16);
+        const cross=deck>height ? 0 : surfaceHeight(px+cs*.13,pz-sn*.13)-surfaceHeight(px-cs*.13,pz+sn*.13);
         const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
-        foot.position.y+=(rise+.015)/sy;
+        const tilt=Math.min(.5,(forward/.32)**2+(cross/.26)**2);
+        foot.position.y+=(rise+.008+.064*tilt)/sy;
         foot.rotation.x-=THREE.MathUtils.clamp(Math.atan2(forward,.32),-.7,.7);
         foot.rotation.z+=THREE.MathUtils.clamp(Math.atan2(cross,.26),-.7,.7);
         raise=Math.max(raise,rise);
@@ -6280,11 +6304,13 @@ function loop(now: number, manual = false) {
   {
     const falling = forcedSnow ?? weather?.snow ?? 0;
     const cover = groundLook.snowCover;
-    const snowy = cover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
-    const contact = snowy && player.grounded && !inside.value && !ride && !roll && !surf && !sleeping.value &&
+    const snowy = snowUnderfoot();
+    const contact = snowy && player.grounded && !inside.value && !ride && !surf && !sleeping.value &&
       !swimming && !wading && !fainting && !editor.value && waterSurfaceAt(player.x,player.z)===null &&
       Math.abs(player.y-surfaceHeight(player.x,player.z))<.05 && !steepFace(player.x,player.z);
-    tracks?.update(dt,player.x,player.z,player.dir,!!mount,contact,falling);
+    const paw=contact && !roll && !mount && character ? character.feet[character.gait.strike] : undefined;
+    tracks?.update(dt,player.x,player.z,paw ? character!.group.rotation.y : player.dir,contact,falling,
+      !!roll,paw,mount?.a.ride.strikes);
     cover.value = forcedSnow !== null ? forcedSnow : Math.max(0, Math.min(1, cover.value + (falling > 0 ? (dt * falling) / 120 : -dt / 300)));
   }
   if (weather && (weather.rain || weather.snow)) {

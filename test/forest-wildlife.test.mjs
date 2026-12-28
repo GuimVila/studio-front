@@ -51,3 +51,18 @@ test("brook newt and goshawk have distinct moving parts and keep the same meshes
     assert.notDeepEqual(meshes.map(o=>o.parent.rotation.toArray()),before);
   }
 });
+
+test("the four moving hooves produce separate strikes, never mid-air or at rest",()=>{
+  for(const name of ["roeDeer","boar"]){
+    const mount=buildAnimal(name), feet=new Set();
+    mount.ride.on=true;
+    for(let i=0;i<180;i++){
+      mount.group.position.set(-165,102,-130+i/6);
+      mount.ride.airborne=i>=90 && i<125;
+      mount.animate(1+i/60,i<150,true);
+      if(mount.ride.airborne || i>=150) assert.equal(mount.ride.strikes.length,0);
+      for(const foot of mount.ride.strikes) feet.add(foot);
+    }
+    assert.equal(feet.size,4);
+  }
+});

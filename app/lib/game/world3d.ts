@@ -13,7 +13,7 @@ import { surfaceLights } from "./surfaceLight";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { farmhouseWalls } from "./masonry";
-import { advanceGait, hoofPath, solveLeg } from "./gait";
+import { advanceGait, hoofPath, solveLeg, pawGait } from "./gait";
 import { faceDetails, fitSaddle, newtDetails, goshawk } from "./wildlife";
 import { addIris, scarfEnd } from "./characterDetails";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -1755,6 +1755,7 @@ function buildAxe() {
 
 export type Character3D = {
   feet: THREE.Group[];
+  gait: ReturnType<typeof pawGait>;
   group: THREE.Group;
   bulbs: THREE.Mesh[]; // the antenna's light balls
   antennas: THREE.Group[];
@@ -2128,9 +2129,9 @@ export function buildCharacter(a: Look): Character3D {
   }
 
   // feet
-  const feet = [-0.32, 0.32].map((x) => {
-    const p = furryMesh(new THREE.SphereGeometry(0.22, 24, 16).scale(1, 0.7, 1.3), a.color, 0.07, [36, 18]);
-    p.position.set(x, 0.15, 0.1);
+  const feet = [-0.36, 0.36].map((x) => {
+    const p = furryMesh(new THREE.SphereGeometry(0.237, 24, 16).scale(1, 0.75, 1.39), a.color, 0.07, [36, 18]);
+    p.position.set(x, .20, .22);
     group.add(p);
     furs.push(p);
     return p;
@@ -2192,6 +2193,7 @@ export function buildCharacter(a: Look): Character3D {
 
   // Advance the foot cycle with ground travel, even when changing pace.
   // Don't inherit the displacement of a teleport, a train or a previous pose.
+  const gait=pawGait();
   let previousX = 0, previousZ = 0, previousTime = -1, stride = 0, motion = 0;
   function animate(t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") {
     const k = Math.max(0.05, energy / 100);
@@ -2200,7 +2202,8 @@ export function buildCharacter(a: Look): Character3D {
     const distance = Math.hypot(group.position.x - previousX, group.position.z - previousZ);
     previousTime = t; previousX = group.position.x; previousZ = group.position.z;
     const step = walking && state === "normal" && distance < 1.8 && !balance.on && !swim.on && !curled.on;
-    if (step) stride = (stride + distance * (run.on ? 1.62 : 1.85)) % (2 * Math.PI);
+    gait.advance(step && dt>0 ? distance : 0,run.on);
+    stride=gait.angle;
     const target = step && distance > .001 ? 1 : 0;
     motion += (target - motion) * (1 - Math.exp(-dt * 16));
     const swing = Math.sin(stride) * motion;
@@ -2215,13 +2218,11 @@ export function buildCharacter(a: Look): Character3D {
       tip.rotation.y = .16 * swing + .052 * Math.sin(t * 1.8 + i);
     });
     feet.forEach((foot, i) => {
-      foot.position.x = i ? .32 : -.32;
-      foot.rotation.z = 0;
-      const phase = stride + i * Math.PI;
-      const lift = Math.max(0, Math.cos(phase)) * motion;
-      foot.position.y = .15 + (run.on ? .28 : .18) * lift;
-      foot.position.z = .1 + Math.sin(phase) * (run.on ? .46 : .34) * motion;
-      foot.rotation.x = -.67 * Math.sin(phase) * lift;
+      const paw=gait.paws[i]!;
+      const reach=paw.forward*motion/group.scale.z;
+      const lift=paw.lift*motion;
+      foot.position.set(i ? .36 : -.36, .20 + (run.on ? .32 : .22)*lift, .22 + reach);
+      foot.rotation.set(-1.32*reach*lift,0,0);
     });
     // curled into a ball for the double jump and the roll: limbs tucked away
     for (const o of [...arms, ...feet]) o.visible = !curled.on && !(asleep && nest.on);
@@ -2387,6 +2388,9 @@ export function buildCharacter(a: Look): Character3D {
     }
     else if (run.on && walking && state === "normal" && !curled.on && motion > .1) runPose(t);
     else arms.forEach((a, i) => { if (Math.abs(a.rotation.z) > 0.36) a.rotation.z = (i === 0 ? -1 : 1) * 0.35; });
+    // Clear the lower sweep of the coat without offsetting the paws or
+    // changing the physical root on the ground, on a board or in the saddle.
+    if (a.shape !== "tall" && !riding.on && !swim.on && !balance.on && state!=="asleep") rig.position.y+=.285;
     if (flight.impact && state === "normal" && !curled.on) {
       const k = flight.impact;
       rig.scale.multiplyScalar(1 + .085 * k);
@@ -2407,7 +2411,7 @@ export function buildCharacter(a: Look): Character3D {
     rig.rotation.z = s * 0.2 + Math.sin(t * 1.7) * 0.05;
     rig.rotation.y = s * 0.12;
     rig.scale.set(1 + land * 0.14, 1 - land * 0.16 + hop * 0.04, 1 + land * 0.14);
-    feet.forEach(foot => { foot.position.y += .14 * hop; });
+
     arms.forEach((a, i) => {
       const side = i === 0 ? -1 : 1;
       a.rotation.x = (i === 0 ? -1 : 1) * s * 1.05 - 0.2;
@@ -2437,7 +2441,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, feet, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
+  return { group, feet, gait, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
 }
 
 
@@ -2545,7 +2549,7 @@ export type Animal = {
   fleeSpeed: number; // fleeing
   animate: (t: number, moving: boolean, fast: boolean, nearby?: boolean) => void;
   eat: { on: boolean };
-  ride: { on: boolean; airborne: boolean; vy: number; pitch: number; seat: THREE.Object3D | null };
+  ride: { strikes: THREE.Group[]; on: boolean; airborne: boolean; vy: number; pitch: number; seat: THREE.Object3D | null };
 };
 
 // Organic shapes: a body made by turning a profile (like a lathe) along the z axis, with vertex colours
@@ -2624,7 +2628,7 @@ const behaviour: Record<Species, Pick<Animal, "flies" | "aquatic" | "speed" | "f
 export function buildAnimal(species: Species, defer = false): Animal {
   const animal: Animal = {
     ...behaviour[species], species, group: new THREE.Group(), eat: { on: false },
-    ride: { on: false, airborne: false, vy: 0, pitch: 0, seat: null },
+    ride: { strikes: [], on: false, airborne: false, vy: 0, pitch: 0, seat: null },
     animate(...args) {
       animal.animate = rigAnimal(animal);
       animal.animate(...args);
@@ -2677,7 +2681,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
     if (fur > 0) { const f = furryBody(geo, color, fur, dens, 0, 0, 0, parent); return f; }
     return add(geo, new THREE.MeshStandardMaterial({ color: paint ? "#ffffff" : color, roughness: 0.85, vertexColors: !!paint }), 0, 0, 0, parent);
   };
-  type Leg = { parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
+  type Leg = { planted: boolean; parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
   const legs: Leg[] = [];
   let reach = 0.5; // how high the hips are: sets the length of a stride
   type LegSpec = { y: number; z: number; x: number; len: [number, number, number]; r: [number, number, number, number]; rest?: [number, number, number] };
@@ -2715,7 +2719,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
       else add(new THREE.SphereGeometry(r3 * 1.25, 10, 8).scale(1, 0.72, 1.5).translate(0, -footH * 0.45, r3 * 0.6), mFoot, 0, 0, 0, foot);
       g3.add(foot); g2.add(g3); g1.add(g2); g.add(g1);
       foot.name = isRear ? "Hind foot" : "Forefoot";
-      legs.push({ parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
+      legs.push({ planted:false, parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
     });
   };
   // everything that rides on the legs: trunk, neck, head and tail
@@ -2953,6 +2957,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
       if (layers) layers.visible = nearby; // the fur is only drawn up close: from afar it isn't noticed and it is costly
       (p.userData.wind as THREE.Vector2).set(Math.sin(t * 1.3) * 0.006, moving ? -0.02 : 0);
     }
+    ride.strikes.length=0;
     if (ride.on && !tack) {
       tack = fitSaddle(torso,species==="roeDeer");
       ride.seat = tack.seat;
@@ -2970,21 +2975,25 @@ function rigAnimal(a: Animal): Animal["animate"] {
       ride.pitch = air ? -yVelocity*.29 : moving ? Math.sin(cycle*2*Math.PI)*.088*run : 0;
       torso.rotation.x=ride.pitch;
       torso.position.y = air ? 0 : bob - h*gait.impact*.14;
+      const followsGround=nearby && !air && !a.aquatic && Math.abs(surfaceHeight(g.position.x,g.position.z)-g.position.y)<.06;
       for(const leg of legs) {
         const hip=leg.parts[0]!,rear=leg.rear;
         const lead = (rear ? .46 : 0) + (hip.position.x>0 ? .137 : 0);
         const gallop = THREE.MathUtils.smoothstep(gait.speed/reach,6.7,10);
         const phase = cycle + THREE.MathUtils.lerp(THREE.MathUtils.lerp(leg.walk,leg.run,run),lead,gallop);
         const path=hoofPath(phase,gait.duty,gait.length/bigger,h,run);
+        const planted=ride.on && moving && !air && path.swing===0;
+        if(planted && !leg.planted) ride.strikes.push(leg.foot);
+        leg.planted=planted;
         const fold = air ? .49+.51*(1-Math.abs(yVelocity)) : moving ? path.swing : 0;
         const rest = rear ? -.051 : -.049;
         const z=air ? h*(rear ? -.52-.25*yVelocity : .17-.37*yVelocity) : (moving ? path.forward : 0) + rest*h;
         const lift = air ? h*(.15+.28*fold) : moving ? path.lift : 0;
         const rise = torso.position.y - Math.sin(ride.pitch)*leg.z;
         let terrain=0;
-        if(nearby && !air && !a.aquatic && Math.abs(heightAt(g.position.x,g.position.z)-g.position.y)<.06) {
+        if(followsGround) {
           const s=Math.sin(g.rotation.y), c=Math.cos(g.rotation.y);
-          const ground=heightAt(g.position.x+bigger*(c*hip.position.x+s*(leg.z+z)),g.position.z+bigger*(c*(leg.z+z)-s*hip.position.x));
+          const ground=surfaceHeight(g.position.x+bigger*(c*hip.position.x+s*(leg.z+z)),g.position.z+bigger*(c*(leg.z+z)-s*hip.position.x));
           terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,-h*.19,h*.19);
         }
         const pose=solveLeg(leg.len,leg.y+rise-leg.sole-lift-terrain,z,rear,fold);

@@ -174,16 +174,22 @@ test("landmark bases stay level at the final position after river avoidance", as
 test("snow trails follow the slope, skip jumps, age out and reuse a single buffer", async ()=>{
   const { snowTracks }=await loader.import("../app/lib/game/snowTracks.ts");
   const {mesh,update}=snowTracks((x,z)=>3+.2*x+.4*z);
-  update(.01,0,0,0,false,true,0);
-  update(.1,.8,0,0,false,false,0);
+  const foot={getWorldPosition:v=>v.set(2.24,4,.16)};
+  update(.01,0,0,0,true,0,false);
+  update(.1,.8,0,0,false,0,false,foot);
   assert.equal(mesh.visible,false);
-  update(.1,2,0,0,false,true,0);
+  update(.1,1.9,0,0,true,0,false);
+  assert.equal(mesh.visible,false,"no print before touchdown");
+  update(.1,2,0,0,true,0,false,foot);
   const position=mesh.geometry.attributes.position;
   assert.ok(mesh.visible);
+  assert.ok(Math.abs(position.getX(12)-2.24)<.001 && Math.abs(position.getZ(12)-.16)<.001);
   for (let i=0;i<25;i++) assert.ok(Math.abs(position.getY(i)-3.013-.2*position.getX(i)-.4*position.getZ(i))<.001);
-  for (let i=0;i<200;i++) update(.2,3+i,0,0,true,true,0);
+  update(.1,2.1,0,0,true,0,false,undefined,[foot,foot]);
+  assert.equal(mesh.geometry.drawRange.count,288);
+  for (let i=0;i<200;i++) update(.2,3+i,0,0,true,0,false,undefined,[foot]);
   assert.ok(mesh.geometry.drawRange.count<=mesh.geometry.index.count);
-  update(15,204,0,0,true,false,1);
+  update(15,204,0,0,false,1,false);
   assert.equal(mesh.visible,false);
 });
 
@@ -198,4 +204,21 @@ test("newt shelters are submerged, upstream, and on separate shelves",async()=>{
     assert.ok(seen.every(([a,b])=>Math.hypot(a-x,b-z)>2));
     seen.push([x,z]);
   }
+});
+
+test("rolling compresses continuous strips of snow without bridging jumps",async()=>{
+  const { snowTracks }=await loader.import("../app/lib/game/snowTracks.ts");
+  const {mesh,update}=snowTracks(()=>1);
+  const move=(x,z,touch=true)=>update(.03,x,z,0,touch,0,true);
+  move(0,0);move(0,.1);move(0,.52);move(.15,.91);
+  const p=mesh.geometry.attributes.position;
+  assert.equal(mesh.geometry.drawRange.count,192);
+  for(let i=0;i<5;i++){
+    assert.equal(p.getX(20+i),p.getX(25+i));
+    assert.equal(p.getZ(20+i),p.getZ(25+i));
+  }
+  move(.25,1.5,false);move(.25,2);move(.25,2.1);
+  assert.equal(mesh.geometry.drawRange.count,192);
+  move(.25,2.51);
+  assert.equal(mesh.geometry.drawRange.count,288);
 });

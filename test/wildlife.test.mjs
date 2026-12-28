@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceGait, hoofPath, solveLeg, strideFor } from "../app/lib/game/gait.ts";
+import { pawGait, advanceGait, hoofPath, solveLeg, strideFor } from "../app/lib/game/gait.ts";
 import { restoreCompanions, specialty } from "../app/lib/game/companions.ts";
 
 test("the hoof stays planted while the body advances, then clears the ground", () => {
@@ -49,4 +49,29 @@ test("companion selection survives rest and reload without duplicating penned an
   const firstFree = restoreCompanions(herd, saved, 0);
   assert.equal(firstFree.active, herd[2]);
   assert.deepEqual(firstFree.members, [herd[2], herd[1], herd[0]]);
+});
+
+test("each paw stays at its strike in world space while the coat passes over it",()=>{
+  for (const run of [false,true]) for(const hz of [15,30,60,144]){
+    const gait=pawGait();
+    const d=(run ? 12 : 6.5)/hz, hits=[];
+    for (let i=1;i<=hz*4;i++) {
+      gait.advance(d,run);
+      if(gait.strike>=0) {
+        const paw=gait.paws[gait.strike];
+        if(d<=.5) assert.equal(paw.lift,0);
+        if(hits.length) assert.notEqual(hits.at(-1),gait.strike);
+        hits.push(gait.strike);
+      }
+    }
+    assert.equal(hits.length,Math.floor(4*hz*d*2/(run?3.46:2.48)));
+    gait.advance(0,run);
+    assert.equal(gait.strike,-1);
+    const slow=pawGait();
+    for(let i=1;i<50;i++){
+      slow.advance(.01,run);
+      assert.ok(Math.abs(slow.paws[0].forward+i*.01-(run?.255:.265))<1e-8);
+      assert.equal(slow.paws[0].lift,0);
+    }
+  }
 });

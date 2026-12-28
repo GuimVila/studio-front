@@ -68,3 +68,31 @@ export function advanceGait() {
     return { phase, speed, impact, ...stride };
   };
 }
+
+// The little walker has no shins. Its furry paws take short bounds. During
+// stance move the paw back exactly as far as the body travels in world space.
+export function pawGait() {
+  let phase=0;
+  const paws=[{forward:0,lift:0},{forward:0,lift:0}];
+  const gait={paws,strike:-1,angle:0,advance};
+  function advance(distance:number, running:boolean) {
+    const cycle=running ? 3.46 : 2.48, reach=running ? .255 : .265;
+    const support=2*reach/cycle;
+    const next=phase+distance/cycle;
+    gait.strike=Math.floor(next*2)>Math.floor(phase*2) ? (next>=1 ? 0 : 1) : -1;
+    phase=next%1;
+    gait.angle=(phase-support*.5)*2*Math.PI;
+    for(let i=0;i<2;i++) {
+      const t=(phase+i*.5)%1, paw=paws[i]!;
+      if(t<support) {
+        paw.forward=reach-cycle*t;
+        paw.lift=0;
+      } else {
+        const u=(t-support)/(1-support);
+        paw.forward=reach*(2*u*u*(3-2*u)-1);
+        paw.lift=Math.sin(Math.PI*u)**2;
+      }
+    }
+  }
+  return gait;
+}
