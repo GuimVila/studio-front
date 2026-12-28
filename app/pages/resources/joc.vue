@@ -649,8 +649,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch 
 import * as THREE from "three";
 import { specialty, restoreCompanions } from "~/lib/game/companions";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
+import { clearTerrain } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
-import { steerStep, turnTowards, crestSpeed, landingDamage, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -5581,8 +5582,7 @@ function loop(now: number, manual = false) {
   mx = stepVelocity.x; mz = stepVelocity.z;
   // the first time you walk down a steep slope, it tells you how to roll down it as a ball
   if (!rollHinted && (mx || mz) && player.grounded && !surf && !roll && !mount && !inside.value && !swimming) {
-    const ahead = heightAt(player.x + Math.sin(player.dir) * 3, player.z + Math.cos(player.dir) * 3);
-    if (heightAt(player.x, player.z) - ahead > 1.2) {
+    if (rollingSlope(player.x,player.z,player.dir,surfaceHeight)) {
       rollHinted = true;
       say(touch.value ? "Baixada! Prem «Bola» mentre camines per lliscar. Un altre cop, per aixecar-te." : "Baixada! Prem C mentre camines per fer la bola i lliscar (amb comandament, mantén RB). C un altre cop per aixecar-te.");
     }
@@ -5592,6 +5592,7 @@ function loop(now: number, manual = false) {
     const ahead = mx * Math.sin(player.dir) + mz * Math.cos(player.dir), m = Math.hypot(mx, mz);
     if (ahead < m * 0.7) { mx *= 0.62; mz *= 0.62; }
   }
+  const walkX=player.x, walkZ=player.z;
   const walking = (mx !== 0 || mz !== 0) && vel > 0;
   const onFoot = !inside.value && !surf && !mount && !ride && !roll && !sleeping.value && !swimming && !fainting && !editor.value;
   const approach = walking ? Math.atan2(mx,mz) : player.dir;
@@ -5697,6 +5698,16 @@ function loop(now: number, manual = false) {
     if (Math.hypot(airJump.vx, airJump.vz) < 0.2) { airJump.vx = 0; airJump.vz = 0; }
   }
   const ground = sleeping.value && sleepAt ? sleepAt.y : surf ? surf.y + 0.14 + surfDeck : inside.value ? INTERIOR.y : swimming ? wSurf! - 0.62 : Math.max(surfaceHeight(player.x, player.z), floorAt(player.x, player.z));
+  if (player.grounded && !inside.value && !surf && !roll && !ride && !swimming &&
+      !sleeping.value && !fainting && !editor.value &&
+      losesSupport(player.y-ground,player.x-walkX,player.z-walkZ)) {
+    // Walking off a ledge must enter the same gravity and landing path as
+    // jumping. The grace period for jumping at the lip still applies.
+    takeoffY=player.y;
+    player.grounded=false;
+    player.vy=0;
+    airJump.used=false;
+  }
   const airborne = !player.grounded;
   if (!player.grounded) {
     player.y += (player.vy - 16 * dt) * dt;
@@ -6262,6 +6273,9 @@ function loop(now: number, manual = false) {
       closeView = free < 1.28;
       if (closeView && character) character.group.visible = false;
     }
+  }
+  if (!inside.value && !ride && !editor.value && !closeView && !cameraRock) {
+    clearTerrain(camera.position,player,surfaceHeight,Math.hypot(camDist,alt+1.6)+2);
   }
   const pan = reduced ? 1 : perFrame(.1);
   offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;

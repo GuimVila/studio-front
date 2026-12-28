@@ -234,3 +234,23 @@ test("rolling compresses continuous strips of snow without bridging jumps",async
   move(.25,2.51);
   assert.equal(mesh.geometry.drawRange.count,288);
 });
+
+test("the cliff cannot cut the camera ray, including negative axes and tile diagonals",async()=>{
+  const {clearTerrain}=await loader.import("../app/lib/game/surfaceGrid.ts");
+  let corrected=0;
+  for(const [x,z] of [[-527,239],[-526,241],[-527,240],[-526.2,240.1],[-581.72,154.6],[0,298]]) {
+    const player={x,z,y:height(x,z)};
+    for (let i=0;i<32;i++) {
+      const px=x+Math.sin(i*Math.PI/16)*7, pz=z+Math.cos(i*Math.PI/16)*7;
+      const camera={x:px,z:pz,y:Math.max(height(px,pz)+1,player.y+2.6)};
+      clearTerrain(camera,player,height);
+      if(Math.hypot(camera.x-px,camera.z-pz)>.01)corrected++;
+      for(let j=0;j<=120;j++){
+        const t=j/120;
+        const terrain=height(x+(camera.x-x)*t,z+(camera.z-z)*t);
+        assert.ok(player.y+.42+(camera.y-player.y-.42)*t>terrain+.179);
+      }
+    }
+  }
+  assert.ok(corrected>16);
+});

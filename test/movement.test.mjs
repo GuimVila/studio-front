@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeJump, takeOff, stamina, chooseMeal, serving, restoreMeter } from "../app/lib/game/movement.ts";
+import { rollingSlope, losesSupport, makeJump, takeOff, stamina, chooseMeal, serving, restoreMeter } from "../app/lib/game/movement.ts";
 
 test("one press takes off once, regardless of frame rate, and the next press can spin", () => {
   for (const rate of [15, 30, 60, 120]) {
@@ -92,4 +92,21 @@ test("reversing on foot retains the input line as the character turns", async ()
     steerStep(v,1,1,dt,true);
     assert.ok(Math.abs(Math.hypot(v.x,v.z)-1)<1e-8);
   }
+});
+
+test("a drop detaches even at 240 Hz, walkable diagonals and uphill steps keep contact",()=>{
+  for(const fps of [15,30,60,120,240]){
+    for (const speed of [.1,6.5,12,17]) {
+      const d=speed/fps;
+      assert.equal(losesSupport(d*1.12,.8*d,-.6*d),false);
+      assert.equal(losesSupport(d*1.25,.8*d,-.6*d),true);
+      assert.equal(losesSupport(-5*d,0,d),false);
+    }
+  }
+});
+
+test("the downhill hint stays off at a cliff or after a short dip",()=>{
+  assert.equal(rollingSlope(0,0,0,(_,z)=>-.6*z),true);
+  assert.equal(rollingSlope(0,0,0,(_,z)=>z>7 ? -30 : -.6*z),false);
+  assert.equal(rollingSlope(0,0,0,(_,z)=>-Math.min(3,z)*.6),false);
 });

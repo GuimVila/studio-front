@@ -25,3 +25,33 @@ export function surfaceGrid(heightAt: (x: number, z: number) => number) {
       : (u + v - 1) * vertex(x0 + 2, z0 + 2) + (1 - v) * b + (1 - u) * c;
   };
 }
+
+type Position={ x:number; y:number; z:number };
+// The detailed surface is piecewise linear. The highest apparent slope
+// must occur at an edge of a cell or at its diagonal. No fixed-step ray
+// march and no scene traversal. This deliberately leaves foliage alone.
+export function clearTerrain(camera:Position, player:Position, height:(x:number,z:number)=>number, maxLength=Infinity) {
+  const x=player.x,z=player.z,dx=camera.x-x,dz=camera.z-z;
+  const d2=dx*dx+dz*dz;
+  if (d2<.01) return;
+  const eye=player.y+.42;
+  let rise=camera.y-eye;
+  for(let k=0;k<3;k++){
+    const a=k===0 ? x : k===1 ? z : x+z;
+    const change=k===0 ? dx : k===1 ? dz : dx+dz;
+    if(Math.abs(change)<1e-6) continue;
+    const step=change>0 ? 2 : -2;
+    const offset=step*(Math.floor(a/step)+1)-a;
+    for(let t=offset/change;t<1;t+=step/change){
+      const h=height(x+t*dx,z+t*dz)+.18;
+      if(h>eye+t*rise) rise=(h-eye)/t;
+    }
+  }
+  const arm2=d2+(camera.y-eye)**2;
+  if(eye+rise<=camera.y+1e-5 && arm2<=maxLength*maxLength) return;
+  // Pivot the boom rather than lifting it tens of metres above a steep face.
+  const length=Math.sqrt(Math.min(arm2,maxLength*maxLength)/(d2+rise*rise));
+  camera.x=x+dx*length;
+  camera.z=z+dz*length;
+  camera.y=Math.max(eye+rise*length,height(camera.x,camera.z)+.4);
+}

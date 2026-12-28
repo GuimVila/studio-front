@@ -169,6 +169,26 @@ export function climbStep(x: number, z: number, nx: number, nz: number, dt: numb
   return ascent > 0 ? { x: tx, z: tz, cost: ascent * 1.15 } : null;
 }
 
+// Only suggest rolling if there is a continuous run-out ahead. An abrupt
+// lip can be just past the initial incline. Sample every half metre.
+export function rollingSlope(x:number,z:number,heading:number,surface:Surface) {
+  const dx=Math.sin(heading)*.5,dz=Math.cos(heading)*.5,top=surface(x,z);
+  if(top-surface(x+6*dx,z+6*dz)<=1.2) return false;
+  let previous=top;
+  for(let i=1;i<=24;i++) {
+    const next=surface(x+i*dx,z+i*dz);
+    if(Math.abs(next-previous)>.51) return false;
+    previous=next;
+  }
+  return previous<top-2.5;
+}
+
+// Only follow downhill slopes that could also be climbed on foot. The
+// tolerance is for floating-point seams, not a fixed step per frame.
+export function losesSupport(drop:number,dx:number,dz:number) {
+  return drop>0 && drop>1.12*Math.hypot(dx,dz)+1e-5;
+}
+
 // Never turn a terrain seam or an obstacle correction into launch energy.
 export function crestSpeed(rise: number, dt: number, speed: number) {
   return Math.max(-speed, Math.min(5.2, speed * .42, rise / Math.max(dt,.001)));
