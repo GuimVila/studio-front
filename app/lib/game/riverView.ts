@@ -145,6 +145,7 @@ export class RiverView {
 // projection used by the GPU, the oblique water clip and every sample intact.
 export class RiverCrop {
   private camera?: THREE.Camera;
+  get viewCamera() { return this.camera; }
   private readonly crop = new THREE.Matrix4();
   private readonly projection = new THREE.Matrix4();
   private readonly full = new THREE.Frustum();

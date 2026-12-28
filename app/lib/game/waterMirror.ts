@@ -33,7 +33,7 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
       plane.position.set(camera.position.x, y, camera.position.z);
       plane.updateMatrixWorld(true);
       const previous = cover?.river;
-      if (cover && target.scissorTest) {
+      if (cover) {
         crop.prepare(plane.getReflectionCamera(camera), target.scissor, size);
         cover.river = crop;
       }

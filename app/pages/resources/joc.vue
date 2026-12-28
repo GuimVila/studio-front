@@ -641,7 +641,7 @@ import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { animalGround } from "~/lib/game/animalGround";
-import type { TerrainCover } from "~/lib/game/terrainView";
+import { landscapeRanges, type TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
@@ -1585,6 +1585,7 @@ async function applyStyleNow() {
   if (!merged) {
     merged = true;
     const buildings = mergeStatic(world.group);
+    landscapeRanges(buildings, occlusion);
     occlusion.depth?.addBuildings(buildings, () => !!world?.group.visible);
   }
   governor ||= createGovernor(startLevel(), setQuality);

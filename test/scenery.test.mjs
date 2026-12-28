@@ -1715,3 +1715,50 @@ test("windmill spars and canvas batch in the rotating frame and stay out of cach
     }
   }
 });
+
+test("static scenery trims a colour draw only, even when shadow traversal intervenes before rendering", async () => {
+  const { TerrainCover, landscapeRanges } = await import("../app/lib/game/terrainView.ts");
+  const { RiverCrop } = await import("../app/lib/game/riverView.ts");
+  const vertices = [], indices = [];
+  for (const x of [-10,0,10]) {
+    const k=vertices.length/3;
+    vertices.push(x,0,-8, x+.2,0,-8, x,1,-8);
+    for(let i=0;i<128;i++) indices.push(k,k+1,k+2);
+  }
+  const geo=new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  geo.setIndex(indices);
+  const mesh = new THREE.Mesh(geo,new THREE.MeshStandardMaterial());
+  const cover = new TerrainCover(), camera = new THREE.PerspectiveCamera(54,1,.1,80);
+  const view = c => {
+    c.updateMatrixWorld();
+    return new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix,c.matrixWorldInverse));
+  };
+  const full = {start:0,count:Infinity};
+  landscapeRanges([mesh],{terrain:cover});
+  const light = new THREE.OrthographicCamera(-50,50,50,-50,.01,100);
+  const mirror = camera.clone();
+  mirror.position.x=10;
+  const eye = view(camera), reflected = view(mirror), shadow = view(light);
+  cover.update(camera);
+  assert.ok(mesh.intersectsFrustum(eye));
+  assert.ok(mesh.intersectsFrustum(shadow));
+  assert.deepEqual(geo.drawRange,full);
+  mesh.onBeforeRender(null,null,camera);
+  assert.deepEqual(geo.drawRange,{start:384,count:384});
+  mesh.onAfterRender();
+  assert.deepEqual(geo.drawRange,full);
+  cover.river = new RiverCrop();
+  cover.river.prepare(mirror,new THREE.Vector4(0,0,640,640),640);
+  assert.ok(mesh.intersectsFrustum(reflected));
+  assert.ok(mesh.intersectsFrustum(shadow));
+  mesh.onBeforeRender(null,null,mirror);
+  assert.deepEqual(geo.drawRange,{start:768,count:384});
+  mesh.onAfterRender();
+  assert.deepEqual(geo.drawRange,full);
+  mesh.position.x=-10;
+  mesh.updateMatrixWorld(true);
+  assert.ok(mesh.intersectsFrustum(eye));
+  mesh.onBeforeRender(null,null,camera);
+  assert.deepEqual(geo.drawRange,full);
+  assert.deepEqual([...geo.index.array],indices);
+});

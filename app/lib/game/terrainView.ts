@@ -7,6 +7,7 @@ import type { RiverCrop } from "./riverView";
 // that the drawn surface blocks a ray.
 export class TerrainCover {
   river?: RiverCrop;
+  viewCamera?: THREE.Camera;
   private projection = new THREE.Matrix4();
   private view = new THREE.Frustum();
   private eye = new THREE.Vector3();
@@ -21,6 +22,7 @@ export class TerrainCover {
   revision = 0;
 
   update(camera: THREE.PerspectiveCamera, tile?: THREE.BufferGeometry, farm?: FarmOcclusion) {
+    this.viewCamera = camera;
     this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.view.setFromProjectionMatrix(this.projection);
     const m = camera.projectionMatrix.elements;
@@ -207,4 +209,51 @@ export function terrainView(geometry: THREE.BufferGeometry, blocks: number[], co
     if (dirty) index.needsUpdate = true;
     return count !== 0;
   };
+}
+
+// A static material batch can span several buildings. Trim its invisible
+// ends without reordering triangles or replacing its GPU buffers. A single
+// contiguous draw also keeps the original depth order at touching surfaces.
+export function landscapeRanges(meshes: THREE.Mesh[], scene: { terrain?: TerrainCover }) {
+  const identity = new THREE.Matrix4(), vertex = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const geo = mesh.geometry, index = geo.index, material = mesh.material;
+    if (!index || index.count < 384 || Array.isArray(material) || material.transparent ||
+        ("displacementMap" in material && material.displacementMap) || geo.drawRange.start || geo.drawRange.count !== Infinity) continue;
+    const pos = geo.getAttribute("position"), boxes: THREE.Box3[] = [];
+    const step = 3 * 128;
+    for (let begin = 0; begin < index.count; begin += step) {
+      const box = new THREE.Box3();
+      const end = Math.min(begin + step, index.count);
+      for (let i = begin; i < end; i++) box.expandByPoint(vertex.fromBufferAttribute(pos, index.getX(i)));
+      boxes.push(box.expandByScalar(.04));
+    }
+
+    let target: THREE.Camera | undefined, start = 0, count = 0;
+    mesh.intersectsFrustum = view => {
+      if (!view.intersectsObject(mesh)) return false;
+      const cover = scene.terrain;
+      if (!cover || !(view instanceof THREE.Frustum) || !mesh.matrixWorld.equals(identity)) return true;
+      const main = cover.matches(view);
+      const visible = cover.river?.apply(view) ?? view;
+      // Three also asks the source mesh about shadow cameras. Leave the
+      // colour range pending and let the sun use the complete geometry.
+      if (!main && visible === view) return true;
+      let first = 0, last = boxes.length - 1;
+      while (first <= last && (!visible.intersectsBox(boxes[first]!) || (main && cover.hides(boxes[first]!)))) first++;
+      if (first > last) return false;
+      while (last > first && (!visible.intersectsBox(boxes[last]!) || (main && cover.hides(boxes[last]!)))) last--;
+      target = main ? cover.viewCamera : cover.river?.viewCamera;
+      start = first * step;
+      count = Math.min(index.count, (last + 1) * step) - start;
+      return true;
+    };
+    mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      if (camera === target) geo.setDrawRange(start, count);
+    };
+    mesh.onAfterRender = () => {
+      geo.setDrawRange(0, Infinity);
+      target = undefined;
+    };
+  }
 }
