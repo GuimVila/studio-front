@@ -65,6 +65,7 @@ export class RiverView {
   private readonly a = polygon();
   private readonly b = polygon();
   private readonly corner = new THREE.Vector4();
+  private readonly clippedWater = new THREE.Box3();
   private readonly size: number;
   readonly rect = new THREE.Vector4();
   private plane = NaN;
@@ -104,6 +105,13 @@ export class RiverView {
             output = temp;
           }
           if (count === 0) continue;
+          // A strip spans both banks and many bends. Test the much
+          // tighter visible polygon before scheduling a second world pass.
+          if (cover) {
+            const piece = this.clippedWater.makeEmpty();
+            for (let i = 0; i < count; i++) piece.expandByPoint(input[i]!);
+            if (piece.distanceToPoint(camera.position) > 46 || cover.hidesWater(piece.expandByScalar(.05))) continue;
+          }
           visible = true;
           for (let i = 0; i < count; i++) {
             const point = input[i]!;
@@ -141,8 +149,7 @@ export class RiverView {
   }
 }
 
-// Restrict CPU visibility to the scissor of the reflected eye. Keep the
-// projection used by the GPU, the oblique water clip and every sample intact.
+// Match visibility to the part of the reflection that water can actually sample.
 export class RiverCrop {
   private camera?: THREE.Camera;
   get viewCamera() { return this.camera; }
@@ -151,6 +158,11 @@ export class RiverCrop {
   private readonly full = new THREE.Frustum();
   private readonly clipped = new THREE.Frustum();
   private ready = false;
+  private projecting = false;
+  private readonly viewport = new THREE.Vector4();
+  private readonly original = new THREE.Matrix4();
+  private readonly inverse = new THREE.Matrix4();
+  get pixelHeight() { return this.projecting ? this.viewport.w : undefined; }
 
   prepare(camera: THREE.Camera, rect: THREE.Vector4, size: number) {
     // Reflector finishes updating its camera inside onBeforeRender.
@@ -160,6 +172,7 @@ export class RiverCrop {
     const x = Math.max(0, rect.x - 1), y = Math.max(0, rect.y - 1);
     const w = Math.min(size, rect.x + rect.z + 1) - x;
     const h = Math.min(size, rect.y + rect.w + 1) - y;
+    this.viewport.set(x, y, w, h);
     this.crop.set(
       size / w, 0, 0, (size - 2 * x - w) / w,
       0, size / h, 0, (size - 2 * y - h) / h,
@@ -168,8 +181,40 @@ export class RiverCrop {
     );
   }
 
+  // Reflector builds its texture lookup matrix before scene.onBeforeRender.
+  // Narrow the actual camera at that point, before Three visits any object.
+  // The matching viewport puts every retained fragment at the same texel.
+  // Leave the oblique near plane, shadow camera and texture lookup intact.
+  render(scene: THREE.Scene, target: THREE.WebGLRenderTarget, draw: () => void) {
+    const eye = this.camera;
+    if (!eye || !target.scissorTest) return draw();
+    const previous = scene.onBeforeRender;
+    const viewport = target.viewport;
+    target.viewport = this.viewport;
+    scene.onBeforeRender = (...args) => {
+      previous.apply(scene, args);
+      const [renderer, , camera] = args;
+      if (camera !== eye || renderer.getRenderTarget() !== target || this.projecting) return;
+      this.original.copy(eye.projectionMatrix);
+      this.inverse.copy(eye.projectionMatrixInverse);
+      this.projecting = true;
+      eye.projectionMatrix.premultiply(this.crop);
+      eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+    };
+    try { draw(); }
+    finally {
+      if (this.projecting) {
+        eye.projectionMatrix.copy(this.original);
+        eye.projectionMatrixInverse.copy(this.inverse);
+        this.projecting = false;
+      }
+      scene.onBeforeRender = previous;
+      target.viewport = viewport;
+    }
+  }
+
   apply(view: THREE.Frustum) {
-    if (!this.camera) return view;
+    if (!this.camera || this.projecting) return view;
     if (!this.ready) {
       this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       this.full.setFromProjectionMatrix(this.projection);

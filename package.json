@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "sync:roadmap": "node scripts/sync-roadmap-public.mjs",
+    "game:models": "node --experimental-strip-types scripts/game-models.mjs",
     "dev": "npm run sync:roadmap && nuxt dev",
     "build": "npm run sync:roadmap && nuxt build",
     "generate": "npm run sync:roadmap && nuxt generate",
@@ -53,6 +54,7 @@
     "@types/three": "^0.187.0",
     "@vue/test-utils": "^2.4.6",
     "happy-dom": "^20.1.0",
+    "meshoptimizer": "1.1.1",
     "vitest": "^3.2.4",
     "yaml": "^2.8.3"
   }

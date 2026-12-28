@@ -101,7 +101,7 @@ export class TerrainCover {
     const a = acrossX ? "x" : "z", b = acrossX ? "z" : "x";
     const sign = min[a] > eye[a] ? 1 : -1;
     const near = sign > 0 ? min[a]-eye[a] : eye[a]-max[a];
-    if (near < 12) return false;
+    if (near < (everyLine ? 3 : 12)) return false;
     const far = near + max[a] - min[a];
     const start = (eye[a] - (acrossX ? pos.getX(0) : pos.getZ(0))) / step;
     const centre = (eye[b] - (acrossX ? pos.getZ(0) : pos.getX(0))) / step;
@@ -109,10 +109,11 @@ export class TerrainCover {
     // Project the whole box onto a few grid lines. If the highest ray
     // lies below every vertex spanning the interval, every ray has hit
     // the ground already. At gaps and tile edges keep the patch.
-    for (let offset = 5; offset < row; offset = everyLine ? offset + 1 : offset * 2) {
+    for (let offset = everyLine ? 2 : 5; offset < row; offset = everyLine ? offset + 1 : offset * 2) {
       const line = Math.round(start) + sign*offset;
       const distance = Math.abs(line-start)*step;
       if (line < 0 || line >= row || distance >= near-.1) break;
+      if (distance <= this.nearRadius) continue;
       const l = Math.floor(centre + lo*distance/(lo < 0 ? near : far)/step - .01);
       const r = Math.ceil(centre + hi*distance/(hi > 0 ? near : far)/step + .01);
       if (l < 0 || r >= row) break;

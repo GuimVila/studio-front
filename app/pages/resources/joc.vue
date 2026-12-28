@@ -1735,7 +1735,7 @@ let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
 const farmCover = new FarmOcclusion();
-const occlusion = { terrain: undefined as TerrainCover | undefined, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
+const occlusion = { height: 0, terrain: undefined as TerrainCover | undefined, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
 let rocksQueued: Promise<void> | null = null;
@@ -6485,6 +6485,7 @@ function loop(now: number, manual = false) {
     const reflect = reflectionY !== undefined || !!waterMirror?.active;
     const redraw = occlusion.shadows.update(camera, world.sun, renderer!.shadowMap.needsUpdate, reflect);
     renderer!.shadowMap.needsUpdate = redraw;
+    occlusion.height = renderer!.domElement.height;
     frameScenery(camera, redraw ? world.sun : undefined, occlusion, realForest?.group, realRocks?.group, forestFloor?.group);
   }
   if (occlusion.depth) occlusion.depth.root.visible = !inside.value && !!realForest?.group.visible;

@@ -33,12 +33,12 @@ export function createWaterMirror(meshes: THREE.Mesh[], size = 512) {
       plane.position.set(camera.position.x, y, camera.position.z);
       plane.updateMatrixWorld(true);
       const previous = cover?.river;
-      if (cover) {
-        crop.prepare(plane.getReflectionCamera(camera), target.scissor, size);
-        cover.river = crop;
-      }
+      crop.prepare(plane.getReflectionCamera(camera), target.scissor, size);
+      if (cover) cover.river = crop;
       try {
-        (plane.onBeforeRender as unknown as (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void)(renderer, scene, camera);
+        crop.render(scene, target, () => {
+          (plane.onBeforeRender as unknown as (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void)(renderer, scene, camera);
+        });
       } finally {
         if (cover) cover.river = previous;
       }

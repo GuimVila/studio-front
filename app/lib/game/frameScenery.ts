@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { detailOf } from "./modelDetail";
 import { touchesPlane, type ForestDepth } from "./forestDepth";
 import type { ShadowFootprint } from "./shadowFootprint";
 import type { TerrainCover } from "./terrainView";
@@ -31,6 +32,7 @@ function upload(a: THREE.InstancedBufferAttribute, count: number) {
 
 type View = {
   camera: THREE.Camera;
+  height?: number;
   terrain?: TerrainCover;
   visible: number;
   secondary?: number;
@@ -123,7 +125,7 @@ function sunCaster(mesh: THREE.InstancedMesh, cache?: ForestDepth) {
   return caster;
 }
 
-type Occlusion = { terrain?: TerrainCover; shadows?: ShadowFootprint; depth?: ForestDepth };
+type Occlusion = { height?: number; terrain?: TerrainCover; shadows?: ShadowFootprint; depth?: ForestDepth };
 
 // The colour pass can sway independently of its fixed shadow. Bound
 // every possible local displacement before applying an instance's
@@ -259,14 +261,23 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     // Even an empty instanced draw would bind the textures and uniforms.
     // Leave all non-empty buffers available to mirrors and secondary views.
     mesh.frustumCulled = true;
+    const detail = detailOf(mesh);
     mesh.intersectsFrustum = (view) => {
+      detail?.hide();
       restoreMain(mesh, state);
       state.secondary = undefined;
       if (!mesh.count) return false;
       if (!(view instanceof THREE.Frustum) || !sameInstances(mesh, state)) return true;
-      if (view.planes.every((p, i) => p.equals(frustum.planes[i]!))) return state.visible > 0;
-      state.secondary = secondaryView(mesh, state, state.terrain?.river?.apply(view) ?? view);
-      return state.secondary > 0;
+      const main = view.planes.every((p, i) => p.equals(frustum.planes[i]!));
+      const river = state.terrain?.river;
+      const count = main ? state.visible : (state.secondary = secondaryView(mesh, state, river?.apply(view) ?? view));
+      const eye = main ? state.camera : river?.viewCamera;
+      if (detail && eye && state.height && count) {
+        detail.select(eye, main ? state.height : river?.pixelHeight ?? state.height, count);
+        restoreMain(mesh, state);
+        return false;
+      }
+      return count > 0;
     };
     mesh.onBeforeRender = (_renderer, _scene, eye) => {
       state.total = mesh.count;
@@ -281,6 +292,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   }
   restoreMain(mesh, batch);
   batch.camera = camera;
+  batch.height = cover?.height;
   batch.terrain = cover?.terrain;
   const cache = fixedShadow(mesh) ? cover?.depth : undefined;
   if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh, cache);
