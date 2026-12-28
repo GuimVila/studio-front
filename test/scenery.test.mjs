@@ -472,12 +472,12 @@ test("landscape lighting leaves water normals alone and skips only opaque fog on
 });
 
 test("slope maps keep the exact image and filtering without changing shared tangent normals", async () => {
-  const { slopeMap } = await import("../app/lib/game/surfacePbr.ts");
+  const { surfaceRG } = await import("../app/lib/game/surfacePbr.ts");
   const original = new THREE.Texture({ width: 2048, height: 2048 });
   original.wrapS = original.wrapT = THREE.RepeatWrapping;
   original.anisotropy = 8;
   original.repeat.set(2, 3);
-  const xy = slopeMap(original);
+  const xy = surfaceRG(original);
   assert.equal(xy.source, original.source);
   assert.equal(xy.format, THREE.RGFormat);
   assert.equal(original.format, THREE.RGBAFormat);
@@ -516,6 +516,39 @@ test("water specialises only its fixed optical constants and keeps the full BRDF
     assert.ok(compiled.includes(part), part);
   }
   assert.equal(THREE.ShaderLib.physical.fragmentShader, source);
+});
+
+test("only fixed dielectric masks from decoded images use a shared RG upload", async () => {
+  const { fixedDielectric } = await import("../app/lib/game/surfacePbr.ts");
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "ImageBitmap");
+  class Bitmap {}
+  Object.defineProperty(globalThis, "ImageBitmap", { value: Bitmap, configurable: true });
+  try {
+    const t = new THREE.Texture(new Bitmap());
+    const make = (texture, extra = {}) => {
+      const m = new THREE.MeshStandardMaterial({ roughnessMap: texture, metalnessMap: texture, ...extra });
+      fixedDielectric(m);
+      return m;
+    };
+    const leaves = make(t, { aoMap: t });
+    assert.equal(leaves.roughnessMap.format, THREE.RGFormat);
+    assert.equal(leaves.roughnessMap, leaves.aoMap);
+    assert.equal(leaves.roughnessMap, leaves.metalnessMap);
+    assert.equal(leaves.roughnessMap.source, t.source);
+    assert.equal(t.format, THREE.RGBAFormat);
+    const rocks = make(t);
+    assert.equal(rocks.roughnessMap, leaves.roughnessMap);
+    assert.equal(rocks.aoMap, null);
+    assert.equal(make(t, { metalness: .1 }).roughnessMap, t);
+    assert.equal(make(t, { aoMap: t.clone() }).roughnessMap, t);
+    const bytes = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    assert.equal(make(bytes).roughnessMap, bytes);
+    t.colorSpace = THREE.SRGBColorSpace;
+    assert.equal(make(t).roughnessMap, t);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "ImageBitmap", previous);
+    else delete globalThis.ImageBitmap;
+  }
 });
 
 test("PBR only reuses an identical packed texture and keeps the original shader hooks", async () => {

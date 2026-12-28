@@ -1,11 +1,15 @@
 import * as THREE from "three";
 
-// Height-field normals supply slopes along two world axes. Use the same
-// decoded image and sampler, but upload only those two channels as RG8.
-// Other materials still need the original blue component for tangent space.
-export function slopeMap(normal: THREE.Texture) {
-  const xy = normal.clone();
+// Keep the decoded image and the sampler, but upload only the channels
+// used for XY slopes or occlusion and roughness. Leave the source available
+// to materials which need a tangent-space normal or a metallic component.
+const pairs = new WeakMap<THREE.Texture, THREE.Texture>();
+export function surfaceRG(texture: THREE.Texture) {
+  const existing = pairs.get(texture);
+  if (existing) return existing;
+  const xy = texture.clone();
   xy.format = THREE.RGFormat;
+  pairs.set(texture, xy);
   return xy;
 }
 
@@ -46,6 +50,18 @@ export function fixedDielectric(m: THREE.Material) {
       m.metalness !== 0 || prepared.has(m)) return;
   prepared.add(m);
   const compile = m.onBeforeCompile, key = m.customProgramCacheKey();
+  // The static glTF rocks and plants pack roughness in G and metalness
+  // in B. At zero metalness only R (optional occlusion) and G contribute.
+  // A raw buffer has a fixed byte stride, so only use decoded images here.
+  const orm = m.roughnessMap;
+  if (orm && orm === m.metalnessMap && (!m.aoMap || m.aoMap === orm) &&
+      orm.format === THREE.RGBAFormat && orm.type === THREE.UnsignedByteType &&
+      orm.colorSpace === THREE.NoColorSpace && !orm.mipmaps.length &&
+      ((typeof ImageBitmap !== "undefined" && orm.image instanceof ImageBitmap) ||
+       (typeof HTMLImageElement !== "undefined" && orm.image instanceof HTMLImageElement))) {
+    m.roughnessMap = m.metalnessMap = surfaceRG(orm);
+    if (m.aoMap === orm) m.aoMap = m.roughnessMap;
+  }
   // Identity implies identical UV channel, transform, mip and filtering.
   // Two textures sharing only their image can have different UVs.
   const packed = !!m.aoMap && m.aoMap === m.roughnessMap &&

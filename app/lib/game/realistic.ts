@@ -1,5 +1,5 @@
 import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
-import { fixedDielectric, fixedWaterOptics, slopeMap, waterClock, waterOptics } from "./surfacePbr";
+import { fixedDielectric, fixedWaterOptics, surfaceRG, waterClock, waterOptics } from "./surfacePbr";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -44,6 +44,10 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       ]);
       const color = textures[0]!, normal = textures[1]!;
       color.colorSpace = THREE.SRGBColorSpace;
+      // These maps are private to the grass and triplanar shaders. Unlike
+      // tangent-space materials, both use XY slopes and only the AO/R channels.
+      normal.format = THREE.RGFormat;
+      if (arm) arm.format = THREE.RGFormat;
       for (const t of arm ? [...textures, arm] : textures) {
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -64,6 +68,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
     ]);
     soil.colorSpace = THREE.SRGBColorSpace;
     waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
+    waterNormal.format = THREE.RGFormat;
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     // Keep the original HDR as the environment. Three prefilters the
     // same PMREM once per renderer and can regenerate it after a GPU reset.
@@ -71,15 +76,14 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
     // terrain: texture blend based on each vertex's weights
     // Prepare once, even if the shader is compiled for several light setups.
     // On small devices reuse shared RGB normals to avoid extra GPU storage.
-    const nGrass = slopeMap(grass.normal);
-    const nLeaf = highRes ? slopeMap(leaf.normal) : leaf.normal;
-    const nRock = highRes ? slopeMap(rock.normal) : rock.normal;
-    const nShore = highRes ? slopeMap(riverbed.normal) : riverbed.normal;
+    const nLeaf = highRes ? surfaceRG(leaf.normal) : leaf.normal;
+    const nRock = highRes ? surfaceRG(rock.normal) : rock.normal;
+    const nShore = highRes ? surfaceRG(riverbed.normal) : riverbed.normal;
     const ground = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: false });
     ground.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, {
         tSoil: { value: soil }, tRelief: { value: relief }, uRain: groundLook.rain,
-        nGrass: { value: nGrass }, nLeaf: { value: nLeaf },
+        nGrass: { value: grass.normal }, nLeaf: { value: nLeaf },
         nRock: { value: nRock }, nShore: { value: nShore },
         tGrass: { value: grass.color }, tLeaf: { value: leaf.color }, tRock: { value: rock.color },
         tSnow: { value: snow.color }, tRiverbed: { value: riverbed.color },
@@ -224,12 +228,12 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
       earth: new THREE.MeshStandardMaterial({ map: riverbed.color, roughness: 1, color: "#d2b38c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), // trodden earth: the pebbly texture, stretched and browned
       paving: new THREE.MeshStandardMaterial({ normalMap: rock.normal, roughness: 0.85, color: "#a8a297", polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }), // flat stones laid on a path
       gravel: new THREE.MeshStandardMaterial({ map: riverbed.color, normalMap: riverbed.normal, roughness: 1, color: "#e6e1d8", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
-      water: liveWater(slopeMap(waterNormal)),
+      water: liveWater(waterNormal),
       // buildings: texture projected by world position, so stones and tiles have a real size
       wall: triplanar(wall, 0.36, "#f7eadd", 0, true),
       roof: triplanar(tile, 0.6, "#ffffff", 0, true),
       wood: triplanar(wood, 0.49),
-      ashlar: triplanar(rock, 0.46, "#cfbea5", 0.24, true), // dressed stone: quoins, window frames, voussoirs
+      ashlar: triplanar({ ...rock, normal: nRock }, 0.46, "#cfbea5", 0.24, true), // dressed stone: quoins, window frames, voussoirs
       render: triplanar(plaster, 0.255, "#efdfbd", 0.26, true, true),
       ...Object.fromEntries(["#395044", "#733f2b", "#384e5d", "#64502d"].map((shade, i) =>
         ["shutter" + i, triplanar(wood, .63, shade, .38, false, false, true)])),
