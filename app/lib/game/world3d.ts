@@ -1,3 +1,4 @@
+import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
 import { keep } from "./lookouts";
@@ -262,6 +263,7 @@ const WORLD_PATHS: Path[] = (() => {
 export const worldPaths = () => WORLD_PATHS;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
+  if (railwayClearing(x,z)) return true;
   // Leave the dry floor and the approach clear of shrubs and fallen logs.
   if (x > -430 && x < 430 && z > -330 && z < 330) {
     for (const c of caves()) {
@@ -542,8 +544,18 @@ const flats = () => (_flats ||= [
 
 // Keep the site survey on uncut terrain, independent of the order in
 // which the detailed and coarse ground tiles are requested.
+const levels = new Map<Line,number>();
 export function heightAt(x: number, z: number) {
   const h = terrainRelief(x,z);
+  const line = lineAt(x,z);
+  if (line && sampleGrid(gRiver!,x,z)>7) {
+    let y = levels.get(line);
+    if(y===undefined) {
+      y=terrainRelief(line.x,line.z);
+      levels.set(line,y);
+    }
+    return railGrade(line,x,z,h,y);
+  }
   if (x < -433 || x > 433 || z < -333 || z > 333) return h;
   for (const c of caves()) {
     if (Math.abs(x-c.x) < 13 && Math.abs(z-c.z) < 13) return cutShelter(c,x,z,h);
@@ -1062,7 +1074,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       continue;
     }
     if (pathDistance(x, z) < 8) continue; // paths with views, not tunnels
-    const h = heightAt(x, z);
+    // A cut for a track must not consume a different number of values
+    // from the forest seed or change the indices of felled trees.
+    const h = terrainRelief(x, z);
     const meadow = meadowsA(x, z) * 2 - 1;
     if (meadow > 0.05 && h < 34) continue; // valley meadows stay open
     // treeline around 1,400 m: above it, meadows, heath and rock; just below, sparse low trees
@@ -1103,6 +1117,13 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const shifted = new Map<number, [number, number]>();
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
+    const line = lineAt(x,z);
+    if(line) {
+      const [px,pz]=besideRail(line,x,z,2.77) ?? [x,z];
+      if(px!==x || pz!==z) shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
     // A gap through the trees frames the turning wheel from the farmyard.
     if (z > 293 && z < 320) {
       const centre = 3 + (mill.x - 3) * (z - 291) / (mill.z - 291);
@@ -1232,6 +1253,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
   for(const rock of rockPositions) {
+    const line = lineAt(rock[0],rock[1]);
+    if (line) {
+      const p=besideRail(line,rock[0],rock[1],rock[2]);
+      if(p) [rock[0],rock[1]]=p;
+    }
     if (Math.abs(rock[0]-mill.x)<5 && Math.abs(rock[1]-mill.z)<3) rock[0]+=9;
     if (Math.abs(rock[0]-keep.x+8)<16 && Math.abs(rock[1]-keep.z)<3.5) rock[1]+=5.5;
   }

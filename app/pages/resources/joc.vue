@@ -685,7 +685,9 @@ import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, 
 import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { atShelter, geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { lines, platformFloor, type Line } from "~/lib/game/railway";
+import { stationModel, trainPosition } from "~/lib/game/stationModel";
+import { atShelter, geo, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -3308,8 +3310,9 @@ function baseY(bp: BlueprintId, x: number, z: number) {
 }
 // where you stand inside a home with a wooden floor
 function floorAt(x: number, z: number): number {
+  const platform=platformFloor(x,z,heightAt);
   const home = homeAt(x, z, -0.2);
-  let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : -Infinity;
+  let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : platform;
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
   // slope or landed on top); from the ground beside a tall part, it is a wall
   for (const st of sites) {
@@ -4355,7 +4358,8 @@ let lastHouse: Place | null = null;
    A train almost never comes. At Riells, one a day, and the time is a surprise. */
 // the zone where the surprise train runs (on the real map, the studio's village)
 const SURPRISE_TRAIN_ZONE = "gravacio";
-type Station = { name: string; zone: string; x: number; z: number; dir: number; g: THREE.Group };
+type Station = Line & { name: string; g: THREE.Group };
+let trainModel: THREE.Group | null = null;
 const stations: Station[] = [];
 const canStation = shallowRef<Station | null>(null);
 const waitingForTrain = ref(false);
@@ -4379,85 +4383,23 @@ function sign(text: string) {
 let fixedSolids: { x: number; z: number; r: number }[] = [];
 function buildStations() {
   const before = new Set(world.solids);
-  // one station right next to each zone
-  const used: [number, number][] = [];
-  const stone = new THREE.MeshStandardMaterial({ color: "#a59c8f", roughness: 0.9 });
-  const iron = new THREE.MeshStandardMaterial({ color: "#5b5550", roughness: 0.5, metalness: 0.6 });
-  const wood = new THREE.MeshStandardMaterial({ color: "#6a4a32", roughness: 0.85 });
-  const roof = new THREE.MeshStandardMaterial({ color: "#8a3f2c", roughness: 0.7 });
-  // one by each village, and four out in the far land (named by compass point), so the train is a shortcut across it
-  const OUTER: { slug: string; name: string; centre: [number, number] }[] = [
-    ...(["Est", "Sud", "Oest", "Nord"] as const).map((name, i) => ({ slug: `outer-${i}`, name, centre: OUTER_STATIONS[i]! })),
-  ];
-  for (const zone of [...ZONES.map((o) => ({ slug: o.slug, name: catLabel(o.slug), centre: o.centre, far: false })), ...OUTER.map((o) => ({ ...o, far: true }))]) {
-    // looks for a flat, dry spot away from the path, about 50 m from the centre
-    let x = zone.centre[0], z = zone.centre[1], bestOne = Infinity;
-    // how near the 80 m of track come to any building
-    const fromTrack = (cx: number, cz: number, px: number, pz: number) => {
-      const dir = Math.atan2(cx - zone.centre[0], cz - zone.centre[1]) + Math.PI / 2, ux = Math.sin(dir), uz = Math.cos(dir);
-      const t = Math.max(-40, Math.min(40, (px - cx) * ux + (pz - cz) * uz));
-      return Math.hypot(px - cx - ux * t, pz - cz - uz * t);
-    };
-    for (let k = 0; k < 72; k++) {
-      const a = (k / 24) * Math.PI * 2, far = 52 + Math.floor(k / 24) * 20, cx = zone.centre[0] + Math.cos(a) * far, cz = zone.centre[1] + Math.sin(a) * far;
-      if (!zone.far && (Math.abs(cx) > 430 || Math.abs(cz) > 330)) continue;
-      const slope = Math.abs(heightAt(cx + 6, cz) - heightAt(cx - 6, cz)) + Math.abs(heightAt(cx, cz + 6) - heightAt(cx, cz - 6));
-      const cost = slope + (riverDistance(cx, cz) < 12 ? 50 : 0) + (POOLS.some(([gx, gz, gr]) => Math.hypot(gx - cx, gz - cz) < gr + 45) ? 80 : 0) + (pathDistance(cx, cz) < 8 ? 20 : 0) + (PLACES.some((l) => fromTrack(cx, cz, l.pos[0], l.pos[1]) < (l.zone === "fonaments" ? 20 : 15)) ? 200 : 0) + (MARKERS.some((m) => fromTrack(cx, cz, m.x, m.z) < 18) ? 200 : 0) + Math.floor(k / 24) * 3;
-      if (cost < bestOne) { bestOne = cost; x = cx; z = cz; }
-    }
-    const dir = Math.atan2(x - zone.centre[0], z - zone.centre[1]) + Math.PI / 2;
-    used.push([x, z]);
-    const g = new THREE.Group();
-    const y = heightAt(x, z);
-    g.position.set(x, y, z);
-    g.rotation.y = dir;
-    // platform, canopy, bench and sign
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(3, 0.5, 16), stone);
-    platform.position.set(-2.2, 0.25, 0); platform.receiveShadow = platform.castShadow = true;
-    g.add(platform);
-    for (const pz of [-3, 3]) for (const px of [-3.2, -1.2]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.6, 8), iron);
-      pole.position.set(px, 1.8, pz); g.add(pole);
-    }
-    const ceiling = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 7.6), roof);
-    ceiling.position.set(-2.2, 3.15, 0); ceiling.rotation.z = 0.08; ceiling.castShadow = true; g.add(ceiling);
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 2.2), wood);
-    bench.position.set(-3, 0.95, 0); g.add(bench);
-    const name = zone.name;
-    // the name board reads right from both sides (two faces back to back, not one mirrored)
+  const outer = ["Est","Sud","Oest","Nord"];
+  for (const line of lines) {
+    const {x,z,dir,zone} = line;
+    const name=zone.startsWith("outer-") ? outer[Number(zone.slice(6))]! : catLabel(zone);
+    const {group:g,solids}=stationModel(line);
+    g.position.set(x,heightAt(x,z),z);
+    g.rotation.y=dir;
+    world.solids.push(...solids);
     const signMat = new THREE.MeshBasicMaterial({ map: sign(name) });
-    for (const side of [1, -1]) {
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.6), signMat);
-      plate.position.set(-2.2 + side * 0.01, 2.7, 0); plate.rotation.y = side * Math.PI / 2; g.add(plate);
+    for (const side of [1,-1]) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(3.2,.6),signMat);
+      plate.position.set(-2.27+side*.01,2.7,0);
+      plate.rotation.y=side*Math.PI/2;
+      g.add(plate);
     }
-    // track: two rails on sleepers that follow the ground, 80 m. It's a low obstacle: you jump over it, you don't walk through
-    g.updateMatrixWorld(true);
-    const v3 = new THREE.Vector3();
-    const groundAt = (lx: number, lz: number) => { v3.set(lx, 0, lz); g.localToWorld(v3); return heightAt(v3.x, v3.z) - y; };
-    const N = 100, ys: number[] = [];
-    const sleeper = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 0.12, 0.25), wood, N);
-    const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.12, 1), iron, 2 * (N - 1));
-    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s4 = new THREE.Vector3(), e4 = new THREE.Euler();
-    for (let k = 0; k < N; k++) {
-      const lz = -40 + k * 0.8;
-      ys.push(Math.max(groundAt(-0.4, lz), groundAt(0.6, lz), groundAt(1.6, lz)) + 0.04);
-      sleeper.setMatrixAt(k, m4.makeTranslation(0.6, ys[k]!, lz));
-    }
-    let ri = 0;
-    for (let k = 0; k < N - 1; k++) {
-      const z0 = -40 + k * 0.8, dy = ys[k + 1]! - ys[k]!, len = Math.hypot(0.8, dy);
-      for (const rx of [-0.1, 1.3]) {
-        m4.compose(v3.set(rx, (ys[k]! + ys[k + 1]!) / 2 + 0.12, z0 + 0.4), q4.setFromEuler(e4.set(-Math.atan2(dy, 0.8), 0, 0)), s4.set(1, 1, len + 0.02));
-        rails.setMatrixAt(ri++, m4);
-      }
-    }
-    sleeper.receiveShadow = rails.castShadow = true;
-    g.add(sleeper, rails);
-    const toWorld = (lx: number, lz: number): [number, number] => { v3.set(lx, 0, lz); g.localToWorld(v3); return [v3.x, v3.z]; };
-    for (let lz = -40; lz <= 40; lz += 1.2) world.solids.push([...toWorld(0.6, lz), 1.0, 0.45]);
-    for (const pz of [-3, 3]) for (const px of [-3.2, -1.2]) world.solids.push([...toWorld(px, pz), 0.12]); // the canopy's posts
     scene.add(g);
-    stations.push({ name, zone: zone.slug, x, z, dir, g });
+    stations.push({ ...line,name,g });
   }
   indexSolids();
   // articles: laid out clear of trees, rocks, walls and rails (never of the player's own works, so they stay put)
@@ -4602,10 +4544,12 @@ const NO_TRAIN_MESSAGES = [
   "Tren suprimit. Potser demà.",
   "Hi ha un retard indeterminat. Molt indeterminat.",
 ];
+const boardingHint="Arriba el tren! Puja-hi (E) i tria on vols anar.";
 function waitForTrain() {
   const e = canStation.value;
   if (!e) return;
   if (train && !train.boarded && train.e === e && train.t > train.arrive && train.t < train.arrive + 20) { openStationChoice(); return; }
+  if (train || waitingForTrain.value) return;
   if (e.zone === SURPRISE_TRAIN_ZONE) {
     say("Passa un tren al dia i l'hora és una sorpresa. Si t'agraden les aventures, espera't.");
     waitingForTrain.value = true;
@@ -4619,10 +4563,14 @@ function waitForTrain() {
   } else say(NO_TRAIN_MESSAGES[Math.floor(Math.random() * NO_TRAIN_MESSAGES.length)]!);
 }
 function trainArrives(e: Station) {
-  const g = buildTrain();
-  scene.add(g);
+  if (train) return;
+  const g = (trainModel ??= buildTrain());
+  g.visible=true;
+  setTrainDoors(g,0);
+  trainPosition(g,e,e.g.position.y,-90+TRAIN.STOP);
+  if (!g.parent) scene.add(g);
   train = { g, e, t: 0, arrive: 7, boarded: false };
-  say("Arriba el tren! Puja-hi (E) i tria on vols anar.");
+  waitingForTrain.value=true;
 }
 // choosing where to go: the train waits while you choose
 const choosingStation = ref(false);
@@ -4632,6 +4580,7 @@ let padStickBefore = false;
 function openStationChoice() {
   if (!train) return;
   releaseKeys();
+  if (notice.value===boardingHint) notice.value="";
   stationChoices.value = stations.filter((x) => x !== train!.e).sort((p, q) => Math.hypot(p.x - player.x, p.z - player.z) - Math.hypot(q.x - player.x, q.z - player.z));
   stationPick.value = 0;
   choosingStation.value = true;
@@ -4675,7 +4624,7 @@ function updateRide(dt: number) {
   if (r.phase === "walk") {
     const d = r.from.distanceTo(r.edge), dur = Math.min(3, Math.max(0.5, d / 3.2)), k = Math.min(1, r.t / dur);
     r.pos.lerpVectors(r.from, r.edge, k);
-    r.pos.y = Math.max(heightAt(r.pos.x, r.pos.z), k > 0.5 ? r.edge.y : heightAt(r.pos.x, r.pos.z));
+    r.pos.y = Math.max(surfaceHeight(r.pos.x,r.pos.z),platformFloor(r.pos.x,r.pos.z,heightAt));
     r.face = Math.atan2(r.edge.x - r.from.x, r.edge.z - r.from.z);
     r.walking = true;
     if (k >= 1) { r.phase = "hop"; r.t = 0; }
@@ -4709,9 +4658,8 @@ function updateRide(dt: number) {
     if (r.t > 1.7) { r.phase = "go"; r.t = 0; train.t = train.arrive + 20.15; }
   } else if (r.phase === "go") {
     train.t += h;
-    const k = train.t - train.arrive - 20, e = train.e, sx = Math.sin(e.dir), sz = Math.cos(e.dir), px = Math.cos(e.dir), pz = -Math.sin(e.dir);
-    const z = 0.9 * k * k;
-    train.g.position.set(e.x + px * 0.6 + sx * (z + TRAIN.STOP), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + TRAIN.STOP));
+    const k = train.t - train.arrive - 20, e = train.e;
+    trainPosition(train.g,e,e.g.position.y,.9*k*k+TRAIN.STOP);
     if (r.t > 3.6) white.value = Math.min(1, (r.t - 3.6) / 0.7);
     if (r.t > 4.4) { r.phase = "fade"; r.t = 0; arriveAt(r.dest, r.ori); }
   }
@@ -4724,15 +4672,16 @@ function updateRide(dt: number) {
 }
 // you get off at the other station: you're on the platform and the train goes on its way behind you
 function arriveAt(dest: Station, ori: Station) {
-  if (train) { scene.remove(train.g); train = null; }
-  const sx = Math.cos(dest.dir), sz = -Math.sin(dest.dir);
-  player.x = dest.x - sx * 2.2; player.z = dest.z - sz * 2.2; player.y = heightAt(player.x, player.z) + 0.5;
+  // Step out beside the same door used to board, beyond the bench and canopy.
+  [player.x,player.z]=dest.point(-2.16,TRAIN.STOP-TRAIN.GAP+TRAIN.DOOR_Z);
+  player.y = platformFloor(player.x,player.z,heightAt);
   player.vy = 0; player.grounded = false; player.goal = null;
   player.dir = dest.dir + Math.PI / 2;
   for (const m of pets.value) { if (m !== companion.value) continue; m.x = player.x + 1.5; m.z = player.z + 1.5; m.obj = [m.x, m.z]; }
   if (character) { character.group.visible = true; character.wave.on = false; }
-  const g = buildTrain();
-  scene.add(g);
+  const g=train!.g;
+  setTrainDoors(g,0);
+  trainPosition(g,dest,dest.g.position.y,TRAIN.STOP);
   train = { g, e: dest, t: 0, arrive: 7, boarded: false };
   train.t = train.arrive + 20.15; // already leaving
   say(`Has baixat a l'estació: ${dest.name}. ${ori.zone === SURPRISE_TRAIN_ZONE ? "Quina aventura." : ""}`.trim());
@@ -4745,9 +4694,14 @@ function updateTrain(dt: number) {
     else if (time > waitUntil) trainArrives(e);
   }
   const stopped = !!train && !train.boarded && train.t > train.arrive && train.t < train.arrive + 20;
-  if (trainStopped.value !== stopped) trainStopped.value = stopped;
+  if (trainStopped.value !== stopped) {
+    trainStopped.value = stopped;
+    if (stopped && canStation.value === train?.e) say(boardingHint);
+  }
+  if (!canStation.value && notice.value===boardingHint) notice.value="";
   updateRide(dt);
   if (!train || train.boarded) return;
+  const priorTime=train.t;
   if (!choosingStation.value) train.t += dt;
   // the doors open once it has stopped, and close just before it leaves
   setTrainDoors(train.g, train.t < train.arrive ? 0 : train.t < train.arrive + 0.8 ? (train.t - train.arrive) / 0.8 : train.t < train.arrive + 19 ? 1 : Math.max(0, 1 - (train.t - train.arrive - 19) / 0.8));
@@ -4757,11 +4711,9 @@ function updateTrain(dt: number) {
   if (train.t < train.arrive) { const k = train.t / train.arrive; z = -90 * (1 - k) * (1 - k); }
   else if (train.t < train.arrive + 20) z = 0;
   else { const k = train.t - train.arrive - 20; z = 0.9 * k * k; }
-  const sx = Math.sin(e.dir), sz = Math.cos(e.dir), px = Math.cos(e.dir), pz = -Math.sin(e.dir);
-  train.g.position.set(e.x + px * 0.6 + sx * (z + TRAIN.STOP), heightAt(e.x, e.z) + 0.25, e.z + pz * 0.6 + sz * (z + TRAIN.STOP));
-  train.g.rotation.y = e.dir;
-  if (train.t > train.arrive + 20 && train.t < train.arrive + 20.1) { say("El tren ha marxat sense tu."); waitingForTrain.value = false; }
-  if (train.t > train.arrive + 34) { scene.remove(train.g); train = null; }
+  trainPosition(train.g,e,e.g.position.y,z+TRAIN.STOP);
+  if (train.t > train.arrive + 20 && priorTime <= train.arrive + 20) { say("El tren ha marxat sense tu."); waitingForTrain.value = false; }
+  if (train.t > train.arrive + 34) { train.g.visible=false; train = null; }
 }
 let rtDoor: THREE.WebGLRenderTarget | null = null;
 const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt, 0.3, 1600);
@@ -5932,7 +5884,7 @@ function loop(now: number, manual = false) {
     animalHint.value = pa || pm ? "" : hint;
     if (canFeed.value?.f !== pa?.f || canFeed.value?.pantry !== pa?.pantry) canFeed.value = pa;
     if (canMount.value !== pm) canMount.value = pm;
-    const es = inside.value ? null : stations.find((x) => Math.hypot(x.x - player.x, x.z - player.z) < 7) || null;
+    const es = inside.value || ride || (train && train.t >= train.arrive + 20) ? null : stations.find((x) => Math.hypot(x.x - player.x, x.z - player.z) < 7) || null;
     if (canStation.value !== es) canStation.value = es;
     const ps = !!inside.value && Math.hypot(player.x - INTERIOR.x, player.z - (INTERIOR.z + INTERIOR.backdrop / 2)) < 2.2;
     if (canExit.value !== ps) canExit.value = ps;
