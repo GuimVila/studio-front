@@ -66,3 +66,15 @@ test("the four moving hooves produce separate strikes, never mid-air or at rest"
     assert.equal(feet.size,4);
   }
 });
+
+test("the first flight frame cannot move behind the start of the spline",()=>{
+  for (const [phase,river] of [[0,true],[-.12,false]]) {
+    const fly=flightPath(0,0,phase,()=>1,river), bird=new THREE.Group();
+    fly(0,bird);
+    const start=bird.position.clone();
+    fly(-.015,bird);
+    assert.ok(start.equals(bird.position));
+    fly(.016,bird);
+    assert.ok(start.distanceTo(bird.position)>.1);
+  }
+});

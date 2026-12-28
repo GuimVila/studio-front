@@ -244,9 +244,9 @@ export function flightPath(x:number,z:number,angle:number,ground:(x:number,z:num
   const pts=curve.getSpacedPoints(256);
   const length=curve.getLength(), speed=river?10.7:8.6;
   const tangent=new V();
-  let phase=river?0:angle/(2*Math.PI);
+  let phase=river ? 0 : THREE.MathUtils.euclideanModulo(angle/(2*Math.PI),1);
   return (dt:number,group:THREE.Object3D)=>{
-    phase=(phase+dt*speed/length)%1;
+    phase=(phase+Math.max(0,dt)*speed/length)%1;
     const k=phase*256,i=Math.floor(k);
     const prev=pts[(i+255)%256]!,next=pts[i+1]!;
     group.position.lerpVectors(pts[i]!,next,k-i);

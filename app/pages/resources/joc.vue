@@ -5494,6 +5494,9 @@ function loop(now: number, manual = false) {
       else if (!inn && o.userData.hiddenInside) { o.visible = true; o.userData.hiddenInside = false; }
     }
   }
+  // Finishing a load can reset prev after the browser has already sampled
+  // this frame's timestamp. The next frame is queued. Never simulate backwards.
+  if (now <= prev) return;
   const dt = Math.min(0.066, (now - prev) / 1000);
   if (!manual && !loading.value && graphics.value === "auto") governor?.frame(now, now - prev);
   // eases that were "so much per frame" at 60 frames per second, whatever the real frame rate
