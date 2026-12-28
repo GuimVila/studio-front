@@ -35,3 +35,12 @@ test("land animals may wade or leave deep water, newts can swim, and rejected st
   assert.equal(ground.step(a, -1, -3, false), true);
   assert.equal(ground.height(a), -3);
 });
+
+test("a newt cannot walk onto the bank or enter water shallower than its body",()=>{
+  const ground=animalGround((x,z)=>z,x=>x<0?null:0,world);
+  const a={x:1,z:-.28};
+  assert.ok(!ground.step(a,-1,-.28,true));
+  assert.ok(!ground.step(a,1,-.01,true));
+  assert.equal(ground.height(a),-.28);
+  assert.ok(ground.step(a,1,-.14,true));
+});

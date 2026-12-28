@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createJiti } from "jiti";
+import { fileURLToPath } from "node:url";
+import { terrainStep } from "../app/lib/game/movement.ts";
+
+const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
+const { surfaceHeight:height,waterSurfaceAt }=await loader.import("../app/lib/game/world3d.ts");
+
+import * as THREE from "three";
+const {flightPath}=await loader.import("../app/lib/game/wildlife.ts");
+const {buildAnimal}=await loader.import("../app/lib/game/world3d.ts");
+
+test("goshawk keeps a continuous course over the sawmill and a rocky ridge",async()=>{
+  const {mill,makeMill}=await loader.import("../app/lib/game/riverMill.ts");
+  const {root}=makeMill(waterSurfaceAt(mill.x,mill.riverZ),height);
+  const millBounds=new THREE.Box3().setFromObject(root).expandByScalar(.7);
+  for(const onRiver of [true,false]){
+    const fly=flightPath(-532,250,1.3,height,onRiver);
+    const bird=new THREE.Group(),last=new THREE.Vector3();
+    let min=Infinity,roof=Infinity;
+    for(let i=0;i<2400;i++){
+      fly(1/40,bird);
+      const {x,y,z}=bird.position;
+      if (i) assert.ok(bird.position.distanceTo(last)<.34,"sudden jump");
+      last.copy(bird.position);
+      min=Math.min(min,y-Math.max(waterSurfaceAt(x,z)??-Infinity,height(x,z)));
+      if(Math.abs(x-28)<9 && Math.abs(z-328)<12) {
+        roof=Math.min(roof,y);
+        assert.ok(!millBounds.containsPoint(bird.position),"bird clips mill at "+bird.position.toArray());
+      }
+      assert.ok(Math.abs(bird.rotation.z)<.64);
+    }
+    assert.ok(min>2,"clearance "+min);
+    if(onRiver)assert.ok(Number.isFinite(roof) && roof>17,"mill "+roof);
+  }
+});
+
+test("brook newt and goshawk have distinct moving parts and keep the same meshes",()=>{
+  for(const name of ["newt","goshawk"]){
+    const a=buildAnimal(name);
+    a.animate(1,true,false);
+    const box=new THREE.Box3().setFromObject(a.group).getSize(new THREE.Vector3());
+    if(name==="newt")assert.ok(box.z>.09 && box.z<.12);
+    else assert.ok(box.x>.9 && box.x<1.38);
+    const meshes=[];
+    a.group.traverse(o=>{if(o.isMesh)meshes.push(o)});
+    const before=meshes.map(o=>o.parent.rotation.toArray());
+    a.animate(2,true,false);
+    assert.ok(meshes.length<11);
+    assert.notDeepEqual(meshes.map(o=>o.parent.rotation.toArray()),before);
+  }
+});

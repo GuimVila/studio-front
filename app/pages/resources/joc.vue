@@ -676,6 +676,7 @@ import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
+import { flightPath } from "~/lib/game/wildlife";
 import { animalGround } from "~/lib/game/animalGround";
 import { landscapeRanges, type TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
@@ -688,7 +689,7 @@ import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, geo, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, geo, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -1019,7 +1020,7 @@ let character: Character3D | null = null;
 // Reuse a single practical light for every appearance and energy level.
 const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const footing = animalGround(surfaceHeight, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
@@ -3931,9 +3932,10 @@ function spawnFauna() {
       const a = buildAnimal(speciesKey, true);
       let x: number, z: number, radius = 45;
       if (speciesKey === "newt") {
-        const [gx, gz, gr] = POOLS[i % POOLS.length]!;
-        const ang = Math.random() * Math.PI * 2;
-        x = gx + Math.cos(ang) * gr * 0.6; z = gz + Math.sin(ang) * gr * 0.6; radius = gr * 0.7;
+        const shelf=newtHome(i);
+        if (!shelf) continue;
+        [x,z]=shelf;
+        radius=.93;
       } else if (speciesKey === "squirrel") {
         const [tx, tz] = world.trees[Math.floor(Math.random() * world.trees.length)]!;
         x = tx + 1; z = tz; radius = 6;
@@ -3949,7 +3951,9 @@ function spawnFauna() {
       }
       a.group.position.set(x, heightAt(x, z), z);
       scene.add(a.group);
-      fauna.push({ a, x, z, obj: [x, z], house: [x, z], radius, fleeing: false, angle: Math.random() * 6.28 });
+      const angle=Math.random()*Math.PI*2;
+      const fly=a.flies ? flightPath(x,z,angle,surfaceHeight,i===0) : undefined;
+      fauna.push({ a, x, z, obj: [x, z], house: [x, z], radius, fleeing: false, angle, fly });
     }
   }
   spawnGoats();
@@ -3958,19 +3962,17 @@ function spawnFauna() {
 function moveFauna(dt: number) {
   for (const f of fauna) {
     const resting = f.pet && !f.pen && f !== companion.value && f !== mount;
-    const visible = !resting && (f === mount || Math.hypot(f.x-player.x,f.z-player.z) < 120);
+    const visible = !resting && (f === mount || Math.hypot(f.x-player.x,f.z-player.z) < (f.a.aquatic?22:120));
     const model = f.a.group;
     // Three still walks invisible skeletons when updating world transforms.
     if (visible && !model.parent) scene.add(model);
     else if (!visible && model.parent) model.removeFromParent();
     model.visible = visible;
-    if (resting) continue;
-    if (f.a.flies) {
-      // the goshawk glides in high circles
-      f.angle += dt * 0.25;
-      f.x = f.house[0] + Math.cos(f.angle) * 18; f.z = f.house[1] + Math.sin(f.angle) * 18;
-      f.a.group.position.set(f.x, heightAt(f.x, f.z) + 16, f.z);
-      f.a.group.rotation.y = -f.angle;
+    if (resting || (f.a.aquatic && !visible)) continue;
+    if (f.fly) {
+      f.fly(dt, model);
+      f.x=model.position.x;
+      f.z=model.position.z;
       if (visible) f.a.animate(time, true, false);
       continue;
     }
@@ -4022,7 +4024,14 @@ function moveFauna(dt: number) {
       if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
       f.a.group.rotation.y = Math.atan2(dx, dz);
     }
-    const y = footing.height(f) + (f.a.aquatic ? 0.6 : 0);
+    const y = footing.height(f);
+    if (f.a.aquatic) {
+      const yaw = f.a.group.rotation.y, dx = Math.sin(yaw)*.036, dz = Math.cos(yaw)*.036;
+      // The belly follows the submerged rock, never a fixed height above it.
+      const tilt = Math.atan2(surfaceHeight(f.x-dx,f.z-dz)-surfaceHeight(f.x+dx,f.z+dz), .072);
+      const bank = Math.atan2(surfaceHeight(f.x+dz,f.z-dx)-surfaceHeight(f.x-dz,f.z+dx), .072);
+      f.a.group.rotation.set(tilt,yaw,bank,"YXZ");
+    }
     f.a.group.position.set(f.x, y, f.z);
     if (visible) f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
   }

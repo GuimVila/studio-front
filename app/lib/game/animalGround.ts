@@ -31,7 +31,12 @@ export function animalGround(
     if (Math.abs(x) >= world.W / 2 - 10 || Math.abs(z) >= world.D / 2 - 10) return false;
     const y = heightAt(x, z);
     if (!(y < 90)) return false;
-    if (!aquatic) {
+    if (aquatic) {
+      // A torrent changes depth across the two-metre ground triangles.
+      // Test the actual submerged bed, including after a change of heading.
+      const surface=waterSurfaceAt(x,z);
+      if (surface === null || surface-y<.055) return false;
+    } else {
       // Allow wading and walking out of deep water, never into deeper water.
       const surface = waterSurfaceAt(x, z);
       if (surface !== null && surface - y > .3) {

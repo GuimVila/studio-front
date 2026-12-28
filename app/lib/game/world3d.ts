@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { farmhouseWalls } from "./masonry";
 import { advanceGait, hoofPath, solveLeg } from "./gait";
-import { faceDetails, fitSaddle } from "./wildlife";
+import { faceDetails, fitSaddle, newtDetails, goshawk } from "./wildlife";
 import { addIris, scarfEnd } from "./characterDetails";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PLACES, ZONES, type PlaceState } from "~/composables/game/useWorldData";
@@ -706,6 +706,35 @@ export function waterSurfaceAt(x: number, z: number): number | null {
   }
   return null;
 }
+// Small fictional refuges on the upper tributaries, away from the wide
+// Tordera and lake water. Pick a submerged shelf on the actual terrain.
+export function newtHome(index:number): [number,number] | null {
+  const stream=RIVERS[1+index%3]!;
+  const level=[840,755,655][Math.floor(index/3)%3]!*M;
+  const start=stream.alt.findIndex(y=>y<=level);
+  if(start<0)return null;
+  let best=Infinity, home: [number,number] | null=null;
+  for(let i=start;i<Math.min(start+12,stream.points.length-1);i++) {
+    if(stream.alt[i]!<600*M) break;
+    const point=stream.points[i]!, next=stream.points[i+1]!;
+    const side=index%2 ? 1 : -1;
+    const offset=next.clone().sub(point).normalize().multiplyScalar(side);
+    const width=bankWidth(stream,i,side);
+    for(let k=0;k<8;k++) {
+      const d=width+.42-.19*k;
+      const x=point.x-offset.y*d,z=point.y+offset.x*d;
+      const y=streamSurfaceAt(x,z);
+      if(y===null)continue;
+      const depth=y-surfaceHeight(x,z);
+      if(depth<.12 || depth>.76)continue;
+      const rough=Math.hypot(surfaceHeight(x+.1,z)-surfaceHeight(x-.1,z),surfaceHeight(x,z+.1)-surfaceHeight(x,z-.1));
+      const cost=Math.abs(depth-.24)+2*rough;
+      if(cost<best){ best=cost;home=[x,z]; }
+    }
+  }
+  return home;
+}
+
 /** The height of the river surface near where you stand (within about 45 m of a river), for its reflection. */
 export function riverSurfaceNear(x: number, z: number): number | null {
   prepareRiver();
@@ -2522,26 +2551,6 @@ export type Animal = {
 // Organic shapes: a body made by turning a profile (like a lathe) along the z axis, with vertex colours
 // for each species' spots, stripes and light bellies; and layered fur on top.
 type Painter = (x: number, y: number, z: number) => string | null;
-function turnIndex(profile: [number, number][], segments: number, scY = 1, paint?: Painter): THREE.BufferGeometry {
-  // profile: [radius, z] from back to front
-  const pts = profile.map(([r, z]) => new THREE.Vector2(Math.max(0.001, r), z));
-  const geo = new THREE.LatheGeometry(pts, segments).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
-  // LatheGeometry turns around Y; after rotating, the axis is z and the profile goes from -z (back) to +z (front)
-  const p = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * scY);
-  geo.computeVertexNormals();
-  if (paint) {
-    const c = new Float32Array(p.count * 3);
-    const col = new THREE.Color();
-    for (let i = 0; i < p.count; i++) {
-      const v = paint(p.getX(i), p.getY(i), p.getZ(i));
-      col.set(v || "#ffffff");
-      c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b;
-    }
-    geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
-  }
-  return geo;
-}
 // A shape modelled section by section along z: each ring is [z, height of its middle, half width, how far it rises above
 // the middle, how far it hangs below]. The rings are smoothed along the length, so a few of them give a body its chest,
 // belly and haunches. The seam runs along the underside.
@@ -2659,8 +2668,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
   let headY: THREE.Group | null = null;
   let tail: THREE.Object3D | null = null;
   const ears: THREE.Object3D[] = [];
-  let wings: THREE.Object3D[] = [];
-  let bodyGroup: THREE.Object3D | null = null;
   // ---- a four-legged body, built the way the animal is: a trunk modelled section by section (deep chest, tucked belly,
   // haunches), a neck and a head of their own, and legs of three segments with each joint bending the way it does
   const blend = (c1: string, c2: string, t: number) => "#" + new THREE.Color(c1).lerp(new THREE.Color(c2), Math.min(1, Math.max(0, t))).getHexString();
@@ -2739,7 +2746,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // wild boar: heavy forequarters with a hump at the withers, a back that slopes to a lower rump, a long wedge of a head
       // carried low, short legs, a dark bristly coat with a mane along the spine
       const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 30), Math.round(y * 30), Math.round(z * 30)); return blend(blend("#907259", "#645043", n), "#392922", step(0.66, 0.8, y) + step(0.34, 0.26, y) * 0.7); };
-      bodyGroup = torso;
       part([[-0.66, 0.56, 0.001, 0.001, 0.001], [-0.61, 0.55, 0.15, 0.14, 0.16], [-0.45, 0.53, 0.22, 0.2, 0.24], [-0.2, 0.52, 0.25, 0.22, 0.25], [0.05, 0.53, 0.26, 0.25, 0.26], [0.28, 0.55, 0.26, 0.3, 0.28], [0.46, 0.55, 0.23, 0.28, 0.27], [0.6, 0.53, 0.17, 0.22, 0.22], [0.69, 0.52, 0.001, 0.001, 0.001]], "#463a31", coat, 0.05, [110, 54], torso, 26);
       headY = new THREE.Group();
       headY.position.set(0, 0.57, 0.55);
@@ -2765,7 +2771,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
     case "goat": {
       // goat: a deep barrel on straight legs, a level back, a short neck held up, a long face with a beard, horns swept back
       const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 26), Math.round(y * 26), Math.round(z * 26)); return blend(blend("#efe8da", "#e2d9c8", n), "#9a8b78", step(0.69, 0.74, y) * (Math.abs(x) < 0.07 ? 1 : 0)); };
-      bodyGroup = torso;
       part([[-0.48, 0.6, 0.001, 0.001, 0.001], [-0.43, 0.6, 0.13, 0.12, 0.14], [-0.28, 0.59, 0.18, 0.14, 0.2], [-0.05, 0.58, 0.2, 0.14, 0.23], [0.15, 0.58, 0.19, 0.15, 0.22], [0.32, 0.59, 0.16, 0.15, 0.2], [0.42, 0.6, 0.11, 0.12, 0.15], [0.49, 0.6, 0.001, 0.001, 0.001]], "#efe8da", coat, 0.05, [80, 40], torso, 24);
       neck = new THREE.Group();
       neck.position.set(0, 0.66, 0.36);
@@ -2798,7 +2803,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // roe deer: slender, the rump a little higher than the withers, a tucked belly, long thin legs, a long neck held upright,
       // big ears, a white rump patch and no tail to speak of; the buck carries short antlers
       const coat: Painter = (x, y, z) => blend(blend("#96643c", "#c9a57e", step(0.52, 0.43, y)), "#f3eee4", step(-0.36, -0.44, z) * step(0.5, 0.56, y));
-      bodyGroup = torso;
       part([[-0.52, 0.64, 0.001, 0.001, 0.001], [-0.47, 0.63, 0.1, 0.11, 0.12], [-0.34, 0.62, 0.15, 0.14, 0.16], [-0.12, 0.6, 0.15, 0.13, 0.15], [0.1, 0.59, 0.155, 0.13, 0.18], [0.28, 0.59, 0.15, 0.14, 0.19], [0.4, 0.61, 0.11, 0.13, 0.16], [0.48, 0.62, 0.001, 0.001, 0.001]], "#96643c", coat, 0.022, [90, 44], torso, 24);
       neck = new THREE.Group();
       neck.position.set(0, 0.66, 0.36);
@@ -2822,7 +2826,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // fox: light and long-bodied, a narrow chest, thin black-stockinged legs, a pointed muzzle, tall ears black behind,
       // white throat and chest, and a brush as long as the body with a white tip
       const coat: Painter = (x, y, z) => blend("#c4632a", "#f1ebe0", step(0.27, 0.235, y) * step(-0.05, 0.1, z));
-      bodyGroup = torso;
       part([[-0.36, 0.34, 0.001, 0.001, 0.001], [-0.32, 0.34, 0.07, 0.07, 0.075], [-0.2, 0.33, 0.095, 0.085, 0.095], [0, 0.325, 0.095, 0.08, 0.095], [0.16, 0.33, 0.1, 0.085, 0.11], [0.27, 0.34, 0.085, 0.085, 0.1], [0.35, 0.35, 0.001, 0.001, 0.001]], "#c4632a", coat, 0.045, [70, 34], torso, 22);
       neck = new THREE.Group();
       neck.position.set(0, 0.36, 0.25);
@@ -2846,7 +2849,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
     }
     case "squirrel": {
       // red squirrel: an arched back, strong hind legs, tufted ears and a tail as long as the body, carried up over the back
-      bodyGroup = torso;
       part([[-0.1, 0.07, 0.001, 0.001, 0.001], [-0.08, 0.07, 0.04, 0.045, 0.04], [-0.02, 0.078, 0.05, 0.058, 0.046], [0.05, 0.07, 0.04, 0.042, 0.036], [0.095, 0.07, 0.001, 0.001, 0.001]], "#8e3f1f", (x, y) => blend("#8e3f1f", "#efe3cf", step(0.05, 0.035, y)), 0.022, [34, 18], torso, 16);
       headY = new THREE.Group();
       headY.position.set(0, 0.09, 0.07);
@@ -2871,7 +2873,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // badger: low, wide and flat-backed on short strong legs; grizzled grey above, black below and on the legs,
       // and a white head with a black stripe through each eye up to the ear
       const coat: Painter = (x, y, z) => { const n = noise(Math.round(x * 40), Math.round(y * 40), Math.round(z * 40)); return blend(blend("#8f8b84", "#6e6a63", n), "#1c1b1a", step(0.17, 0.12, y)); };
-      bodyGroup = torso;
       part([[-0.37, 0.2, 0.001, 0.001, 0.001], [-0.32, 0.2, 0.12, 0.09, 0.09], [-0.15, 0.2, 0.175, 0.12, 0.1], [0.05, 0.2, 0.175, 0.12, 0.1], [0.2, 0.2, 0.145, 0.11, 0.1], [0.3, 0.2, 0.1, 0.09, 0.09], [0.37, 0.2, 0.001, 0.001, 0.001]], "#8a867f", coat, 0.04, [90, 40], torso, 24);
       headY = new THREE.Group();
       headY.position.set(0, 0.2, 0.3);
@@ -2892,7 +2893,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // genet: long and low like a slim cat, pale grey with rows of black spots, a pointed face with big ears,
       // and a ringed tail as long as the body
       const coat: Painter = (x, y, z) => { const row = Math.round((y - 0.2) * 34), col = Math.round(z * 17 + (row % 2) * 0.5); const dx = z * 17 + (row % 2) * 0.5 - col, dy = (y - 0.2) * 34 - row; return blend(blend("#c9bda6", "#e4dccb", step(0.17, 0.14, y)), "#25211d", (y > 0.165 ? 1 : 0) * step(0.34, 0.2, Math.hypot(dx, dy)) * (noise(row, col, 3) > 0.25 ? 1 : 0) + step(0.245, 0.26, y) * (Math.abs(x) < 0.02 ? 1 : 0)); };
-      bodyGroup = torso;
       part([[-0.28, 0.2, 0.001, 0.001, 0.001], [-0.24, 0.2, 0.055, 0.055, 0.055], [-0.1, 0.2, 0.07, 0.06, 0.065], [0.05, 0.195, 0.07, 0.06, 0.065], [0.17, 0.2, 0.06, 0.055, 0.06], [0.26, 0.2, 0.001, 0.001, 0.001]], "#c9bda6", coat, 0.02, [60, 28], torso, 22);
       headY = new THREE.Group();
       headY.position.set(0, 0.22, 0.2);
@@ -2910,32 +2910,34 @@ function rigAnimal(a: Animal): Animal["animate"] {
       break;
     }
     case "newt": {
-      // Montseny brook newt: smooth, damp skin, brown with light dots
-      const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.2 });
-      const rig = turnIndex([[0.005, -0.3], [0.025, -0.2], [0.045, -0.02], [0.05, 0.1], [0.04, 0.18], [0.005, 0.22]], 18, 0.7, (x, y, z) => (y < -0.015 ? "#c96a2a" : noise(Math.round(x * 60), 1, Math.round(z * 30)) > 0.8 ? "#c9b48a" : "#4a3a2a"));
-      bodyGroup = add(rig, skin, 0, 0.04, 0);
-      g.scale.setScalar(1.6);
-      break;
+      const skin=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.43});
+      const shape=loft([
+        [-.30,.034,.001,.002,.002],[-.264,.033,.005,.014,.011],[-.188,.032,.011,.025,.02],
+        [-.104,.032,.017,.024,.021],[-.033,.034,.026,.023,.023],[.027,.033,.029,.026,.024],
+        [.086,.035,.028,.025,.025],[.12,.036,.026,.024,.022],[.145,.041,.028,.022,.021],
+        [.176,.045,.038,.024,.021],[.2,.044,.036,.019,.018],[.225,.041,.021,.011,.012],
+        [.23,.04,.002,.002,.002],
+      ],22,(x,y,z)=>{
+        if(y<.028) return z>.137 ? "#cf6627" : "#867161";
+        const mark=noise(Math.floor(x*148),Math.floor(y*225),Math.floor(z*132));
+        return mark>.953 && Math.abs(x)>.018 ? "#deb65e" : blend("#322522","#705039",mark);
+      });
+      const body=add(shape,skin,0,0,0);
+      g.scale.setScalar(.2);
+      return newtDetails(g,body);
     }
     case "goshawk": {
-      // goshawk: dark grey above and white-barred below, long wings
-      const rig = turnIndex([[0.02, -0.32], [0.1, -0.2], [0.13, 0.02], [0.11, 0.16], [0.05, 0.26], [0.01, 0.3]], 20, 1, (x, y, z) => (y < -0.02 ? (Math.floor(z * 40) % 2 ? "#e8e2d4" : "#6a645c") : "#4a4b4e"));
-      bodyGroup = add(rig, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 0, 0, 0);
-      add(new THREE.ConeGeometry(0.025, 0.07, 8).rotateX(Math.PI / 2 + 0.6), mat("#2a2a2a", 0.4), 0, 0.0, 0.31);
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0.12); shape.quadraticCurveTo(0.45, 0.18, 0.75, 0.02); shape.lineTo(0.62, -0.1); shape.lineTo(0.48, -0.06); shape.lineTo(0.35, -0.14); shape.lineTo(0, -0.12);
-      const geoWing = paintGeometry(new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2), (x, y, z) => (Math.floor(x * 18) % 2 ? "#3f4043" : "#55565a"));
-      wings = [1, -1].map((s) => {
-        const wing = new THREE.Group();
-        const m = add(geoWing, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), 0, 0, 0, wing);
-        m.scale.x = s;
-        wing.position.set(s * 0.08, 0.03, 0.02);
-        g.add(wing);
-        return wing;
-      });
-      const tailA = add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.05, 0), new THREE.Vector2(0.05, 0), new THREE.Vector2(0.08, -0.3), new THREE.Vector2(-0.08, -0.3)])).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#4a4b4e", side: THREE.DoubleSide }), 0, 0, -0.28);
-      tail = tailA;
-      break;
+      const plumage=loft([
+        [-.19,.01,.004,.004,.004],[-.131,.01,.039,.028,.031],[-.068,.011,.059,.041,.058],
+        [.012,.017,.077,.055,.084],[.075,.026,.072,.054,.084],[.111,.031,.063,.049,.063],
+        [.153,.042,.044,.052,.045],[.185,.043,.005,.009,.006],
+      ],20,(x,y,z)=>{
+        if(y>.016+.23*z) return blend("#3c4041","#737572",noise(x,y,z));
+        const band=Math.cos(z*247+x*4+Math.abs(x)*62+noise(x,y,z)*.51);
+        return band<-.44?"#6a6661":"#d6cebd";
+      },13);
+      add(plumage,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89}),0,0,0);
+      return goshawk(g);
     }
   }
 
@@ -3007,7 +3009,6 @@ function rigAnimal(a: Animal): Animal["animate"] {
     }
     ears.forEach((o, i) => { const x0 = (o.userData.x0 ??= o.rotation.x) as number; o.rotation.x = x0 + (Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0); }); // they twitch now and then
     if (tail) tail.rotation.y = ((tail.userData.y0 ??= tail.rotation.y) as number) + Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.2);
-    wings.forEach((al, i) => (al.rotation.z = (i ? -1 : 1) * Math.sin(t * 2.5) * 0.15));
   }
   return animate;
 }

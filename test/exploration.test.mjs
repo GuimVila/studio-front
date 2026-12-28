@@ -186,3 +186,16 @@ test("snow trails follow the slope, skip jumps, age out and reuse a single buffe
   update(15,204,0,0,true,false,1);
   assert.equal(mesh.visible,false);
 });
+
+test("newt shelters are submerged, upstream, and on separate shelves",async()=>{
+  const {newtHome}=await loader.import("../app/lib/game/world3d.ts");
+  const seen=[];
+  for(let i=0;i<9;i++){
+    const [x,z]=newtHome(i);
+    const y=waterSurfaceAt(x,z);
+    assert.ok(y>=35 && y<=72);
+    assert.ok(y-height(x,z)>=.12 && y-height(x,z)<=.76);
+    assert.ok(seen.every(([a,b])=>Math.hypot(a-x,b-z)>2));
+    seen.push([x,z]);
+  }
+});
