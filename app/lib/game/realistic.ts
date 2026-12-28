@@ -248,6 +248,7 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
 
     const materials: Record<string, THREE.Material> = {
       ground,
+      outcrop: Object.assign(triplanar({ ...rock, normal: nRock }, .31, "#e4d7c3", 0, true), { vertexColors:true }),
       rock: new THREE.MeshStandardMaterial({ map: rock.color, normalMap: rock.normal, roughness: 0.9 }),
       trunk: new THREE.MeshStandardMaterial({ map: bark.color, normalMap: bark.normal, roughness: 0.95 }),
       path: new THREE.MeshStandardMaterial({ map: leaf.color, normalMap: leaf.normal, roughness: 1, color: "#c9a77c", polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),

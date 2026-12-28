@@ -685,7 +685,7 @@ import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, 
 import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
-import { geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -4028,7 +4028,7 @@ function safePlace(x: number, z: number): { kind: "destination"; place: Place } 
   }
   for (const [rx, rz] of shelterSpots()) if (Math.hypot(x - rx, z - rz) < SAFE_SHELTER) return { kind: "shelter" };
   if (homeAt(x, z, -0.2)) return { kind: "shelter" };
-  for (const c of caves()) if (Math.hypot(x - c.x - Math.sin(c.dir) * 3, z - c.z - Math.cos(c.dir) * 3) < 3) return { kind: "shelter" }; // at the mouth of a cave you are sheltered
+  if (atShelter(x,z)) return { kind: "shelter" };
   return null;
 }
 
@@ -5363,7 +5363,7 @@ function eatOne(k: Dish) {
 }
 function bedNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
-  return shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
+  return !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
     || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.3);
 }
 // where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
@@ -5710,6 +5710,13 @@ function loop(now: number, manual = false) {
   if (!player.grounded) {
     player.y += (player.vy - 16 * dt) * dt;
     player.vy -= 32 * dt;
+    // Leave room under the projecting rock for the antenna, including
+    // when a second jump is triggered inside the recess.
+    const cave = !inside.value && atShelter(player.x,player.z);
+    if (cave && player.y > cave.floor + (mount ? .3 : 1.49)) {
+      player.y = Math.max(ground, cave.floor + (mount ? .3 : 1.49));
+      player.vy = Math.min(0,player.vy);
+    }
     if (player.y <= ground) {
       const damage = landingDamage(player.vy);
       player.y = ground; player.vy = 0; player.grounded = true; airJump.spin = 0;
@@ -6205,6 +6212,8 @@ function loop(now: number, manual = false) {
         Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(camera.aspect < .8 ? 1.73 : 1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
     : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
+  const cameraRock = !inside.value && atShelter(cx,cz);
+  if (cameraRock) camTarget.y = Math.min(camTarget.y, cameraRock.floor+3.12);
   // A fast-travel jump can put the old camera on the other side of a hill.
   if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
   else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));

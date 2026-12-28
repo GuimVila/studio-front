@@ -1,3 +1,4 @@
+import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
@@ -261,6 +262,14 @@ const WORLD_PATHS: Path[] = (() => {
 export const worldPaths = () => WORLD_PATHS;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
+  // Leave the dry floor and the approach clear of shrubs and fallen logs.
+  if (x > -430 && x < 430 && z > -330 && z < 330) {
+    for (const c of caves()) {
+      if (Math.abs(x-c.x)>10 || Math.abs(z-c.z)>10) continue;
+      const v = (x-c.x)*c.fx + (z-c.z)*c.fz;
+      if (v>-5 && v<7.5 && Math.abs((x-c.x)*c.fz-(z-c.z)*c.fx)<3.3) return true;
+    }
+  }
   for (const l of PLACES) if (Math.abs(l.pos[0] - x) < 14 && Math.hypot(l.pos[0] - x, l.pos[1] - z) < (l.zone === "fonaments" ? 14 : 10.5)) return true;
   for (const m of MARKERS) if (Math.hypot(m.x - x, m.z - z) < 13) return true;
   return false;
@@ -414,21 +423,23 @@ for (const m of MARKERS) keepOffRivers(m, 26);
 }
 
 /* ---------- caves: on the slopes, facing downhill ---------- */
-export type Cave = { x: number; z: number; dir: number };
+export type Cave = Alcove;
 let _caves: Cave[] | null = null;
 export function caves(): Cave[] {
   if (_caves) return _caves;
   const out: Cave[] = [];
   for (let gz = -320; gz <= 320 && out.length < 7; gz += 9) {
     for (let gx = -420; gx <= 420 && out.length < 7; gx += 9) {
-      const h = heightAt(gx, gz);
+      const h = terrainRelief(gx, gz);
       if (h < 30 || h > 77) continue;
-      const dx = heightAt(gx + 3, gz) - heightAt(gx - 3, gz), dz = heightAt(gx, gz + 3) - heightAt(gx, gz - 3);
+      const dx = terrainRelief(gx + 3, gz) - terrainRelief(gx - 3, gz), dz = terrainRelief(gx, gz + 3) - terrainRelief(gx, gz - 3);
       if (Math.hypot(dx, dz) < 3.2) continue; // the slope has to be steep enough
       if (pathDistance(gx, gz) < 9 || riverDistance(gx, gz) < 12) continue;
       if (PLACES.some((l) => Math.hypot(gx - l.pos[0], gz - l.pos[1]) < 30)) continue;
       if (out.some((c) => Math.hypot(gx - c.x, gz - c.z) < 120)) continue;
-      out.push({ x: gx, z: gz, dir: Math.atan2(-dx, -dz) }); // the mouth faces downhill
+      const dir = Math.atan2(-dx, -dz), fx = Math.sin(dir), fz = Math.cos(dir);
+      const floor = terrainRelief(gx + fx * 3.2, gz + fz * 3.2);
+      out.push({ x: gx, z: gz, dir, fx, fz, floor });
     }
   }
   _caves = out;
@@ -529,7 +540,23 @@ const flats = () => (_flats ||= [
   ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z)})),
 ]);
 
+// Keep the site survey on uncut terrain, independent of the order in
+// which the detailed and coarse ground tiles are requested.
 export function heightAt(x: number, z: number) {
+  const h = terrainRelief(x,z);
+  if (x < -433 || x > 433 || z < -333 || z > 333) return h;
+  for (const c of caves()) {
+    if (Math.abs(x-c.x) < 13 && Math.abs(z-c.z) < 13) return cutShelter(c,x,z,h);
+  }
+  return h;
+}
+
+export function atShelter(x:number, z:number) {
+  if (x < -426 || x > 426 || z < -326 || z > 326) return;
+  for (const c of caves()) if (sheltered(c,x,z)) return c;
+}
+
+function terrainRelief(x: number, z: number) {
   prepare();
   let h = baseRelief(x, z);
   // paths: dug into the relief, with edges that blend in
@@ -1208,58 +1235,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (Math.abs(rock[0]-mill.x)<5 && Math.abs(rock[1]-mill.z)<3) rock[0]+=9;
     if (Math.abs(rock[0]-keep.x+8)<16 && Math.abs(rock[1]-keep.z)<3.5) rock[1]+=5.5;
   }
-  // caves: a big rock mass on the slope with a dark arched mouth, facing downhill
-  const caveSolids: [number, number, number][] = [];
-  const mCaveRock = () => new THREE.MeshStandardMaterial({ color: "#8f897f", roughness: 0.95 });
-  const mDark = new THREE.MeshBasicMaterial({ color: "#0f0d0b" });
+  const caveSolids: Solid[] = [];
   for (const c of caves()) {
-    const g = new THREE.Group();
-    const h0 = heightAt(c.x, c.z);
-    g.position.set(c.x, h0, c.z);
-    g.rotation.y = c.dir; // inside the group, +z is the direction of the mouth
-    // rock mass
-    const mass = new THREE.Mesh(lumpyGeometry(8, 0.22, 5, 0.85), mCaveRock());
-    mass.scale.set(1.45, 0.9, 1.1);
-    mass.position.set(0, 1, -7);
-    mass.userData.kind = "rock";
-    g.add(mass);
-    for (let k = 0; k < 4; k++) {
-      const r = 2.5 + R() * 2;
-      const b2 = new THREE.Mesh(lumpyGeometry(r, 0.25, 3), mCaveRock());
-      b2.position.set((k < 2 ? -1 : 1) * (6 + R() * 4), r * 0.4, -3 - R() * 4);
-      b2.rotation.set(R() * 3, R() * 3, R() * 3);
-      b2.userData.kind = "rock";
-      g.add(b2);
-    }
-    // mouth: dark arched hole and a black tunnel behind it
-    const arc = new THREE.Shape();
-    const archHalfWidth = 2.3, archHeight = 2.4;
-    arc.moveTo(-archHalfWidth, -0.5); arc.lineTo(-archHalfWidth, archHeight); arc.absarc(0, archHeight, archHalfWidth, Math.PI, 0, true); arc.lineTo(archHalfWidth, -0.5); arc.lineTo(-archHalfWidth, -0.5);
-    const mouth = new THREE.Mesh(new THREE.ShapeGeometry(arc, 16), mDark);
-    mouth.position.set(0, 0, 2.05);
-    g.add(mouth);
-    const tunnel = new THREE.Mesh(new THREE.BoxGeometry(archHalfWidth * 2, archHeight + archHalfWidth, 6), new THREE.MeshBasicMaterial({ color: "#0f0d0b", side: THREE.BackSide }));
-    tunnel.position.set(0, (archHeight + archHalfWidth) / 2 - 0.5, -1);
-    g.add(tunnel);
-    // stone frame: two pillars and a lintel
-    for (const sgn of [-1, 1]) {
-      const pillar = new THREE.Mesh(lumpyGeometry(1.3, 0.22, 3, 1), mCaveRock());
-      pillar.scale.set(0.9, 2.4, 0.9);
-      pillar.position.set(sgn * (archHalfWidth + 0.7), 2.2, 2.2);
-      pillar.userData.kind = "rock";
-      g.add(pillar);
-    }
-    const lintel = new THREE.Mesh(lumpyGeometry(1.6, 0.22, 3, 0.9), mCaveRock());
-    lintel.scale.set(2.6, 0.8, 1);
-    lintel.position.set(0, archHeight + archHalfWidth + 0.7, 2.1);
-    lintel.userData.kind = "rock";
-    g.add(lintel);
-    g.traverse((o) => { if (o !== mouth && o !== tunnel) { o.castShadow = true; o.receiveShadow = true; } });
-    group.add(g);
-    const fx = Math.sin(c.dir), fz = Math.cos(c.dir), lx = Math.cos(c.dir), lz = -Math.sin(c.dir);
-    caveSolids.push([c.x - fx * 7, c.z - fz * 7, 8]);
-    caveSolids.push([c.x - fx * 7 + lx * 7, c.z - fz * 7 + lz * 7, 6], [c.x - fx * 7 - lx * 7, c.z - fz * 7 - lz * 7, 6]);
-    for (const sgn of [-1, 1]) caveSolids.push([c.x + fx * 2.2 + lx * sgn * 3, c.z + fz * 2.2 + lz * sgn * 3, 1.1]);
+    const shelter = rockShelter(c, surfaceHeight);
+    group.add(shelter.group);
+    caveSolids.push(...shelter.solids);
   }
 
   // solid obstacles: trunks, rocks and buildings

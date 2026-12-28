@@ -111,3 +111,38 @@ test("dismounts go towards the nearer bank without warping or inheriting chute s
     assert.ok(Math.hypot(vx,vz)<9.2);
   }
 });
+
+test("all seven rock shelters have a walkable recess under a real overhang",async()=>{
+  const {caves,atShelter}=await loader.import("../app/lib/game/world3d.ts");
+  const {rockShelter}=await loader.import("../app/lib/game/rockShelter.ts");
+  const {Raycaster,Vector3,DoubleSide}=await import("three");
+  assert.equal(caves().length,7);
+  for(const c of caves()) {
+    const {group,solids}=rockShelter(c,height);
+    group.updateMatrixWorld(true);
+    const mesh=group.children[0];
+    assert.equal(group.children.length,2);
+    mesh.material.side=DoubleSide;
+    const label=" at "+c.x+","+c.z;
+    for(let i=100;i>=-18;i--){
+      const x=c.x+c.fx*i*.1,z=c.z+c.fz*i*.1;
+      assert.equal(waterSurfaceAt(x,z),null);
+      const nx=x-.1*c.fx,nz=z-.1*c.fz;
+      const [rx,rz]=terrainStep(x,z,nx,nz,height(x,z),height);
+      assert.ok(Math.hypot(rx-nx,rz-nz)<.0001,"unreachable entry"+label+" step "+i);
+      for(const [sx,sz,r] of solids) assert.ok(Math.hypot(sx-x,sz-z)>r+.74,"blocked entry"+label);
+      if (i>=36) assert.equal(atShelter(x,z),undefined);
+      if (i<=17) {
+        assert.equal(atShelter(x,z),c);
+        const up=new Raycaster(new Vector3(x,height(x,z),z),new Vector3(0,1,0));
+        const hit=up.intersectObject(mesh)[0];
+        assert.ok(hit && hit.distance>3.1 && hit.distance<6.5,"roof height "+hit?.distance+label);
+      }
+    }
+    const look=new Raycaster(new Vector3(c.x,c.floor+1.5,c.z),new Vector3(c.fx,0,c.fz),0,11);
+    assert.equal(look.intersectObject(mesh).length,0,"view out"+label);
+    look.ray.direction.negate();
+    const back=look.intersectObject(mesh)[0];
+    assert.ok(back && back.distance>2.8 && back.distance<6,"back wall "+back?.distance+label);
+  }
+});
