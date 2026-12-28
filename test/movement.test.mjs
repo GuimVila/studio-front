@@ -63,3 +63,33 @@ test("buffered double jumps cannot stack forward momentum, including a reverse",
   }
   assert.ok(v.vz<0);
 });
+
+test("reversing on foot retains the input line as the character turns", async () => {
+  const {steerStep,turnTowards}=await import("../app/lib/game/movement.ts");
+  for (const rate of [15,30,60,90,120,240]) {
+    const dt=1/rate, v={x:0,z:0};
+    for(const angle of [1.252,0,Math.PI*.25,-2.14]){
+      const dx=Math.sin(angle),dz=Math.cos(angle);
+      let x=0,z=0,yaw=0;
+      for(let leg=0;leg<8;leg++) {
+        const sign=leg%2?1:-1;
+        for(let i=0;i<rate*2;i++){
+          yaw=turnTowards(yaw,sign*dx,sign*dz,dt);
+          steerStep(v,sign*dx,sign*dz,dt);
+          x+=v.x*6.5*dt;z+=v.z*6.5*dt;
+          assert.ok(Math.abs(x*dz-z*dx)<1e-8);
+          assert.ok(Math.hypot(v.x,v.z)<=1.00001);
+        }
+        assert.ok(sign*(Math.sin(yaw)*dx+Math.cos(yaw)*dz)>.999);
+      }
+      for(let i=0;i<rate;i++){
+        steerStep(v,0,0,dt);
+        x+=v.x*6.5*dt;z+=v.z*6.5*dt;
+      }
+      assert.equal(Math.hypot(v.x,v.z),0);
+      assert.ok(Math.hypot(x,z)<.28);
+    }
+    steerStep(v,1,1,dt,true);
+    assert.ok(Math.abs(Math.hypot(v.x,v.z)-1)<1e-8);
+  }
+});

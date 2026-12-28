@@ -650,7 +650,7 @@ import * as THREE from "three";
 import { specialty, restoreCompanions } from "~/lib/game/companions";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { snowTracks } from "~/lib/game/snowTracks";
-import { crestSpeed, landingDamage, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { steerStep, turnTowards, crestSpeed, landingDamage, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -1274,7 +1274,7 @@ function throwStone() {
   saveGame();
 }
 const keys = new Set<string>();
-let moveX = 0, moveZ = 0; // the step actually being taken, eased towards what you ask for
+const stepVelocity = { x: 0, z: 0 }; // the step actually being taken, eased towards what you ask for
 const goalCheck = { best: Infinity, t: 0 }; // walking to a goal on your own: closest so far and when
 let raf = 0;
 let camDistance = 10.1, azimuth = 0.34, tilt = 0.12; // 0.12 = straight view, 1.2 = from above
@@ -2760,7 +2760,7 @@ function updateSurf(dt: number, forward: number, right: number) {
 function startRoll() {
   if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded) return;
   // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
-  const speed = Math.hypot(moveX, moveZ) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
+  const speed = Math.hypot(stepVelocity.x, stepVelocity.z) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
   roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0, air: 0, fall: 0, puff: 0 };
   rolling.value = true;
   airJump.vx = 0; airJump.vz = 0;
@@ -3050,7 +3050,7 @@ function updateRace() {
     else if ((r.along !== null && r.along < 0 && l.along >= 0) || l.along > 25) { passed = true; missedIt = Math.abs(l.across) > g.half + 0.3 || player.y - g.y >= 4; }
     r.along = passed ? null : l.along;
     // it is run as a ball: if you got up, moving curls you up again
-    if (!roll && player.grounded && Math.hypot(moveX, moveZ) > 0.2) startRoll();
+    if (!roll && player.grounded && Math.hypot(stepVelocity.x, stepVelocity.z) > 0.2) startRoll();
     // where you were, ten times a second
     while (r.trace.length / 3 < (time - r.t0) * 10) r.trace.push(Math.round(player.x * 10) / 10, Math.round(player.y * 10) / 10, Math.round(player.z * 10) / 10);
   } else passed = through(g, player.x, player.z, player.y);
@@ -5036,7 +5036,7 @@ function mountOrDismount() {
   mount = f;
   canMount.value = null; canFeed.value = null;
   player.x=f.x; player.z=f.z; player.dir=f.a.group.rotation.y;
-  player.goal=null; moveX=moveZ=airJump.vx=airJump.vz=0;
+  player.goal=null; stepVelocity.x=stepVelocity.z=airJump.vx=airJump.vz=0;
   jump.clear(); crouchKey=0; chopping.value=false;
   f.a.ride.on=true;
   mounted.value = true;
@@ -5542,10 +5542,7 @@ function loop(now: number, manual = false) {
       else { mx = dx / d; mz = dz / d; }
     } else goalCheck.best = Infinity;
   }
-  // no sudden starts, stops or turns: the step eases in and out, and the body turns at a limited speed
-  const ease = reduced ? 1 : Math.min(1, dt * (mx || mz ? 9 : 14));
-  moveX += (mx - moveX) * ease; moveZ += (mz - moveZ) * ease;
-  if (Math.hypot(moveX, moveZ) < 0.03 && !mx && !mz) { moveX = 0; moveZ = 0; }
+  steerStep(stepVelocity,mx,mz,dt,reduced);
   if (focusing()) {
     // focused: the body keeps facing ahead and steps in any direction without turning
     if (focusSwing > 0) focusSwing -= dt;
@@ -5554,17 +5551,9 @@ function loop(now: number, manual = false) {
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     player.dir += reduced ? turn : Math.max(-9 * dt, Math.min(9 * dt, turn));
   } else if (mx || mz) {
-    // the body turns gently, with a top turning speed; it walks where it faces, so it curves instead of side-stepping
-    let turn = Math.atan2(mx, mz) - player.dir;
-    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    const most = (Math.abs(turn) > 2.4 ? 7 : 3.4) * dt; // turning round on the spot is quicker
-    player.dir += reduced ? turn : Math.max(-most, Math.min(most, turn * Math.min(1, dt * 4)));
-    if (!reduced && !player.goal) {
-      const amount = Math.hypot(moveX, moveZ) * Math.max(0, Math.cos(turn) * 0.5 + 0.5);
-      moveX = Math.sin(player.dir) * amount; moveZ = Math.cos(player.dir) * amount;
-    }
+    player.dir = turnTowards(player.dir,mx,mz,dt,reduced);
   }
-  mx = moveX; mz = moveZ;
+  mx = stepVelocity.x; mz = stepVelocity.z;
   // the first time you walk down a steep slope, it tells you how to roll down it as a ball
   if (!rollHinted && (mx || mz) && player.grounded && !surf && !roll && !mount && !inside.value && !swimming) {
     const ahead = heightAt(player.x + Math.sin(player.dir) * 3, player.z + Math.cos(player.dir) * 3);

@@ -1,3 +1,23 @@
+// Steering and facing have different time scales. Filtering the velocity
+// in world space keeps a reversal on its line, even halfway through a turn.
+export function steerStep(v:{x:number; z:number}, x:number,z:number, dt:number, instant=false) {
+  const size=Math.hypot(x,z);
+  if(size>1){ x/=size; z/=size; }
+  const ease=instant ? 1 : -Math.expm1(-(size>0 ? 10 : 16)*dt);
+  v.x+=(x-v.x)*ease;
+  v.z+=(z-v.z)*ease;
+  if (!size && v.x*v.x+v.z*v.z<.0009) v.x=v.z=0;
+}
+
+// A quick pivot for a reversal, a smooth approach for small corrections.
+export function turnTowards(yaw:number,x:number,z:number,dt:number,instant=false) {
+  const delta=Math.atan2(x,z)-yaw;
+  const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+  if(instant)return yaw+turn;
+  const limit=dt*12;
+  return yaw+Math.max(-limit,Math.min(limit,turn*-Math.expm1(-13*dt)));
+}
+
 // All costs are per second except for take-off. A quiet pause restores enough
 // stamina to keep exploring. Meals and sleeping can still fill the whole bar.
 export const REST_LIMIT = 75;
