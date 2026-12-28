@@ -1,5 +1,5 @@
 import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
-import { fixedDielectric, fixedWaterOptics, slopeMap, waterOptics } from "./surfacePbr";
+import { fixedDielectric, fixedWaterOptics, slopeMap, waterClock, waterOptics } from "./surfacePbr";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
 export { groundLook };
@@ -243,23 +243,23 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
 /** The picture of the world upside down, for the rivers to show (filled in by waterMirror.ts; `on` 0 turns it off). */
 export const mirror = { tex: { value: null as THREE.Texture | null }, matrix: { value: new THREE.Matrix4() }, y: { value: 0 }, on: { value: 0 } };
 // water: two moving wave layers, sky reflection and transparency
-const clock = { value: 0 };
-export function animateRealistic(t: number) { clock.value = t; }
+const clock = { value: waterClock(new THREE.Vector4(), 0) };
+export function animateRealistic(t: number) { waterClock(clock.value, t); }
 function liveWater(normal: THREE.Texture): THREE.Material {
   const m = new THREE.MeshPhysicalMaterial({
     ...waterOptics, specularColor: 0xffffff, color: "#27382a", transparent: true, opacity: 0.9,
     envMapIntensity: 1.4, normalMap: normal, normalScale: new THREE.Vector2(0.35, 0.35), side: THREE.DoubleSide,
   });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = clock;
+    sh.uniforms.uWaveClock = clock;
     Object.assign(sh.uniforms, { tMirror: mirror.tex, uMirrorMatrix: mirror.matrix, uMirrorY: mirror.y, uMirrorOn: mirror.on });
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vWaterPos;\nattribute vec2 flow;\nvarying vec2 vFlow;")
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFlow = flow;");
     sh.fragmentShader = fixedWaterOptics(sh.fragmentShader).replace("#include <lights_fragment_begin>", surfaceLights)
-      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
+      .replace("#include <common>", "#include <common>\nuniform vec4 uWaveClock;\nuniform sampler2D tMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY, uMirrorOn;\nvarying vec3 vWaterPos;\nvarying vec2 vFlow;")
       // trees, banks and sky upside down on the water: only near the height the picture was taken at, since rivers run downhill
-      .replace("#include <opaque_fragment>", `{
+      .replace("#include <opaque_fragment>", `if (uMirrorOn > 0.) {
   float valid = uMirrorOn * (1. - smoothstep(30., 46., length(vViewPosition))) * (1.0 - smoothstep(0.7, 2.2, abs(vWaterPos.y - uMirrorY)));
   if (valid > 0.) {
     vec4 mp = uMirrorMatrix * vec4(vWaterPos.x, uMirrorY, vWaterPos.z, 1.0);
@@ -267,7 +267,7 @@ function liveWater(normal: THREE.Texture): THREE.Material {
     // The reflector has a single level. Avoid implicit derivatives in
     // divergent fragments at the edge of the height and distance fades.
     vec3 seen = textureLod(tMirror, clamp(muv, 0.002, 0.998), 0.).rgb;
-    float facing = max(dot(normalize(vViewPosition), normal), 0.0);
+    float facing = max(dot(geometryViewDir, normal), 0.0);
     float fresnel = 0.06 + 0.94 * pow(1.0 - facing, 4.0);
     outgoingLight = mix(outgoingLight, seen * 0.9, valid * clamp(fresnel * 1.25 + 0.12, 0.0, 0.94));
   }
@@ -278,19 +278,18 @@ vec2 pA = vWaterPos.xz * 0.08;
 // rivers carry their waves downstream at the speed of the current; still water (pools) just stirs.
 // Two layers, a little out of phase, so the pattern doesn't look like a sliding picture.
 vec2 drift = vFlow * 0.08;
-float ph = fract(uTime * 0.25);
-vec2 still = vec2(uTime * 0.03, uTime * 0.017);
-vec2 o1 = length(vFlow) > 0.01 ? -drift * (ph * 4.0) : still;
-vec2 o2 = length(vFlow) > 0.01 ? -drift * (fract(ph + 0.5) * 4.0) + 0.37 : -vec2(uTime * 0.021, -uTime * 0.028);
-float wA = length(vFlow) > 0.01 ? abs(ph * 2.0 - 1.0) : 0.5;
-vec3 n1 = texture2D(normalMap, pA + o1).xyz * 2.0 - 1.0;
-vec3 n2 = texture2D(normalMap, pA * 1.0 + o2).xyz * 2.0 - 1.0;
-n1 = mix(n1, n2, wA); n2 = texture2D(normalMap, pA * 1.9 - drift * uTime * 1.3).xyz * 2.0 - 1.0;
-vec2 wave = (n1.xy + n2.xy) * normalScale;
+float t = uWaveClock.x;
+bool moving = length(vFlow) > 0.01;
+vec2 o1 = moving ? -drift * uWaveClock.y : vec2(t * 0.03, t * 0.017);
+vec2 o2 = moving ? -drift * uWaveClock.z + 0.37 : vec2(-t * 0.021, t * 0.028);
+vec2 n1 = texture2D(normalMap, pA + o1).rg * 2.0 - 1.0;
+vec2 n2 = texture2D(normalMap, pA + o2).rg * 2.0 - 1.0;
+vec2 n3 = texture2D(normalMap, pA * 1.9 - drift * t * 1.3).rg * 2.0 - 1.0;
+vec2 wave = (mix(n1, n2, moving ? uWaveClock.w : 0.5) + n3) * normalScale;
 // the water is almost horizontal: the normal is built in world space and passed to camera space
 normal = normalize((viewMatrix * vec4(normalize(vec3(wave.x, 1.0, wave.y)), 0.0)).xyz);`);
   };
-  m.customProgramCacheKey = () => "live-water-dielectric";
+  m.customProgramCacheKey = () => "live-water-clock";
   return m;
 }
 // triplanar texture: doesn't depend on the geometry's UVs

@@ -488,6 +488,20 @@ test("slope maps keep the exact image and filtering without changing shared tang
   assert.deepEqual(xy.repeat, original.repeat);
 });
 
+test("the shared wave clock matches both float shader cycles across resets and long sessions", async () => {
+  const { waterClock } = await import("../app/lib/game/surfacePbr.ts");
+  const clock = new THREE.Vector4();
+  const f = Math.fround;
+  const fract = x => f(x - Math.floor(x));
+  for (const t of [0, 0.01667, 1, 1.99999988, 2, 2.000001, 3.9999997, 4, 4.000001, 4321.091, 86401.57]) {
+    const ph = fract(f(f(t) * 0.25));
+    assert.equal(waterClock(clock, t), clock);
+    assert.deepEqual(clock.toArray().map(f), [f(t), f(ph * 4), f(fract(f(ph + .5)) * 4), Math.abs(f(ph * 2 - 1))]);
+  }
+  assert.deepEqual(waterClock(clock, 0).toArray(), [0, 0, 2, 1]);
+  assert.deepEqual(waterClock(clock, 2).toArray(), [2, 2, 0, 0]);
+});
+
 test("water specialises only its fixed optical constants and keeps the full BRDF", async () => {
   const { fixedWaterOptics, waterOptics } = await import("../app/lib/game/surfacePbr.ts");
   const source = THREE.ShaderLib.physical.fragmentShader;

@@ -15,6 +15,16 @@ export const waterOptics = Object.freeze({
   metalness: 0, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.05, ior: 1.5, specularIntensity: 1,
 });
 
+// Two four-second cycles, half a cycle apart. Match the precision of the
+// old float uniform, especially at the instant either wave wraps.
+export function waterClock(out: THREE.Vector4, seconds: number) {
+  const t = Math.fround(seconds);
+  const cycles = t * 0.25;
+  const phase = cycles - Math.floor(cycles);
+  const second = Math.fround(phase + 0.5);
+  return out.set(t, phase * 4, (second - Math.floor(second)) * 4, Math.abs(phase * 2 - 1));
+}
+
 export function fixedWaterOptics(source: string) {
   // Keep Three's physical lighting chunks intact. A renamed declaration
   // simply stays a uniform with the value from the material.
