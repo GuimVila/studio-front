@@ -57,3 +57,16 @@ export const landscapeShadows = pcf.includes(angle) ? pcf
     const r = Math.sqrt((Number(index) + .5) / 5);
     return `(diskRotation * vec2(${(r * Math.cos(theta)).toFixed(10)}, ${(r * Math.sin(theta)).toFixed(10)}))`;
   }) : pcf;
+
+// Standard fur has no metal or clearcoat and its roughness is fixed at 1.
+// Adding geometry roughness would still clamp to 1. At that endpoint Three
+// samples the normal at ENVMAP_MAX_LOD for both diffuse and specular light.
+// Reuse that filtered texel, removing the diffuse integral's PI factor.
+export const furPhysical = ShaderChunk.lights_physical_fragment.replace(
+  /vec3 dxy =[\s\S]*?material.roughness = min[^;]+;/,
+  "material.roughness = 1.0;",
+);
+export const furMaps = ShaderChunk.lights_fragment_maps.replace(
+  "getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )",
+  "iblIrradiance * RECIPROCAL_PI",
+);

@@ -1987,3 +1987,12 @@ test("the river trims hidden ends but preserves both faces and the order of bend
   river.onAfterRender();
   assert.deepEqual(geo.drawRange,{start:0,count:Infinity});
 });
+
+test("fully rough fur reuses the PMREM texel while preserving both lighting terms", async () => {
+  const { furMaps, furPhysical } = await import("../app/lib/game/surfaceLight.ts");
+  assert.ok(furPhysical.includes("material.roughness = 1.0;"));
+  assert.ok(!furPhysical.includes("dFdx( nonPerturbedNormal )"));
+  assert.ok(furMaps.includes("iblIrradiance += getIBLIrradiance( geometryNormal )"));
+  assert.ok(furMaps.includes("vec3 iblRadiance = iblIrradiance * RECIPROCAL_PI"));
+  assert.ok(furMaps.includes("radiance += iblRadiance;"));
+});

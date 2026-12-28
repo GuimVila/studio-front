@@ -12,7 +12,7 @@ import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
 import { peakField } from "./peakField";
 import type { FarmOcclusion } from "./farmOcclusion";
-import { surfaceLights } from "./surfaceLight";
+import { furMaps, furPhysical, landscapeLights, landscapeShadows } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -1865,7 +1865,11 @@ transformed.x += uLength * (.14*tuft + .06*sin(18.*position.y)) * layer*layer;
 transformed.y -= uLength * 0.55 * layer * layer; // the fur droops a little under its weight
 transformed.xz += uWind * layer * layer;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <lights_fragment_begin>", surfaceLights)
+      .replace("#include <lights_fragment_begin>", landscapeLights)
+      .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
+      .replace("#include <lights_physical_fragment>", furPhysical)
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = 0.;")
+      .replace("#include <lights_fragment_maps>", furMaps)
       .replace("#include <common>", "#include <common>\nuniform vec2 uDens;\nvarying float vLayer;\nvarying vec2 vFurUv;")
       .replace("#include <color_fragment>", `#include <color_fragment>
 // Two sets of hairs, the second on a slanted grid of another spacing: with a single grid the hairs line up in
