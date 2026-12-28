@@ -369,6 +369,32 @@ function prepareRiver() {
   // each river valley is up to 70 units (about 1.5 km) wide
   for (const r of RIVERS) r.points.forEach((p, i) => { if (i % 2 === 0) stamp(gRiver!, p.x, p.y, r === RIVERS[9] ? 9 : 70, { arr: gRiverH!, v: r.alt[i]! }); });
 }
+// Build the northern shoulder once. A graded path alone would lift a thin
+// strip tens of metres above the old valley, with sheer drops on both sides.
+// The upper envelope of rounded spurs supports it all the way to the cliff.
+const shoulderX=-680, shoulderZ=94, shoulderWidth=212, shoulderDepth=161;
+const shoulder=new Uint16Array(shoulderWidth*shoulderDepth);
+function raiseShoulder(grade:number[]) {
+  for(let i=40;i<=185;i+=2) {
+    const p=summitTrail[i]!, cx=p.x-shoulderX, cz=p.y-shoulderZ;
+    const spread=.88+.16*Math.sin(.096*i)+.1*Math.cos(i*.21);
+    for(let j=Math.max(0,Math.floor(cz)-49);j<=Math.min(shoulderDepth-1,cz+49);j++){
+      for(let k=Math.max(0,Math.floor(cx)-49);k<=Math.min(shoulderWidth-1,cx+49);k++){
+        const dx=cx-k,dz=cz-j;
+        const dist=Math.sqrt(dx*dx+dz*dz);
+        const h=grade[i]!-.46-.305*dist-.023*(dist/spread)**2;
+        const n=j*shoulderWidth+k;
+        if(h*128>shoulder[n]!) shoulder[n]=Math.round(h*128);
+      }
+    }
+  }
+}
+function ridgeHeight(x:number,z:number) {
+  const u=x-shoulderX,v=z-shoulderZ;
+  if(u<0 || v<0 || u>=shoulderWidth-1 || v>=shoulderDepth-1) return 0;
+  const i=Math.floor(u),j=Math.floor(v),t=u-i,f=v-j,n=j*shoulderWidth+i,m=n+shoulderWidth;
+  return ((shoulder[n]!*(1-t)+shoulder[n+1]!*t)*(1-f)+(shoulder[m]!*(1-t)+shoulder[m+1]!*t)*f)/128;
+}
 function prepare() {
   if (gPath) return;
   prepareRiver();
@@ -383,6 +409,7 @@ function prepare() {
       // instead of tracing the near-vertical cliff below the trail.
       const start = hs[0]!, top = hs[hs.length - 1]!;
       for (let i = 0; i < hs.length; i++) smoothed[i] = THREE.MathUtils.lerp(start, top, smooth(.05,.81,i/(hs.length-1)));
+      raiseShoulder(smoothed);
     }
     c.points.forEach((p, i) => stamp(gPath!, p.x, p.y, c.wide + 4, { arr: gPathH!, v: smoothed[i]! }));
   }
@@ -629,13 +656,19 @@ export function atShelter(x:number, z:number) {
   for (const c of caves()) if (sheltered(c,x,z)) return c;
 }
 
-function terrainRelief(x: number, z: number) {
+const besideSummitTrail=(x:number,z:number)=>x < -482 && x > -680 && z > 94 && z < 243;
+function terrainRelief(x: number, z: number, forestSeed=false) {
   prepare();
   let h = baseRelief(x, z);
+  const approach = !forestSeed && besideSummitTrail(x,z);
+  if(approach) {
+    const ridge=ridgeHeight(x,z);
+    if(ridge>0) h=Math.max(h,ridge+1.25*Math.sin(x*.31)*Math.cos(.17*z)+.61*Math.sin(.42*z-.23*x));
+  }
   // paths: dug into the relief, with edges that blend in
   const dc = sampleGrid(gPath!, x, z);
   if (dc < 6) {
-    const w = 1 - smooth(1.4, 5.5, dc);
+    const w = 1 - smooth(approach ? 2.85 : 1.4, 5.5, dc);
     h = THREE.MathUtils.lerp(h, sampleGrid(gPathH!, x, z) - 0.25, w);
   }
   // places sit on a shelf
@@ -1171,7 +1204,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (pathDistance(x, z) < 8) continue; // paths with views, not tunnels
     // A cut for a track must not consume a different number of values
     // from the forest seed or change the indices of felled trees.
-    const h = terrainRelief(x, z);
+    const h = terrainRelief(x, z, true);
     const meadow = meadowsA(x, z) * 2 - 1;
     if (meadow > 0.05 && h < 34) continue; // valley meadows stay open
     // treeline around 1,400 m: above it, meadows, heath and rock; just below, sparse low trees
@@ -1196,7 +1229,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
         const side = RR() < 0.5 ? -1 : 1, off = 5.8 + Math.pow(RR(), 1.4) * 26, sc = 1.7 + RR() * 0.8, turn = RR() * 6.28; // tall: their crowns meet over the water
         const x = p.x + (-dz / len) * side * off + (RR() - 0.5) * 1.5, z = p.y + (dx / len) * side * off + (RR() - 0.5) * 1.5;
         if (Math.abs(x) > W / 2 - 6 || Math.abs(z) > D / 2 - 6 || !riversideWood(x, z) || !far(x, z, 5.6) || waterSurfaceAt(x, z) !== null || pathDistance(x, z) < 6) continue;
-        const h = heightAt(x, z);
+        const h = besideSummitTrail(x,z) ? terrainRelief(x,z,true) : heightAt(x,z);
         if (h > 78) continue;
         const cell = `${Math.round(x / 3.2)}:${Math.round(z / 3.2)}`;
         if (taken.has(cell)) continue;
@@ -1212,6 +1245,24 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const shifted = new Map<number, [number, number]>();
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
+    // Retain a pair of flanking beeches, with a window onto the valley
+    // along the last twenty metres of the trail. Move trunks, never indices.
+    if(x>-548 && x<-523 && Math.abs(z-(232+.39*(x+547)))<5.3) {
+      const px=x-18,pz=z<232+.39*(x+547) ? z-15 : z+2;
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
+    if(x>-481 && x<-471 && z>248 && z<261) {
+      const px=x+8,pz=z+9;
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
+    if(besideSummitTrail(x,z)) {
+      tree.setPosition(x,surfaceHeight(x,z),z);
+      continue;
+    }
     const grove=groveTree(x,z);
     if(grove) {
       const [px,pz]=grove;

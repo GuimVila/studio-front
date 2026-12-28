@@ -6121,7 +6121,7 @@ function loop(now: number, manual = false) {
   }
   world.update(time);
   visitKeep();
-  wonders?.update(time, dt, camera.position, sky.night, sky.sun);
+  wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {

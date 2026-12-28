@@ -45,6 +45,18 @@ test("the waterfall has a dry walkable route and a steep direct wall", () => {
   assert.ok(height(prev.x,prev.y) - height(summitTrail[0].x,summitTrail[0].y) > 30);
 });
 
+test("a mount can use either side of the northern trail without a step into a ravine",()=>{
+  for (let i=1;i<summitTrail.length;i++) {
+    const p=summitTrail[i], t=p.clone().sub(summitTrail[i-1]).normalize();
+    const y=height(p.x,p.y);
+    for(const side of [-1.6,-.8,.8,1.6]){
+      const x=p.x+t.y*side,z=p.y-t.x*side;
+      assert.ok(Math.abs(height(x,z)-y)<.28);
+      assert.equal(waterSurfaceAt(x,z),null);
+    }
+  }
+});
+
 test("moving water flows downhill and dry banks do not trigger swimming", () => {
   for (const r of riverCourses()) {
     for (let i=1;i<r.points.length;i++) {

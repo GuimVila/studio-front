@@ -1,13 +1,16 @@
 // the four wonders, out in the new land: places made only to be beautiful (owner, 17-12-2026)
 // - the beech wood in the fog: mist drifting between the trunks and shafts of light
 // - the waterfall: a table mountain, water falling into a pool, spray and a rainbow on sunny days
-// - the strange rocks: tall rounded needles, an arch you can walk under, a boulder balanced on a stalk
+// - the strange rocks: a granite pass below a wedged slab and a rocking stone
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makeMill, mill } from "./riverMill";
+import { mistBow } from "./mistBow";
+import { cragMartins } from "./cragMartins";
+import { makeTors } from "./granite";
 import { makeKeep } from "./lookouts";
-import { waterSurfaceAt, surfaceHeight, heightAt, lumpyGeometry, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
+import { waterSurfaceAt, surfaceHeight, heightAt, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -68,7 +71,7 @@ export type Wonders = {
   group: THREE.Group;
   solids: [number, number, number, number?][];
   // night and sun: 0..1 from the sky; cam: the camera position
-  update: (t: number, dt: number, cam: THREE.Vector3, night: number, sun: number) => void;
+  update: (t: number, dt: number, cam: THREE.Vector3, night: number, sun: number, dir: THREE.Vector3) => void;
 };
 
 // how misty it is where you stand (0 out of the beech wood, 1 deep inside)
@@ -80,7 +83,7 @@ export function mistAt(x: number, z: number) {
 export function buildWonders(player: {x:number; z:number}): Wonders {
   const group = new THREE.Group();
   const solids: Wonders["solids"] = [];
-  const updates: ((t: number, dt: number, cam: THREE.Vector3, night: number, sun: number) => void)[] = [];
+  const updates: Wonders["update"][] = [];
   const puff = puffTexture();
   const sawmill=makeMill(waterSurfaceAt(mill.x,mill.riverZ)!,surfaceHeight,puff);
   group.add(sawmill.root);
@@ -173,6 +176,7 @@ export function buildWonders(player: {x:number; z:number}): Wonders {
       const tex = fallTexture(seed);
       tex.repeat.set(1, Math.max(2, drop / 9));
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      m.material.forceSinglePass=true;
       m.renderOrder = 2;
       return { m, tex };
     };
@@ -180,122 +184,40 @@ export function buildWonders(player: {x:number; z:number}): Wonders {
     // to hide the character several metres before reaching the real cliff.
     const sheets = [build(5.4, 2.15, 3), build(3.9, 2.32, 8), build(2.4, 1.94, 12)];
     for (const s of sheets) group.add(s.m);
-    // spray rising where it lands
-    const spray: { s: THREE.Sprite; t0: number; x: number; z: number }[] = [];
-    const R = rng(23);
-    for (let i = 0; i < 34; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: "#f4f8fa", transparent: true, opacity: 0, depthWrite: false }));
-      s.visible = false;
-      group.add(s);
-      spray.push({ s, t0: R() * 3, x: lipX + 14 + (R() - 0.5) * 6, z: w.z + (R() - 0.5) * 9 });
-    }
+    const spray=mistBow(lipX+16.9,waterY,w.z,puff);
+    group.add(spray.mesh);
     // foam on the pool
     const foam = new THREE.Mesh(new THREE.CircleGeometry(6, 32), new THREE.MeshBasicMaterial({ map: puff, color: "#ffffff", transparent: true, opacity: 0.55, depthWrite: false }));
     foam.rotation.x = -Math.PI / 2;
     foam.position.set(lipX + 14.5, waterY + 0.06, w.z);
     group.add(foam);
-    // a rainbow in the spray, on sunny days (seen from the path, to the east)
-    const bow = new THREE.Group();
-    // Until the first visit both the spray and the rainbow have zero
-    // opacity. Avoid preparing transparent draws during a distant turn.
-    bow.visible = false;
-    const BANDS = ["#ff3b30", "#ff9500", "#ffcc00", "#4cd964", "#34aadc", "#5856d6", "#8e44ad"];
-    BANDS.forEach((c, k) => {
-      const r0 = 13 - k * 0.45;
-      const band = new THREE.Mesh(new THREE.RingGeometry(r0 - 0.45, r0, 64, 1, 0, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
-      // Each band is flat. Only one side can face the camera at a time.
-      band.material.forceSinglePass = true;
-      bow.add(band);
-    });
-    bow.position.set(lipX + 19, waterY - 3, w.z);
-    bow.rotation.y = Math.PI / 2;
-    group.add(bow);
-    updates.push((t, dt, cam, _night, sun) => {
-      const near = Math.hypot(cam.x - px, cam.z - pz) < 500;
-      for (const s of sheets) { s.m.visible = near; s.tex.offset.y += dt * (s === sheets[0] ? 1.1 : 1.45); }
-      if (!near) return;
-      for (const p of spray) {
-        const k = ((t + p.t0) % 3) / 3;
-        p.s.position.set(p.x + k * 2.5, waterY + 0.5 + k * 7, p.z + Math.sin(p.t0 * 7) * k * 2);
-        const sz = 3 + k * 7;
-        p.s.scale.set(sz, sz, 1);
-        p.s.visible = k > 0;
-        (p.s.material as THREE.SpriteMaterial).opacity = .089 * Math.sin(Math.PI * k);
+    updates.push((t,dt,cam,night,sun,dir)=>{
+      const distance = Math.hypot(cam.x-px,cam.z-pz);
+      const near=distance<500;
+      // Use the time along a ballistic arc (v in build), so the streaks
+      // accelerate as they fall. Keep their repeat period continuous.
+      const duration=Math.sqrt(2*drop/9.81);
+      for(const {m,tex} of sheets) {
+        m.visible=near;
+        m.material.color.setScalar(.105+.895*(1-night));
+        if(near) tex.offset.y=(tex.offset.y+dt*tex.repeat.y/duration)%1;
       }
-      foam.scale.setScalar(1 + Math.sin(t * 3) * 0.06);
-      const show = Math.max(0, sun - 0.35) / 0.65;
-      bow.visible = show > 0;
-      for (const b of bow.children) ((b as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.16 * show;
+      foam.visible=near;
+      spray.mesh.visible=near;
+      if(!near) return;
+      spray.update(t,night,sun,dir);
+      foam.material.color.setScalar(.08+.92*(1-night));
+      foam.scale.setScalar(1+Math.sin(t*3)*.06);
     });
   }
 
-  /* ---------- the strange rocks ---------- */
-  {
-    const w = WONDERS.rocks, R = rng(41);
-    const mat = new THREE.MeshStandardMaterial({ color: "#b29b82", roughness: 0.95 });
-    const placed: [number, number][] = [];
-    const freeAt = (x: number, z: number, r: number) => pathDistance(x, z) > r + 3 && placed.every(([a, b]) => Math.hypot(x - a, z - b) > r + 6);
-    // tall rounded needles, made of stacked lumps that get thinner towards the top
-    for (let k = 0, tries = 0; k < 16 && tries < 400; tries++) {
-      const a = R() * Math.PI * 2, rr = 10 + Math.sqrt(R()) * w.r * 0.85;
-      const x = w.x + Math.cos(a) * rr, z = w.z + Math.sin(a) * rr, rb = 2 + R() * 1.8;
-      if (!freeAt(x, z, rb)) continue;
-      k++;
-      placed.push([x, z]);
-      const needle = new THREE.Group();
-      let y = 0, r = rb, lx = 0, lz = 0;
-      const n = 4 + Math.floor(R() * 4);
-      for (let i = 0; i < n; i++) {
-        const lump = new THREE.Mesh(lumpyGeometry(r, 0.18, 3, 1, R() * 100), mat);
-        const tall = 1.5 + R() * 0.5;
-        lump.scale.set(1, tall, 1);
-        lump.position.set(lx, y + r * tall * 0.8, lz);
-        lump.castShadow = true; lump.receiveShadow = true;
-        lump.userData.kind = "rock";
-        needle.add(lump);
-        y += r * tall * 1.25; r *= 0.8 + R() * 0.1;
-        lx += (R() - 0.5) * 0.5; lz += (R() - 0.5) * 0.5; // a slight lean, as erosion leaves them
-      }
-      needle.position.set(x, heightAt(x, z) - 0.6, z);
-      group.add(needle);
-      solids.push([x, z, rb * 0.95]);
-    }
-    // an arch you can walk under
-    {
-      const x = w.x - 22, z = w.z + 8;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-8, -1, 0), new THREE.Vector3(-7.5, 5, 0.3), new THREE.Vector3(-4.5, 9.5, 0), new THREE.Vector3(0, 11, -0.3),
-        new THREE.Vector3(4.5, 9.8, 0), new THREE.Vector3(7.6, 5.5, 0.2), new THREE.Vector3(8, -1, 0),
-      ]);
-      const g = new THREE.TubeGeometry(curve, 80, 1.9, 18, false);
-      const p = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) { // knobbly, like the needles
-        v.fromBufferAttribute(p, i);
-        const n = Math.sin(v.x * 1.3 + v.y * 0.7) * 0.35 + Math.sin(v.y * 2.1 + v.z * 3) * 0.2 + Math.sin(v.x * 3.7) * 0.12;
-        p.setXYZ(i, v.x + n * 0.6, v.y + n * 0.4, v.z * (1.25 + n * 0.3));
-      }
-      g.computeVertexNormals();
-      const arch = new THREE.Mesh(g, mat);
-      arch.castShadow = true; arch.receiveShadow = true; arch.userData.kind = "rock";
-      arch.position.set(x, heightAt(x, z), z);
-      arch.rotation.y = 0.5;
-      group.add(arch);
-      const c = Math.cos(0.5), sn = Math.sin(0.5);
-      for (const fx of [-8, 8]) solids.push([x + fx * c, z - fx * sn, 2.4]);
-    }
-    // a big boulder balanced on a thin stalk
-    {
-      const x = w.x + 18, z = w.z - 20;
-      const stalk = new THREE.Mesh(lumpyGeometry(1.1, 0.2, 3, 1, 7), mat);
-      stalk.scale.set(1, 3.2, 1);
-      stalk.position.set(x, heightAt(x, z) + 2.6, z);
-      const boulder = new THREE.Mesh(lumpyGeometry(4.2, 0.22, 4, 0.7, 19), mat);
-      boulder.position.set(x + 0.6, heightAt(x, z) + 8.2, z);
-      boulder.rotation.z = 0.12;
-      for (const o of [stalk, boulder]) { o.castShadow = true; o.receiveShadow = true; o.userData.kind = "rock"; group.add(o); }
-      solids.push([x, z, 1.4]);
-    }
-  }
+  const tors=makeTors(surfaceHeight);
+  group.add(tors.root);
+  solids.push(...tors.solids);
+  const martins=cragMartins();
+  tors.root.add(martins.mesh);
+  updates.push((t,_dt,cam,night)=>martins.update(t,
+    (cam.x-tors.root.position.x)**2+(cam.z-tors.root.position.z)**2<135**2,night));
 
   /* ---------- the clearing: flowers, and fireflies at night ---------- */
   {
@@ -383,5 +305,5 @@ export function buildWonders(player: {x:number; z:number}): Wonders {
   // see-through things (spray, foam, falling water, mist, light shafts, the rainbow, fireflies) must stay out of the
   // ambient-occlusion pass, or it draws them as dark blocks
   group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.transparent) o.userData.noAO = true; });
-  return { group, solids, update: (t, dt, cam, night, sun) => { for (const u of updates) u(t, dt, cam, night, sun); } };
+  return { group, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
 }
