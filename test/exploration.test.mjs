@@ -85,6 +85,35 @@ test("all six tributaries join a wet reach at the same elevation", async () => {
   }
 });
 
+test("surfing carries speed, steering and the preview through all six mouths", async ()=>{
+  const {confluences}=await loader.import("../app/lib/game/world3d.ts");
+  const {nearestRiver,rideRiver,aheadOnRiver}=await loader.import("../app/lib/game/surf.ts");
+  const courses=riverCourses();
+  for(const [tributary,main] of confluences) {
+    const points=courses[tributary].points;
+    const end=points.at(-1),start=points.findLast(p=>p.distanceTo(end)>30);
+    for(const steer of [-1,0,1]){
+      const s=nearestRiver(start.x,start.y,3);
+      assert.equal(s.r,tributary);
+      assert.ok(aheadOnRiver(s,55));
+      assert.equal(s.r,tributary);
+      s.v=18;
+      for(let frame=0;frame<600;frame++){
+        const {x,z,fx,fz,y}=s;
+        assert.ok(rideRiver(s,1/60,0,steer));
+        if(Math.hypot(s.x-end.x,s.z-end.y)<15){
+          assert.ok(Math.hypot(s.x-x,s.z-z)<.45);
+          assert.ok(fx*s.fx+fz*s.fz>Math.cos(.08));
+          assert.ok(Math.abs(s.y-y)<.04);
+        }
+        assert.notEqual(waterSurfaceAt(s.x,s.z),null);
+        if(s.r===main && Math.hypot(s.x-end.x,s.z-end.y)>20)break;
+      }
+      assert.equal(s.r,main);
+    }
+  }
+});
+
 test("each drawn lake edge lies in the bank or under the connecting stream", async ()=>{
   const {basins,basinGeometry,waterLevel,streamSurfaceAt}=await loader.import("../app/lib/game/world3d.ts");
   assert.equal(basins.length,3);

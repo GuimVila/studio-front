@@ -103,7 +103,7 @@ const PEAKS: [number, number, number, number][] = [
   [-1000, -380, 820, 190], [-1150, 340, 560, 160], // west
   [-900, -760, 760, 180], [120, -640, 620, 160], [560, -640, 560, 150], // north
 ];
-type River = { points: THREE.Vector2[]; alt: number[]; run: number[] };
+type River = { points: THREE.Vector2[]; alt: number[]; run: number[]; outlet?: { r: number; i: number } };
 function river(ctrl: [number, number, number][]): River {
   const curve = new THREE.SplineCurve(ctrl.map(([x, z]) => new THREE.Vector2(x, z)));
   const n = Math.round(curve.getLength() / 1.5);
@@ -150,6 +150,22 @@ for (const [tributary,main] of confluences) {
   let joint=0;
   for (let i=1;i<trunk.points.length;i++)
     if (trunk.points[i]!.distanceToSquared(end)<trunk.points[joint]!.distanceToSquared(end)) joint=i;
+  // Curve through the mouth and end exactly on the downstream tangent.
+  // This is the same centreline used by the bed, the water and the board.
+  const mouth=trunk.run[joint]!;
+  while (trunk.run[joint]! < mouth+9) joint++;
+  const last=branch.points.length-1;
+  let start=last;
+  while (branch.run[last]!-branch.run[start]! < 20) start--;
+  const a=branch.points[start]!, b=trunk.points[joint]!;
+  const from=a.clone().sub(branch.points[start-1]!).setLength(11).add(a);
+  const to=b.clone().sub(trunk.points[joint+1]!).setLength(7).add(b);
+  const bend=new THREE.CubicBezierCurve(a,from,to,b);
+  for (let i=start+1;i<=last;i++) {
+    branch.points[i]=bend.getPointAt((i-start)/(last-start));
+    branch.run[i]=branch.run[i-1]!+branch.points[i]!.distanceTo(branch.points[i-1]!);
+  }
+  branch.outlet={r:main,i:joint};
   const level=trunk.alt[joint]!;
   for (const r of [branch,trunk]) {
     const at = r === branch ? r.run.at(-1)! : r.run[joint]!;
@@ -163,7 +179,7 @@ for (const [tributary,main] of confluences) {
 }
 // The two banks follow different contours. Keep the downhill centreline
 // intact for racing, but let the channel narrow at springs and open into pools.
-function bankWidth(r: River, i: number, side: number) {
+function bankWidth(r: River, i: number, side: number): number {
   const d = r.run[i]!, t = d / r.run[r.run.length - 1]!;
   let scale = r === RIVERS[0] ? 3.15 + 1.53 * t : 2.45;
   const p = r.points[i]!;
@@ -176,6 +192,10 @@ function bankWidth(r: River, i: number, side: number) {
   // The pool outlet already carries a full stream when it exits the rim.
   const width = THREE.MathUtils.lerp(r === RIVERS[10] ? 2.67 : .48, scale + .54 * Math.sin(d * .143 + side * 1.38)
     + .39 * Math.sin(d * .347 + side * 2.1) + .21 * Math.sin(d * .86 + side), smooth(0, 31, d));
+  if (r.outlet && r.run.at(-1)!-d<10) {
+    const next=bankWidth(RIVERS[r.outlet.r]!,r.outlet.i,side);
+    return THREE.MathUtils.lerp(next,width,smooth(0,10,r.run.at(-1)!-d));
+  }
   if (r === RIVERS[0] && side === 1 && Math.abs(p.x - mill.x) < 15) {
     // Cut a short, deep mill leat. Bank noise cannot intrude on the floats.
     return THREE.MathUtils.lerp(7.6, width, smooth(4, 15, Math.abs(p.x - mill.x)));
@@ -222,7 +242,7 @@ export const riverPoints = () => RIVER_POINTS;
 export const rivers = () => RIVERS.map((r) => r.points);
 // for riding the current: centre line (downstream order), height of the bed line and half width of the water
 export const riverCourses = () => RIVERS.map((r) => ({
-  points: r.points, alt: r.alt,
+  points: r.points, alt: r.alt, outlet: r.outlet,
   halfWidth: (i: number) => {
     const width = Math.min(bankWidth(r, i, -1), bankWidth(r, i, 1));
     if (r !== RIVERS[0]) return width;

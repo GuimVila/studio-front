@@ -47,8 +47,18 @@ export function nearestRiver(x: number, z: number, reach: number): Surf | null {
 
 function place(s: Surf) {
   const c = all()[s.r]!, a = c.points[s.i]!, b = c.points[s.i + 1]!;
-  const dx = b.x - a.x, dz = b.y - a.y, len = Math.hypot(dx, dz) || 1;
-  s.fx = dx / len; s.fz = dz / len;
+  const dx = b.x - a.x, dz = b.y - a.y;
+  // Interpolate neighbouring tangents. A lateral offset must rotate
+  // continuously as the board passes a vertex, especially in a tight bend.
+  const prev = c.points[s.i-1] ?? a;
+  const mouth = !c.points[s.i+2] && c.outlet;
+  const trunk = mouth && all()[mouth.r]!.points;
+  const origin = mouth && trunk ? trunk[mouth.i-1]! : a;
+  const next = mouth && trunk ? trunk[mouth.i+1]! : c.points[s.i+2] ?? b;
+  const tx = THREE.MathUtils.lerp(b.x-prev.x,next.x-origin.x,s.t);
+  const tz = THREE.MathUtils.lerp(b.y-prev.y,next.y-origin.y,s.t);
+  const scale = 1 / (Math.hypot(tx,tz) || 1);
+  s.fx = tx * scale; s.fz = tz * scale;
   s.halfW = THREE.MathUtils.lerp(c.halfWidth(s.i), c.halfWidth(s.i + 1), s.t);
   const reach = Math.max(0, s.halfW - .61);
   s.u = THREE.MathUtils.clamp(s.u, -reach, reach);
@@ -75,59 +85,37 @@ export function rideRiver(s: Surf, dt: number, forward: number, right: number): 
   const edge = Math.max(0, s.halfW - .69);
   if (Math.abs(s.u) > edge) { s.u = Math.sign(s.u) * edge; if (s.bump <= 0) { s.v *= 0.8; s.bump = 0.4; } }
   s.bump = Math.max(0, s.bump - dt);
-  // along the course
-  let d = s.v * dt;
-  while (d > 0) {
-    const a = P[s.i]!, b = P[s.i + 1]!;
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const left = len * (1 - s.t);
-    if (d < left) { s.t += d / len; d = 0; }
-    else {
-      d -= left; s.i++; s.t = 0;
-      if (s.i >= P.length - 1) {
-        // where a stream flows into the big river, you ride on into it instead of falling off
-        if (joinRiver(s)) return true;
-        s.i = P.length - 2; s.t = 1; place(s); return false;
-      }
+  const riding = advance(s,s.v*dt);
+  place(s);
+  return riding;
+}
+
+// The outlet is surveyed once when the valley is built. Keep the rest of
+// the frame's travel on the new stream, including for obstacle previews.
+function advance(s: Surf, distance: number): boolean {
+  while (distance > 0) {
+    const course = all()[s.r]!, P=course.points;
+    const a=P[s.i]!, b=P[s.i+1]!;
+    const len=Math.hypot(b.x-a.x,b.y-a.y) || 1;
+    const left=len*(1-s.t);
+    if (distance<left) { s.t+=distance/len; break; }
+    distance-=left;
+    if (s.i+2<P.length) s.i++;
+    else if (course.outlet) {
+      s.r=course.outlet.r;
+      s.i=course.outlet.i;
+    } else {
+      s.t=1;
+      return false;
     }
+    s.t=0;
   }
-  place(s);
   return true;
 }
 
-// at the mouth of a stream: carry on along the river it flows into, keeping your speed
-function joinRiver(s: Surf): boolean {
-  const end = all()[s.r]!.points.at(-1)!;
-  let best: { r: number; i: number; d: number } | null = null;
-  all().forEach((c, r) => {
-    if (r === s.r) return;
-    c.points.forEach((p, i) => {
-      if (i >= c.points.length - 2) return;
-      const d = Math.hypot(p.x - end.x, p.y - end.y);
-      if (d < 16 && (!best || d < best.d)) best = { r, i, d };
-    });
-  });
-  if (!best) return false;
-  const { r, i } = best as { r: number; i: number; d: number };
-  s.r = r; s.i = i; s.t = 0;
-  s.halfW = all()[r]!.halfWidth(i);
-  s.u = Math.max(-s.halfW + 0.6, Math.min(s.halfW - 0.6, s.u));
-  place(s);
-  return true;
-}
-
-// a point further down the same river, `dist` metres ahead of you (null if the river ends first)
 export function aheadOnRiver(s: Surf, dist: number): { x: number; z: number; y: number; fx: number; fz: number; halfW: number } | null {
-  const P = all()[s.r]!.points;
-  const q: Surf = { ...s };
-  let d = dist;
-  while (d > 0) {
-    const a = P[q.i]!, b = P[q.i + 1]!;
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const left = len * (1 - q.t);
-    if (d < left) { q.t += d / len; d = 0; }
-    else { d -= left; q.i++; q.t = 0; if (q.i >= P.length - 2) return null; }
-  }
+  const q = { ...s };
+  if (!advance(q,dist)) return null;
   q.u = 0;
   place(q);
   return { x: q.x, z: q.z, y: q.y, fx: q.fx, fz: q.fz, halfW: q.halfW };
