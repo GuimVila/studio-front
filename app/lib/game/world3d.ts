@@ -138,8 +138,29 @@ const RIVERS: River[] = [
   river([[-1050, 353, 354], [-1020, 400, 309], [-977, 455, 268], [-941, 493, 231], [-900, 520, 231], [-894, 566, 231], [-850, 615, 202], [-870, 720, 166], [-840, 859, 121]]),
   // The headstream, falling sheet and outlet share the lip and pool levels.
   river([[-614, 256, 863], [-592, 259, 850], [-568, 248, 841], [-545, 251, 833], [-529, 250, 827]]),
-  river([[-511, 250, 205], [-501, 255, 205], [-478, 282, 200], [-421, 333, 189], [-409, 430, 174], [-467, 517, 147], [-514, 667, 143], [-477, 752, 139], [-450, 804, 137]]),
+  river([[-511, 250, 205], [-501, 255, 205], [-478, 282, 200], [-421, 333, 189], [-409, 430, 174], [-467, 517, 162], [-514, 667, 155], [-477, 752, 151], [-450, 804, 148]]),
 ];
+// A confluence must share one level across the full width of both
+// ribbons. Ease the last few metres into that level, including bends
+// where the banks meet before their centrelines do.
+export const confluences = [[1,0],[2,0],[3,0],[7,2],[8,4],[10,4]] as const;
+for (const [tributary,main] of confluences) {
+  const branch=RIVERS[tributary]!, trunk=RIVERS[main]!;
+  const end=branch.points.at(-1)!;
+  let joint=0;
+  for (let i=1;i<trunk.points.length;i++)
+    if (trunk.points[i]!.distanceToSquared(end)<trunk.points[joint]!.distanceToSquared(end)) joint=i;
+  const level=trunk.alt[joint]!;
+  for (const r of [branch,trunk]) {
+    const at = r === branch ? r.run.at(-1)! : r.run[joint]!;
+    for (let i=0;i<r.alt.length;i++) {
+      const d=Math.abs(r.run[i]!-at);
+      if (d>=31) continue;
+      const blend=smooth(13,31,d);
+      r.alt[i]=level+(r.alt[i]!-level)*blend;
+    }
+  }
+}
 // The two banks follow different contours. Keep the downhill centreline
 // intact for racing, but let the channel narrow at springs and open into pools.
 function bankWidth(r: River, i: number, side: number) {
@@ -152,7 +173,8 @@ function bankWidth(r: River, i: number, side: number) {
       scale += Math.min(2.4,radius*.37) * (1-smooth(1, radius*1.72,Math.hypot(p.x-x,p.y-z)));
     }
   }
-  const width = THREE.MathUtils.lerp(.48, scale + .54 * Math.sin(d * .143 + side * 1.38)
+  // The pool outlet already carries a full stream when it exits the rim.
+  const width = THREE.MathUtils.lerp(r === RIVERS[10] ? 2.67 : .48, scale + .54 * Math.sin(d * .143 + side * 1.38)
     + .39 * Math.sin(d * .347 + side * 2.1) + .21 * Math.sin(d * .86 + side), smooth(0, 31, d));
   if (r === RIVERS[0] && side === 1 && Math.abs(p.x - mill.x) < 15) {
     // Cut a short, deep mill leat. Bank noise cannot intrude on the floats.
@@ -287,6 +309,24 @@ type Grid = { a: Uint16Array | Int16Array; k: number };
 export function lakeRadius(radius: number, angle: number) {
   return radius * (.91 + .105 * Math.sin(angle * 3 + radius)
     + .079 * Math.cos(angle * 5 + .4) + .049 * Math.sin(angle * 9 + 1.1) + .027 * Math.sin(17 * angle));
+}
+// Only the plunge pool and the two lakes have a level surface. The
+// others are widenings in a descending channel. Beneath the shore, stop
+// the fan in the raised rim rather than projecting it over the next slope.
+export const basins = POOLS.filter(p => p === WATERFALL_POOL || p[2] >= 20);
+export function poolEdge(radius: number, angle: number) {
+  return lakeRadius(radius,angle) + (radius < 20 ? 2.4 : 3.6);
+}
+export function basinGeometry(radius:number) {
+  const ring = new THREE.CircleGeometry(1, radius < 20 ? 96 : 192);
+  const position = ring.getAttribute("position");
+  for(let i=1;i<position.count;i++) {
+    const x=position.getX(i), z=-position.getY(i);
+    const r=poolEdge(radius,Math.atan2(z,x));
+    position.setXY(i,x*r,-z*r);
+  }
+  ring.setAttribute("flow",new THREE.BufferAttribute(new Float32Array(position.count*2),2));
+  return ring;
 }
 let gRiver: Grid | null = null, gRiverH: Grid | null = null, gPath: Grid | null = null, gPathH: Grid | null = null;
 function stamp(g: Grid, x: number, z: number, radius: number, h?: { arr: Grid; v: number }) {
@@ -605,39 +645,43 @@ function terrainRelief(x: number, z: number) {
       h = THREE.MathUtils.lerp(c.y + section + spring, h, smooth(1.3, 3.8, offset));
     }
   }
-  for (let k = 0; k < POOLS.length; k++) {
-    const [gx, gz, gr] = POOLS[k]!;
-    if (Math.abs(x - gx) >= gr * 1.4 || Math.abs(z - gz) >= gr * 1.4) continue;
-    const d = Math.hypot(x - gx, z - gz);
-    if (d >= gr * 1.4) continue;
-    if (gx === WATERFALL_POOL[0]) {
-      const level = waterLevel(gx,gz) + .3;
-      h = THREE.MathUtils.lerp(Math.min(h, level - 2.5), h, smooth(.56,1.02,d/gr));
-      continue;
-    }
-    if (gr < 20) continue;
+  for (let k = 0; k < basins.length; k++) {
+    const [gx, gz, gr] = basins[k]!;
+    if (Math.abs(x-gx)>gr*1.17+12 || Math.abs(z-gz)>gr*1.17+12) continue;
+    const shore = Math.hypot(x-gx,z-gz) - lakeRadius(gr, Math.atan2(z-gz, x-gx));
+    const pool = gr < 20;
+    if (shore >= (pool ? 6 : 12)) continue;
     const level = (lakeLevel[k] ??= waterLevel(gx,gz) + .3);
-    const edge = lakeRadius(gr, Math.atan2(z-gz, x-gx));
-    const shore = d - edge;
-    // The stream cuts through the rim, but the lake cannot flood the valley.
-    const basin = level - 2.85 + 3.74 * smooth(-9, 3.8, shore);
-    const rim = THREE.MathUtils.lerp(basin, h, smooth(4, 12, shore));
-    h = THREE.MathUtils.lerp(Math.min(rim,h), rim, smooth(4.5, 8.5, dr));
+    const bed = pool ? level - 2.5 + 3.26 * smooth(-5, 1.94, shore)
+                     : level - 2.85 + 3.74 * smooth(-9, 3.8, shore);
+    // Keep the buttress beneath the falls. At the inlet and outlet
+    // preserve only the actual river bed, never a parallel low meadow.
+    const bank = pool && shore > 0 ? Math.max(bed,h) : bed;
+    const rim = THREE.MathUtils.lerp(bank,h,pool ? smooth(2.85,6,shore) : smooth(4,12,shore));
+    const c = dr < 7 ? channelAt(x,z) : null;
+    const join = c && Math.abs(c.y-level)<.25 ? 1 - smooth(-.15,1.3,c.distance-c.width) : 0;
+    h = THREE.MathUtils.lerp(rim, Math.min(rim,h), join);
   }
   return h;
 }
 const lakeLevel: number[] = [];
 // the height of the water surface (as drawn) where you stand, or null if there is no water there
-export function waterSurfaceAt(x: number, z: number): number | null {
+export function streamSurfaceAt(x: number, z: number): number | null {
   prepareRiver();
   if (sampleGrid(gRiver!, x, z) < 9) {
     const c = channelAt(x, z);
     if (c && c.distance <= c.width + 1.5 && surfaceHeight(x, z) < c.y) return c.y;
   }
-  for (const [gx, gz, gr] of POOLS) {
-    if (gr < 20 && gx !== WATERFALL_POOL[0]) continue;
-    if (Math.hypot(x-gx,z-gz) >= gr * (gr < 20 ? 1.05 : 1.29)) continue;
-    const y = waterLevel(gx, gz) + .3;
+  return null;
+}
+export function waterSurfaceAt(x: number, z: number): number | null {
+  const stream=streamSurfaceAt(x,z);
+  if(stream!==null)return stream;
+  for (const [gx, gz, gr] of basins) {
+    const dx=x-gx,dz=z-gz;
+    if (dx*dx+dz*dz > (gr*1.17+4)**2) continue;
+    if (Math.hypot(dx,dz) >= poolEdge(gr,Math.atan2(dz,dx))) continue;
+    const y = waterLevel(gx, gz) + (gr < 20 ? .3 : .292);
     if (surfaceHeight(x,z) < y) return y;
   }
   return null;
@@ -915,12 +959,13 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   landscapeRanges([river], { terrain: cover });
   group.add(river);
   for (const [gx, gz, gr] of POOLS) {
-    const g = new THREE.Mesh(new THREE.CircleGeometry(gr * (gr < 20 ? 1.05 : 1.29), 64), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
-    g.rotation.x = -Math.PI / 2;
-    g.position.set(gx, waterLevel(gx, gz) + (gr < 20 ? .3 : .292), gz);
-    g.userData.kind = "water";
-    if (gr >= 20 || gx === WATERFALL_POOL[0]) group.add(g);
-    else { g.geometry.dispose(); g.material.dispose(); }
+    if (gr >= 20 || gx === WATERFALL_POOL[0]) {
+      const g = new THREE.Mesh(basinGeometry(gr), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
+      g.rotation.x = -Math.PI / 2;
+      g.position.set(gx, waterLevel(gx, gz) + (gr < 20 ? .3 : .292), gz);
+      g.userData.kind = "water";
+      group.add(g);
+    }
     // rocks around the pool
     for (let k = 0; k < 7; k++) {
       const a = (k / 7) * Math.PI * 2 + R();

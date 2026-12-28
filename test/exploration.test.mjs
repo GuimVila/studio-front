@@ -70,6 +70,41 @@ test("both larger lakes have an incoming and outgoing reach, and irregular banks
   }
 });
 
+test("all six tributaries join a wet reach at the same elevation", async () => {
+  const {confluences}=await loader.import("../app/lib/game/world3d.ts");
+  const courses=riverCourses();
+  for(const [tributary,main] of confluences){
+    const branch=courses[tributary], trunk=courses[main];
+    const end=branch.points.at(-1), y=branch.alt.at(-1);
+    assert.ok(trunk.points.some(p=>p.distanceTo(end)<2.1));
+    for(const c of [branch,trunk]) for(const [i,p] of c.points.entries()){
+      if(p.distanceTo(end)>8) continue;
+      assert.equal(c.alt[i],y);
+      assert.equal(waterSurfaceAt(p.x,p.y),y-.4);
+    }
+  }
+});
+
+test("each drawn lake edge lies in the bank or under the connecting stream", async ()=>{
+  const {basins,basinGeometry,waterLevel,streamSurfaceAt}=await loader.import("../app/lib/game/world3d.ts");
+  assert.equal(basins.length,3);
+  assert.equal(waterSurfaceAt(1069,-418),null);
+  assert.equal(waterSurfaceAt(1062,-407),null);
+  for(const [x,z,r] of basins) {
+    const y=waterLevel(x,z)+(r<20?.3:.292);
+    const pos=basinGeometry(r).getAttribute("position");
+    for(let i=1;i<pos.count-1;i++) for(let j=0;j<8;j++){
+      const u=j/8;
+      const px=x+pos.getX(i)*(1-u)+pos.getX(i+1)*u;
+      const pz=z-pos.getY(i)*(1-u)-pos.getY(i+1)*u;
+      if(height(px,pz)>=y)continue;
+      // This test must ignore the lake itself or it cannot detect overhangs.
+      const surface=streamSurfaceAt(px,pz);
+      assert.ok(surface!==null && Math.abs(y-surface)<.03, [px,pz,y,surface].join(", "));
+    }
+  }
+});
+
 test("speed spikes cannot launch a roll and ordinary hops cannot damage the player", async () => {
   const { crestSpeed, landingDamage } = await import("../app/lib/game/movement.ts");
   for (const fps of [15,30,60,90,120,240]) {
