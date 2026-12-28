@@ -9,6 +9,7 @@ export class FarmOcclusion {
   private centre = new THREE.Vector3();
   private corner = new THREE.Vector3();
   private ready = false;
+  get enabled() { return this.ready; }
   private eye = new THREE.Vector3();
   private house = new THREE.Vector3();
   private active = false;

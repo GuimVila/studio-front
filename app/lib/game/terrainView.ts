@@ -12,6 +12,8 @@ export class TerrainCover {
   private view = new THREE.Frustum();
   private eye = new THREE.Vector3();
   private object = new THREE.Box3();
+  private centre = new THREE.Vector3();
+  private extent = new THREE.Vector3();
   private grid?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
   private row = 0;
   private step = 0;
@@ -58,27 +60,40 @@ export class TerrainCover {
     return this.revision > 0 && view.planes.every((p, i) => p.equals(this.view.planes[i]!));
   }
 
-  hidesSphere(bound: THREE.Sphere) {
+  hidesSphere(bound: THREE.Sphere, box?: THREE.Box3, matrix?: THREE.Matrix4) {
     if (this.farm?.hidesSphere(bound)) return true;
-    if (!this.grid) return false;
-    // The first ridge test starts 12 m away. Most nearby plants can
-    // bypass both the bounding box conversion and the grid traversal.
     const { center, radius } = bound;
-    if (Math.max(Math.abs(center.x - this.eye.x), Math.abs(center.z - this.eye.z)) < 12 + radius) return false;
-    return this.behindRidge(bound.getBoundingBox(this.object));
+    const distance = Math.max(Math.abs(center.x - this.eye.x), Math.abs(center.z - this.eye.z));
+    if (!box || !matrix) {
+      return !!this.grid && distance >= 12 + radius && this.behindRidge(bound.getBoundingBox(this.object));
+    }
+    if (!this.farm?.enabled && (!this.grid || distance + radius < 12)) return false;
+    // Narrow the sphere to the rotated, wind-expanded plant. Transform
+    // its centre and three half-axes, avoiding eight corners per instance.
+    const { centre, extent, object } = this, e = matrix.elements;
+    box.getCenter(centre).applyMatrix4(matrix);
+    const { x, y, z } = box.getSize(extent).multiplyScalar(.5);
+    extent.set(
+      Math.abs(e[0])*x + Math.abs(e[4])*y + Math.abs(e[8])*z + .04,
+      Math.abs(e[1])*x + Math.abs(e[5])*y + Math.abs(e[9])*z + .04,
+      Math.abs(e[2])*x + Math.abs(e[6])*y + Math.abs(e[10])*z + .04,
+    );
+    object.min.subVectors(centre, extent);
+    object.max.addVectors(centre, extent);
+    return this.hides(object, true);
   }
 
-  hides(box: THREE.Box3) {
-    return !!this.farm?.hidesBox(box) || this.behindRidge(box);
+  hides(box: THREE.Box3, everyLine = false) {
+    return !!this.farm?.hidesBox(box) || this.behindRidge(box, everyLine);
   }
 
   // Only a few river strips can reflect into the current view. Check
   // every grid line along their sightlines, including narrow banks.
   hidesWater(box: THREE.Box3) {
-    return !!this.farm?.hidesBox(box) || this.behindRidge(box, true);
+    return this.hides(box, true);
   }
 
-  private behindRidge(box: THREE.Box3, water = false) {
+  private behindRidge(box: THREE.Box3, everyLine = false) {
     const pos = this.grid;
     if (!pos) return false;
     const { min, max } = box, { eye, step, row } = this;
@@ -94,7 +109,7 @@ export class TerrainCover {
     // Project the whole box onto a few grid lines. If the highest ray
     // lies below every vertex spanning the interval, every ray has hit
     // the ground already. At gaps and tile edges keep the patch.
-    for (let offset = 5; offset < row; offset = water ? offset + 1 : offset * 2) {
+    for (let offset = 5; offset < row; offset = everyLine ? offset + 1 : offset * 2) {
       const line = Math.round(start) + sign*offset;
       const distance = Math.abs(line-start)*step;
       if (line < 0 || line >= row || distance >= near-.1) break;

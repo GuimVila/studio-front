@@ -654,6 +654,16 @@ test("terrain occlusion requires a continuous ridge across the entire patch and 
     assert.ok(cover.hides(bounds));
     const fern = new THREE.Sphere(point.clone(), 1);
     assert.ok(cover.hidesSphere(fern));
+    // The top of this low stand lies below the crest even though its
+    // loose bounding sphere sticks out above it. A tall tree must stay.
+    const stand = new THREE.Box3(new THREE.Vector3(-3,-.25,-2), new THREE.Vector3(4,1,3));
+    const world = new THREE.Matrix4().makeRotationY(.72).scale(new THREE.Vector3(2,1,.6)).setPosition(point);
+    const wide = new THREE.Sphere(point.clone(), 22);
+    assert.equal(cover.hidesSphere(wide), false);
+    assert.equal(cover.hidesSphere(wide, stand, world), true);
+    world.scale(new THREE.Vector3(1,34,1));
+    assert.equal(cover.hidesSphere(new THREE.Sphere(point.clone(), 40), stand, world), false);
+    world.scale(new THREE.Vector3(1,1/34,1));
     assert.equal(cover.hidesSphere(new THREE.Sphere(eye.clone(), 1)), false);
     assert.equal(cover.hidesSphere(new THREE.Sphere(point.clone().setY(34), 1)), false);
     assert.equal(draw(view), false);
@@ -673,6 +683,7 @@ test("terrain occlusion requires a continuous ridge across the entire patch and 
     assert.equal(cover.hides(bounds), false);
     cover.update(camera,ridge(axis,sign,true));
     assert.equal(cover.hidesSphere(fern), false);
+    assert.equal(cover.hidesSphere(wide, stand, world), false);
     assert.equal(draw(view), true);
     cover.update(camera,undefined);
     assert.equal(cover.hidesSphere(fern), false);

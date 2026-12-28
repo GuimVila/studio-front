@@ -274,7 +274,8 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
         break;
       }
     }
-    if (reuse || !frustum.intersectsSphere(bounds) || (box && !boxVisible(box, frustum)) || cover?.terrain?.hidesSphere(bounds)) continue;
+    if (reuse || !frustum.intersectsSphere(bounds) || (box && !boxVisible(box, frustum)) ||
+        cover?.terrain?.hidesSphere(bounds, box, matrix)) continue;
     selected[visible++] = i;
   }
   if (caster) {
