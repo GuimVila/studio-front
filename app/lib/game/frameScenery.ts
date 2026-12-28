@@ -34,7 +34,7 @@ type View = {
   terrain?: TerrainCover;
   visible: number;
   secondary?: number;
-  reflected?: { view: THREE.Frustum; count: number };
+  reflected?: Reflection;
   total: number;
   caster?: THREE.InstancedMesh;
   revision?: number;
@@ -43,6 +43,13 @@ type View = {
   cutoutVersion?: number;
   geometry?: THREE.BufferGeometry;
   count?: number;
+};
+type Reflection = {
+  view: THREE.Frustum;
+  count: number;
+  shared: number;
+  extra: number;
+  swapped: boolean;
 };
 const views = new WeakMap<THREE.InstancedMesh, View>();
 
@@ -164,14 +171,43 @@ function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged
   }
 }
 
+// The groups are contiguous: shared trees, main-only trees, river-only
+// trees. Exchange only the smaller of the two exclusive sets, and undo it
+// after drawing. Neither the sun caster nor the full instance list changes.
+function exchange(mesh: THREE.InstancedMesh, state: View, reflection: Reflection) {
+  const first = reflection.shared, end = state.visible + reflection.extra;
+  const n = Math.min(state.visible - first, reflection.extra);
+  if (n <= 0) return;
+  for (let i = 0; i < n; i++) {
+    swap(mesh.instanceMatrix, first + i, end - n + i);
+    if (mesh.instanceColor) swap(mesh.instanceColor, first + i, end - n + i);
+  }
+  for (const attr of [mesh.instanceMatrix, mesh.instanceColor]) {
+    if (!attr) continue;
+    attr.addUpdateRange(first * attr.itemSize, n * attr.itemSize);
+    attr.addUpdateRange((end - n) * attr.itemSize, n * attr.itemSize);
+    attr.needsUpdate = true;
+  }
+  reflection.swapped = !reflection.swapped;
+  state.version = mesh.instanceMatrix.version;
+}
+
+function restoreMain(mesh: THREE.InstancedMesh, state: View) {
+  const reflection = state.reflected;
+  if (!reflection?.swapped) return;
+  if (sameInstances(mesh, state)) exchange(mesh, state, reflection);
+  else reflection.swapped = false;
+}
+
 // Three asks for the reflection frustum before uploading attributes.
-// If the reflection fits within the main prefix, pack its subset first.
-// Otherwise extend that prefix just far enough to include things only
-// the reflected eye can see, even behind the farmhouse or a ridge.
-// No extra VAO or duplicated transform buffer is needed.
+// Keep both selections in the same buffer, including when a tree hidden
+// behind the farmhouse is visible in the river.
 function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frustum) {
   const cached = state.reflected;
-  if (cached && cached.count >= 0 && view.planes.every((p, i) => p.equals(cached.view.planes[i]!))) return cached.count;
+  if (cached && cached.count >= 0 && view.planes.every((p, i) => p.equals(cached.view.planes[i]!))) {
+    if (cached.extra) exchange(mesh, state, cached);
+    return cached.count;
+  }
   const box = (mesh.userData.treeBounds ?? mesh.userData.colorBounds) as THREE.Box3 | undefined;
   let base = state.visible, end = mesh.count, count = 0;
   for (;;) {
@@ -191,10 +227,25 @@ function secondaryView(mesh: THREE.InstancedMesh, state: View, view: THREE.Frust
     base = 0;
   }
   pack(mesh, base, count, true);
-  state.version = mesh.instanceMatrix.version;
-  const reflection = (state.reflected ??= { view: new THREE.Frustum(), count: 0 });
+  const reflection = (state.reflected ??= { view: new THREE.Frustum(), count: 0, shared: 0, extra: 0, swapped: false });
   reflection.view.copy(view);
   reflection.count = base + count;
+  reflection.extra = 0;
+  if (base && count && box && mesh.userData.treeBounds && state.terrain?.river) {
+    let shared = 0;
+    for (let i = 0; i < base; i++) {
+      mesh.getMatrixAt(i, matrix);
+      if (boxVisible(box, view)) selected[shared++] = i;
+    }
+    if (shared < base) {
+      pack(mesh, 0, shared, true);
+      reflection.shared = shared;
+      reflection.extra = count;
+      reflection.count = shared + count;
+      exchange(mesh, state, reflection);
+    }
+  }
+  state.version = mesh.instanceMatrix.version;
   return reflection.count;
 }
 
@@ -209,6 +260,7 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     // Leave all non-empty buffers available to mirrors and secondary views.
     mesh.frustumCulled = true;
     mesh.intersectsFrustum = (view) => {
+      restoreMain(mesh, state);
       state.secondary = undefined;
       if (!mesh.count) return false;
       if (!(view instanceof THREE.Frustum) || !sameInstances(mesh, state)) return true;
@@ -223,9 +275,11 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
     };
     mesh.onAfterRender = () => {
       mesh.count = state.total;
+      restoreMain(mesh, state);
       state.secondary = undefined;
     };
   }
+  restoreMain(mesh, batch);
   batch.camera = camera;
   batch.terrain = cover?.terrain;
   const cache = fixedShadow(mesh) ? cover?.depth : undefined;

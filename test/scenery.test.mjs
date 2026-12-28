@@ -1485,6 +1485,43 @@ test("a narrow river can use a strict subset of the main prefix without losing t
   }
 });
 
+test("the river and land can both have exclusive trees without leaking matrices or colours", () => {
+  const eye = new THREE.PerspectiveCamera(54, 1, .1, 200);
+  const side = eye.clone(), group = new THREE.Group();
+  const positions = [0, -4, 2, -2, 4, 6, 8, 10, 12, 14, 16, 18];
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(.1), new THREE.MeshBasicMaterial(), positions.length);
+  mesh.geometry.computeBoundingBox();
+  mesh.userData.treeBounds = mesh.geometry.boundingBox;
+  group.add(mesh);
+  positions.forEach((x,i) => {
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x,0,-10));
+    mesh.setColorAt(i, new THREE.Color(x+10,1,1));
+  });
+  const terrain = { revision: 1, hidesSphere: () => false, river: { apply: view => view } };
+  const read = () => Array.from({length:mesh.count}, (_,i) => {
+    const x = mesh.instanceMatrix.array[i*16+12];
+    assert.equal(mesh.instanceColor.getX(i),x+10);
+    return x;
+  }).sort((a,b) => a-b);
+  const check = (camera, x) => {
+    camera.position.x = x;
+    camera.updateMatrixWorld();
+    const f = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    assert.ok(mesh.intersectsFrustum(f));
+    mesh.onBeforeRender(null,null,camera);
+    assert.deepEqual(read(), positions.filter(t => Math.abs(t-x)<5).sort((a,b) => a-b));
+    mesh.onAfterRender();
+    assert.deepEqual(read(), [...positions].sort((a,b) => a-b));
+  };
+  frameScenery(eye,undefined,{terrain},group);
+  for (const x of [4,4,12,12,6,-2,2,10,14]) {
+    check(side,x);
+    check(eye,0);
+    frameScenery(eye,undefined,{terrain},group);
+  }
+});
+
 test("switching between a river bank and its reflection reuses both terrain index ranges", async () => {
   const { TerrainCover, terrainView } = await import("../app/lib/game/terrainView.ts");
   const camera = new THREE.PerspectiveCamera(54, 1, .1, 200);
