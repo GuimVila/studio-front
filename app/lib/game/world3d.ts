@@ -1,3 +1,4 @@
+import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
@@ -1058,6 +1059,21 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       }
     }
   }
+  // Shift only the trees within the old courtyard to its edge. Preserve
+  // instance indices (save games identify each felled tree by species:index).
+  const shifted = new Map<number, [number, number]>();
+  for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
+    const x=tree.elements[12]!, z=tree.elements[14]!;
+    if (x<keep.x-23 || x>keep.x+9 || Math.abs(z-keep.z)>15) continue;
+    const rx=x + 2.5*Math.sin(z*1.35);
+    const rz=keep.z+Math.sign(z-keep.z || 1)*(16+Math.abs(z-keep.z)*.55);
+    shifted.set(x,[rx,rz]);
+    tree.setPosition(rx,surfaceHeight(rx,rz),rz);
+  }
+  for(const entry of treePositions) {
+    const moved=shifted.get(entry[0]);
+    if(moved) { entry[0]=moved[0]; entry[1]=moved[1]; }
+  }
   const trunk = new THREE.MeshStandardMaterial({ color: "#6b5444", flatShading: true });
   function trees(list: THREE.Matrix4[], crown: THREE.BufferGeometry, color: string, height: number, speciesKey: string) {
     const tg = new THREE.CylinderGeometry(0.14, 0.2, height, 5).translate(0, height / 2, 0);
@@ -1157,6 +1173,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const rr = 0.4 + R() * (R() > 0.9 ? 2.2 : 0.7);
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
+  for(const rock of rockPositions) {
+    if (Math.abs(rock[0]-keep.x+8)<16 && Math.abs(rock[1]-keep.z)<3.5) rock[1]+=5.5;
+  }
   // caves: a big rock mass on the slope with a dark arched mouth, facing downhill
   const caveSolids: [number, number, number][] = [];
   const mCaveRock = () => new THREE.MeshStandardMaterial({ color: "#8f897f", roughness: 0.95 });
@@ -1212,10 +1231,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // solid obstacles: trunks, rocks and buildings
-  const solids: [number, number, number][] = [
+  const solids: Solid[] = [
     ...treePositions.map(([x, z]) => [x, z, 0.35] as [number, number, number]),
     ...firs.map((mm) => { const v = new THREE.Vector3().setFromMatrixPosition(mm); return [v.x, v.z, 0.3] as [number, number, number]; }),
-    ...rockPositions.map(([x, z, r]) => [x, z, r * 0.85] as [number, number, number]),
+    ...rockPositions.map(([x, z, r]) => [x, z, r * .85, r * 1.38] as Solid),
     ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number])),
     ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
     ...caveSolids,

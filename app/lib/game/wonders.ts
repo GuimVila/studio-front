@@ -5,7 +5,8 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { heightAt, lumpyGeometry, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
+import { makeKeep } from "./lookouts";
+import { surfaceHeight, heightAt, lumpyGeometry, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -64,7 +65,7 @@ function fallTexture(seed: number) {
 
 export type Wonders = {
   group: THREE.Group;
-  solids: [number, number, number][];
+  solids: [number, number, number, number?][];
   // night and sun: 0..1 from the sky; cam: the camera position
   update: (t: number, dt: number, cam: THREE.Vector3, night: number, sun: number) => void;
 };
@@ -77,9 +78,13 @@ export function mistAt(x: number, z: number) {
 
 export function buildWonders(): Wonders {
   const group = new THREE.Group();
-  const solids: [number, number, number][] = [];
+  const solids: Wonders["solids"] = [];
   const updates: ((t: number, dt: number, cam: THREE.Vector3, night: number, sun: number) => void)[] = [];
   const puff = puffTexture();
+  const hillfort = makeKeep(surfaceHeight);
+  group.add(hillfort.root);
+  solids.push(...hillfort.solids);
+  updates.push((t,_dt,cam,night)=>hillfort.update(cam.x,cam.z,t,night));
 
   /* ---------- the beech wood in the fog ---------- */
   {

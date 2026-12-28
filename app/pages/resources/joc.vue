@@ -682,6 +682,7 @@ import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
+import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, bankBeside, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { geo, lakeRadius, summitTrail, OUTER_STATIONS, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
@@ -995,7 +996,7 @@ function saveGame() {
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
-    valley, excursions: [...visited.value],
+    valley, keepOpened, excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
@@ -1072,6 +1073,32 @@ function advanceDay(dt: number) {
 }
 let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
+let coffer: ReturnType<typeof makeCoffer> | null = null;
+let keepOpened = false;
+let cacheGifts = 0, nextGift = 0;
+function visitKeep() {
+  if (!coffer) return;
+  const {x,z}=cacheSite, base=coffer.group.position.y;
+  const dist2=(x-player.x)**2+(z-player.z)**2;
+  if (!keepOpened && !editor.value && !loading.value && !inside.value && !ride &&
+      !fainting && player.grounded && canOpenCache(player.x,player.z,player.y,base)) {
+    keepOpened=true;
+    pantry.roastedChestnuts+=3;
+    saveGame();
+    cacheGifts=3;
+    nextGift=time+.45;
+  }
+  coffer.update(time,dist2<4096?Math.sqrt(dist2):65,keepOpened,reduced);
+  if(cacheGifts && time>=nextGift){
+    cacheGifts--;
+    nextGift=time+.21;
+    if (dist2>144 || inside.value) { cacheGifts=0; return; }
+    const m=pickupMesh("roastedChestnuts"), initial=z+(cacheGifts-1)*.49;
+    m.position.set(x,base+.79,initial);
+    scene.add(m);
+    pickups.push({m,kind:"chestnut",x,z:initial,flies:.001,y0:base+.79});
+  }
+}
 let dome: ReturnType<typeof buildDome> | null = null;
 // the weather where the player lives (only if they turn it on and the browser lets us know where they are)
 const WEATHER_KEY = "game-weather-v1";
@@ -1136,7 +1163,7 @@ function moveOutside(nx: number, nz: number): [number, number] {
   const { x, z, y, grounded } = player;
   const [tx, tz] = terrainStep(x, z, nx, nz, y, surfaceHeight);
   const lift = y - surfaceHeight(tx, tz);
-  if (!grounded && lift >= 1) return [tx, tz];
+  // Only short obstacles with a known top can be cleared in mid-air.
   const [rx, rz] = resolveCollision(tx, tz, grounded ? Math.max(0, y - surfaceHeight(x, z)) : lift);
   // A tree or a building may push the player into the wall a second time.
   if (rx === tx && rz === tz) return [tx, tz];
@@ -6080,6 +6107,7 @@ function loop(now: number, manual = false) {
     }
   }
   world.update(time);
+  visitKeep();
   wonders?.update(time, dt, camera.position, sky.night, sky.sun);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
@@ -6138,7 +6166,7 @@ function loop(now: number, manual = false) {
         let wall = false;
         for (let i = -1; i <= 1 && !wall; i++) for (let j = -1; j <= 1 && !wall; j++) {
           for (const [ox, oz, rad, hgt] of grid.get(`${gi + i},${gj + j}`) || []) {
-            if (hgt === undefined && rad >= 1 && Math.hypot(px - ox, pz - oz) < rad + 0.3) { wall = true; break; }
+            if ((hgt === undefined ? rad >= 1 : hgt > 1.5 + inc * t) && Math.hypot(px - ox, pz - oz) < rad + 0.3) { wall = true; break; }
           }
         }
         if (wall) { dCam = Math.max(2.5, t - 0.6); break; }
@@ -6445,6 +6473,7 @@ onMounted(() => {
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
+      keepOpened = d.keepOpened === true;
       visited.value = explored(d.excursions);
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       if (Array.isArray(d.pets)) { savedFriends = d.pets; savedActive = d.following; }
@@ -6500,9 +6529,12 @@ onMounted(() => {
   scene.add(hearth.group);
   world.solids.push(...house.solids);
   wonders = buildWonders();
+  coffer=makeCoffer(surfaceHeight(cacheSite.x,cacheSite.z),keepOpened);
+  wonders.group.add(coffer.group);
+  wonders.solids.push([cacheSite.x,cacheSite.z,.69,1.08]);
   scene.add(wonders.group);
-  fixedSolids = world.solids.map((o) => ({ x: o[0], z: o[1], r: o[2] })); // the land's own obstacles; the stations add theirs, and then the articles are laid out
   world.solids.push(...wonders.solids);
+  fixedSolids = world.solids.map((o) => ({ x: o[0], z: o[1], r: o[2] })); // articles must also clear the old stone walls
   world.setStates(placeState.value);
   indexSolids();
   prepareMapBackdrop();
