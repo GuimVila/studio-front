@@ -1,3 +1,4 @@
+import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
 import { camp, campTree } from "./charcoalCamp";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
@@ -1810,6 +1811,7 @@ function buildAxe() {
 }
 
 export type Character3D = {
+  changeScarf?: (zone?:string) => void;
   feet: THREE.Group[];
   gait: ReturnType<typeof pawGait>;
   group: THREE.Group;
@@ -1952,6 +1954,29 @@ function knitTexture() {
     }
   }, [40, 3]);
 }
+// The outer half of the torus straddles the UV seam. Wrap each
+// row of stitches over the front and back with the hem at both poles.
+function knittedPattern(pattern: Textile) {
+  const size=12, w=weaveWidth*size, h=weaveHeight*size;
+  return drawn("knit-"+pattern.id,w,2*h,(ctx)=>{
+    for(let i=0;i<weaveWidth;i++) for(let j=0;j<weaveHeight*2;j++){
+      const row=(j+weaveHeight/2)%(weaveHeight*2);
+      const chart=pattern.rows[row<weaveHeight?row:2*weaveHeight-1-row]!;
+      const u=i*size, v=j*size;
+      ctx.fillStyle=pattern.palette[Number(chart[i])]!;
+      ctx.fillRect(u,v,size,size);
+      ctx.fillStyle="rgba(33,18,14,.32)";
+      ctx.fillRect(u,v,size,size);
+      ctx.fillStyle=pattern.palette[Number(chart[i])]!;
+      for (const sign of [-1,1]) {
+        ctx.beginPath();
+        ctx.ellipse(u+6+sign*2.85,v+6,2.77,6,-sign*.43,0,Math.PI*2);
+        ctx.fill();
+      }
+    }
+  },[10,1]);
+}
+
 function blanketRollTexture() {
   return drawn("roll", 128, 64, (x) => {
     x.fillStyle = "#3d6b80"; x.fillRect(0, 0, 128, 64);
@@ -2071,6 +2096,7 @@ export function buildCharacter(a: Look): Character3D {
   if (a.antenna === "two") { antenna(-0.25, 0.3); antenna(0.25, -0.3); }
 
   // accessory
+  let changeScarf: Character3D["changeScarf"];
   const tassels: THREE.Mesh[] = [];
   if (a.complement === "scarf") {
     // striped wool scarf: wraps over the fur, just below the eyes, with two fringed ends hanging
@@ -2117,6 +2143,38 @@ export function buildCharacter(a: Look): Character3D {
       rig.add(tip);
       tassels.push(tip);
     });
+    // Keep the character rig, fur shells, skeleton and physics intact
+    // while trying on colours. Only the band needs a different chart.
+    const classicRed = new THREE.Color(classic.palette[0]).r;
+    const wrap = mat.clone();
+    ring.material = wrap;
+    const yarn = [ring,...tassels].map(m=>{
+      const c=m.geometry.getAttribute("color") as THREE.BufferAttribute;
+      return {c, saved:c.clone()};
+    });
+    changeScarf = (zone?:string) => {
+      const pattern=fabric(zone);
+      const original=pattern===classic;
+      wrap.map=original ? knit : knittedPattern(pattern);
+      knot.material.color.set(original ? "#c4402f" : pattern.palette[0]);
+      const colors=pattern.palette.map(c=>new THREE.Color(c));
+      yarn.forEach(({c,saved},index)=>{
+        if(original)c.copyArray(saved.array);
+        else if(!index)c.array.fill(1);
+        else for(let j=0;j<c.count;j++) {
+          const hem=saved.getX(j)>.65;
+          const thread=colors[hem ? 2 : 0]!;
+          const shade=saved.getX(j)/(hem ? 1 : classicRed);
+          c.setXYZ(j,thread.r*shade,thread.g*shade,thread.b*shade);
+        }
+        c.needsUpdate=true;
+      });
+      for(const tip of tassels) tip.children.forEach((thread,i)=>{
+        const m=(thread as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>).material;
+        m.color.set(original ? "#efe3c8" : pattern.palette[i%2?1:2]);
+      });
+    };
+    if (a.weave) changeScarf(a.weave);
   } else if (a.complement === "backpack") {
     // hiking backpack: rounded canvas body, leather lid, pocket, buckles and two straps over the shoulders
     // woven canvas and grained leather with stitched edges, instead of flat plastic colours
@@ -2497,7 +2555,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, feet, gait, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
+  return { group, changeScarf, feet, gait, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
 }
 
 

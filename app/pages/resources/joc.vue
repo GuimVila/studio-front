@@ -3,10 +3,12 @@
     <canvas
       ref="canvasEl"
       class="game__canvas"
+      :class="{ 'game__canvas--preview': editor && created }"
       aria-hidden="true"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
+      @lostpointercapture="endPreviewDrag"
       @contextmenu.prevent
     />
 
@@ -90,12 +92,15 @@
           </div>
           <span class="game__amount">{{ Math.round(bodyEnergy) }}</span>
         </div>
-        <div v-if="tripReward" aria-hidden="true" class="game__plan-cost game__trip-reward">
+        <div v-if="tripReward" class="game__plan-cost game__trip-reward">
+          <button type="button" class="game__new-scarf" :aria-label="'Posa’t la bufanda · '+textiles[tripReward.zone].label" :aria-pressed="look.complement==='scarf' && look.weave===tripReward.zone" @click.stop="wearScarf(tripReward.zone,true)">
+            <img :src="textiles[tripReward.zone].sample" alt="" width="44" height="22">
+          </button>
           <template v-for="(n, i) of tripReward.kit" :key="i">
-            <span v-if="n" class="game__mat"><svg><use :href="'#mat-' + kitMaterials[i]" /></svg>+{{ n }}</span>
+            <span v-if="n" class="game__mat" aria-hidden="true"><svg><use :href="'#mat-' + kitMaterials[i]" /></svg>+{{ n }}</span>
           </template>
         </div>
-        <span class="sr-only" role="status">{{ tripReward ? tripReward.name + ' · ' + supplies(tripReward) : '' }}</span>
+        <span class="sr-only" role="status">{{ tripReward ? tripReward.name + ' · ' + supplies(tripReward) + ' · Bufanda ' + textiles[tripReward.zone].label : '' }}</span>
         <p class="game__line">
           <template v-if="sleeping">Dormint…</template>
           <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
@@ -605,7 +610,7 @@
       @choose="placeLantern" @build="villageBuild" @ring="ringBell" @save="saveGame" />
 
     <!-- character editor -->
-    <div v-if="editor" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+    <div v-if="editor" ref="editorPanel" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
       <p class="game__kicker">Montseny · La vall del silenci</p>
       <h2 id="editor-title">{{ created ? "El teu personatge" : "Qui arriba a la vall?" }}</h2>
       <p v-if="!created" class="game__sub">
@@ -620,6 +625,13 @@
         <label v-for="v in o.values" :key="v[0]" class="game__chip">
           <input :checked="look[o.key] === v[0]" type="radio" :name="o.key" :value="v[0]" @change="pick(o.key, v[0])">
           <span>{{ v[1] }}</span>
+        </label>
+      </fieldset>
+      <fieldset v-if="wardrobe.length>1" class="game__option game__patterns">
+        <legend>Bufandes <span v-if="look.complement==='scarf'">· {{ fabric(look.weave).label }}</span></legend>
+        <label v-for="pattern in wardrobe" :key="pattern.id" class="game__swatch">
+          <input type="radio" name="scarf" :checked="look.complement==='scarf' && (look.weave || '')===pattern.zone" :value="pattern.zone" :aria-label="pattern.label" @change="wearScarf(pattern.zone)">
+          <img :src="pattern.sample" alt="" width="54" height="27">
         </label>
       </fieldset>
       <fieldset class="game__option">
@@ -655,6 +667,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
 import { specialty, restoreCompanions } from "~/lib/game/companions";
+import { fittingRoom } from "~/lib/game/fittingRoom";
+import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { camp } from "~/lib/game/charcoalCamp";
 import { clearTerrain, clearWalls } from "~/lib/game/surfaceGrid";
@@ -762,6 +776,20 @@ const visited = ref(explored(null));
 const kitMaterials = ["branch","stone","log"] as const;
 const tripReward = shallowRef<Excursion | null>(null);
 let rewardUntil = 0;
+const wardrobe = computed(()=>[
+  {zone:"", ...classic},
+  ...excursions.filter(t=>visited.value.has(t.zone)).map(t=>({zone:t.zone,...textiles[t.zone]})),
+]);
+function wearScarf(zone:string, immediate=false) {
+  const pattern=wardrobe.value.find(option=>option.zone===zone);
+  if (!pattern) return;
+  if (zone) look.weave=zone;
+  else delete look.weave;
+  look.complement="scarf";
+  if (character?.changeScarf) character.changeScarf(look.weave);
+  else rebuildCharacter();
+  if (immediate) saveLook();
+}
 const points = shallowRef<MapPoint[]>([]);
 const pointKinds = computed(() => [...new Set(points.value.map(p=>p.kind))]);
 const selectedPoint = shallowRef<MapPoint|null>(null);
@@ -1292,6 +1320,13 @@ let camDistance = 10.1, azimuth = 0.34, tilt = 0.12; // 0.12 = straight view, 1.
 const safe = shallowRef<null | { heading: string; sub: string; place: Place | null }>(null);
 const safeOpen = ref(false); // the place panel is folded into a small tab until you open it
 const editor = ref(false);
+const editorPanel = ref<HTMLElement|null>(null);
+let fitting: ReturnType<typeof fittingRoom> | undefined;
+let previewTurn = -.21;
+let previewDrag: {id:number; x:number} | undefined;
+function endPreviewDrag(e: PointerEvent) {
+  if (previewDrag?.id === e.pointerId) previewDrag = undefined;
+}
 const currentZone = ref("");
 const currentWonder = ref<keyof typeof WONDERS | null>(null);
 // "la fageda de la boira" → "La fageda de la boira" (the key or the name)
@@ -4157,8 +4192,14 @@ async function bellSound() {
 }
 
 /* ---------- editor ---------- */
-function openEditor() { editor.value = true; }
+function openEditor() {
+  menuOpen.value=false;
+  releaseKeys();
+  previewTurn = -.21;
+  editor.value = true;
+}
 function closeEditor() {
+  previewDrag=undefined;
   saveLook();
   editor.value = false;
 }
@@ -4252,11 +4293,25 @@ let down: { x: number; y: number } | null = null;
 let dragging = false;
 const fingers = new Map<number, { x: number; y: number }>(); // on the landscape: one turns the camera, two zoom
 function onPointerDown(e: PointerEvent) {
+  if(editor.value) {
+    if(created.value && e.isPrimary) {
+      previewDrag={id:e.pointerId,x:e.clientX};
+      canvasEl.value?.setPointerCapture(e.pointerId);
+    }
+    return;
+  }
   if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
   if (e.button === 2) { lightOn = true; return; }
   down = { x: e.clientX, y: e.clientY }; dragging = false;
 }
 function onPointerMove(e: PointerEvent) {
+  if(editor.value) {
+    if(previewDrag?.id===e.pointerId) {
+      previewTurn+=(e.clientX-previewDrag.x)*.014;
+      previewDrag.x=e.clientX;
+    }
+    return;
+  }
   const finger = fingers.get(e.pointerId);
   if (finger) {
     const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
@@ -4290,6 +4345,7 @@ function onLockChange() { mouseHeld.value = !!canvasEl.value && document.pointer
 function releaseMouse() { if (canvasEl.value && document.pointerLockElement === canvasEl.value) document.exitPointerLock?.(); }
 const ray = new THREE.Raycaster();
 function onPointerUp(e: PointerEvent) {
+  if(previewDrag?.id===e.pointerId) {previewDrag=undefined;return;}
   if (e.pointerType === "touch") { fingers.delete(e.pointerId); return; }
   if (e.button === 2) { lightOn = false; return; }
   const click = down && !dragging;
@@ -4299,6 +4355,7 @@ function onPointerUp(e: PointerEvent) {
   if (document.pointerLockElement !== canvasEl.value) canvasEl.value!.requestPointerLock?.();
 }
 function onWheel(e: WheelEvent) {
+  if (editor.value) return;
   e.preventDefault();
   if (placing.value) {
     // the wheel turns what you are placing (Shift: one degree at a time); with Alt it pushes it away or pulls it in
@@ -4332,6 +4389,10 @@ function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
   if (editor.value) {
+    if(created.value && tag!=="INPUT" && e.type==="keydown" && ["ArrowRight","ArrowLeft"].includes(e.key)) {
+      previewTurn+=e.key==="ArrowRight"?.26:-.26;
+      e.preventDefault();
+    }
     if (created.value && e.key === "Escape" && e.type === "keydown") closeEditor();
     return;
   }
@@ -6163,7 +6224,7 @@ function loop(now: number, manual = false) {
         if (guide.value?.id===trip.zone) guide.value=null;
         saveGame();
         tripReward.value = trip;
-        rewardUntil = time + 3.2;
+        rewardUntil = time + 6;
       }
     }
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
@@ -6344,7 +6405,7 @@ function loop(now: number, manual = false) {
     const look = ride.phase === "go" && train ? train.g.localToWorld(new THREE.Vector3(-TRAIN.W / 2, TRAIN.BASE + 1.4, -TRAIN.GAP + TRAIN.DOOR_Z)) : new THREE.Vector3(ride.pos.x, ride.pos.y + 0.9, ride.pos.z);
     camera.lookAt(look);
   }
-  if (editor.value && character && !ride) {
+  if (editor.value && !created.value && character && !ride) {
     // Frame the avatar in the space left by the editor. Do not change the player's heading.
     const portrait = window.innerWidth <= 760 && window.innerHeight > 500;
     const distance = portrait ? 7.3 : 3.65;
@@ -6403,6 +6464,11 @@ function loop(now: number, manual = false) {
   if (farm) {
     farm.update(valley, time, reduced || calm.value, player.x, player.z, sky.sun);
     nearFarm.value = !inside.value && Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) < 18;
+  }
+  if(editor.value && created.value && editorPanel.value && renderer && character && !ride) {
+    fitting ||= fittingRoom(realistic?.materials.wood);
+    fitting.draw(renderer,scene.environment,character.group,editorPanel.value,previewTurn);
+    return;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
   if (!inside.value) {
@@ -6660,6 +6726,7 @@ onMounted(() => {
   prepareFruitBushes().then(upgradeFruitBushes).catch(() => {});
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
+  if (!wardrobe.value.some(p=>p.zone===look.weave)) delete look.weave;
   rebuildCharacter();
   // Build once the PBR materials exist, including on a cold first visit.
   styleQueued = applyStyle().then(() => {
@@ -6712,6 +6779,7 @@ watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSit
 let contextLost = false;
 function loseGraphics() {
   contextLost = true;
+  fitting?.dispose(); fitting=undefined;
   // Release the old context's dispose listeners before Three installs a
   // new renderer state. Otherwise unloading a terrain tile later tries to
   // delete buffers and vertex arrays belonging to the previous context.
@@ -6746,6 +6814,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("pagehide", saveOnLeave);
   clearInterval(indexTimer);
   document.removeEventListener("visibilitychange", checkCalendar);
+  fitting?.dispose();
   finds?.dispose();
   network.leave();
   cancelAnimationFrame(raf);
@@ -6794,6 +6863,8 @@ onBeforeUnmount(() => {
   font-family: var(--font-sans, system-ui, sans-serif);
 }
 .game__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; transition: filter 0.6s; }
+.game__canvas--preview { cursor: grab; }
+.game__canvas--preview:active { cursor: grabbing; }
 .game--calm .game__canvas { transition: none; }
 .game kbd {
   display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem;
@@ -6807,7 +6878,13 @@ onBeforeUnmount(() => {
   color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.65); pointer-events: none;
 }
 .game__status .game__line { margin: 0.3rem 0 0; font-size: 0.95rem; }
-.game__status .game__trip-reward { margin: .35rem 0 0; color: #ffe4ad; }
+.game__new-scarf, .game__swatch { display:inline-grid; place-items:center; min-height:44px; padding:0; border:none; background:none; cursor:pointer; position:relative; pointer-events:auto; }
+.game__new-scarf img,.game__swatch img { border-radius:4px; outline:1px solid #ffffff3d; box-shadow:0 2px 6px #0005; }
+.game__swatch input { position:absolute; inset:0; margin:0; width:100%; height:100%; cursor:pointer; opacity:0; }
+.game__new-scarf[aria-pressed=true] img, .game__swatch input:checked + img { outline:2px solid #ffda92; outline-offset:2px; }
+.game__new-scarf:focus-visible, .game__swatch:focus-within { outline:2px solid #fff; outline-offset:2px; border-radius:6px; }
+.game__patterns legend span { color:var(--ink,#fff7df); font-weight:400; }
+.game__status .game__trip-reward { align-items:center; gap:.4rem; margin: .35rem 0 0; color: #ffe4ad; }
 .game__region { font-weight: 700; margin: 0 0 0.3rem !important; }
 .game__energy { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; }
 .game__energy > span:first-child { width: 7.2rem; }
