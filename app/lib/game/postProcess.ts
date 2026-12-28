@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { configureSceneBuffer } from "./sceneColor";
 import { BloomField } from "./bloomField";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SunHaze } from "./sunHaze";
@@ -62,7 +63,7 @@ export type PostProcess = {
   dispose: () => void;
   releaseTargets: () => void;
   size: (w: number, h: number) => void;
-  quality: (pixels: number, samples: number, bloom: boolean) => void;
+  quality: (pixels: number, samples: number, bloom: boolean, compact?: boolean) => void;
   sunlight: (light: THREE.DirectionalLight, density: number) => void;
   prepare: (batch?: THREE.InstancedMesh, inMenu?: () => boolean) => Promise<void>;
 };
@@ -189,16 +190,13 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         }
       }
     },
-    quality: (pixels, samples, withBloom) => {
-      if (detail.value !== withBloom) {
-        sceneBuffer.dispose();
-        sceneBuffer.depthTexture = withBloom ? depth : null;
-        material.uniforms.tSceneZ!.value = withBloom ? depth : null;
-        detail.value = withBloom;
-      }
+    quality: (pixels, samples, withBloom, compact = false) => {
+      const sceneDepth = withBloom ? depth : null;
+      configureSceneBuffer(sceneBuffer, samples, sceneDepth, compact);
+      material.uniforms.tSceneZ!.value = sceneDepth;
+      detail.value = withBloom;
       bloom.enabled = withBloom;
       raysAllowed = withBloom; // the weaker levels go without the shafts too
-      if (composer.renderTarget2.samples !== samples) { composer.renderTarget2.samples = samples; composer.renderTarget2.dispose(); }
       composer.setPixelRatio(pixels);
     },
   };

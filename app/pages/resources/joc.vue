@@ -152,7 +152,10 @@
         <button type="button" class="game__menu-row" @click="talkToBruna">La Bruna · El poblat</button>
         <label class="game__menu-row">Gràfics
           <select v-model="graphics" class="game__quality" @change="changeGraphics">
-            <option value="auto">Automàtics</option><option value="high">Alta qualitat</option><option value="lite">Rendiment</option>
+            <option value="auto">Automàtics</option>
+            <option value="high">Alta qualitat</option>
+            <option v-if="canPackHDR" value="compact">HDR compacte</option>
+            <option value="lite">Rendiment</option>
           </select>
         </label>
         <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
@@ -690,6 +693,7 @@ import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
+import { supportsCompactHDR } from "~/lib/game/sceneColor";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
@@ -1871,12 +1875,26 @@ let merged = false;
 let governor: ReturnType<typeof createGovernor> | null = null;
 let quality: Quality = QUALITIES[0]!;
 let frameCount = 0;
-const graphics = ref<"auto" | "high" | "lite">("auto");
-const startLevel = () => graphics.value === "high" ? 0 : graphics.value === "lite" ? 4 : touch.value ? 2 : (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0;
+const canPackHDR = ref(false);
+const graphics = ref<"auto" | "high" | "compact" | "lite">("auto");
+function checkSceneColor() {
+  canPackHDR.value = !!renderer && supportsCompactHDR(renderer.getContext());
+  if (!canPackHDR.value && graphics.value === "compact") graphics.value = "high";
+}
+function startLevel() {
+  if (graphics.value === "high" || graphics.value === "compact") return 0;
+  if (graphics.value === "lite") return 4;
+  if (touch.value) return 2;
+  return (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0;
+}
 const useHD = () => startLevel() < 2;
 function changeGraphics() {
   governor?.set(startLevel());
   try { localStorage.setItem("game-graphics", graphics.value); } catch { /* session only */ }
+  if (graphics.value === "compact") {
+    say("HDR compacte · Resolució alta amb menys precisió de color. Recarrega per actualitzar les textures.");
+    return;
+  }
   say("Gràfics ajustats. La resolució de les textures canviarà quan tornis a carregar la pàgina.");
 }
 function setQuality(level: number) {
@@ -1884,7 +1902,7 @@ function setQuality(level: number) {
   if (!renderer || !world) return;
   const pixels = Math.min(quality.pixels, window.devicePixelRatio);
   renderer.setPixelRatio(pixels);
-  postProcess?.quality(pixels, quality.samples, quality.bloom);
+  postProcess?.quality(pixels, quality.samples, quality.bloom, canPackHDR.value && graphics.value === "compact");
   grass?.density(quality.grass);
   forestFloor?.density(quality.grass);
   if (skyInside) lightRoom?.(sky.sun, sky.dusk, cloudCover, quality.bloom);
@@ -6672,7 +6690,7 @@ onMounted(() => {
   network.resumeLast();
   try {
     const setting = localStorage.getItem("game-graphics");
-    if (setting === "lite" || setting === "high") graphics.value = setting;
+    if (setting === "lite" || setting === "high" || setting === "compact") graphics.value = setting;
     const p = JSON.parse(localStorage.getItem(WEATHER_KEY) || "null");
     if (p && typeof p.lat === "number" && typeof p.lon === "number") { home = { lat: p.lat, lon: p.lon }; weatherOn.value = true; lastWeather = -1e9; }
   } catch { /* no place */ }
@@ -6704,6 +6722,7 @@ onMounted(() => {
   // MSAA runs on the HDR scene target. The output canvas needs no second resolve.
   // on a Retina screen, twice the pixels in each direction would make the graphics card do four times the work
   renderer = new THREE.WebGLRenderer({ canvas: canvasEl.value!, antialias: false, powerPreference: "high-performance" });
+  checkSceneColor();
   renderer.setPixelRatio(Math.min(touch.value ? 1 : 1.5, window.devicePixelRatio));
   renderer.debug.checkShaderErrors = import.meta.dev; // asking for errors makes the browser wait for each shader
   renderer.shadowMap.enabled = true;
@@ -6840,6 +6859,9 @@ function loseGraphics() {
 
 function restoreGraphics() {
   if (!renderer) return;
+  const wasPacked = graphics.value === "compact";
+  checkSceneColor();
+  if (wasPacked && !canPackHDR.value && governor) setQuality(governor.level());
   renderer.shadowMap.needsUpdate = true;
   contextLost = false;
 }
