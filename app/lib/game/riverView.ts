@@ -4,6 +4,7 @@ import type { TerrainCover } from "./terrainView";
 // liveWater samples the reflection within 46 m of the eye and 2.2 m
 // of the reflecting plane. Bound the actual triangles, including both
 // banks of bends and the fans used for pools.
+const reach = 46;
 type Strip = { box: THREE.Box3; points: THREE.Vector3[] };
 function banks(meshes: THREE.Mesh[]) {
   const groups: { bounds: THREE.Box3; strips: Strip[] }[] = [];
@@ -31,15 +32,15 @@ function banks(meshes: THREE.Mesh[]) {
 
 function reaches(box: THREE.Box3, eye: THREE.Vector3, y: number, view: THREE.Frustum) {
   return box.min.y <= y + 2.2 && box.max.y >= y - 2.2 &&
-    box.distanceToPoint(eye) <= 46 && view.intersectsBox(box);
+    box.distanceToPoint(eye) <= reach && view.intersectsBox(box);
 }
 
 // A bend can straddle the camera while only a narrow part of it is
 // visible. Clip actual water triangles in world space before projecting
 // onto the level mirror. A convex triangle gains at most one vertex per
-// clipping plane. Reuse both scratch polygons for the whole river.
+// clipping plane: six frustum planes, two height limits and one tangent.
 function polygon() {
-  return Array.from({ length: 11 }, () => new THREE.Vector3());
+  return Array.from({ length: 3 + 6 + 2 + 1 }, () => new THREE.Vector3());
 }
 
 function clip(input: THREE.Vector3[], count: number, output: THREE.Vector3[], plane: THREE.Plane) {
@@ -54,6 +55,13 @@ function clip(input: THREE.Vector3[], count: number, output: THREE.Vector3[], pl
   return n;
 }
 
+// Only clip when the corner farthest outside a half-space is negative.
+function needsClip(plane: THREE.Plane, { min, max }: THREE.Box3) {
+  const { x, y, z } = plane.normal;
+  return x * (x < 0 ? max.x : min.x) + y * (y < 0 ? max.y : min.y) +
+    z * (z < 0 ? max.z : min.z) + plane.constant < 0;
+}
+
 // On the reflector plane Three's virtual eye maps x to -x and keeps y.
 export class RiverView {
   private readonly groups: ReturnType<typeof banks>;
@@ -62,6 +70,8 @@ export class RiverView {
   private readonly view = new THREE.Frustum();
   private readonly planes = [...this.view.planes,
     new THREE.Plane(new THREE.Vector3(0, 1, 0)), new THREE.Plane(new THREE.Vector3(0, -1, 0))];
+  private readonly cuts: THREE.Plane[] = [];
+  private readonly tangent = new THREE.Plane();
   private readonly a = polygon();
   private readonly b = polygon();
   private readonly corner = new THREE.Vector4();
@@ -75,6 +85,27 @@ export class RiverView {
   constructor(meshes: THREE.Mesh[], size: number) {
     this.size = size;
     this.groups = banks(meshes);
+  }
+
+  // Classify both bank triangles together. A plane whose most negative
+  // corner is inside cannot cut either triangle, even after other cuts.
+  private stripCuts(box: THREE.Box3, eye: THREE.Vector3) {
+    const { min, max } = box, { cuts, tangent } = this;
+    let count = 0;
+    for (const plane of this.planes) {
+      if (needsClip(plane, box)) cuts[count++] = plane;
+    }
+    const dx = Math.max(eye.x - min.x, max.x - eye.x);
+    const dy = Math.max(eye.y - min.y, max.y - eye.y);
+    const dz = Math.max(eye.z - min.z, max.z - eye.z);
+    if (dx * dx + dy * dy + dz * dz <= reach * reach) return count;
+    // At long bends the strip can cross the shader's cutoff and extend
+    // far beyond it. The entire sphere is on the inside of its tangent,
+    // so clipping here preserves every possible sample, including waves.
+    const n = box.getCenter(tangent.normal).sub(eye).negate().normalize();
+    tangent.constant = reach - n.dot(eye);
+    if (needsClip(tangent, box)) cuts[count++] = tangent;
+    return count;
   }
 
   // On intervening frames the shader still uses the previous matrix.
@@ -94,11 +125,12 @@ export class RiverView {
       if (!reaches(bounds, camera.position, y, this.view)) continue;
       for (const { box, points } of strips) {
         if (!reaches(box, camera.position, y, this.view) || cover?.hidesWater(box)) continue;
+        const cuts = this.stripCuts(box, camera.position);
         for (let t = 0; t + 2 < points.length; t += 3) {
           let count = 3, input = this.a, output = this.b;
           for (let i = 0; i < 3; i++) input[i]!.copy(points[t + i]!);
-          for (const plane of this.planes) {
-            count = clip(input, count, output, plane);
+          for (let j = 0; j < cuts; j++) {
+            count = clip(input, count, output, this.cuts[j]!);
             if (count === 0) break;
             const temp = input;
             input = output;
@@ -110,7 +142,7 @@ export class RiverView {
           if (cover) {
             const piece = this.clippedWater.makeEmpty();
             for (let i = 0; i < count; i++) piece.expandByPoint(input[i]!);
-            if (piece.distanceToPoint(camera.position) > 46 || cover.hidesWater(piece.expandByScalar(.05))) continue;
+            if (piece.distanceToPoint(camera.position) > reach || cover.hidesWater(piece.expandByScalar(.05))) continue;
           }
           visible = true;
           for (let i = 0; i < count; i++) {

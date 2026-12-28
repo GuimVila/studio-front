@@ -117,9 +117,12 @@ vec2 p = vWorldPos.xz;
 vec3 faceDx = dFdx(vWorldPos), faceDy = dFdy(vWorldPos);
 gDx = faceDx.xz; gDy = faceDy.xz;
 float cliff = 1. - smoothstep(.47, .76, abs(vFace.y));
-vec2 rockSide = vFace.xz * vFace.xz;
-rockSide *= rockSide;
-float facingX = rockSide.x / max(.0001, rockSide.x + rockSide.y);
+float facingX = 0.;
+if (cliff > 0.) {
+  vec2 rockSide = vFace.xz * vFace.xz;
+  rockSide *= rockSide;
+  facingX = rockSide.x / max(.0001, rockSide.x + rockSide.y);
+}
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
 float wPath = smoothstep(0.04, .94, vPath + (texture2D(tLeaf, p * .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 wPath *= 1. - cliff;
@@ -129,7 +132,9 @@ bool hiddenByFog = false;
 #if defined(USE_FOG) && !defined(FOG_EXP2)
   hiddenByFog = vFogDepth >= fogFar;
 #endif
-float grain = texture2D(tLeaf, p * .61).g; // fine grain up close, so the ground is not a blur under your feet
+// Leave these samples on the native derivative path. Their fine grain
+// affects both distant path edges and the colour that shows through water.
+float grain = texture2D(tLeaf, p * .61).g;
 float macro = texture2D(tRock, p * .011).r * 0.6 + texture2D(tLeaf, p * .047).g * 0.4;
 // The packed surface stores normal XY, roughness and height. Offset the
 // colour lookup along the viewing ray close to the camera. The moisture
@@ -165,11 +170,12 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
     // a meadow is not one colour: under the blades there is dark thatch and damp earth, in big uneven patches, so the gaps
     // between blades read as shade instead of as bare pale ground
     c *= mix(vec3(0.5, 0.6, 0.36), vec3(0.86, 0.95, 0.7), smoothstep(0.25, 0.7, macro));
-    vec3 litter = vec3(0.0);
-    if (wWood > 0.0) litter = sampleGrid(tLeaf, p, 1.0);
-    if (wWood > 0.0) c = mix(c, litter * vec3(0.66, 0.6, 0.5), wWood); // the floor of a wood is dark and damp
+    if (wWood > 0.0) c = mix(c, sampleGrid(tLeaf, p, 1.0) * vec3(0.66, 0.6, 0.5), wWood);
     // Cool moss, tawny grass and mulch stay in separate patches instead of averaging to beige.
-    float humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
+    // The grass channel is nonnegative. Once the macro term reaches
+    // the upper edge the result is 1 for every texel and every mip.
+    float humidity = 1.;
+    if (macro*.73 < .35) humidity = smoothstep(.075,.35,macro*.73+readAt(tGrass,p,.062).g*.36);
     c *= mix(vec3(.86,.61,.41),vec3(.69,1.03,.59),humidity);
     c *= 0.77 + 0.73 * grain;
   }
@@ -198,8 +204,10 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
 wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
 wetFilm *= 1.-max(wSnow,uSnowCover);
 c *= 1.-.33*wetFilm;
-float crag = smoothstep(.07,.6,grain)*.28 + .84;
-c *= mix(1.,crag,closeDetail);
+if (closeDetail > 0.) {
+  float crag = smoothstep(.07,.6,grain)*.28 + .84;
+  c *= mix(1.,crag,closeDetail);
+}
 if (!hiddenByFog && (wSnow > 0.0 || uSnowCover > 0.0)) {
   vec3 snow = sampleGrid(tSnow, p, 1.0);
   c = mix(c, snow, wSnow);

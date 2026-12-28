@@ -46,7 +46,7 @@ export class SunHaze extends Pass {
         uniform sampler2D uScene, uColour;
         uniform bool uShafts;
         vec3 surfacePoint(vec2 uv) {
-          vec4 p = uInverse * vec4(uv*2.-1., texture2D(uScene,uv).r*2.-1., 1.);
+          vec4 p = uInverse * vec4(uv*2.-1., textureLod(uScene,uv,0.).r*2.-1., 1.);
           return p.xyz / p.w;
         }
         // A short, diffuse bounce from the HDR scene before bloom. Only
@@ -88,11 +88,23 @@ export class SunHaze extends Pass {
           float jitter = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
           vec3 p = origin + stepUV * jitter;
           float lit = 0.;
-          for(int i=0; i<16; i++) {
-            vec2 border = min(p.xy,1.-p.xy);
-            float inside = smoothstep(.001,.08,min(border.x,border.y));
-            lit += inside > 0. ? mix(.44, texture(uShadow, p), inside) : .44;
-            p += stepUV;
+          // All 16 taps lie between these endpoints. In the interior
+          // the border weight is exactly one, even for an oblique ray.
+          // Leave a margin for the rounding of the 15 additions.
+          vec2 last = p.xy + 15. * stepUV.xy;
+          vec2 edge = min(min(p.xy, last), 1. - max(p.xy, last));
+          if (min(edge.x, edge.y) > .0801) {
+            for(int i=0; i<16; i++) {
+              lit += textureLod(uShadow, p, 0.);
+              p += stepUV;
+            }
+          } else {
+            for(int i=0; i<16; i++) {
+              vec2 border = min(p.xy,1.-p.xy);
+              float inside = smoothstep(.001,.08,min(border.x,border.y));
+              lit += inside > 0. ? mix(.44, textureLod(uShadow, p, 0.), inside) : .44;
+              p += stepUV;
+            }
           }
           float mu = max(0.,dot(ray,uSunDir));
           float forward = .088 + .16 * mu + .55 * pow(mu,8.) + .2 * pow(mu,64.);

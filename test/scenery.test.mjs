@@ -1738,6 +1738,37 @@ test("bends that cross behind the camera keep every visible wave tap on sloping 
   }
 });
 
+test("long banks drop the distant tip but keep every reflection tap inside 46 m", async () => {
+  const { RiverView } = await import("../app/lib/game/riverView.ts");
+  const eye = new THREE.PerspectiveCamera(54, 1.6, .1, 220);
+  eye.position.set(0,3,0);
+  eye.lookAt(0,0,-36);
+  eye.updateMatrixWorld();
+  const a = new THREE.Vector3(-1,0,-12), b = new THREE.Vector3(1,0,-12), c = new THREE.Vector3(65,0,-90);
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([a,b,c]));
+  const point = new THREE.Vector3();
+  for (const size of [384,640]) {
+    const view = new RiverView([mesh],size);
+    assert.equal(view.select(eye,0), "draw");
+    assert.equal(view.select(eye,0,true), "reuse");
+    const {x,y,z:w,w:h} = view.rect;
+    assert.ok(x > (.5-.5*c.clone().project(eye).x)*size + 1);
+    let covered = 0;
+    for (let i=0;i<=100;i++) for (let j=0;j<=100-i;j++) {
+      point.copy(a).multiplyScalar((100-i-j)/100).addScaledVector(b,i/100).addScaledVector(c,j/100);
+      if (point.distanceTo(eye.position)>46) continue;
+      covered++;
+      point.project(eye);
+      for (const shift of [-.042,.042]) {
+        const u = (.5-.5*point.x+shift)*size, v = (.5+.5*point.y+shift)*size;
+        assert.ok(Math.floor(u-.5)>=x && Math.ceil(u-.5)<x+w);
+        assert.ok(Math.floor(v-.5)>=y && Math.ceil(v-.5)<y+h);
+      }
+    }
+    assert.ok(covered>2000);
+  }
+});
+
 test("a river hidden by a narrow bank reappears when the bank opens, even at a fixed eye", async () => {
   const { RiverView } = await import("../app/lib/game/riverView.ts");
   const { TerrainCover } = await import("../app/lib/game/terrainView.ts");

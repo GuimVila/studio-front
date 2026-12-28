@@ -178,10 +178,6 @@ export function buildDome() {
       void main() {
         vec3 d = normalize(vDir); // interpolated across a triangle it gets shorter: without this the dome shows its facets
         float h = max(d.y, 0.0);
-        vec3 c = mix(horizon, zenith, pow(h, 0.45));
-        if (d.y < 0.0) c = horizon * 0.6;
-        float s = max(dot(d, normalize(sunDir)), 0.0);
-        c += glowColor * (pow(s, 6.0) * 0.55 + pow(s, 90.0) * 1.2) * glow;
         // Preserve the photographed clouds. Add only the visible disc,
         // forward scatter and the band of warm air above the horizon.
         float r = length(d - sunDir);
@@ -190,10 +186,22 @@ export function buildDome() {
         float moonDisc = 1. - smoothstep(.014 - edge,.014 + edge,r);
         float band = .26 * glow * exp(-6. * h);
         float veil = opacity + (1.-opacity)*band;
-        vec3 radiance = glowColor * solar * (dayDisc * 5. + 1.3 * exp(-30. * r) + .38 * exp(-5. * r));
-        radiance += vec3(.55,.74,1.) * lunar * (moonDisc * 2.6 + exp(-12. * r) * .22);
         float alpha = min(1., veil + max(solar * dayDisc, lunar * moonDisc) + .42*solar*exp(-6.*r));
         if (alpha < .001) discard;
+        // The coverage test needs the derivatives above, but none of the
+        // radiance below. On a clear day only the solar halo contributes.
+        vec3 c = vec3(0.);
+        if (veil > 0.) {
+          c = mix(horizon, zenith, pow(h, 0.45));
+          if (d.y < 0.0) c = horizon * 0.6;
+          if (glow > 0.) {
+            float s = max(dot(d, normalize(sunDir)), 0.0);
+            c += glowColor * (pow(s, 6.0) * 0.55 + pow(s, 90.0) * 1.2) * glow;
+          }
+        }
+        vec3 radiance = vec3(0.);
+        if (solar > 0.) radiance = glowColor * solar * (dayDisc * 5. + 1.3 * exp(-30. * r) + .38 * exp(-5. * r));
+        if (lunar > 0.) radiance += vec3(.55,.74,1.) * lunar * (moonDisc * 2.6 + exp(-12. * r) * .22);
         gl_FragColor = vec4((c * veil + radiance) / alpha, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
