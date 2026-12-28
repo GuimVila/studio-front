@@ -12,6 +12,7 @@ import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
 import { peakField } from "./peakField";
 import type { FarmOcclusion } from "./farmOcclusion";
+import { heathCover } from "./plantPatches";
 import { furMaps, furPhysical, landscapeLights, landscapeShadows } from "./surfaceLight";
 // Builds the 3D world with Three.js: a stylised Montseny, made in code (no external images).
 import * as THREE from "three";
@@ -866,7 +867,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       // under beeches the ground is a carpet of their fallen leaves, not the bare rock of the heights
       const dFog = Math.hypot(x - WONDERS.beechFog.x, z - WONDERS.beechFog.z);
       const beech = Math.max(1 - smooth(WONDERS.beechFog.r * 0.86, WONDERS.beechFog.r * 1.04, dFog), smooth(36, 48, h) * (1 - smooth(70, 78, h)) * (1 - smooth(0.1, 0.55, meadows)) * 0.85);
-      const rocky = Math.max(smooth(24, 40, h) * (1 - beech * 0.92), smooth(0.8, 1.4, Math.hypot(gx, gz)));
+      const slope = Math.hypot(gx,gz);
+      const soil = heathCover(x,z,h) * (1 - smooth(.28,.78,slope));
+      const rocky = Math.max(smooth(24,40,h) * (1 - Math.max(beech*.92,soil)), smooth(.8,1.4,slope));
       const path = pathDistance(x, z), dc = Math.min(path, yardDistance(x, z)), dr = riverDistance(x, z);
       const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
       if (cols) {

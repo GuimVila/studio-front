@@ -5,8 +5,9 @@ import { fixedDielectric } from "./surfacePbr";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { placeById } from "~/composables/game/useWorldData";
 import { herbs } from "./herbs";
+import { heathShrub } from "./heath";
 import { groundLook } from "./groundLook";
-import { cleared, plants, plantWindow, type Plant, type Clearing } from "./plantPatches";
+import { cleared, plants, plantWindow, heathEdges, type Plant, type Clearing } from "./plantPatches";
 import {
   builtNear,
   pathDistance,
@@ -125,23 +126,30 @@ export function understory(parent: THREE.Group, season: Station) {
     [8.65, 11.6, 0.78],
     [8.11, 12.21, 0.68],
   ] as const;
-  const flowers = [true, false].map((tall) => {
+  function floralBatch(geometry: THREE.BufferGeometry, name: string, height: number, count: number) {
     const mesh = new THREE.InstancedMesh(
-      herbs(tall, season === "winter" || season === "autumn"),
+      geometry,
       new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 }),
-      36,
+      count,
     );
-    const height = tall ? .72 : .49;
     foliage(mesh.material, height, clock);
     boundFoliage(mesh, height);
-    mesh.name = tall ? "Valley sage" : "Valley herbs";
+    mesh.name = "Valley " + name;
     mesh.count = 0;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     parent.add(mesh);
     return mesh;
-  });
+  }
+  const flowers = [true, false].map(tall => floralBatch(
+    herbs(tall, season === "winter" || season === "autumn"), tall ? "sage" : "herbs", tall ? .72 : .49, 36));
+  const heathCapacity = 160;
+  const heath = {
+    heather: floralBatch(heathShrub("heather", season), "heather", .54, heathCapacity),
+    broom: floralBatch(heathShrub("broom", season), "broom", .72, heathCapacity),
+  };
+  const floral = [...flowers, heath.heather, heath.broom];
   function addFlower(x: number, y: number, z: number, size: number, index: number) {
     const flower = flowers[index % 2]!;
     if (flower.count >= flower.instanceMatrix.count) return;
@@ -209,7 +217,7 @@ export function understory(parent: THREE.Group, season: Station) {
     lastX = x;
     lastZ = z;
     for (const meshes of batches.values()) for (const m of meshes) m.count = 0;
-    for (const mesh of flowers) mesh.count = 0;
+    for (const mesh of floral) mesh.count = 0;
     for (const [index, [a, b, k]] of border.entries()) {
       const px = ox + a,
         pz = oz + b,
@@ -218,7 +226,17 @@ export function understory(parent: THREE.Group, season: Station) {
       addFlower(px, surfaceHeight(px, pz), pz, k * THREE.MathUtils.smoothstep(23 - dist, 0, 6), index);
     }
     const patch = nearbyPlants(x, z, radius, boxes);
+    const edges = heathEdges(patch,radius,heathCapacity);
     for (const p of patch) {
+      if (p.heath) {
+        const mesh = heath[p.heath];
+        if (mesh.count === mesh.instanceMatrix.count) continue;
+        const s = p.scale * THREE.MathUtils.smoothstep(edges[p.heath] - p.distance, 0, 5.8);
+        if (s < .024) continue;
+        mesh.setMatrixAt(mesh.count++, matrix.compose(position.set(p.x, p.y - .024, p.z),
+          rotation.setFromAxisAngle(up, p.turn), scale.set(s, s * (.73 + p.tint * .45), s * (.73 + p.variant * .43))));
+        continue;
+      }
       const set = batches.get(p.kind);
       if (!set?.length || (radius === 10 && !essential.includes(p.kind))) continue;
       const mesh = set[Math.floor(p.variant * set.length)]!;
@@ -252,7 +270,7 @@ export function understory(parent: THREE.Group, season: Station) {
       if (log) color.setScalar(0.93 + p.tint * 0.34);
       mesh.setColorAt(idx, color);
     }
-    for (const mesh of flowers) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of floral) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
     for (const meshes of batches.values())
       for (const m of meshes)
         if (m.count) {
@@ -279,7 +297,7 @@ export function understory(parent: THREE.Group, season: Station) {
     density,
     dispose() {
       disposed = true;
-      free(flowers);
+      free(floral);
       for (const meshes of batches.values()) free(meshes);
       batches.clear();
     },

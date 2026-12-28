@@ -19,7 +19,19 @@ export const plants = [
   "dead_tree_trunk",
 ] as const;
 export type Plant = (typeof plants)[number];
+// One landscape field for the terrain and the plants. Broken strips of
+// upland soil peter out on exposed crests. The low valley stays unchanged.
+export function heathCover(x: number, z: number, y: number) {
+  if (y <= 33 || y >= 91) return 0;
+  const band = Math.min(1, (y - 33) / 17, (91 - y) / 10);
+  const relief = .67 + .31 * Math.sin(x * .093 + z * .041 + 1.2 * Math.sin(z * .12))
+    + .22 * Math.sin(z * .24 - x * .154) + .18 * Math.sin(z * .53 + x * .3);
+  return band * Math.min(1, Math.max(0, relief));
+}
+
+export type Heath = "heather" | "broom";
 export type Sprout = {
+  heath?: Heath;
   kind: Plant;
   x: number;
   z: number;
@@ -91,11 +103,20 @@ function grow(h: Habitat, i: number, j: number, cx: number, cz: number, winter: 
     const px = cx + r * Math.cos(a), pz = cz + r * Math.sin(a);
     if (h.pathDistance(px, pz) < (log ? 4.4 : 2.27) || h.builtNear(px, pz)) continue;
     const level = h.waterSurfaceAt(px, pz), py = h.surfaceHeight(px, pz);
-    if (py > 84 || (level !== null && py <= level + 0.06)) continue;
+    if (level !== null && py <= level + 0.06) continue;
+    const cover = !shade && !bank && py > 48 ? heathCover(px,pz,py) : 0;
+    let heath: Heath | undefined;
+    if (cover > .1 && rand(i,j,55+n) < cover * .89) {
+      // Neighbouring shoots belong to the same stand. Rounded broom
+      // dominates exposed high slopes, heather the lower sheltered land.
+      const ridge = (py - 67) * .044 + .39 * Math.sin(cx * .14 - cz * .072);
+      heath = rand(i,j,53) < ridge ? "broom" : "heather";
+    }
+    if (!heath && py > 84) continue;
     const seed = rand(i, j, 23 + n);
     found.push({
-      kind, x: px, z: pz, y: py,
-      scale: s * (0.67 + 0.72 * seed),
+      kind, heath, x: px, z: pz, y: py,
+      scale: (heath ? .66 + cover * .49 : s) * (0.67 + 0.72 * seed),
       turn: rand(i, j, 31 + n) * Math.PI * 2,
       variant: rand(i, j, 38 + n),
       tint: rand(i, j, 44 + n),
@@ -144,4 +165,16 @@ export function plantWindow(h: Habitat, winter: boolean) {
 
 export function plantPatches(h: Habitat, x: number, z: number, radius: number, boxes: Clearing[], winter: boolean) {
   return plantWindow(h, winter)(x, z, radius, boxes);
+}
+
+// Patches are sorted by distance. If the meadow fills a batch, taper
+// against the next plant instead of removing a full-size shrub on a turn.
+export function heathEdges(patch: Sprout[], radius: number, capacity: number) {
+  let heather = 0, broom = 0;
+  const edge = { heather: radius, broom: radius };
+  for (const p of patch) {
+    if (p.heath === "heather" && heather++ === capacity) edge.heather = p.distance;
+    if (p.heath === "broom" && broom++ === capacity) edge.broom = p.distance;
+  }
+  return edge;
 }
