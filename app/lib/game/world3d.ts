@@ -1,4 +1,5 @@
 import { TerrainCover, terrainView } from "./terrainView";
+import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
 import { peakField } from "./peakField";
 import type { FarmOcclusion } from "./farmOcclusion";
@@ -620,30 +621,41 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   groundGroup.renderOrder = 1;
   type Tile = { x0: number; z0: number; cx: number; cz: number; coarse: THREE.Mesh; fine: THREE.Mesh | null };
   const tiles: Tile[] = [];
-  const tileMesh = (geo: THREE.BufferGeometry, like?: THREE.Mesh) => {
+  const tileMesh = (geo: THREE.BufferGeometry, like?: THREE.Mesh, select?: (view: THREE.Frustum) => boolean) => {
     const m = new THREE.Mesh(geo, like ? like.material : groundMat);
     m.receiveShadow = true;
     m.userData.kind = "ground";
     // A broad flat tile's enclosing sphere reaches far above and below
     // the valley. The world-aligned box includes the skirt and all relief.
-    m.intersectsFrustum = terrainView(geo, geo.userData.blocks as number[], cover);
+    m.intersectsFrustum = select ?? terrainView(geo, geo.userData.blocks as number[], cover);
     if (like) m.userData.originalMat = like.userData.originalMat; // it wears whatever the land wears now
     m.matrixAutoUpdate = false;
     return m;
   };
-  for (let z0 = -D / 2; z0 < D / 2 - 0.5; z0 += GROUND_TILE) for (let x0 = -W / 2; x0 < W / 2 - 0.5; x0 += GROUND_TILE) {
-    const coarse = tileMesh(tileGeometry(x0, z0, 10));
+  const coarseMeshes: THREE.Mesh[] = [], batch = coarseTerrain(cover);
+  for (let z = -D / 2; z < D / 2 - .5; z += 2 * GROUND_TILE) for (let x = -W / 2; x < W / 2 - .5; x += 2 * GROUND_TILE) {
+    const members: Tile[] = [];
+    const positions = [];
+    for (const z0 of [z, z + GROUND_TILE]) for (const x0 of [x, x + GROUND_TILE]) {
+      if (x0 < W / 2 - .5 && z0 < D / 2 - .5) positions.push({ x0, z0 });
+    }
+    const { geometry, intersects } = batch(positions.map(({ x0, z0 }) => tileGeometry(x0, z0, 10)), i => !!members[i]!.fine);
+    const coarse = tileMesh(geometry, undefined, intersects);
     coarse.userData.coarse = true;
     groundGroup.add(coarse);
-    tiles.push({ x0, z0, cx: x0 + GROUND_TILE / 2, cz: z0 + GROUND_TILE / 2, coarse, fine: null });
+    coarseMeshes.push(coarse);
+    for (const { x0, z0 } of positions) members.push({ x0, z0, cx: x0 + GROUND_TILE / 2, cz: z0 + GROUND_TILE / 2, coarse, fine: null });
+    tiles.push(...members);
   }
+  // Keep the original order when two detailed tiles have equal priority.
+  tiles.sort((a,b) => a.z0 - b.z0 || a.x0 - b.x0);
   group.add(groundGroup);
   // The tiles around (x, z) get their fine version; the ones left far behind give theirs back. Making one takes a
   // few hundredths of a second, so it is done a little each call (`ms` of work); `most` whole tiles are made at
   // once instead when asked (at the start), and so is the tile you stand on if it is still coarse (after a train ride).
   const FINE_IN = GROUND_TILE * 1.75, FINE_OUT = GROUND_TILE * 2.6;
   let job: { tile: Tile; rows: Generator<undefined, THREE.BufferGeometry, undefined> } | null = null;
-  const finish = (tl: Tile, geo: THREE.BufferGeometry) => { tl.fine = tileMesh(geo, tl.coarse); groundGroup.add(tl.fine); tl.coarse.visible = false; };
+  const finish = (tl: Tile, geo: THREE.BufferGeometry) => { tl.fine = tileMesh(geo, tl.coarse); groundGroup.add(tl.fine); };
   function updateGround(x: number, z: number, most = 0, ms = 3) {
     let made = 0;
     for (;;) {
@@ -651,7 +663,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
         let next: Tile | null = null, nextD = Infinity;
         for (const tl of tiles) {
           const d = Math.max(Math.abs(tl.cx - x), Math.abs(tl.cz - z));
-          if (tl.fine && d > FINE_OUT) { groundGroup.remove(tl.fine); tl.fine.geometry.dispose(); tl.fine = null; tl.coarse.visible = true; }
+          if (tl.fine && d > FINE_OUT) { groundGroup.remove(tl.fine); tl.fine.geometry.dispose(); tl.fine = null; }
           else if (!tl.fine && d < FINE_IN && d < nextD) { next = tl; nextD = d; }
         }
         if (!next) return made;
@@ -1055,7 +1067,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cover.update(camera, tile?.fine?.geometry, farm);
     return cover;
   }
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => tiles.map((tl) => tl.coarse), frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */

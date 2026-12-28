@@ -1522,6 +1522,48 @@ test("the river and land can both have exclusive trees without leaking matrices 
   }
 });
 
+test("coarse terrain selects all tile subsets without changing PBR vertices, skirts or the relief map", async () => {
+  const { coarseTerrain } = await import("../app/lib/game/coarseTerrain.ts");
+  const cover = { matches: () => true, hides: () => false };
+  const batch = coarseTerrain(cover);
+  const tile = (id) => {
+    const geo = new THREE.BufferGeometry();
+    const a = new THREE.InterleavedBuffer(new Float32Array(4 * 12), 12);
+    for (let i=0; i<a.array.length; i++) a.array[i] = id*100 + i;
+    for (const [key,size,start] of [["position",3,0],["normal",3,3],["weights",4,6],["weightsB",2,10]]) {
+      geo.setAttribute(key,new THREE.InterleavedBufferAttribute(a,size,start));
+    }
+    geo.setAttribute("color",new THREE.Float32BufferAttribute(Array.from({length:12},(_,i) => 100*id+i),3));
+    geo.userData.surface = 3;
+    geo.setIndex([0,2,1,1,3,2]);
+    return geo;
+  };
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makeScale(.001,.001,.001));
+  for (const size of [1,2,3,4]) {
+    let active = 0;
+    const parts = Array.from({length:size}, (_,i) => tile(i));
+    const { geometry, intersects } = batch(parts,i => !(active & (1<<i)));
+    assert.equal(geometry.userData.surface,size*3);
+    const palette = parts.flatMap(p => [...p.attributes.color.array.slice(0,9)]);
+    assert.deepEqual([...geometry.attributes.color.array.slice(0,9*size)],palette);
+    const other = batch(parts,() => false);
+    assert.equal(other.geometry.index,geometry.index);
+    assert.equal(other.intersects(view),true);
+    for (active=0; active<(1<<size); active++) {
+      assert.equal(intersects(view),!!active);
+      const {start,count} = geometry.drawRange;
+      const expanded = (g,ids) => Array.from(ids, i => {
+        const attr = g.attributes.position;
+        return [...attr.data.array.slice(i*12,i*12+12),...g.attributes.color.array.slice(i*3,i*3+3)];
+      });
+      const expected = parts.flatMap((p,i) => active & (1<<i) ? expanded(p,p.index.array) : []);
+      assert.deepEqual(expanded(geometry,geometry.index.array.slice(start,start+count)),expected);
+      assert.equal(geometry.index.version,0);
+      assert.equal(other.geometry.drawRange.count,size*6);
+    }
+  }
+});
+
 test("switching between a river bank and its reflection reuses both terrain index ranges", async () => {
   const { TerrainCover, terrainView } = await import("../app/lib/game/terrainView.ts");
   const camera = new THREE.PerspectiveCamera(54, 1, .1, 200);
