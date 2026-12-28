@@ -73,7 +73,7 @@ export function stationModel(line:Line) {
     box(iron,u,.221,0,.05,.082,108);
     box(steel,u,railTop-.019,0,.089,.038,108);
   }
-  const gloom:Stock[]=[];
+  const gloom:Stock=[];
   // A stone gallery conceals the end of each playable section. It is
   // longer than a full car, so a car can leave view behind the portal.
   for(const side of [-1,1]){
