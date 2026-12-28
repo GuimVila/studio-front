@@ -1506,6 +1506,60 @@ let mapBackdrop: HTMLCanvasElement | null = null;
 // contour lines (world units, origin at the map's corner): thin every 5 m of height, thick every 25 m
 let mapContours: { thin: Path2D; thick: Path2D } | null = null;
 const MW = WORLD.W, MD = WORLD.D; // world size
+// Keep the linework as vectors at every zoom. The minimap moves ten
+// times a second, but the bends, dashes and shorelines don't change.
+function mapLinework() {
+  function line(points: readonly { x: number; y: number }[]) {
+    const path = new Path2D();
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (const { x, y } of points) {
+      path.lineTo(x, y);
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = Math.max(bottom, y);
+    }
+    return { path, left, right, top, bottom };
+  }
+  const paths = worldPaths().map(c => ({ ...line(c.points), track: c.track, summit: c.points === summitTrail }));
+  const streams = rivers().map(line);
+  const pools = POOLS.map(([x, z, radius]) => line(Array.from({ length: 64 }, (_, i) => {
+    const a = i * Math.PI / 32, r = lakeRadius(radius, a);
+    return { x: x + Math.cos(a) * r, y: z + Math.sin(a) * r };
+  })));
+  return (ctx: CanvasRenderingContext2D, scale: number, x: number, y: number, w: number, h: number, mini: boolean) => {
+    // Include round caps and both sides of the widest river casing.
+    const pad = 4 * scale + 3;
+    const visible = (p: ReturnType<typeof line>) =>
+      x + p.left * scale <= w + pad && x + p.right * scale >= -pad &&
+      y + p.top * scale <= h + pad && y + p.bottom * scale >= -pad;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    for (const p of paths) {
+      if ((!p.track && !p.summit && scale < .85) || !visible(p)) continue;
+      ctx.strokeStyle = p.summit ? "#80381a" : p.track ? "#795c40" : "#966c49";
+      ctx.lineWidth = Math.max(.95, Math.min(5, (p.track ? 3 : 2) * scale)) / scale;
+      ctx.setLineDash(p.track ? [] : [4 / scale, 3 / scale]);
+      ctx.stroke(p.path);
+    }
+    ctx.setLineDash([]);
+    streams.forEach((p, i) => {
+      if (!visible(p)) return;
+      const width = Math.max(i === 0 ? 3 : 1.55, (i === 0 ? 7 : 4) * scale);
+      if (!mini) {
+        ctx.strokeStyle = "#f2f2da";
+        ctx.lineWidth = (width + 1.65) / scale;
+        ctx.stroke(p.path);
+      }
+      ctx.strokeStyle = i === 0 ? "#166287" : "#3186a4";
+      ctx.lineWidth = width / scale;
+      ctx.stroke(p.path);
+    });
+    ctx.fillStyle = "#237a99";
+    for (const p of pools) if (visible(p)) ctx.fill(p.path);
+    ctx.restore();
+  };
+}
+let drawLinework: ReturnType<typeof mapLinework>;
 function prepareMapBackdrop() {
   // a relief image painted with the terrain colours, one pixel per unit
   const c = document.createElement("canvas");
@@ -1569,6 +1623,7 @@ function prepareMapBackdrop() {
     }
   }
   mapContours = { thin, thick };
+  drawLinework = mapLinework();
   mapBackdrop = c;
 }
 const PLACE_COLOR: Record<string, string> = { complete: "#4e9a5a", open: "#e08a2b", near: "#9a948c", fog: "#6f6b66" };
@@ -1601,31 +1656,7 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   const mini = mode === "mini";
   const compact = !mini && cv.clientWidth < 565;
   x2.lineCap="round"; x2.lineJoin="round";
-  for (const cm of worldPaths()) {
-    if (!cm.track && cm.points!==summitTrail && scale<.85) continue;
-    x2.strokeStyle=cm.points===summitTrail?"#80381a":cm.track?"#795c40":"#966c49";
-    x2.lineWidth=Math.max(.95,Math.min(5,(cm.track?3:2)*scale));
-    x2.setLineDash(cm.track ? [] : [4,3]);
-    x2.beginPath();
-    for (const p of cm.points) x2.lineTo(px(p.x),pz(p.y));
-    x2.stroke();
-  }
-  x2.setLineDash([]);
-  rivers().forEach((course,i)=>{
-    const width=Math.max(i===0?3:1.55,(i===0?7:4)*scale);
-    x2.beginPath();
-    for (const p of course) x2.lineTo(px(p.x),pz(p.y));
-    if (!mini) { x2.strokeStyle="#f2f2da"; x2.lineWidth=width+1.65; x2.stroke(); }
-    x2.strokeStyle=i===0?"#166287":"#3186a4"; x2.lineWidth=width; x2.stroke();
-  });
-  for (const [gx,gz,gr] of POOLS) {
-    x2.fillStyle="#237a99"; x2.beginPath();
-    for(let i=0;i<64;i++){
-      const a=i*Math.PI/32, r=lakeRadius(gr,a);
-      x2.lineTo(px(gx+Math.cos(a)*r),pz(gz+Math.sin(a)*r));
-    }
-    x2.fill();
-  }
+  drawLinework(x2, scale, px(0), pz(0), W, H, mini);
   if (!mini) {
     const blue=compact ? "italic 700 26px Georgia, serif" : "italic 700 14px Georgia, serif";
     const reaches = [[608,90],[-315,38],[76,332],[1076,213]] as const;
@@ -6231,7 +6262,7 @@ function loop(now: number, manual = false) {
         rewardUntil = time + 6;
       }
     }
-    if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
+    if (!inside.value && miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) {
       // as many pixels as the screen has, so names and lines are sharp; centred on you or where you dragged it, never beyond the land
       const cv = mapEl.value, z = mapZoom.value, k = Math.min(2, window.devicePixelRatio || 1);
@@ -6526,7 +6557,10 @@ function prepareWaterMirror() {
     }
     return;
   }
-  if (waterMirror.needsDraw(camera, y, frameCount % 2 === 1, occlusion.terrain)) return y;
+  // The two highest levels refresh shadows on even frames. Spend the
+  // intervening frames on the mirror. needsDraw still forces a fresh view
+  // when the previous crop doesn't cover the water after a camera change.
+  if (waterMirror.needsDraw(camera, y, frameCount % 2 === 0, occlusion.terrain)) return y;
 }
 function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
@@ -6667,7 +6701,7 @@ onMounted(() => {
   if (reduced) calm.value = true;
 
   player.y = heightAt(player.x, player.z);
-  // no built-in antialiasing (SMAA in the post-processing does it) and at most 1.5 pixels per point:
+  // MSAA runs on the HDR scene target. The output canvas needs no second resolve.
   // on a Retina screen, twice the pixels in each direction would make the graphics card do four times the work
   renderer = new THREE.WebGLRenderer({ canvas: canvasEl.value!, antialias: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(touch.value ? 1 : 1.5, window.devicePixelRatio));
@@ -6851,8 +6885,10 @@ onBeforeUnmount(() => {
 /* Game UI: dark forest glass, light text and a single golden accent for the main action.
    Every window (backpack, menu, map, controls, places, character) shares this system. */
 .game {
-  --glass: rgb(16 25 20 / 0.88);
-  --glass-strong: rgb(13 26 24 / 0.95);
+  /* A single backdrop blur over the moving canvas can hold up the whole
+     frame. Give the HUD its own light and contrast, including action prompts. */
+  --glass: linear-gradient(155deg, rgb(31 42 35 / .96), rgb(13 23 19 / .94));
+  --glass-strong: rgb(13 26 24 / .97);
   --edge: rgb(236 230 210 / 0.16);
   --text: #f1ede4;
   --muted: #bdb9ab;
@@ -6905,8 +6941,8 @@ onBeforeUnmount(() => {
 .game__tool {
   display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 0.95rem;
   border-radius: 0.9rem; border: 1px solid var(--edge); background: var(--glass); color: var(--text);
-  font: 600 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; backdrop-filter: blur(8px);
-  box-shadow: 0 6px 22px rgb(0 0 0 / 0.22);
+  font: 600 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 246 216 / .06), 0 6px 22px rgb(0 0 0 / 0.22);
 }
 .game__tool:hover { background: var(--glass-strong); }
 .game__tool[aria-expanded="true"] { border-color: var(--accent); }
@@ -6916,7 +6952,7 @@ onBeforeUnmount(() => {
 /* ---------- windows ---------- */
 .game__window {
   background: var(--glass); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem;
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35);
 }
 .game__window h2 { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; color: var(--text); }
 .game__window h3 { margin: 1.1rem 0 0.55rem; font-size: 0.95rem; font-weight: 700; color: var(--muted); }
@@ -7060,7 +7096,7 @@ onBeforeUnmount(() => {
 .game__hud { position: absolute; }
 .game__hud--actions {
   left: 50%; transform: translateX(-50%); bottom: 1.25rem; max-width: calc(100vw - 16rem); padding: 0.6rem 0.75rem; text-align: center;
-  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
 }
 .game__hud--actions .game__line { margin: 0 0 0.45rem; color: var(--muted); }
 .game__hud--actions .game__row { justify-content: center; margin: 0; }
@@ -7071,7 +7107,7 @@ onBeforeUnmount(() => {
 /* ---------- race clock (top centre) ---------- */
 .game__race {
   left: 50%; transform: translateX(-50%); top: 4.4rem; min-width: 12rem; padding: 0.55rem 1rem 0.6rem; text-align: center;
-  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
+  background: var(--glass); border: 1px solid var(--edge); border-radius: 1rem; box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
 }
 .game__race p { margin: 0; }
 .game__fish { top: auto; bottom: 7.5rem; min-width: 17rem; }
@@ -7151,7 +7187,7 @@ onBeforeUnmount(() => {
 .game__panel {
   position: absolute; right: 1rem; top: 4.5rem; bottom: 14rem; width: min(26rem, calc(100vw - 2rem)); overflow: auto;
   background: var(--glass-strong); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem;
-  padding: 1.1rem 1.2rem; box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px);
+  padding: 1.1rem 1.2rem; box-shadow: 0 18px 50px rgb(0 0 0 / 0.35);
 }
 .game__panel h2 { margin: 0; padding-right: 2rem; font-size: 1.25rem; font-weight: 800; }
 .game__x {
@@ -7162,7 +7198,7 @@ onBeforeUnmount(() => {
 .game__placeTab {
   position: absolute; right: 1rem; top: 4.5rem; display: grid; gap: 0.1rem; text-align: left; cursor: pointer;
   padding: 0.6rem 0.95rem; border-radius: 0.9rem; border: 1px solid var(--edge); color: var(--text);
-  background: var(--glass-strong); box-shadow: 0 10px 28px rgb(0 0 0 / 0.3); backdrop-filter: blur(12px);
+  background: var(--glass); box-shadow: 0 10px 28px rgb(0 0 0 / 0.3);
 }
 .game__placeTab:hover, .game__placeTab:focus-visible { transform: translateY(-1px); }
 .game__placeTab-name { font-weight: 800; font-size: 0.95rem; }
@@ -7182,7 +7218,7 @@ onBeforeUnmount(() => {
 .game__editor {
   position: absolute; right: 1rem; top: 50%; transform: translateY(-50%); width: min(24rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto;
   background: var(--glass-strong); color: var(--text); border: 1px solid var(--edge); border-radius: 1.1rem; padding: 1.2rem 1.3rem;
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); backdrop-filter: blur(12px); z-index: 21;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.35); z-index: 21;
 }
 .game__editor h2 { margin: 0 0 0.3rem; font-size: 1.3rem; font-weight: 800; }
 .game__field { display: grid; gap: 0.35rem; margin: 0.9rem 0 0.4rem; font-size: 0.9rem; color: var(--muted); }
