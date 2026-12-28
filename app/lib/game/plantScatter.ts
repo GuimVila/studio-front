@@ -56,18 +56,39 @@ export function plantScatter(
     };
   }
 
+  // Collect the whole circle before applying an instance budget. Cutting
+  // off the scan at "max" used to leave the eastern half of dense woods
+  // empty. Reuse storage and only sort distances when the cap is reached.
+  const candidates = new Array<Root>(side * side);
+  const distances = new Float64Array(side * side);
+  const ordered = new Float64Array(side * side);
   return (x: number, z: number, put: Place) => {
     const cx = Math.round(x / cell), cz = Math.round(z / cell);
-    let count = 0;
-    for (let gx = cx - n; gx <= cx + n && count < max; gx++) {
-      for (let gz = cz - n; gz <= cz + n && count < max; gz++) {
+    let nFound = 0;
+    for (let gx = cx - n; gx <= cx + n; gx++) {
+      for (let gz = cz - n; gz <= cz + n; gz++) {
         const root = at(gx, gz, x, z);
         if (!root) continue;
         const d = Math.hypot(root.x - x, root.z - z);
-        if (d > radius) continue;
-        const edge = Math.min(1, (radius - d) / 9);
-        put(count++, root, root.size * (0.35 + 0.65 * edge));
+        if (d >= radius) continue;
+        candidates[nFound] = root;
+        distances[nFound++] = d;
       }
+    }
+    let extent = radius;
+    if (nFound > max) {
+      ordered.set(distances.subarray(0, nFound));
+      extent = ordered.subarray(0, nFound).sort()[max]!;
+    }
+    // Fade against the effective edge, not the nominal radius. A small
+    // nonsingular scale keeps transformed normals finite at the boundary.
+    let count = 0;
+    for (let i = 0; i < nFound && count < max; i++) {
+      const d = distances[i]!;
+      if (d >= extent) continue;
+      const root = candidates[i]!;
+      const t = Math.min(1, (extent - d) / Math.min(9, extent * .6));
+      put(count++, root, root.size * Math.max(.001, t * t * (3 - 2 * t)));
     }
     return count;
   };

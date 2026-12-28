@@ -2236,6 +2236,9 @@ function pickupWithCleanup(kind: PickupType) {
 }
 function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
   const m = pickupWithCleanup(kind);
+  // Replenishment runs after the visibility pass. Never show a full-size
+  // model for that one frame beyond the outer edge.
+  m.visible = Math.hypot(player.x-x, player.z-z) < 61;
   m.position.set(x, surfaceHeight(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);

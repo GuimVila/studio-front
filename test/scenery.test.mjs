@@ -81,7 +81,9 @@ test("large plant grids preserve order, height and fading across corners, caps a
         assert.ok(water === null || p.y >= water+.05);
         const d = Math.hypot(p.x-x,p.z-z);
         assert.ok(d <= radius);
-        assert.equal(size, p.size*(.35+.65*Math.min(1,(radius-d)/9)));
+        const t = Math.min(1, (radius-d)/9);
+        if (limit === 1500) assert.equal(size,p.size*Math.max(.001,t*t*(3-2*t)));
+        assert.ok(size>0 && size<=p.size);
         entries.push([p.x,p.y,p.z,p.turn,p.pick,size]);
       });
       assert.equal(n, entries.length);
@@ -95,6 +97,30 @@ test("large plant grids preserve order, height and fading across corners, caps a
     for (const [x,z] of [[5.2,5.1],[-1.95,6.6],[-7,-18],[91,35],[-510,507],[0,0]]) {
       assert.deepEqual(read(grid,x,z),read(make(),x,z));
     }
+  }
+});
+
+test("a full shrub batch keeps its nearest roots on all sides while crossing the beech woods", () => {
+  const land = { heightAt: () => 0, builtNear: () => false, waterSurfaceAt: () => null };
+  const make = max => plantScatter(land,4.6,60,max,.5,11,()=>1);
+  const shrubs = make(170), all = make(900);
+  let previous;
+  for (let x=436; x<540; x+=2) {
+    const current = new Map(), expected = [];
+    all(x,-440,(_,p)=>expected.push(Math.hypot(p.x-x,p.z+440)));
+    expected.sort((a,b)=>a-b);
+    const n = shrubs(x,-440,(_,p,size)=>{
+      const d=Math.hypot(p.x-x,p.z+440);
+      assert.ok(d<=expected[169]);
+      if (d<30) assert.equal(size,p.size);
+      if (previous && !previous.has(p.x)) {
+        assert.ok(d>35);
+        assert.ok(size < p.size*.45);
+      }
+      current.set(p.x,size);
+    });
+    assert.equal(n,170);
+    previous=current;
   }
 });
 
