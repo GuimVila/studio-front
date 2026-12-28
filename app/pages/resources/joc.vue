@@ -682,6 +682,7 @@ import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
+import { chestnut,makeChestnut } from "~/lib/game/chestnut";
 import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
@@ -998,7 +999,7 @@ function saveGame() {
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
-    valley, keepOpened, excursions: [...visited.value],
+    valley, keepOpened, gatheredWeek, excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
@@ -1077,6 +1078,7 @@ let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
 let coffer: ReturnType<typeof makeCoffer> | null = null;
 let keepOpened = false;
+let grove:ReturnType<typeof makeChestnut> | null = null;
 let cacheGifts = 0, nextGift = 0;
 function visitKeep() {
   if (!coffer) return;
@@ -1855,7 +1857,11 @@ const SEASON_NOTE: Record<Dish, string> = {
 const foodList = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0).map((k) => `${FOOD_NAME[k][pantry[k] === 1 ? 0 : 1]} ${pantry[k]}`).join(" · "));
 const pickKey = "E";
 // pickups: fallen branches and loose stones, lying on the ground
-type Pickup = { m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
+// A squirrel's cache replenishes each Monday, on the same calendar as
+// the valley. Keep each slot separate so a save cannot duplicate food.
+const gatheredWeek: number[] = chestnut.nuts.map(() => -1);
+const groveWeek = () => Math.floor((Date.parse(editorialDay(new Date())) / 86400000 + 3) / 7);
+type Pickup = { grove?: number; m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
 const pickups: Pickup[] = [];
 let nearestPickup: Pickup | null = null;
 let crouchKey = 0; // crouch-to-pick-up animation
@@ -2163,12 +2169,12 @@ function pickupWithCleanup(kind: PickupType) {
   }
   return m;
 }
-function newPickup(kind: PickupType, x: number, z: number) {
+function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
   const m = pickupWithCleanup(kind);
   m.position.set(x, surfaceHeight(x, z) + (isFruitBush(kind) && fruitBushesReady() ? -0.02 : 0.08), z);
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);
-  pickups.push({ m, kind, x, z });
+  pickups.push({ m, kind, x, z, grove });
 }
 // where picked-up things fall: into the open backpack (or behind the back, without one)
 const bagSpot = new THREE.Vector3();
@@ -2337,6 +2343,14 @@ function refillPickups(initial = false) {
   for (let i = pickups.length - 1; i >= 0; i--) {
     const c = pickups[i]!;
     if (!c.flies && Math.hypot(c.x - player.x, c.z - player.z) > 90) { scene.remove(c.m); pickups.splice(i, 1); }
+  }
+  const distance = Math.hypot(player.x - chestnut.x, player.z - chestnut.z);
+  if (distance < 82 && (initial || distance > 68)) {
+    const week = groveWeek();
+    chestnut.nuts.forEach(([u,v], i) => {
+      if (gatheredWeek[i] !== week && !pickups.some(c => c.grove === i))
+        newPickup("chestnut", ...chestnut.point(u,v), i);
+    });
   }
   let tries = 0;
   while (pickups.length < 36 && tries++ < 200) {
@@ -3923,6 +3937,7 @@ function spawnFauna() {
       } else if (speciesKey === "squirrel") {
         const [tx, tz] = world.trees[Math.floor(Math.random() * world.trees.length)]!;
         x = tx + 1; z = tz; radius = 6;
+        if(i===0) { [x,z]=chestnut.point(1.7,5.04); radius=2.16; }
       } else {
         // somewhere dry (a few tries), never born in a river
         const dry = (px: number, pz: number) => waterSurfaceAt(px, pz) === null;
@@ -4031,7 +4046,7 @@ function safePlace(x: number, z: number): { kind: "destination"; place: Place } 
   }
   for (const [rx, rz] of shelterSpots()) if (Math.hypot(x - rx, z - rz) < SAFE_SHELTER) return { kind: "shelter" };
   if (homeAt(x, z, -0.2)) return { kind: "shelter" };
-  if (atShelter(x,z)) return { kind: "shelter" };
+  if (atShelter(x,z) || chestnut.inside(x,z)) return { kind: "shelter" };
   return null;
 }
 
@@ -4068,6 +4083,7 @@ function cull() {
   const c = nearestPickup;
   if (!c || c.flies) return;
   const k = c.kind;
+  if (c.grove !== undefined) gatheredWeek[c.grove] = groveWeek();
   const count = tracked(k) ? 2 : 1;
   if (k === "branch") branches.value += count;
   else if (k === "stone") stones.value += count;
@@ -5315,7 +5331,7 @@ function eatOne(k: Dish) {
 }
 function bedNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
-  return !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
+  return chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
     || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.3);
 }
 // where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
@@ -6081,6 +6097,7 @@ function loop(now: number, manual = false) {
   world.update(time);
   visitKeep();
   wonders?.update(time, dt, camera.position, sky.night, sky.sun);
+  grove?.update(time,player.x,player.z,sky.night,reduced);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
     const f = scene.fog as THREE.Fog, mist = mistAt(player.x, player.z);
@@ -6203,11 +6220,30 @@ function loop(now: number, manual = false) {
   }
   // on steep slopes the camera can never go below ground (not even while moving)
   if (!inside.value) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 1);
+  // Resolve the *smoothed* camera as it rotates. When a wall is nearer
+  // than the character's shoulders, look out from eye height instead.
+  let closeView = false;
+  if (grove && !inside.value && !ride && !editor.value && Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32) {
+    const dx = camera.position.x-player.x, dz = camera.position.z-player.z;
+    const dist = Math.hypot(dx,dz);
+    if (dist > .001) {
+      const free = grove.armLength(player.x,player.z,dx/dist,dz/dist,dist);
+      if (free < dist) {
+        const ratio = free/dist;
+        camera.position.x = player.x+dx*ratio;
+        camera.position.z = player.z+dz*ratio;
+        camera.position.y = frameY + 1.65 + Math.min(.95,inc*free);
+      }
+      closeView = free < 1.28;
+      if (closeView && character) character.group.visible = false;
+    }
+  }
   const pan = reduced ? 1 : perFrame(.1);
   offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;
   offerFrame.y += ((offering ? (offering.z-player.z)*.46 : 0) - offerFrame.y)*pan;
   const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
-  camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
+  if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
+  else camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);
@@ -6448,6 +6484,10 @@ onMounted(() => {
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
       for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       keepOpened = d.keepOpened === true;
+      if (Array.isArray(d.gatheredWeek)) {
+        const week = groveWeek();
+        gatheredWeek.forEach((_, i) => { if (d.gatheredWeek[i] === week) gatheredWeek[i] = week; });
+      }
       visited.value = explored(d.excursions);
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       if (Array.isArray(d.pets)) { savedFriends = d.pets; savedActive = d.following; }
@@ -6503,6 +6543,9 @@ onMounted(() => {
   scene.add(hearth.group);
   world.solids.push(...house.solids);
   wonders = buildWonders(player);
+  grove=makeChestnut(surfaceHeight,currentSeason());
+  wonders.group.add(grove.group);
+  wonders.solids.push(...grove.solids);
   coffer=makeCoffer(surfaceHeight(cacheSite.x,cacheSite.z),keepOpened);
   wonders.group.add(coffer.group);
   wonders.solids.push([cacheSite.x,cacheSite.z,.69,1.08]);

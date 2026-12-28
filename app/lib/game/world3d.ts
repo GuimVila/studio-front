@@ -1,3 +1,4 @@
+import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
@@ -263,7 +264,7 @@ const WORLD_PATHS: Path[] = (() => {
 export const worldPaths = () => WORLD_PATHS;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
-  if (railwayClearing(x,z)) return true;
+  if (railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
   // Leave the dry floor and the approach clear of shrubs and fallen logs.
   if (x > -430 && x < 430 && z > -330 && z < 330) {
     for (const c of caves()) {
@@ -1117,6 +1118,13 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const shifted = new Map<number, [number, number]>();
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
+    const grove=groveTree(x,z);
+    if(grove) {
+      const [px,pz]=grove;
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
     const line = lineAt(x,z);
     if(line) {
       const [px,pz]=besideRail(line,x,z,2.77) ?? [x,z];
@@ -1253,6 +1261,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
   for(const rock of rockPositions) {
+    if(Math.hypot(rock[0]-chestnut.x,rock[1]-chestnut.z)<7) rock[0]-=13;
     const line = lineAt(rock[0],rock[1]);
     if (line) {
       const p=besideRail(line,rock[0],rock[1],rock[2]);
