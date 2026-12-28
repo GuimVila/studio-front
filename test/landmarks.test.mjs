@@ -6,7 +6,7 @@ import { terrainStep } from "../app/lib/game/movement.ts";
 
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
 const { surfaceHeight:height,waterSurfaceAt }=await loader.import("../app/lib/game/world3d.ts");
-const { makeKeep,keep,jackdaws }=await loader.import("../app/lib/game/lookouts.ts");
+const { makeKeep,keep }=await loader.import("../app/lib/game/lookouts.ts");
 const { makeCoffer,cacheSite,canOpenCache }=await loader.import("../app/lib/game/coffer.ts");
 
 test("the hillfort has a continuous approach through both gates and no slope shortcuts",()=>{
@@ -30,19 +30,16 @@ test("the hillfort has a continuous approach through both gates and no slope sho
   }
 });
 
-test("birds leave the wall on approach, settle again and share one buffer",()=>{
-  const {mesh,update}=jackdaws([4,3,7,5,4,5,4,5]);
-  const position=mesh.geometry.attributes.position;
-  update(1,70,0);
-  assert.ok(position.getY(0)<5);
-  update(2,15,0);
-  update(6,13,0);
-  assert.ok(position.getY(0)>12);
-  update(34,90,0);
-  assert.ok(position.getY(0)<5);
-  update(35,90,1);
-  assert.equal(mesh.visible,false);
-  assert.equal(mesh.geometry.attributes.position,position);
+test("walking up to the keep only reveals the ivy on the masonry",()=>{
+  const {root,update}=makeKeep(height);
+  const {x,z}=keep;
+  const visible=()=>root.children.filter(child=>child.visible).map(child=>child.userData.kind ?? "ivy");
+  update(x-200,z);
+  assert.deepEqual(visible(),["wall","ashlar"]);
+  update(x-15,z);
+  assert.deepEqual(visible(),["wall","ashlar","ivy"]);
+  update(x,z);
+  assert.equal(root.children.length,3);
 });
 
 test("supply cache needs feet at the opening, reloading skips the reveal",()=>{

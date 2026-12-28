@@ -104,7 +104,7 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   const hillfort = makeKeep(surfaceHeight);
   group.add(hillfort.root);
   solids.push(...hillfort.solids);
-  updates.push((t,_dt,_cam,night)=>hillfort.update(player.x,player.z,t,night));
+  updates.push(()=>hillfort.update(player.x,player.z));
 
   /* ---------- the beech wood in the fog ---------- */
   {
