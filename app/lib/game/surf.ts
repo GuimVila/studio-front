@@ -68,7 +68,7 @@ function place(s: Surf) {
 }
 
 // one step; forward/right are -1..1. Returns false when the river ends (you get off).
-export function rideRiver(s: Surf, dt: number, forward: number, right: number): boolean {
+export function rideRiver(s: Surf, dt: number, forward: number, right: number, obstacles: SurfHazard[] = [], lift = 0): boolean {
   const c = all()[s.r]!;
   const P = c.points;
   // how steep the river is here, from the bed line a few metres ahead
@@ -85,7 +85,29 @@ export function rideRiver(s: Surf, dt: number, forward: number, right: number): 
   const edge = Math.max(0, s.halfW - .69);
   if (Math.abs(s.u) > edge) { s.u = Math.sign(s.u) * edge; if (s.bump <= 0) { s.v *= 0.8; s.bump = 0.4; } }
   s.bump = Math.max(0, s.bump - dt);
-  const riding = advance(s,s.v*dt);
+  // Use travelled distance on the surveyed course. A tight bend must
+  // never trigger a hit on the other side of a meander.
+  let distance = s.v * dt;
+  for (const o of obstacles) {
+    if (o.along > o.clearance) continue;
+    if (o.lane == null && o.along + distance >= -o.clearance) {
+      if (s.u <= o.u0 - .68) o.lane = -1;
+      else if (s.u >= o.u1 + .68) o.lane = 1;
+      else if (lift >= o.h) o.lane = 0; // board is above the obstacle
+      else {
+        distance = Math.max(0, -o.clearance - o.along);
+        o.lane = Math.sign(exitLane(o, s.u) - s.u);
+        o.contact = true;
+      }
+    }
+    // A turn back toward an obstacle should skim its side until
+    // the tail clears it, even with a steering key still pressed.
+    if (!o.contact && o.lane) {
+      s.u = o.lane < 0 ? Math.min(s.u, o.u0 - .68) : Math.max(s.u, o.u1 + .68);
+    }
+  }
+  for (const o of obstacles) o.along += distance;
+  const riding = advance(s,distance);
   place(s);
   return riding;
 }
@@ -121,11 +143,54 @@ export function aheadOnRiver(s: Surf, dist: number): { x: number; z: number; y: 
   return { x: q.x, z: q.z, y: q.y, fx: q.fx, fz: q.fz, halfW: q.halfW };
 }
 
-// things in the river to jump over: a fallen trunk (a normal jump), a boulder (dodge it or jump it)
-// and a dam of logs from bank to bank (only the double jump gets you over it).
+// Every obstacle leaves a navigable channel, even after a failed jump.
+export type SurfHazard = {
+  along: number; clearance: number; halfW: number; u0: number; u1: number; h: number;
+  lane?: number; contact?: boolean;
+};
+
+function exitLane(o: SurfHazard, u: number) {
+  const left = o.u0 - 1.04, right = o.u1 + 1.04;
+  const edge = o.halfW - .82;
+  return left >= -edge && (right > edge || u - left < right - u) ? left : right;
+}
+
+export function startSkid(s: Surf, o: SurfHazard) {
+  const target = exitLane(o, s.u);
+  const duration = .28 + Math.abs(target-s.u) / 6.4;
+  const impact = THREE.MathUtils.clamp(s.v / 15, .3, 1);
+  o.contact = false;
+  s.v = 0;
+  s.bump = .51;
+  return { from: s.u, target, impact, duration, side: Math.sign(target-s.u), t: 0 };
+}
+
+// Caught rail, then a lateral wash along the upstream face. Never
+// advance the board through a solid while the player is recovering.
+export function skidAlong(s: Surf, skid: ReturnType<typeof startSkid>, dt: number) {
+  const f = THREE.MathUtils.smoothstep(skid.t + dt, .08, skid.duration);
+  s.u = THREE.MathUtils.lerp(skid.from, skid.target, f);
+  s.v = 2.4 * f * f;
+  s.bump = Math.max(0, s.bump - dt);
+  place(s);
+}
+
+// Only spawn on stretches where both banks remain wide enough for a
+// bypass and the local course frame still fits the obstacle's footprint.
+export function obstacleSite(s: Surf, distance: number) {
+  const at = aheadOnRiver(s, distance);
+  if (!at || at.halfW < 3.35) return null;
+  for (const delta of [-4, -2, 2, 4]) {
+    const p = aheadOnRiver(s, distance + delta);
+    if (!p || p.halfW < at.halfW - .25 ||
+      p.fx * at.fx + p.fz * at.fz < .997 || Math.abs(at.y-p.y) > .35) return null;
+  }
+  return at;
+}
+
 // u0..u1 is the stretch across the river it blocks (metres to the right of the centre line), h how high it stands out of the water.
 export type ObstacleKind = "log" | "rock" | "dam";
-export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: THREE.Material; rock: THREE.Material }) {
+export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: THREE.Material; rock: THREE.Material }, foamMap: THREE.Texture) {
   const group = new THREE.Group();
   // with the group turned to the flow, its local x points to the LEFT of the river: x = -u
   const atU = (o: THREE.Object3D, u: number) => { o.position.x = -u; return o; };
@@ -144,10 +209,10 @@ export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: 
   if (kind === "log") {
     // fallen from one bank, reaching out over most of the river
     const side = Math.random() < 0.5 ? -1 : 1;
-    const len = halfW * 1.35 + 1.5;
+    const len = Math.min(halfW * 1.35 + 1.5, 2 * halfW - 1.1);
     const root = side * (halfW + 1.5), tip = root - side * len;
     const trunk = atU(log(len, 0.25), (root + tip) / 2);
-    trunk.position.y = 0.16; trunk.rotation.y = (Math.random() - 0.5) * 0.25;
+    trunk.position.y = 0.16; trunk.rotation.y = (Math.random() - 0.5) * .6 / len;
     group.add(trunk);
     // its root plate on the bank and two snapped branches
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.6, 0.3, 12), mats.trunk);
@@ -158,7 +223,7 @@ export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: 
       atU(b, root - side * len * k); b.position.y = 0.55; b.rotation.set(0.5 * (k > 0.5 ? 1 : -1), 0, side * 0.6);
       b.castShadow = true; group.add(b);
     }
-    u0 = Math.min(root, tip); u1 = Math.max(root, tip); h = 0.45;
+    u0 = Math.min(root, tip); u1 = Math.max(root, tip); h = .86;
     foamW = len; foamU = (root + tip) / 2;
   } else if (kind === "rock") {
     const r = 1.05;
@@ -171,31 +236,37 @@ export function buildObstacle(kind: ObstacleKind, halfW: number, mats: { trunk: 
     m.rotation.y = Math.random() * Math.PI;
     m.castShadow = true; m.receiveShadow = true;
     group.add(m);
-    u0 = u - r * 1.1; u1 = u + r * 1.1; h = 1.0;
+    const bounds = new THREE.Box3().setFromObject(m, true);
+    u0 = -bounds.max.x; u1 = -bounds.min.x; h = 1.0;
     foamW = r * 2.6; foamU = u;
   } else {
-    // three logs piled from bank to bank, held by stakes
-    const len = halfW * 2 + 3;
+    // A log jam caught on stakes, with a breach at the far end.
+    const side = Math.random() < .5 ? -1 : 1;
+    const root = side * (halfW + 1), tip = -side * (halfW - 2.65);
+    const len = Math.abs(root - tip);
+    u0 = Math.min(root, tip); u1 = Math.max(root, tip);
+    foamW = len; foamU = (root + tip) / 2;
     [0.18, 0.72, 1.26].forEach((y, k) => {
-      const l = log(len - k * 0.6, 0.3);
+      const l = atU(log(len - k * 0.6, 0.3), foamU);
       l.position.y = y; l.position.z = (k % 2 ? 0.12 : -0.08); l.rotation.y = (Math.random() - 0.5) * 0.06;
       group.add(l);
     });
-    for (let u = -halfW + 0.4; u <= halfW - 0.3; u += 1.6) {
+    for (let u = u0 + .57; u <= u1 - .45; u += 1.6) {
       const st = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 2.1, 7), mats.trunk);
       atU(st, u + (Math.random() - 0.5) * 0.3); st.position.set(st.position.x, 0.8, 0.45); st.rotation.set(-0.12, 0, (Math.random() - 0.5) * 0.15);
       st.castShadow = true; group.add(st);
     }
-    u0 = -halfW - 1.5; u1 = halfW + 1.5; h = 1.65;
-    foamW = len; foamU = 0;
+    h = 1.86;
   }
+  // Measure only solid geometry, including the board nose.
+  const clearance = 1.46 - new THREE.Box3().setFromObject(group, true).min.z;
   // white water where the current breaks against it
-  const foamMat = new THREE.MeshBasicMaterial({ map: foamTexture(), color: "#f4fbfc", transparent: true, opacity: 0.75, depthWrite: false });
+  const foamMat = new THREE.MeshBasicMaterial({ map: foamMap, color: "#f4fbfc", transparent: true, opacity: 0.75, depthWrite: false });
   const foam = new THREE.Mesh(new THREE.PlaneGeometry(foamW, 1.8), foamMat);
   foam.rotation.x = -Math.PI / 2; foam.rotation.z = Math.PI; // the dense end against the obstacle, fading upstream
   atU(foam, foamU); foam.position.y = 0.03; foam.position.z = -0.9;
   group.add(foam);
-  return { group, u0, u1, h, foam: foamMat };
+  return { group, u0, u1, h, halfW, clearance, foam: foamMat };
 }
 
 // Jump towards the nearer bank with a little remaining drift downstream.

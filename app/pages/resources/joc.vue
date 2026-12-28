@@ -711,7 +711,7 @@ import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore";
-import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
+import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
 import { atShelter, geo, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
@@ -1077,6 +1077,7 @@ let spinBall: { group: THREE.Group; ball: THREE.Group; streaks: THREE.Mesh; trai
 // riding a river on a board
 let surf: Surf | null = null;
 let grassCleared = -9;
+let onCrest = false;
 let surfDeck = 0; // how high above the water the board is carried by a water ramp
 let board: ReturnType<typeof buildBoard> | null = null;
 let fish: THREE.Group | null = null;
@@ -2483,6 +2484,7 @@ function startSurf() {
 function stopSurf() {
   if (!surf) return;
   surfDeck = 0;
+  onCrest = false;
   // Use the ordinary jump and collision path. Mid-air dismounts preserve
   // vertical speed, and a wide channel may still require a few swim strokes.
   if (!fainting && !sleeping.value) {
@@ -2527,7 +2529,7 @@ function updateSpray(dt: number, s: Surf) {
   const sp = spray;
   sp.points.visible = true;
   const rx = -s.fz, rz = s.fx; // right of the flow
-  const rate = Math.max(0, s.v - 6) * 9 + Math.abs(surfLean) * 40; // drops a second
+  const rate = (player.grounded && !surfDeck) || crash ? Math.max(0, s.v - 6) * 9 + Math.abs(surfLean) * 40 : 0; // drops a second
   sp.next += rate * dt;
   for (let i = 0; i < N && sp.next >= 1; i++) {
     if (sp.life[i]! > 0) continue;
@@ -2680,20 +2682,22 @@ function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading
   }
 }
 // obstacles that turn up in the river ahead of you: jump them (or dodge the boulder)
-type RiverObstacle = { kind: ObstacleKind; group: THREE.Group; x: number; z: number; fx: number; fz: number; u0: number; u1: number; h: number; along: number; hit: boolean; foam: THREE.Material };
+type RiverObstacle = SurfHazard & {
+  kind: ObstacleKind; group: THREE.Group; x: number; z: number; hit: boolean; foam: THREE.Material;
+};
 const riverObstacles: RiverObstacle[] = [];
-let crash: { t: number; landed: boolean; squash: number; side: number } | null = null;
+let crash: (ReturnType<typeof startSkid> & {landed: boolean; squash: number}) | null = null;
 let nextObstacle = 0;
 const obstacleHinted = new Set<ObstacleKind>();
 const OBSTACLE_HINT: Record<ObstacleKind, string> = {
   log: "Un tronc travessa el riu! Salta'l amb espai.",
   rock: "Una roca al mig del riu! Aparta't (A o D) o salta-la.",
-  dam: "Una barrera de troncs de riba a riba! Salta i, a l'aire, torna a saltar.",
+  dam: "Troncs apilats! Passa pel costat o fes un doble salt.",
 };
 const OBSTACLE_HIT: Record<ObstacleKind, string> = {
   log: "Patacada contra el tronc! Salta'l amb espai.",
   rock: "T'has estampat contra la roca! Aparta't o salta-la.",
-  dam: "La barrera és massa alta per a un sol salt: salta i, a l'aire, torna a saltar.",
+  dam: "Has topat amb els troncs.",
 };
 function clearObstacles() {
   for (const o of riverObstacles) {
@@ -2704,46 +2708,45 @@ function clearObstacles() {
   riverObstacles.length = 0;
 }
 function updateObstacles() {
-  if (!surf) return;
+  if (!surf || !board) return;
   // a new one now and then, far enough ahead to see it coming
   if (time > nextObstacle && surf.v > 6 && riverObstacles.length < 3) {
     nextObstacle = time + 7 + Math.random() * 9;
     const r = Math.random();
     const kind: ObstacleKind = r < 0.45 ? "log" : r < 0.8 ? "rock" : "dam";
-    const at = aheadOnRiver(surf, 40 + surf.v * (kind === "dam" ? 2.4 : 1.8));
+    let distance = 40 + surf.v * (kind === "dam" ? 2.4 : 1.8);
+    let at = obstacleSite(surf, distance);
+    for (let j = 0; !at && j < 12; j++) {
+      distance += 2;
+      at = obstacleSite(surf, distance);
+    }
+    if (!at) nextObstacle = time + 1.4;
     if (at && !riverObstacles.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 30) && !villageAt(at.x, at.z)) {
       const mats = { trunk: realistic?.materials.trunk || buildMaterials().planks, rock: realistic?.materials.rock || stoneMat };
-      const b = buildObstacle(kind, at.halfW, mats);
+      const b = buildObstacle(kind, at.halfW, mats, board.wakeMat.map!);
       b.group.position.set(at.x, at.y, at.z);
       b.group.rotation.y = Math.atan2(at.fx, at.fz);
       scene.add(b.group);
-      riverObstacles.push({ kind, group: b.group, x: at.x, z: at.z, fx: at.fx, fz: at.fz, u0: b.u0, u1: b.u1, h: b.h, along: -1e9, hit: false, foam: b.foam });
+      riverObstacles.push({ ...b, kind, x: at.x, z: at.z, along: -distance, hit: false });
       if (!obstacleHinted.has(kind)) { obstacleHinted.add(kind); say(OBSTACLE_HINT[kind]); }
     }
   }
   for (let k = riverObstacles.length - 1; k >= 0; k--) {
     const o = riverObstacles[k]!;
     const dx = player.x - o.x, dz = player.z - o.z;
-    const along = dx * o.fx + dz * o.fz;
-    // you cross its line: under its top and within its stretch, you crash into it
-    if (!crash && !o.hit && o.along < 0.3 && along >= -0.6) {
-      const u = dx * -o.fz + dz * o.fx;
-      const lift = player.y - (surf.y + 0.14);
-      if (u > o.u0 - 0.35 && u < o.u1 + 0.35 && lift < o.h) {
-        o.hit = true;
-        const impact = THREE.MathUtils.clamp(surf.v / 15,.3,1);
-        surf.v = Math.max(1.3, Math.min(surf.v*.26,3.8));
-        surf.bump = .51;
-        player.vy = 2.7 + impact*2.7; player.grounded = false;
-        crash = { t:0, landed:false, squash:0, side:u > (o.u0+o.u1)*.5 ? 1 : -1 };
-        const lost = takeHit(6);
-        splash(player.x, surf.y + 0.3, player.z, 40, 1.4);
-        say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
-      }
+    if (o.contact && !o.hit) {
+      o.hit = true;
+      const recoil = startSkid(surf, o);
+      crash = { ...recoil, landed: false, squash: 0 };
+      player.vy = 2.7 + recoil.impact * 2.7;
+      player.grounded = false;
+      airJump.spin = 0;
+      const lost = takeHit(6);
+      splash(player.x + surf.fx, surf.y + .2, player.z + surf.fz, 48, 1.6);
+      say(OBSTACLE_HIT[o.kind] + (lost ? ` Salut −${lost}.` : ""));
     }
-    o.along = along;
     // left behind (or the river took you elsewhere): gone
-    if (along > 40 || Math.hypot(dx, dz) > 260) {
+    if (o.along > 40 || Math.hypot(dx, dz) > 260) {
       scene.remove(o.group);
       o.group.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
       o.foam.dispose();
@@ -2754,7 +2757,11 @@ function updateObstacles() {
 function updateSurf(dt: number, forward: number, right: number) {
   if (!surf || !board) return;
   if (sleeping.value || fainting) { stopSurf(); return; }
-  if (!rideRiver(surf, dt, forward, right)) { say("S'ha acabat el riu."); stopSurf(); return; }
+  const sliding = crash && crash.t < crash.duration;
+  if (sliding && crash) {
+    skidAlong(surf, crash, dt);
+    right = crash.side * Math.sin(Math.PI * crash.t / crash.duration);
+  } else if (!rideRiver(surf, dt, forward, right, riverObstacles, player.y - surf.y - .14)) { say("S'ha acabat el riu."); stopSurf(); return; }
   player.x = surf.x; player.z = surf.z;
   player.dir = Math.atan2(surf.fx, surf.fz);
   // the board rides the water, leaning into the turn
@@ -2769,10 +2776,22 @@ function updateSurf(dt: number, forward: number, right: number) {
     if (surf.fx * -sn + surf.fz * -c < 0.3) continue; // only when you come at it from its low end
     deck = Math.max(deck, waterRampTop(dx * c - dz * sn, dx * sn + dz * c));
   }
-  if (surfDeck > 0.3 && deck === 0 && player.grounded && !crash) { player.vy = 4.5 + Math.min(6.5, surf.v * 0.4); player.grounded = false; airJump.used = false; }
+  // If a jump is short on the way down, skim the crest until the tail
+  // is clear and then drop back to the water under ordinary gravity.
+  let crest = 0;
+  for (const o of riverObstacles) {
+    if (o.lane === 0 && o.along <= o.clearance) crest = Math.max(crest, o.h);
+  }
+  if (!onCrest && surfDeck > 0.3 && deck === 0 && player.grounded && !crash) { player.vy = 4.5 + Math.min(6.5, surf.v * 0.4); player.grounded = false; airJump.used = false; }
+  if (onCrest && !crest && player.grounded) {
+    player.grounded = false;
+    player.vy = 0;
+  }
+  onCrest = crest > 0;
+  deck = Math.max(deck, crest);
   surfDeck = deck;
   board.group.position.set(surf.x, Math.max(surf.y + bob * (deck ? 0 : 1) + deck, player.y - 0.14), surf.z);
-  board.group.rotation.set(0, player.dir, 0);
+  board.group.rotation.set(0, player.dir, 0, "YXZ");
   if (crash && !reduced) {
     // The rail catches the water. As the rider falls forward the board
     // stays in the current, slipping sideways then righting itself.
@@ -2781,7 +2800,7 @@ function updateSurf(dt: number, forward: number, right: number) {
     board.group.position.x += (surf.fz*crash.side*.55 - surf.fx*.35)*recoil;
     board.group.position.z -= (surf.fx*crash.side*.55 + surf.fz*.35)*recoil;
     board.group.rotation.z = crash.side * recoil*.71;
-    board.group.rotation.y -= crash.side * recoil*.63;
+    board.group.rotation.y -= crash.side * recoil*.63 + surfLean*.73;
     board.group.rotation.x = recoil*.19;
   }
   // banks into the turn, rides over the ripples, and lifts its nose the faster it goes
@@ -2801,9 +2820,9 @@ function updateSurf(dt: number, forward: number, right: number) {
       splash(player.x, surf.y + 0.2, player.z, 60, 1.8);
     }
     crash.squash = Math.max(0, crash.squash - dt * 2.2);
-    if (crash.landed && crash.squash <= 0) crash = null;
+    if (crash.landed && crash.squash <= 0 && crash.t >= crash.duration) crash = null;
   }
-  board.wakeMat.opacity = Math.min(0.85, 0.25 + surf.v / 25);
+  board.wakeMat.opacity = player.grounded && !deck ? Math.min(.85, surf.v / 16) : 0;
   for (const w of board.wake) w.scale.y = 0.6 + surf.v / 12;
   // a fish, very rarely
   if (fish) {
@@ -5756,7 +5775,7 @@ function loop(now: number, manual = false) {
   }
   // you can't jump out of deep water: only a hop where the bank is right in front of you
   const bankAhead = swimming && heightAt(player.x + Math.sin(player.dir) * 1.3, player.z + Math.cos(player.dir) * 1.3) > wSurf! - 0.6;
-  const canJump = !(gripping && canClimb.value) && !sleeping.value && !fainting && !editor.value && !ride && !choosingStation.value && (!swimming || bankAhead);
+  const canJump = !crash && !(gripping && canClimb.value) && !sleeping.value && !fainting && !editor.value && !ride && !choosingStation.value && (!swimming || bankAhead);
   airPeak = player.grounded ? player.y : Math.max(airPeak, player.y);
   updateWater(dt, wSurf, swimming, wading, walking);
   const impulse = jump.step(dt, jumpRequested, player.grounded, canJump, !airJump.used && !mount && !inside.value);
