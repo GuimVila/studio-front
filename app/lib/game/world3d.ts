@@ -2,6 +2,7 @@ import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
+import { rimClearing, terrace } from "./windTerrace";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
@@ -306,7 +307,7 @@ const WORLD_PATHS: Path[] = (() => {
 export const worldPaths = () => WORLD_PATHS;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
-  if (railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
+  if (rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
   // Leave the dry floor and the approach clear of shrubs and fallen logs.
   if (x > -430 && x < 430 && z > -330 && z < 330) {
     for (const c of caves()) {
@@ -635,6 +636,7 @@ const flats = () => (_flats ||= [
 const levels = new Map<Line,number>();
 export function heightAt(x: number, z: number) {
   const h = terrainRelief(x,z);
+  if(x < -523 && x > -537 && z > 235 && z < 245) return terrace(x,z,h);
   const line = lineAt(x,z);
   if (line && sampleGrid(gRiver!,x,z)>7) {
     let y = levels.get(line);

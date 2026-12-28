@@ -57,9 +57,15 @@
       </div>
     </div>
 
+        <svg width="0" height="0" class="game__defs" aria-hidden="true">
+          <symbol id="mat-branch" viewBox="0 0 24 24"><path d="M3 18 L20 6" stroke="#a7825b" stroke-width="3.2" stroke-linecap="round" /><path d="M11 12.5 L9 6.5" stroke="#a7825b" stroke-width="2" stroke-linecap="round" /><path d="M16 9 L19.5 12" stroke="#a7825b" stroke-width="1.8" stroke-linecap="round" /></symbol>
+          <symbol id="mat-stone" viewBox="0 0 24 24"><path d="M4 16 C3 11 7 7 12 7 C17 7 21 10 20.5 15 C20 18.5 16 19 12 19 C8 19 4.6 18.6 4 16 Z" fill="#a8a196" /><path d="M8 10.5 C10 9.2 13 9 15 9.8" stroke="#d2ccc1" stroke-width="1.3" fill="none" stroke-linecap="round" /></symbol>
+          <symbol id="mat-log" viewBox="0 0 24 24"><rect x="3" y="8" width="13" height="9" rx="1.5" fill="#7b5a3c" /><ellipse cx="16.5" cy="12.5" rx="4" ry="4.6" fill="#d9b98a" /><ellipse cx="16.5" cy="12.5" rx="2" ry="2.4" fill="none" stroke="#a9875c" stroke-width="1" /></symbol>
+        </svg>
     <div class="game__context">
       <!-- character status -->
       <section class="game__status" aria-label="El teu personatge">
+        <span class="sr-only" aria-live="polite">{{ currentWonder ? wonderTitle(currentWonder) : currentZone ? catLabel(currentZone) : '' }}</span>
         <p v-if="currentWonder" class="game__line game__region">{{ wonderTitle(currentWonder) }}</p>
         <p v-else-if="currentZone" class="game__line game__region">{{ catLabel(currentZone) }}</p>
         <div class="game__energy">
@@ -84,6 +90,12 @@
           </div>
           <span class="game__amount">{{ Math.round(bodyEnergy) }}</span>
         </div>
+        <div v-if="tripReward" aria-hidden="true" class="game__plan-cost game__trip-reward">
+          <template v-for="(n, i) of tripReward.kit" :key="i">
+            <span v-if="n" class="game__mat"><svg><use :href="'#mat-' + kitMaterials[i]" /></svg>+{{ n }}</span>
+          </template>
+        </div>
+        <span class="sr-only" role="status">{{ tripReward ? tripReward.name + ' · ' + supplies(tripReward) : '' }}</span>
         <p class="game__line">
           <template v-if="sleeping">Dormint…</template>
           <template v-else-if="dazed">{{ byGender("Estàs desorientat.", "Estàs desorientada.", "Has perdut l'orientació.") }}</template>
@@ -226,11 +238,6 @@
           <h2 id="build-title">Construeix</h2>
           <button type="button" class="game__close" @click="buildOpen = false">Tanca <kbd>B</kbd></button>
         </header>
-        <svg width="0" height="0" class="game__defs" aria-hidden="true">
-          <symbol id="mat-branch" viewBox="0 0 24 24"><path d="M3 18 L20 6" stroke="#a7825b" stroke-width="3.2" stroke-linecap="round" /><path d="M11 12.5 L9 6.5" stroke="#a7825b" stroke-width="2" stroke-linecap="round" /><path d="M16 9 L19.5 12" stroke="#a7825b" stroke-width="1.8" stroke-linecap="round" /></symbol>
-          <symbol id="mat-stone" viewBox="0 0 24 24"><path d="M4 16 C3 11 7 7 12 7 C17 7 21 10 20.5 15 C20 18.5 16 19 12 19 C8 19 4.6 18.6 4 16 Z" fill="#a8a196" /><path d="M8 10.5 C10 9.2 13 9 15 9.8" stroke="#d2ccc1" stroke-width="1.3" fill="none" stroke-linecap="round" /></symbol>
-          <symbol id="mat-log" viewBox="0 0 24 24"><rect x="3" y="8" width="13" height="9" rx="1.5" fill="#7b5a3c" /><ellipse cx="16.5" cy="12.5" rx="4" ry="4.6" fill="#d9b98a" /><ellipse cx="16.5" cy="12.5" rx="2" ry="2.4" fill="none" stroke="#a9875c" stroke-width="1" /></symbol>
-        </svg>
         <div class="game__build-bar">
           <div class="game__tabs" role="tablist" aria-label="Què vols fer">
             <button type="button" role="tab" :aria-selected="buildTab === 'works'" @click="pickTab('works')">Obres</button>
@@ -418,7 +425,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || (canFish && !fishView)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="!fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">Estàs alimentant {{ nameWithArticle(feeding) }}…</p>
       <p v-else-if="canFeed" class="game__line">Guanya’t la confiança de {{ nameWithArticle(canFeed.f) }}</p>
@@ -686,7 +693,9 @@ import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
 import { chestnut,makeChestnut } from "~/lib/game/chestnut";
 import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
+import { rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
+import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, aheadOnRiver, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
@@ -749,6 +758,9 @@ const mapPan = ref<[number, number] | null>(null);
 function zoomMap(by: number) { mapZoom.value = Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, mapZoom.value * by)); }
 type MapPoint = { id:string; kind:string; title:string; detail:string; x:number; z:number; topic?:string; trip?:Excursion; place?:string; find?:string };
 const visited = ref(explored(null));
+const kitMaterials = ["branch","stone","log"] as const;
+const tripReward = shallowRef<Excursion | null>(null);
+let rewardUntil = 0;
 const points = shallowRef<MapPoint[]>([]);
 const pointKinds = computed(() => [...new Set(points.value.map(p=>p.kind))]);
 const selectedPoint = shallowRef<MapPoint|null>(null);
@@ -1224,12 +1236,7 @@ const canSkip = ref(false);
 const skipCharge = ref<number | null>(null); // 0 to 1 while you hold
 const skipBest = ref(0);
 let skipSince = 0, skipLast = 0;
-// is there water a few metres ahead, the way you look?
-function waterAhead() {
-  const dx = -Math.sin(azimuth), dz = -Math.cos(azimuth);
-  for (let d = 3; d <= 14; d += 2.75) if (waterSurfaceAt(player.x + dx * d, player.z + dz * d) !== null) return true;
-  return false;
-}
+const waterAhead = () => skippable(player, azimuth, waterSurfaceAt, surfaceHeight);
 function skipStart() {
   if (skipCharge.value !== null || !canSkip.value) return;
   if (stones.value <= 0) { say("No tens pedres. En trobaràs prop dels rius i els camins."); return; }
@@ -1239,17 +1246,17 @@ const skipPower = () => { const u = ((time - skipSince) / 0.9) % 2; return u < 1
 function skipRelease() {
   if (skipCharge.value === null) return;
   const power = skipPower();
-  skipLast = power;
   skipCharge.value = null;
-  if (stones.value <= 0) return;
+  if (stones.value <= 0 || !waterAhead()) return;
+  skipLast = power;
   stones.value--;
   const dir = new THREE.Vector3(-Math.sin(azimuth), 0, -Math.cos(azimuth));
   const m = new THREE.Mesh(lumpyGeometry(0.2, 0.2, 2), realistic?.materials.rock || stoneMat);
   m.scale.set(1, 0.35, 1); // a flat one
-  m.position.set(player.x + dir.x * 0.6, player.y + 1.1, player.z + dir.z * 0.6);
+  m.position.set(player.x + dir.x * release.forward, player.y + release.up, player.z + dir.z * release.forward);
   m.castShadow = true;
   scene.add(m);
-  flyingStones.push({ m, v: dir.multiplyScalar(13 + 15 * power * power).setY(1.6), life: 8, skips: 0 });
+  flyingStones.push({ m, v: dir.multiplyScalar(launchSpeed(power)).setY(release.lift), life: 8, skips: 0 });
   player.dir = Math.atan2(-Math.sin(azimuth), -Math.cos(azimuth));
   saveGame();
 }
@@ -2423,8 +2430,8 @@ const boardHint = "A l'aigua! El corrent t'emporta riu avall. A i D per apartar-
 const swimHint = "Neda! W per avançar. El corrent t'arrossega riu avall; per sortir, salta on la riba sigui a tocar.";
 function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
-  const r = nearestRiver(player.x, player.z, 6);
-  if (!r) return;
+  const r = nearestRiver(player.x, player.z, 5);
+  if (!r || !reachableBank(player,r,waterSurfaceAt,surfaceHeight)) return;
   if (!board) { board = buildBoard(); fish = buildFish(); scene.add(board.group, fish); }
   surf = r;
   surf.v = 3;
@@ -4345,6 +4352,7 @@ function onKey(e: KeyboardEvent) {
     if (player.goal && k !== "shift") player.goal = null; // any key stops walking on your own
     if (e.metaKey && k !== "meta") return; // with Cmd held, macOS never sends the key's release
     if (k === "meta") keys.clear();
+    if (fishing && ["e","r","t","x","v","c","y"].includes(k)) return;
     // C while moving: curl into a ball (C again to get up); C standing still: crouch while you hold it
     if (k === "c" && !e.repeat) {
       if (roll) stopRoll();
@@ -5105,7 +5113,7 @@ const fishView = ref<null | { phase: Phase; tension: number; distance: number }>
 function fishingSpot() {
   // the river in front of you: the float lands a couple of metres into the water
   const s = nearestRiver(player.x, player.z, 9);
-  if (!s) return null;
+  if (!s || !reachableBank(player,s,waterSurfaceAt,surfaceHeight)) return null;
   const cx = s.x + s.fz * s.u, cz = s.z - s.fx * s.u; // centre of the river beside you
   const side = s.u >= 0 ? 1 : -1;
   const u2 = side * Math.max(0, Math.abs(s.u) - Math.min(2.5, s.halfW * 0.6));
@@ -5124,6 +5132,8 @@ function castLine() {
   if (!rod) { rod = buildRod(buildMaterials().wood); scene.add(rod.group, rod.line, rod.float, rod.ring); }
   rod.group.visible = rod.line.visible = rod.float.visible = true;
   rod.ring.visible = false;
+  skipCharge.value = null;
+  chopping.value = false;
   fishing = startFishing(spot.float, spot.bank);
   fishHold = false;
   player.dir = Math.atan2(spot.float.x - player.x, spot.float.z - player.z);
@@ -5940,10 +5950,6 @@ function loop(now: number, manual = false) {
     if (canStation.value !== es) canStation.value = es;
     const ps = !!inside.value && Math.hypot(player.x - INTERIOR.x, player.z - (INTERIOR.z + INTERIOR.backdrop / 2)) < 2.2;
     if (canExit.value !== ps) canExit.value = ps;
-    const fc = !fishing && !torch && !surf && !roll && !mount && !inside.value && riverDistance(player.x, player.z) < 9;
-    if (canFish.value !== fc) canFish.value = fc;
-    const sk = !fishing && !surf && !roll && !mount && !inside.value && stones.value > 0 && waterAhead();
-    if (canSkip.value !== sk) { canSkip.value = sk; if (!sk) skipCharge.value = null; }
     const tc = !torch && !fishing && !inside.value && fireNearby();
     if (canTorch.value !== tc) canTorch.value = tc;
     const cu = !sleeping.value && !fainting && fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
@@ -5955,14 +5961,9 @@ function loop(now: number, manual = false) {
   }
   animateRealistic?.(time);
   {
-    const wn = inside.value ? null : wonderAt(player.x, player.z);
-    if (wn !== currentWonder.value) {
-      if (wn) say(`Arribes a ${WONDERS[wn].name}.`);
-      currentWonder.value = wn;
-    }
+    currentWonder.value = inside.value ? null : wonderAt(player.x, player.z);
     const zn = inside.value ? inside.value.zone : zoneOf(player.x, player.z);
     if (zn !== currentZone.value) {
-      if (currentZone.value) say(`Entres a ${catLabel(zn)}.`);
       currentZone.value = zn;
     }
   }
@@ -6075,8 +6076,9 @@ function loop(now: number, manual = false) {
   // stones in flight
   for (let i = flyingStones.length - 1; i >= 0; i--) {
     const pv = flyingStones[i]!;
-    pv.v.y -= 22 * dt;
     pv.m.position.addScaledVector(pv.v, dt);
+    pv.m.position.y -= .5 * release.gravity * dt * dt;
+    pv.v.y -= release.gravity * dt;
     if (pv.skips === undefined) pv.m.rotation.x += dt * 8; else pv.m.rotation.y += dt * 22;
     pv.life -= dt;
     const wy = waterSurfaceAt(pv.m.position.x, pv.m.position.z);
@@ -6093,15 +6095,23 @@ function loop(now: number, manual = false) {
       }
       pv.life = 0;
     }
-    if (pv.life <= 0 || pv.m.position.y < heightAt(pv.m.position.x, pv.m.position.z)) {
+    if (pv.life <= 0 || pv.m.position.y < surfaceHeight(pv.m.position.x, pv.m.position.z)) {
       if (pv.skips !== undefined) skipDone(pv.skips);
       scene.remove(pv.m);
+      pv.m.geometry.dispose();
       flyingStones.splice(i, 1);
     }
   }
   moveFauna(dt);
   if (time - lastMap > 0.1) {
-    canSurf.value = !surf && !mount && !inside.value && !fainting && riverDistance(player.x, player.z) < 5;
+    const free = !fishing && !surf && !roll && !mount && !ride && !inside.value && !fainting && !sleeping.value && !editor.value;
+    const bank = free && riverDistance(player.x,player.z) < 10 ? nearestRiver(player.x,player.z,9) : null;
+    const nearWater = !!bank && reachableBank(player,bank,waterSurfaceAt,surfaceHeight);
+    canSurf.value = nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
+    canFish.value = nearWater && !torch;
+    canSkip.value = free && player.grounded && !swimming && stones.value > 0 && waterAhead();
+    if (!canSkip.value) skipCharge.value = null;
+    if (time > rewardUntil && tripReward.value) tripReward.value = null;
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     // a pen of yours close by: leave the pets that follow you, or take back the ones inside
     const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
@@ -6119,7 +6129,8 @@ function loop(now: number, manual = false) {
         branches.value+=trip.kit[0]; stones.value+=trip.kit[1]; logs.value+=trip.kit[2];
         if (guide.value?.id===trip.zone) guide.value=null;
         saveGame();
-        say(trip.name+" · "+supplies(trip)+" per al poblat. Excursions "+visited.value.size+"/"+excursions.length+".");
+        tripReward.value = trip;
+        rewardUntil = time + 3.2;
       }
     }
     if (miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
@@ -6240,8 +6251,9 @@ function loop(now: number, manual = false) {
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
     }
     // the wind in your ears grows with the speed
-    const gust = rollV ? Math.min(1, Math.max(0, (rollV - 8) / 16)) * (raceV ? 1 : 0.7) : 0;
-    if (sound.value && soundModule && Math.abs(gust - windLevel) > 0.02) { windLevel = gust; soundModule.wind(gust); }
+    const gust = Math.max(rollV ? Math.min(1, Math.max(0, (rollV - 8) / 16)) * (raceV ? 1 : 0.7) : 0,
+      !inside.value && !ride ? rimWind(player.x,player.z,player.y,time)*.28 : 0);
+    if (sound.value && soundModule && (Math.abs(gust - windLevel) > 0.02 || (!gust && windLevel))) { windLevel = gust; soundModule.wind(gust); }
     // the ball on the ground: a rumble that rises in pitch with the speed (and the whirr of gathering speed on the spot)
     const turn = roll ? (roll.charge ? 6 + 20 * roll.charge : player.grounded ? rollV : 0) : 0;
     if (sound.value && soundModule && Math.abs(turn - rumbleLevel) > 0.4) { rumbleLevel = turn; soundModule.rumble(turn / 26); }
@@ -6748,6 +6760,7 @@ onBeforeUnmount(() => {
   color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.65); pointer-events: none;
 }
 .game__status .game__line { margin: 0.3rem 0 0; font-size: 0.95rem; }
+.game__status .game__trip-reward { margin: .35rem 0 0; color: #ffe4ad; }
 .game__region { font-weight: 700; margin: 0 0 0.3rem !important; }
 .game__energy { display: flex; align-items: center; gap: 0.5rem; font-size: 0.95rem; }
 .game__energy > span:first-child { width: 7.2rem; }

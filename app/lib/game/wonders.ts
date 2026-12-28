@@ -5,6 +5,7 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { windTerrace } from "./windTerrace";
 import { makeMill, mill } from "./riverMill";
 import { mistBow } from "./mistBow";
 import { cragMartins } from "./cragMartins";
@@ -80,7 +81,7 @@ export function mistAt(x: number, z: number) {
   return 1 - smooth(w.r * 0.55, w.r + 30, Math.hypot(x - w.x, z - w.z));
 }
 
-export function buildWonders(player: {x:number; z:number}): Wonders {
+export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   const group = new THREE.Group();
   const solids: Wonders["solids"] = [];
   const updates: Wonders["update"][] = [];
@@ -210,6 +211,11 @@ export function buildWonders(player: {x:number; z:number}): Wonders {
       foam.scale.setScalar(1+Math.sin(t*3)*.06);
     });
   }
+
+  const terrace=windTerrace();
+  group.add(terrace.root);
+  solids.push(...terrace.solids);
+  updates.push((t,dt)=>terrace.update(t,dt,player));
 
   const tors=makeTors(surfaceHeight);
   group.add(tors.root);

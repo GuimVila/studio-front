@@ -238,7 +238,7 @@ test("rolling compresses continuous strips of snow without bridging jumps",async
 test("the cliff cannot cut the camera ray, including negative axes and tile diagonals",async()=>{
   const {clearTerrain}=await loader.import("../app/lib/game/surfaceGrid.ts");
   let corrected=0;
-  for(const [x,z] of [[-527,239],[-526,241],[-527,240],[-526.2,240.1],[-581.72,154.6],[0,298]]) {
+  for(const [x,z] of [[-527,239],[-526,241],[-527,240],[-526.2,240.1],[-524,238],[-522,241.5],[-523.5,236],[-581.72,154.6],[0,298]]) {
     const player={x,z,y:height(x,z)};
     for (let i=0;i<32;i++) {
       const px=x+Math.sin(i*Math.PI/16)*7, pz=z+Math.cos(i*Math.PI/16)*7;
@@ -253,4 +253,22 @@ test("the cliff cannot cut the camera ray, including negative axes and tile diag
     }
   }
   assert.ok(corrected>16);
+});
+
+test("skipping needs reachable water at the end of an unobstructed throw", async () => {
+  const { skippable, reachableBank } = await import("../app/lib/game/shore.ts");
+  const origin = { x:0, y:0, z:0 };
+  const wall = (_x,z) => z < -1 && z > -3 ? 2 : 0;
+  const water = (_x,z) => z < -4 ? -.5 : null;
+  assert.ok(skippable(origin,0,water,()=>-.6));
+  assert.equal(skippable(origin,0,water,wall),false);
+  assert.equal(skippable(origin,Math.PI,water,()=>0),false);
+  assert.equal(skippable({x:-531,y:height(-531,239),z:239},-2.14,waterSurfaceAt,height),false);
+  const target = { x:0,y:-.5,z:-6 };
+  assert.equal(reachableBank(origin,target,water,wall),false);
+  assert.equal(reachableBank(origin,{...target,z:-8},water,()=>0),false);
+  assert.equal(reachableBank({x:-527.124,y:51.08,z:241.2},{x:-529.087,y:49.22,z:248.884},waterSurfaceAt,height),false);
+  assert.equal(reachableBank(origin,target,water,()=>0),true);
+  assert.equal(reachableBank(origin,target,()=>null,()=>0),false);
+  assert.equal(reachableBank({...origin,y:40},target,water,()=>0),false);
 });
