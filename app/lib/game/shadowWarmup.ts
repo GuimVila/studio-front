@@ -20,9 +20,13 @@ export function shadowWarmup() {
   const twoSidedPositions = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   const rock = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map });
   const rocks = new THREE.InstancedMesh(surface, rock, 1);
+  // A single mapped, double-sided caster needs neither USE_INSTANCING
+  // (rocks) nor USE_ALPHATEST (leaves). Keep its program alive separately.
+  const mapped = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map });
   stage.add(new THREE.Mesh(surface, leaves), new THREE.Mesh(surface, solid), new THREE.Mesh(bare, positions), rocks);
 
-  stage.add(new THREE.Mesh(surface, twoSided), new THREE.Mesh(bare, twoSidedPositions));
+  stage.add(new THREE.Mesh(surface, twoSided), new THREE.Mesh(bare, twoSidedPositions),
+    new THREE.Mesh(surface, mapped));
 
   return {
     prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
@@ -41,7 +45,7 @@ export function shadowWarmup() {
     },
     dispose() {
       // Retain a reference to each warmed program until the game closes.
-      for (const material of [leaves, solid, positions, rock, twoSided, twoSidedPositions]) material.dispose();
+      for (const material of [leaves, solid, positions, rock, twoSided, twoSidedPositions, mapped]) material.dispose();
       rocks.dispose();
       surface.dispose();
       bare.dispose();
