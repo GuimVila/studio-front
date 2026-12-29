@@ -94,6 +94,15 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
     }
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
+  // Fold each pair into its retained spray before swapping index
+  // buffers. Identical destinations preserve texture and gust phase.
+  const end = new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3);
+  for (let j = 0; j < sprays.length; j++) for (let k = 0; k < 8; k++) {
+    const dst = j * 4 + k % 4;
+    end.setXYZ(j*8+k, p.getX(dst), p.getY(dst), p.getZ(dst));
+  }
+  geo.setAttribute("sprayEnd", end);
+  medium.setAttribute("sprayEnd",p);
   medium.setIndex(indices);
   medium.computeBoundingSphere();
   return medium;

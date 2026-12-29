@@ -31,12 +31,13 @@ function boundFoliage(mesh: THREE.InstancedMesh, height: number) {
   boundScenery(mesh, .143 * Math.abs(height), .087 * Math.abs(height));
 }
 
-function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUniform<number>) {
+function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUniform<number>, view: THREE.Vector3) {
   m.alphaToCoverage = true;
   m.alphaTest = 0.28;
   m.normalScale.set(0.66, 0.66);
   m.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = clock;
+    shader.uniforms.uPlantBand = { value: view };
     shader.uniforms.plantHeight = { value: height };
     shader.uniforms.snowField = groundLook.snowCover;
     shader.vertexShader = shader.vertexShader
@@ -44,7 +45,8 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
         "#include <common>",
         `#include <common>
       varying float stem;
-      uniform float windTime,plantHeight;`,
+      uniform float windTime,plantHeight;
+      uniform vec3 uPlantBand;`,
       )
       .replace(
         "#include <begin_vertex>",
@@ -53,6 +55,8 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       vec2 p = instanceMatrix[3].xz;
       float gust = sin(dot(p,vec2(.52,.3))-windTime*1.73)+.5*sin(p.x*1.8+windTime*3.1);
       transformed.xz += plantHeight*stem*stem*(vec2(.082,.045)*gust+.019*sin(40.*position.xz+windTime*5.));
+      float gap = uPlantBand.z - distance(p, uPlantBand.xy);
+      transformed *= smoothstep(.8, min(8.5, uPlantBand.z*.42), gap);
     `,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -88,6 +92,15 @@ export function understory(parent: THREE.Group, season: Station) {
   const nearbyPlants = plantWindow(terrain, season === "winter");
   const batches = new Map<Plant, THREE.InstancedMesh[]>(),
     loader = new GLTFLoader();
+  // Positions stay anchored to the terrain. The draw band is evaluated
+  // every frame even while reusing the same set of instance matrices.
+  const bands = new Map<THREE.InstancedMesh, THREE.Vector3>();
+  function bend(mesh: THREE.InstancedMesh, height: number) {
+    const view = new THREE.Vector3();
+    bands.set(mesh,view);
+    foliage(mesh.material as THREE.MeshStandardMaterial,height,clock,view);
+    boundFoliage(mesh,height);
+  }
   const clock = { value: 0 },
     started = new Set<Plant>();
   const matrix = new THREE.Matrix4(),
@@ -132,8 +145,7 @@ export function understory(parent: THREE.Group, season: Station) {
       new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82 }),
       count,
     );
-    foliage(mesh.material, height, clock);
-    boundFoliage(mesh, height);
+    bend(mesh,height);
     mesh.name = "Valley " + name;
     mesh.count = 0;
     mesh.receiveShadow = true;
@@ -143,8 +155,8 @@ export function understory(parent: THREE.Group, season: Station) {
     return mesh;
   }
   const flowers = [true, false].map(tall => floralBatch(
-    herbs(tall, season === "winter" || season === "autumn"), tall ? "sage" : "herbs", tall ? .72 : .49, 36));
-  const heathCapacity = 160;
+    herbs(tall, season === "winter" || season === "autumn"), tall ? "sage" : "herbs", tall ? .72 : .49, 80));
+  const heathCapacity = 208;
   const heath = {
     heather: floralBatch(heathShrub("heather", season), "heather", .54, heathCapacity),
     broom: floralBatch(heathShrub("broom", season), "broom", .72, heathCapacity),
@@ -152,7 +164,11 @@ export function understory(parent: THREE.Group, season: Station) {
   const floral = [...flowers, heath.heather, heath.broom];
   function addFlower(x: number, y: number, z: number, size: number, index: number) {
     const flower = flowers[index % 2]!;
-    if (flower.count >= flower.instanceMatrix.count) return;
+    if (flower.count >= flower.instanceMatrix.count) {
+      const band = bands.get(flower)!;
+      band.z = Math.min(band.z, Math.hypot(x-lastX,z-lastZ));
+      return;
+    }
     flower.setMatrixAt(
       flower.count++,
       matrix.compose(position.set(x, y, z), rotation.setFromAxisAngle(up, index * 2.39), scale.setScalar(size)),
@@ -170,7 +186,6 @@ export function understory(parent: THREE.Group, season: Station) {
       const mat = part.material.clone(),
         geo = part.geometry;
       geo.computeBoundingBox();
-      if (!log) foliage(mat, geo.boundingBox!.max.y, clock);
       fixedDielectric(mat);
       if (mat.map) mat.map.anisotropy = 4;
       const mesh = new THREE.InstancedMesh(geo, mat, log ? 8 : capacity);
@@ -179,7 +194,7 @@ export function understory(parent: THREE.Group, season: Station) {
       mesh.setColorAt(0, color);
       mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
       if (log) boundScenery(mesh);
-      else boundFoliage(mesh, geo.boundingBox!.max.y);
+      else bend(mesh, geo.boundingBox!.max.y);
       mesh.name = "Valley " + part.name;
       mesh.count = 0;
       mesh.castShadow = log;
@@ -198,11 +213,11 @@ export function understory(parent: THREE.Group, season: Station) {
     lastX = Infinity;
   }
   function density(quality: number) {
-    const next = quality >= 0.55 ? 18 : quality >= 0.35 ? 14 : 10;
+    const next = quality >= 0.55 ? 24 : quality >= 0.35 ? 20 : 16;
     if (next === radius) return;
     radius = next;
     lastX = Infinity;
-    for (const k of radius === 10 ? essential : plants)
+    for (const k of radius === 16 ? essential : plants)
       void load(k).catch(() => {
         /* Procedural vegetation remains available. */
       });
@@ -213,9 +228,11 @@ export function understory(parent: THREE.Group, season: Station) {
   }
   function update(x: number, z: number, t: number) {
     clock.value = t;
+    for (const view of bands.values()) { view.x = x; view.y = z; }
     if (Math.hypot(x - lastX, z - lastZ) < .75) return;
     lastX = x;
     lastZ = z;
+    for (const view of bands.values()) view.z = radius;
     for (const meshes of batches.values()) for (const m of meshes) m.count = 0;
     for (const mesh of floral) mesh.count = 0;
     for (const [index, [a, b, k]] of border.entries()) {
@@ -223,26 +240,32 @@ export function understory(parent: THREE.Group, season: Station) {
         pz = oz + b,
         dist = Math.hypot(px - x, pz - z);
       if (dist > 23 || cleared(px, pz, boxes, 0.34)) continue;
-      addFlower(px, surfaceHeight(px, pz), pz, k * THREE.MathUtils.smoothstep(23 - dist, 0, 6), index);
+      addFlower(px, surfaceHeight(px, pz), pz, k, index);
     }
     const patch = nearbyPlants(x, z, radius, boxes);
     const edges = heathEdges(patch,radius,heathCapacity);
+    bands.get(heath.heather)!.z = edges.heather;
+    bands.get(heath.broom)!.z = edges.broom;
+    for (const m of flowers) bands.get(m)!.z = Math.min(23,radius);
     for (const p of patch) {
       if (p.heath) {
         const mesh = heath[p.heath];
         if (mesh.count === mesh.instanceMatrix.count) continue;
-        const s = p.scale * THREE.MathUtils.smoothstep(edges[p.heath] - p.distance, 0, 5.8);
-        if (s < .024) continue;
+        const s = p.scale;
         mesh.setMatrixAt(mesh.count++, matrix.compose(position.set(p.x, p.y - .024, p.z),
           rotation.setFromAxisAngle(up, p.turn), scale.set(s, s * (.73 + p.tint * .45), s * (.73 + p.variant * .43))));
         continue;
       }
       const set = batches.get(p.kind);
-      if (!set?.length || (radius === 10 && !essential.includes(p.kind))) continue;
+      if (!set?.length || (radius === 16 && !essential.includes(p.kind))) continue;
       const mesh = set[Math.floor(p.variant * set.length)]!;
-      if (mesh.count >= mesh.instanceMatrix.count) continue;
+      if (mesh.count >= mesh.instanceMatrix.count) {
+        const band = bands.get(mesh);
+        if (band) band.z = Math.min(band.z,p.distance);
+        continue;
+      }
       const log = p.kind === "dead_tree_trunk";
-      const grow = THREE.MathUtils.smoothstep(radius - p.distance, 0, log ? 4.5 : 5.8),
+      const grow = log ? THREE.MathUtils.smoothstep(radius - p.distance, 0, 5) : 1,
         s = p.scale * grow;
       if (s < 0.024) continue;
       if (p.kind === "shrub_03" && p.tint < 0.48 && woodedAt(p.x, p.z) < 0.33) {

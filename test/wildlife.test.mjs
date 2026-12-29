@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pawGait, advanceGait, hoofPath, solveLeg, strideFor } from "../app/lib/game/gait.ts";
-import { restoreCompanions, specialty } from "../app/lib/game/companions.ts";
+import { restoreCompanions, specialty, petName } from "../app/lib/game/companions.ts";
 
 test("the hoof stays planted while the body advances, then clears the ground", () => {
   for (const speed of [1.2, 4, 7.6, 8.6, 11.6, 13.8]) {
@@ -74,4 +74,12 @@ test("each paw stays at its strike in world space while the coat passes over it"
       assert.equal(slow.paws[0].lift,0);
     }
   }
+});
+
+test("personal names follow individuals across pens and duplicate species", () => {
+  const herd = ["b", "a", undefined].map(pen => ({ a: { species: "boar" }, pen, pet: true }));
+  const r = restoreCompanions(herd, Array(3).fill("boar"), -1, ["  Pi \n Roig", "Neu", "Sol"], ["", "a", "b"]);
+  assert.deepEqual(r.members.map(f => [f.nickname, f.pen]), [["Pi Roig", undefined], ["Neu", "a"], ["Sol", "b"]]);
+  assert.equal(petName({}), "");
+  assert.equal(petName("a".repeat(25)), "a".repeat(24));
 });

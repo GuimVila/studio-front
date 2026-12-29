@@ -10,6 +10,7 @@ import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
 import { surfaceGrid } from "./surfaceGrid";
+import { CONTACT, mallet, swing } from "./craftMotion";
 import { peakField } from "./peakField";
 import type { FarmOcclusion } from "./farmOcclusion";
 import { heathCover } from "./plantPatches";
@@ -595,6 +596,7 @@ export function woodedAt(x: number, z: number, height?: number, dr = riverDistan
 }
 const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
 // height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
+export const summits = PEAKS.slice(0, 3);
 const peaksAt = peakField(PEAKS, WORLD.W, WORLD.D);
 function mountainMetres(x: number, z: number) {
   let m = peaksAt(x, z, 130 + 90 * smooth(350, -350, z));
@@ -638,8 +640,30 @@ const flats = () => (_flats ||= [
 // Keep the site survey on uncut terrain, independent of the order in
 // which the detailed and coarse ground tiles are requested.
 const levels = new Map<Line,number>();
+// Recover the three distinct summit profiles after adding large-scale
+// valley noise. Work above the tree line, away from trails and river beds.
+// Keep the original survey for seeded forest generation.
+function summitProfile(x: number, z: number, ground: number) {
+  if (ground < 85 || x < -392 || x > -92 || z > -78 || z < -312) return ground;
+  for (let i=0; i<summits.length; i++) {
+    const [cx,cz,metres] = summits[i]!;
+    const dx = x-cx, dz = z-cz, distance = Math.hypot(dx,dz);
+    if (distance >= 39) continue;
+    const along = .8*dz - .6*dx, across = .8*dx + .6*dz;
+    const shoulder = Math.hypot(.68*along, 1.12*across);
+    // Broad, sloping saddle, toothed rock spine and a rounded western dome.
+    const loss = i === 0 ? .051 * Math.max(0, shoulder - 2) ** 1.42 :
+      i === 1 ? .35 * Math.abs(across) + .162 * Math.abs(along) +
+        .93 * (1 - Math.cos(along * .86)) * smooth(0, 5, distance) :
+        .023 * distance ** 1.58;
+    const cap = metres * M - loss;
+    const blend = smooth(16, 39, distance);
+    return THREE.MathUtils.lerp(ground, cap, (1-blend)*smooth(85,92,ground));
+  }
+  return ground;
+}
 export function heightAt(x: number, z: number) {
-  const h = terrainRelief(x,z);
+  const h = summitProfile(x,z,terrainRelief(x,z));
   if(Math.abs(x-snowWell.x)<12 && Math.abs(z-snowWell.z)<12) return snowWell.ground(x,z,h);
   if(x>153 && x<179 && z>-633 && z< -607) return camp.ground(x,z,h);
   if(x < -523 && x > -537 && z > 235 && z < 245) return terrace(x,z,h);
@@ -1784,7 +1808,7 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
 
 /* ---------- character ---------- */
 // in each axe stroke: 0 → wind-up behind the shoulder, CHOP_BITE → the blade bites the trunk, then it pulls out and comes back
-export const CHOP_BITE = 0.6;
+export const CHOP_BITE = CONTACT;
 // a felling axe: a slightly curved ash handle and a forged head whose edge faces where the swing goes (local -x)
 function buildAxe() {
   const g = new THREE.Group();
@@ -1833,6 +1857,7 @@ export type Character3D = {
   flight: { airborne: boolean; vy: number; impact: number };
   run: { on: boolean }; // running: a slow, clumsy, bouncing run
   wave: { on: boolean; k: number; glance: number }; // waving goodbye, shyly (k: 0..1, how far the hand has come up)
+  work: { on: boolean; phase: number };
   chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
   animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") => void;
 };
@@ -2299,11 +2324,13 @@ export function buildCharacter(a: Look): Character3D {
   const wave = { on: false, k: 0, glance: 0 };
   const swim = { on: false, moving: false };
   const chop = { on: false, phase: 0 };
+  const work = { on: false, phase: 0 };
+  const hammer = mallet();
   const axe = buildAxe();
   axe.position.set(0, 0.02, 0.02);
   axe.scale.setScalar(1.3); // chunky, to the character's cartoon proportions
   axe.rotation.x = -0.3; // the handle angles up from the hands, so the head shows above the arms
-  grip.add(axe);
+  grip.add(axe, hammer);
   const arms = [-1, 1].map((sideSign) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(sideSign * (radius - 0.05), body.position.y - 0.05, 0.05);
@@ -2447,48 +2474,32 @@ export function buildCharacter(a: Look): Character3D {
   }
   // felling: both hands on the handle, arms out in front; the whole body twists back like a spring and unwinds into
   // the trunk, the blade bites with a jolt, then it tugs it free and winds up again
-  const ease = (x: number) => x * x * (3 - 2 * x);
   let twistNow = 0;
-  function chopPose(t: number) {
-    const p = chop.phase, B = CHOP_BITE;
-    let twist: number, lift: number, lean: number, squash = 0, jolt = 0;
-    if (p < B - 0.14) {
-      // wind-up: twist back and raise the axe a little, leaning back
-      const k = ease(p / (B - 0.14));
-      twist = 0.95 * k; lift = 1.25 * k; lean = -0.12 * k; // up over the shoulder, above the head
-    } else if (p < B) {
-      // the swing: fast, accelerating into the trunk
-      const k = (p - (B - 0.14)) / 0.14, a = k * k * k;
-      twist = 0.95 * (1 - a); lift = 1.25 * (1 - a); lean = -0.12 + 0.3 * a;
-    } else if (p < B + 0.16) {
-      // the bite: stuck in the wood, the arms judder and the body squashes with the blow
-      const k = (p - B) / 0.16;
-      twist = 0; lift = 0; lean = 0.18 * (1 - k * 0.4);
-      jolt = Math.sin(k * 40) * 0.06 * (1 - k); squash = Math.sin(k * Math.PI) * 0.1;
-    } else {
-      // tug it free and settle
-      const k = ease((p - B - 0.16) / (1 - B - 0.16));
-      twist = -0.12 * Math.sin(k * Math.PI); lift = 0; lean = 0.11 * (1 - k);
-    }
-    twistNow = twist;
-    rig.rotation.y = twist;
-    rig.rotation.x = lean;
-    rig.rotation.z = jolt * 0.5;
-    rig.position.y = squash * -0.15;
-    rig.scale.set(1 + squash * 0.4, 1 - squash, 1 + squash * 0.4);
-    arms.forEach((a, i) => {
-      const side = i === 0 ? -1 : 1;
-      a.rotation.x = -1.42 - lift + jolt;
-      a.rotation.z = -side * 0.62; // both hands come together on the handle
-    });
-    feet[0]!.position.z = 0.28; feet[1]!.position.z = -0.1; // a wide, planted stance
-    eyes.scale.y = p > B && p < B + 0.12 ? 0.35 : 1; // a squint at the blow
+  function strokePose(build: boolean) {
+    const p = build ? work.phase : chop.phase;
+    const { raise, drive, recoil } = swing(p);
+    const effort = build ? .73 : 1;
+    const bend = Math.max(0, recoil) * effort;
+    twistNow = effort * (.66 * raise - .16 * drive + .09 * recoil);
+    rig.rotation.set(effort * (-.13*raise + .23*drive), twistNow, .11*raise - .076*drive);
+    rig.position.y = .056*raise - .068*drive - .054*bend;
+    rig.scale.set(1+.024*bend, 1-.049*bend, 1+.024*bend);
+    // Drive the forearm forward and turn the cutting edge into the stroke.
+    const tool = build ? hammer : axe;
+    tool.rotation.set(-.31 - .42*raise + .22*drive - .25*recoil, -1.34, 0);
+    arms[0]!.rotation.set(-.96 - 1.48*raise - .42*drive - .16*recoil, 0, build ? -.24 - .16*raise + .55*drive : .4 + .21*drive);
+    arms[1]!.rotation.set(build ? -.54 - .7*drive : -1.03 - 1.29*raise - .4*drive, 0,
+      build ? .36*raise - .31*drive : -.63);
+    feet[0]!.position.z = .08 + .19*raise + .12*drive;
+    feet[1]!.position.z = -.14 - .1*drive;
+    eyes.scale.y *= 1 - .63 * Math.max(0, 1 - Math.abs(p-CONTACT-.027)/.076);
   }
   const baseAnimate = animate;
   const animateAll: typeof animate = (t, walking, energy, state) => {
     baseAnimate(t, walking, energy, state);
-    axe.visible = chop.on;
-    if (!chop.on && !nest.on && !(run.on && walking) && (rig.rotation.y || rig.scale.y !== 1)) {
+    hammer.visible = work.on && state === "normal" && !riding.on;
+    axe.visible = chop.on && !work.on && state === "normal" && !riding.on;
+    if (!work.on && !chop.on && !nest.on && !(run.on && walking) && (rig.rotation.y || rig.scale.y !== 1)) {
       twistNow *= 0.8; rig.rotation.y = Math.abs(twistNow) < 0.01 ? 0 : twistNow;
       rig.scale.set(1, 1, 1);
     }
@@ -2508,7 +2519,7 @@ export function buildCharacter(a: Look): Character3D {
       });
     }
     else if (wave.on) wavePose(t);
-    else if (chop.on && state === "normal") chopPose(t);
+    else if (hammer.visible || axe.visible) strokePose(hammer.visible);
     else if (balance.on && state === "normal") balancePose(t);
     else if (swim.on) {
       // breaststroke: lying forward in the water, both arms sweeping out and back together, the body rising with each stroke
@@ -2590,7 +2601,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y = 1;
     for (const b of blush) { b.visible = k > 0.01; (b.material as THREE.MeshBasicMaterial).opacity = 0.7 * k; }
   }
-  return { group, changeScarf, feet, gait, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, flight, riding, run, wave, animate: animateAll };
+  return { group, changeScarf, feet, gait, bulbs, antennas, grip, holding, curled, nest, balance, swim, chop, work, flight, riding, run, wave, animate: animateAll };
 }
 
 

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // These catalogues live in a Vue page and in the Nuxt rendering layer.
@@ -13,6 +14,7 @@ function keys(file, types) {
   });
 }
 
+const versions = JSON.parse(readFileSync(new URL("../app/lib/game/previewVersions.json", import.meta.url), "utf8"));
 for (const [group, ids, width, height] of [
   ["items", keys("../app/pages/resources/joc.vue", ["Item", "Dish", "Food"]), 160, 160],
   ["plans", keys("../app/lib/game/building.ts", ["BlueprintId"]), 288, 216],
@@ -22,6 +24,7 @@ for (const [group, ids, width, height] of [
     for (const id of ids) {
       const url = new URL(`../public/game/previews/${group}/${id}.png`, import.meta.url);
       const png = readFileSync(url);
+      assert.equal(versions[group + "/" + id], createHash("sha256").update(png).digest("hex").slice(0, 12), id);
       assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a", id);
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]], [width, height, 8, 6], id);
     }

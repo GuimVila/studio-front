@@ -70,3 +70,10 @@ export const furMaps = ShaderChunk.lights_fragment_maps.replace(
   "getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )",
   "iblIrradiance * RECIPROCAL_PI",
 );
+
+// Substituting the diffuse PMREM tap is exact only at the roughness
+// endpoint. Wet stone, paths and every glossier pixel keep their own ray.
+export const groundMaps = ShaderChunk.lights_fragment_maps.replace(
+  "getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )",
+  "(material.roughness == 1.0 ? iblIrradiance * RECIPROCAL_PI : getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ))",
+);

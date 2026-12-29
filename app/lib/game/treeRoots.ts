@@ -15,7 +15,7 @@ function buttresses(variant: number) {
         fluting = (1 + Math.cos(a * 6 + t * 0.47)) * 0.5;
       const r = 0.82 + t * 0.25 + t ** 2 * (0.23 + 0.52 * fluting ** 2);
       pos.push(r * Math.cos(a), 2.92 - 4.1 * t, r * Math.sin(a));
-      uv.push(i / sides, 0.089 * (1 - t));
+      uv.push(i / sides, .48 * (1 - t));
       if (i && row) {
         const d = pos.length / 3 - 1,
           c = d - 1,
@@ -43,7 +43,7 @@ function buttresses(variant: number) {
           y + Math.sin(a) * width * 1.41,
           x * Math.sin(turn) + side * Math.cos(turn),
         );
-        uv.push(k / 16, t * 0.11);
+        uv.push(k / 8, t * .96);
         if (k && j) {
           const d = pos.length / 3 - 1,
             c = d - 1,
@@ -103,46 +103,79 @@ export function treeRoots(
   };
 }
 
-// A second, finer bark sample breaks up the stretched texture at the base.
-// Break up the transition from damp moss at the roots to dry bark above.
-export function weatherBark(bark: THREE.MeshPhongMaterial) {
+// EZ-Tree alternates V between 0 and 1 on every ring, irrespective
+// of branch length. Measure along the stem in metres and give each
+// fork its own offset. Ring seams still share the same texture phase.
+export function barkCoordinates(geometry: THREE.BufferGeometry, metres: number, sections: number) {
+  const pos = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
+  const point = new THREE.Vector3(), centre = new THREE.Vector3(), last = new THREE.Vector3();
+  let start = 0, v = 0, row = 0, trunk = true;
+  while (start < uv.count) {
+    let end = start + 1;
+    while (end < uv.count && uv.getX(end) !== 0) end++;
+    if (end - start < 3) break;
+    centre.set(0,0,0);
+    for (let k = start; k < end - 1; k++) centre.add(point.fromBufferAttribute(pos,k));
+    centre.divideScalar(end - start - 1);
+    if (row > sections) trunk = false;
+    const distance = last.distanceTo(centre) * metres;
+    if (row === 0 || (!trunk && uv.getY(start) === 0 && distance > .85)) v = (start * .618034) % 1;
+    else v += distance * (trunk ? .67 : 1.24);
+    for (let k = start; k < end; k++) uv.setY(k,v);
+    last.copy(centre);
+    start = end;
+    row++;
+  }
+  uv.needsUpdate = true;
+}
+
+export function weatherBark(bark: THREE.MeshPhongMaterial, detail: THREE.MeshStandardMaterial) {
   const previous = bark.onBeforeCompile.bind(bark);
   bark.onBeforeCompile = (sh, renderer) => {
     previous(sh, renderer);
+    sh.uniforms.barkGrain = { value: detail.map };
+    sh.uniforms.barkRelief = { value: detail.normalMap };
     sh.vertexShader = sh.vertexShader
       .replace(
         "#include <common>",
         `#include <common>
-      varying vec3 vTrunk;`,
+      varying vec3 vTrunk;
+      varying vec2 grainUv;`,
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+      grainUv = uv * vec2(2., 1.32);
       vTrunk=position;
       #ifdef USE_INSTANCING
         vTrunk = mat3(instanceMatrix) * position;
+        grainUv += fract(instanceMatrix[3].xz * vec2(.31,.17));
       #endif`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-      varying vec3 vTrunk;`,
-      )
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-      #ifdef USE_MAP
-      if(vTrunk.y<4.) {
-        vec3 fleck=texture2D(map,vMapUv*vec2(5.3,2.67)+.37).rgb;
-        float base=1.-smoothstep(.15, 2.5, vTrunk.y);
-        float band=sin(dot(vTrunk.xz,vec2(11.2,-15.3)) + vTrunk.y*2.);
-        float moss=smoothstep(.35,.76,base*.57+fleck.g*.61+band*.12);
-        diffuseColor.rgb *= mix(vec3(1.),.68+.72*fleck,1.-smoothstep(2.,4.,vTrunk.y));
-        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.075,.088,.027)*(.53+fleck.g*1.35),moss*.87);
-      }
-      #endif`,
-      );
+      .replace("#include <common>", `#include <common>
+        varying vec3 vTrunk;
+        varying vec2 grainUv;
+        uniform sampler2D barkGrain, barkRelief;`)
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        vec2 barkDx = dFdx(grainUv), barkDy = dFdy(grainUv);
+        float relief = 1. - smoothstep(13.,29.,length(vViewPosition));
+        if (relief > 0.) {
+          vec3 grain = textureGrad(barkGrain,grainUv,barkDx,barkDy).rgb;
+          float fissure = dot(grain,vec3(.27,.57,.16));
+          float damp = 1. - smoothstep(.08,1.8,vTrunk.y);
+          float lichen = smoothstep(.46,.79,damp*.52 + fissure*1.7 + .13*sin(vTrunk.x*9. + vTrunk.z*6.));
+          vec3 detail = diffuseColor.rgb * clamp(.57 + grain*3.1,.55,1.52);
+          detail = mix(detail,vec3(.09,.105,.044)*(.58+fissure*2.85),lichen*.68);
+          diffuseColor.rgb = mix(diffuseColor.rgb,detail,relief);
+        }`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          if (relief > 0.) {
+            vec2 fine = textureGrad(barkRelief,grainUv,barkDx,barkDy).xy * 2. - 1.;
+            normal = normalize(normal + tbn * vec3(fine * (.46*relief),0.));
+          }
+        #endif`);
   };
   bark.customProgramCacheKey = () => "woodland-bark";
 }
