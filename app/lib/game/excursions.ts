@@ -1,7 +1,7 @@
 // Optional field trips, one per topic. Locations are independent of article
 // release dates and of the settlement anchors used by saved games.
 export const excursions = [
-  { zone:"fonaments", name:"El revolt de la Tordera", x:170, z:231, story:"Segueix la riba des del molí i busca el revolt del riu.", kit:[6,0,0] },
+  { zone:"fonaments", name:"El revolt del riu", x:170, z:231, story:"Segueix la riba des del molí i busca el revolt del riu.", kit:[6,0,0] },
   { zone:"disseny-de-so", name:"El mirador del salt", x:-547, z:232, story:"Puja pel sender del nord del salt. A peu també pots grimpar per la roca.", kit:[0,6,2] },
   { zone:"mescla", name:"La fageda de la boira", x:480, z:-360, story:"Endinsa’t a la fageda fins que la boira envolti el sender.", kit:[0,0,4] },
   { zone:"edicio", name:"L’arc de pedra", x:470, z:360, story:"Busca el pas entre les agulles de roca que s’alcen a llevant.", kit:[0,10,0] },

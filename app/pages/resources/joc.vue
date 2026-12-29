@@ -14,7 +14,6 @@
 
     <div v-show="!editor" class="game__world-ui">
     <div v-if="speedLines > 0" class="game__speed" :style="{ opacity: speedLines * 0.55 }" aria-hidden="true" />
-    <p v-if="mouseHeld" class="game__mouse" aria-live="polite"><kbd>Esc</kbd> deixa anar el ratolí</p>
 
     <!-- minimap (the full map opens with M) -->
     <canvas ref="miniEl" v-show="!inside" class="game__minimap" width="200" height="200" aria-hidden="true" @click="mapOpen = true" />
@@ -39,7 +38,7 @@
           <aside class="atlas-side">
             <div class="atlas-progress"><span>Excursions</span><strong>{{ visited.size }} / {{ excursions.length }}</strong></div>
             <div class="atlas-stamps"><i v-for="e in excursions" :key="e.zone" :class="{ visited: visited.has(e.zone) }" /></div>
-            <select aria-label="Explora els indrets" :value="selectedPoint?.id" @change="pickPoint(($event.target as HTMLSelectElement).value)">
+            <select v-if="points.length" aria-label="Explora els indrets" :value="selectedPoint?.id" @change="pickPoint(($event.target as HTMLSelectElement).value)">
               <optgroup v-for="kind in pointKinds" :key="kind" :label="kind">
                 <option v-for="item in points.filter(p => p.kind === kind)" :key="item.id" :value="item.id">{{ item.title }}</option>
               </optgroup>
@@ -52,7 +51,7 @@
               <button type="button" class="game__btn game__btn--primary" @click="followPoint(pointCard)">Marca el destí</button>
               <button v-if="pointCard.place" type="button" class="game__btn" @click="destination = pointCard.place; goTo(); mapOpen = false">Ves-hi caminant</button>
             </article>
-            <p class="atlas-hint">Toca un indret per fixar-ne la fitxa. Arrossega el mapa per explorar-lo.</p>
+            <p v-if="points.length" class="atlas-hint">Toca un indret per fixar-ne la fitxa. Arrossega el mapa per explorar-lo.</p>
             <p class="atlas-key"><span>◆ Excursió</span><span>▲ Cim</span><span>▣ Estació</span></p>
           </aside>
         </div>
@@ -261,7 +260,7 @@
         <ul class="game__plans-grid" role="list">
           <li v-for="b in buildShown" :key="b.id">
             <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
-              <span class="game__plan-pic"><img :src="`/game/previews/plans/${b.id}.png`" alt="" width="288" height="216" decoding="async"></span>
+              <span class="game__plan-pic"><img :src="previewUrl('plans/' + b.id)" alt="" width="288" height="216" decoding="async"></span>
               <span v-if="b.lockTag" class="game__plan-tag">{{ b.lockTag }}</span>
               <span class="game__plan-name">{{ b.name }}</span>
               <span class="game__plan-cost">
@@ -303,7 +302,7 @@
         <ul class="game__slots">
           <li v-for="o in materials" :key="o.k">
             <button type="button" class="game__slot" :class="{ 'game__slot--empty': !o.n }" :aria-pressed="selected === o.k" @click="selected = o.k">
-              <img :src="`/game/previews/items/${o.k}.png`" decoding="async" alt="" width="64" height="64">
+              <img :src="previewUrl('items/' + o.k)" decoding="async" alt="" width="64" height="64">
               <span class="game__slot-name">{{ o.name }}</span>
               <span class="game__quantity" :aria-label="`${o.n} ${o.name.toLowerCase()}`">{{ o.n }}</span>
             </button>
@@ -316,7 +315,7 @@
         <ul class="game__slots">
           <li v-for="k in ALL_FOODS" :key="k">
             <button type="button" class="game__slot" :class="{ 'game__slot--empty': !pantry[k] }" :aria-pressed="selected === k" @click="selected = k">
-              <img :src="`/game/previews/items/${k}.png`" decoding="async" alt="" width="64" height="64">
+              <img :src="previewUrl('items/' + k)" decoding="async" alt="" width="64" height="64">
               <span class="game__slot-name">{{ FOOD_NAME[k][1] }}</span>
               <span class="game__quantity">{{ pantry[k] }}</span>
             </button>
@@ -324,13 +323,13 @@
         </ul>
 
         <div v-if="detail" class="game__detail" aria-live="polite">
-          <img :src="`/game/previews/items/${detail.k}.png`" decoding="async" alt="" width="88" height="88">
+          <img :src="previewUrl('items/' + detail.k)" decoding="async" alt="" width="88" height="88">
           <div>
             <p class="game__detail-name">{{ detail.name }} <span>{{ detail.n }}</span></p>
             <p v-for="(l, i) in detail.lines" :key="i" class="game__detail-line">{{ l }}</p>
             <div class="game__row">
               <button v-if="detail.edible" type="button" class="game__btn game__btn--primary" :disabled="!detail.n || full || sleeping || cooking" @click="eatOne(detail.k as Dish)">Menja</button>
-              <button v-if="detail.giveable" type="button" class="game__btn" @click="feedAnimal(detail.k as Food)">Dona-li a {{ nameWithArticle(canFeed!.f) }}</button>
+              <button v-if="detail.giveable" type="button" class="game__btn" @click="feedAnimal(detail.k as Food)">{{ animalLabel(canFeed!.f) }} · Dona-li menjar</button>
               <button v-if="(detail.k === 'chestnut' || detail.k === 'trout') && canCook" type="button" class="game__btn" :disabled="cooking || !detail.n" @click="cook">Cuina al foc</button>
             </div>
           </div>
@@ -345,14 +344,20 @@
           <ul class="game__pets game__companions">
             <li v-for="(m, i) in pets" :key="i" :class="{ 'is-following': m === companion }">
               <div>
-                <strong>{{ nameWithArticle(m).replace(/^./, (c) => c.toUpperCase()) }}</strong>
+                <strong>{{ animalLabel(m) }}</strong><span v-if="m.nickname"> · {{ speciesLabel(m) }}</span>
                 <span> · {{ m.pen ? "Al tancat" : mounted && m === companion ? "En ruta" : m === companion ? "T’acompanya" : "Descansa" }}</span>
                 <small>Recollida doble de {{ specialty(m.a.species)?.label }}{{ RIDEABLE.includes(m.a.species) ? " · Muntura" : "" }}</small>
               </div>
+              <button type="button" class="game__btn" @click="editName(m)">{{ m.nickname ? "Canvia el nom" : "Posa nom" }}</button>
               <button type="button" class="game__btn" :disabled="!!inside || !!feeding || sleeping || surfing"
                 @click="chooseCompanion(m === companion ? null : m)">
                 {{ m === companion ? (mounted ? "Baixa i desa" : "Desa") : m.pen ? "Treu del tancat i crida" : mounted ? "Baixa i canvia" : companion ? "Canvia" : "Crida" }}
               </button>
+              <form v-if="naming === m" class="game__pet-name" @submit.prevent="saveName(m)" @keydown.stop @keyup.stop @keydown.esc.prevent="naming = null">
+                <input :ref="el => (el as HTMLInputElement | null)?.focus()" v-model="nameDraft" :aria-label="'Nom · ' + speciesLabel(m)" maxlength="24" :placeholder="speciesLabel(m)" autocomplete="off" />
+                <button class="game__btn game__btn--primary" type="submit">{{ m.nickname && !nameDraft.trim() ? "Treu el nom" : "Desa el nom" }}</button>
+                <button class="game__btn" type="button" @click="naming = null">Cancel·la</button>
+              </form>
             </li>
           </ul>
         </template>
@@ -435,9 +440,9 @@
     <!-- quick actions: they only show up when there is something to do -->
     <section v-if="!fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
-      <p v-else-if="feeding" class="game__line" role="status">Estàs alimentant {{ nameWithArticle(feeding) }}…</p>
-      <p v-else-if="canFeed" class="game__line">Guanya’t la confiança de {{ nameWithArticle(canFeed.f) }}</p>
-      <p v-else-if="canMount" class="game__line">{{ nameWithArticle(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
+      <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
+      <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
+      <p v-else-if="canMount" class="game__line">{{ animalLabel(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
       <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
       <div v-if="placing" class="game__row">
         <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
@@ -452,14 +457,14 @@
         <button
           type="button"
           class="game__btn game__btn--primary game__chop"
-          @pointerdown="working = true"
+          @pointerdown="beginWork" @pointercancel="stopWork"
           @pointerup="working = false"
           @pointerleave="working = false"
-          @keydown.enter.prevent="working = true"
+          @keydown.enter.prevent="!$event.repeat && beginWork()"
           @keyup.enter="working = false"
         >
           <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
-          <span class="game__chop-text">Construeix{{ hint(" (mantén E)") }}</span>
+          <span class="game__chop-text">Construeix{{ hint(" (E)") }}</span>
         </button>
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
@@ -559,14 +564,14 @@
           <dt>I</dt><dd>Motxilla</dd>
           <dt>U</dt><dd>Animals · desar, cridar o canviar de company</dd>
           <dt>Y</dt><dd>Mantén la tecla mentre avances a peu per grimpar. Gastes energia segons l’altura que guanyes.</dd>
-          <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, mantenint E al costat de l'obra, posa-hi les peces. Dins de casa teva, també mobles</dd>
+          <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, al costat de l’obra, prem E per posar una peça o mantén-la per continuar. Dins de casa teva, també mobles</dd>
           <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
           <dt>K</dt><dd>Al costat d'un tancat teu: deixar-hi les mascotes o tornar-les a agafar</dd>
           <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
           <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una taula de surf: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
           <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant, S camina enrere i A i D de costat</dd>
           <dt>M</dt><dd>Mapa</dd>
-          <dt>Clic</dt><dd>Controlar la càmera amb el ratolí (Esc l'allibera)</dd>
+          <dt>Arrossega</dt><dd>Gira la càmera amb el botó esquerre del ratolí.</dd>
           <dt>Roda</dt><dd>Apropar o allunyar la càmera</dd>
           <dt>J</dt><dd>Parla amb la Bruna i visita el diari del poblat</dd>
           <dt>O</dt><dd>En un lloc: obrir o tancar la llista dels articles que hi has trobat</dd>
@@ -669,7 +674,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
-import { specialty, restoreCompanions } from "~/lib/game/companions";
+import { fitPiece, strokeDuration, CONTACT } from "~/lib/game/craftMotion";
+import { settlements } from "~/lib/game/settlements";
+import { animalSpace } from "~/lib/game/animalSpace";
+import { exploration } from "~/lib/game/exploration";
+import previewVersions from "~/lib/game/previewVersions.json";
+function previewUrl(key: string) {
+  return "/game/previews/" + key + ".png?v=" + previewVersions[key as keyof typeof previewVersions];
+}
+import { specialty, restoreCompanions, petName } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
@@ -720,7 +733,7 @@ import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, geo, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -774,10 +787,11 @@ const logs = ref(0);
 const menuOpen = ref(false);
 // the big map: how close it looks (screen points per metre) and where it is centred (null: on you)
 const MAP_W = 880, MAP_H = 680, MAP_ZOOM_MIN = Math.min(MAP_W / WORLD.W, MAP_H / WORLD.D), MAP_ZOOM_NEAR = 0.72, MAP_ZOOM_MAX = 3;
-const mapZoom = ref(MAP_ZOOM_MIN);
+const mapZoom = ref(1.25);
 const mapPan = ref<[number, number] | null>(null);
 function zoomMap(by: number) { mapZoom.value = Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, mapZoom.value * by)); }
 type MapPoint = { id:string; kind:string; title:string; detail:string; x:number; z:number; topic?:string; trip?:Excursion; place?:string; find?:string };
+const chart = exploration(WORLD.W, WORLD.D);
 const visited = ref(explored(null));
 const kitMaterials = ["branch","stone","log"] as const;
 const tripReward = shallowRef<Excursion | null>(null);
@@ -807,20 +821,25 @@ function preparePoints() {
   const issue = newThisWeek.value;
   const find = finds?.all.find(f=>f.id===issue?.id && !found.value.has(f.id));
   if (find) list.unshift({id:find.id,find:find.id,kind:"Aquesta setmana",title:find.node.title,x:find.x,z:find.z,detail:"Recull l’article nou i desa’l a la col·lecció."});
-  for (const [title,lat,lon] of [["Matagalls",41.806,2.387],["Les Agudes",41.7893,2.4439],["Turó de l’Home",41.7765,2.4349]] as const) {
-    const [x,z] = geo(lat,lon);
-    list.push({id:title,kind:"Cims",x,z,title,detail:"Mirador del massís. Busca un coll per pujar-hi o grimpa a peu si tens energia."});
-  }
-  list.push({id:"spring",kind:"Aigua",title:"Capçalera de la Tordera",x:-267,z:-216,detail:"Ressegueix el curs de la Tordera fins a la vall. Quan la llera s’eixampli, hi podràs fer surf."});
+  list.push({id:"spring",kind:"Aigua",title:"Capçalera del riu",x:-267,z:-216,detail:"Ressegueix el riu fins a la vall. Quan la llera s’eixampli, hi podràs fer surf."});
   list.push({id:"falls",kind:"Aigua",title:"El salt d’aigua",x:-478,z:252,detail:"El sender que surt del gorg pel nord puja al mirador de Disseny de so."});
   for (const c of courses()) list.push({id:"race-"+c.id,kind:"Curses",title:c.name,x:c.gates[0]!.x,z:c.gates[0]!.z,detail:c.hint+" Passa per les portes i millora el temps."});
   for (const st of stations) list.push({id:"rail-"+st.zone,kind:"Estacions",title:"Estació "+st.name,x:st.x,z:st.z,detail:"Espera el tren a l’andana i tria on baixar per escurçar el trajecte."});
   for (const l of openDestinations.value) list.push({id:l.id,place:l.id,kind:"Poblats",x:l.pos[0],z:l.pos[1],title:l.name,topic:catLabel(l.zone),detail:placeState.value[l.id]==="complete" ? "Bloc complet. Torna-hi per repassar el que has après." : "Entra al poblat i consulta els articles d’aquest bloc."});
   for (const [i,c] of caves().entries()) list.push({id:"cave"+i,kind:"Coves",title:"Cova "+(i+1),x:c.x,z:c.z,detail:"Busca la boca de la cova al vessant de la muntanya."});
   for (const [i,[x,z]] of shelters.value.entries()) list.push({id:"shelter"+i,kind:"Refugis",title:"Refugi "+(i+1),x,z,detail:"Un lloc per recuperar forces i passar la nit."});
-  points.value = list;
+  for (const [i, {anchor, group}] of villagesBuilt.value.entries()) {
+    const {id, x, z} = anchor;
+    const title = "El meu poblat" + (villagesBuilt.value.length > 1 ? " " + (i + 1) : "");
+    const detail = group.length === 1 ? blueprintById[anchor.bp].name : group.length + " construccions";
+    list.unshift({ id:"home-" + id, kind:"Poblat propi", title, x, z, detail });
+  }
+  chart.visit(player.x, player.z);
+  points.value = list.filter(p => p.kind === "Poblat propi" || chart.seen(p.x, p.z) || p.id === guide.value?.id);
   hovered.value=null;
-  selectedPoint.value=list.find(p=>p.id===guide.value?.id) || list.find(p=>p.find || (p.trip&&!visited.value.has(p.trip.zone))) || list[0]!;
+  const known = points.value;
+  selectedPoint.value = known.find(p => p.id === guide.value?.id) ||
+    known.find(p => p.find || (p.trip && !visited.value.has(p.trip.zone))) || known[0] || null;
 }
 function pickPoint(id:string) {
   const p = points.value.find(p=>p.id===id);
@@ -1048,10 +1067,10 @@ function saveGame() {
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
-    valley, keepOpened, gatheredWeek, excursions: [...visited.value],
+    valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(),
-    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
+    lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
 }
@@ -1068,7 +1087,7 @@ let character: Character3D | null = null;
 // Reuse a single practical light for every appearance and energy level.
 const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; nickname?: string; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const footing = animalGround(surfaceHeight, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
@@ -1224,7 +1243,7 @@ function moveOutside(nx: number, nz: number): [number, number] {
   if (rx === tx && rz === tz) return [tx, tz];
   return traversable(x, z, rx, rz, y, surfaceHeight) ? [rx, rz] : [x, z];
 }
-function resolveCollision(x: number, z: number, lift = 0): [number, number] {
+function staticCollision(x: number, z: number, lift: number): [number, number] {
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     for (const [ox, oz, r, hgt] of grid.get(`${cx + i},${cz + j}`) || []) {
@@ -1234,6 +1253,19 @@ function resolveCollision(x: number, z: number, lift = 0): [number, number] {
     }
   }
   return [x, z];
+}
+function resolveCollision(tx: number, tz: number, lift = 0): [number, number] {
+  const pos = staticCollision(tx, tz, lift);
+  if (inside.value) return pos;
+  let [x, z] = pos;
+  for (const f of fauna) {
+    if (Math.abs(f.x-x) > 3 || Math.abs(f.z-z) > 3 || f === mount || !f.a.group.visible || f.fly || f.a.aquatic) continue;
+    const space = animalSpace(f.a.species, f.a.group.rotation.y, x-f.x, z-f.z, player.y-f.a.group.position.y,
+      mount ? .93 : BODY_RADIUS, player.x-f.x, player.z-f.z);
+    if (space) { x = f.x + space[0]; z = f.z + space[1]; }
+  }
+  // An animal turning beside a wall must not push us through it.
+  return x === pos[0] && z === pos[1] ? pos : staticCollision(x, z, lift);
 }
 // indoors the body is a circle as wide as it looks, and the furniture is rectangles: it stops at their edges
 const BODY_RADIUS = 0.63, ROOM_EDGE = 0.66;
@@ -1333,6 +1365,8 @@ let previewTurn = -.21;
 let previewDrag: {id:number; x:number} | undefined;
 function endPreviewDrag(e: PointerEvent) {
   if (previewDrag?.id === e.pointerId) previewDrag = undefined;
+  if (down?.id === e.pointerId) releaseMouse();
+  fingers.delete(e.pointerId);
 }
 const currentZone = ref("");
 const currentWonder = ref<keyof typeof WONDERS | null>(null);
@@ -1663,49 +1697,91 @@ function drawMap(cv: HTMLCanvasElement, centre: [number, number] | null, scale: 
   x2.lineCap="round"; x2.lineJoin="round";
   drawLinework(x2, scale, px(0), pz(0), W, H, mini);
   if (!mini) {
-    const blue=compact ? "italic 700 26px Georgia, serif" : "italic 700 14px Georgia, serif";
-    const reaches = [[608,90],[-315,38],[76,332],[1076,213]] as const;
-    const reach = reaches.find(([x,z])=>px(x)>75 && px(x)<W-75 && pz(z)>35 && pz(z)<H-35);
-    if (reach) tags.push({ t:"La Tordera", x:px(reach[0]), y:pz(reach[1]), font:blue, fill:"#074f71", first:true });
+    for (const [x,z] of summits) {
+      const cx = px(x), cy = pz(z), size = compact ? 11 : 7;
+      x2.beginPath();
+      x2.moveTo(cx,cy-size);
+      x2.lineTo(cx+size,cy+size*.7);
+      x2.lineTo(cx-size,cy+size*.7);
+      x2.closePath();
+      x2.lineWidth = 2;
+      x2.strokeStyle = "#fff6dc"; x2.stroke();
+      x2.fillStyle = "#554a3a"; x2.fill();
+      x2.beginPath(); x2.moveTo(cx,cy-size*.65);
+      x2.lineTo(cx,cy+size*.48); x2.lineTo(cx-size*.74,cy+size*.48);
+      x2.fillStyle = "#e9c998"; x2.fill();
+    }
     if(!all) for (const [name,x,z] of [["Gualba",125,85],["Riells",95,-95],["Sant Marçal",-262,-236],["Pla de la Calma",-430,0]] as const)
-      tags.push({t:name,x:px(x),y:pz(z)-14,font:"italic 600 15px Georgia, serif",fill:"#313e31",first:true});
+      if (chart.seen(x,z)) tags.push({t:name,x:px(x),y:pz(z)-14,font:"italic 600 15px Georgia, serif",fill:"#313e31",first:true});
   }
-  const glyphs:Record<string,string>={ Cims:"▲", Estacions:"▣", Curses:"⚑", Coves:"◒", Refugis:"⌂", Aigua:"≈", Poblats:"●" };
+  x2.drawImage(chart.clouds(), ox, oz, MW * scale, MD * scale);
+  for (const {anchor, group} of villagesBuilt.value) {
+    if (mini || scale > .9) for (const site of group) {
+      const x = px(site.x), z = pz(site.z);
+      if (x < -15 || z < -15 || x > W+15 || z > H+15) continue;
+      const [a,b] = footprint(site.bp, site.s || undefined);
+      const w = Math.max(1.65,a*scale), h = Math.max(1.65,b*scale);
+      x2.save(); x2.translate(x,z); x2.rotate(-site.rot);
+      x2.fillStyle="#a44d30"; x2.strokeStyle="#fff1d2"; x2.lineWidth=1;
+      x2.fillRect(-w,-h,2*w,2*h); x2.strokeRect(-w,-h,2*w,2*h);
+      x2.restore();
+    }
+    if (mini) {
+      const x = px(anchor.x), z = pz(anchor.z)-13;
+      x2.font="bold 20px system-ui"; x2.textAlign="center"; x2.lineWidth=3;
+      x2.strokeStyle="#263831"; x2.fillStyle="#ffdea0";
+      x2.strokeText("⌂",x,z); x2.fillText("⌂",x,z);
+    }
+  }
+  const glyphs:Record<string,string>={ Estacions:"▣", Curses:"⚑", Coves:"◒", Refugis:"⌂", Aigua:"≈", Poblats:"●" };
   const displayPoints = mini ? [] : points.value;
   for (const item of displayPoints) {
-    const x=px(item.x),y=pz(item.z);
+    const x=px(item.x),anchorY=pz(item.z);
     const chosen=item.id===pointCard.value?.id;
     const visitedHere=item.trip && visited.value.has(item.trip.zone);
-    const major=item.trip || item.find;
+    const home = item.kind === "Poblat propi";
+    const major=home || item.trip || item.find;
     if (!major && !chosen) {
-      if(all && item.kind!=="Cims" && !(item.kind==="Estacions" && item.id.startsWith("rail-outer"))) continue;
+      if(all && !(item.kind==="Estacions" && item.id.startsWith("rail-outer"))) continue;
       if (scale<.89 && (item.kind==="Poblats" || item.kind==="Coves")) continue;
     }
-    if (x < -5 || y < -5 || x>W+5 || y>H+5) continue;
+    if (x < -5 || anchorY < -5 || x>W+5 || anchorY>H+5) continue;
     const rad=compact ? (major?19:12) : (major?10:7);
+    // Keep the house and the player arrow readable at the same location.
+    // The stem points at the building, which remains the actual destination.
+    let y = anchorY;
+    if (home && Math.hypot(x-px(player.x),y-pz(player.z)) < rad+12) {
+      y = pz(player.z) + (pz(player.z) < 2*rad+18 ? 1 : -1)*(rad+15);
+      x2.beginPath(); x2.moveTo(x,anchorY); x2.lineTo(x,y);
+      x2.strokeStyle="#fff7e2"; x2.lineWidth=4; x2.stroke();
+      x2.strokeStyle="#883c25"; x2.lineWidth=2; x2.stroke();
+    }
     hits.push({x,y,w:rad+6,h:rad+6,point:item});
-    x2.fillStyle=visitedHere?"#215f4c":major?"#63381d":item.kind==="Aigua"?"#125775":"#253e39";
+    x2.fillStyle=home?"#883c25":visitedHere?"#215f4c":major?"#63381d":item.kind==="Aigua"?"#125775":"#253e39";
     x2.beginPath(); x2.arc(x,y,rad,0,Math.PI*2);x2.fill();
     x2.strokeStyle=chosen?"#ffbb4a":"#fff7e2";x2.lineWidth=chosen?3:1.25;x2.stroke();
     x2.font="bold "+(compact?rad+3:major?12:10)+"px system-ui, sans-serif";x2.textAlign="center";
     x2.fillStyle=major?"#ffdc87":"#fff9e6";
-    x2.fillText(visitedHere?"✓":item.find?"★":major?"◆":glyphs[item.kind]||"•",x,y+(compact?7:3.6));
-    if(major || item.kind==="Cims" || chosen || (!all && item.kind!=="Coves")) {
+    x2.fillText(home?"⌂":visitedHere?"✓":item.find?"★":major?"◆":glyphs[item.kind]||"•",x,y+(compact?7:3.6));
+    if(major || chosen || (!all && item.kind!=="Coves")) {
       const t=major && item.topic ? item.topic : item.title;
       tags.push({t,x,y:y-rad-6,font:compact ? (major?"bold 27px system-ui":"600 23px system-ui") : major?"bold 15px system-ui, sans-serif":"600 12px system-ui, sans-serif",fill:major?"#342716":"#153029",first:!!major,point:item});
     }
   }
   if (mini) {
     for (const l of PLACES) {
+      if (!chart.seen(l.pos[0], l.pos[1])) continue;
       if (placeState.value[l.id]!=="open" && placeState.value[l.id]!=="complete") continue;
       x2.fillStyle=PLACE_COLOR[placeState.value[l.id]!]!;
       x2.beginPath(); x2.arc(px(l.pos[0]),pz(l.pos[1]),4,0,7); x2.fill();
     }
     for (const st of stations) {
+      if (!chart.seen(st.x, st.z)) continue;
       x2.fillStyle="#203530";x2.fillRect(px(st.x)-4,pz(st.z)-4,8,8);
     }
     for (const c of courses()) {
       const g=c.gates[0]!;
+      if (!chart.seen(g.x, g.z)) continue;
       x2.fillStyle="#a3402b"; x2.fillRect(px(g.x),pz(g.z)-5,6,6);
     }
   }
@@ -1799,7 +1875,10 @@ async function applyStyleNow() {
   if (!realForest && world) {
     say("Fent créixer el bosc…");
     const { createRealForest } = await import("~/lib/game/realTrees");
-    realForest = await createRealForest(world.forests, currentSeason(), renderer!, chopped);
+    if (!renderer) return;
+    const forest = await createRealForest(world.forests, currentSeason(), renderer, chopped, realistic.materials.trunk as THREE.MeshStandardMaterial);
+    if (!renderer) { forest.dispose(); return; }
+    realForest = forest;
     scene.add(realForest.group);
     notice.value = "";
   }
@@ -1968,6 +2047,7 @@ let crouchKey = 0; // crouch-to-pick-up animation
 const canChop = ref(false);
 const chopping = ref(false);
 const chopProgress = ref(0);
+let axeRecovery = 0;
 let chopPhase = 0; // where the axe is in its stroke (whole numbers count the strokes)
 type WorldTree = { key: string; speciesKey: string; i: number; x: number; z: number };
 let worldTrees: WorldTree[] = [];
@@ -2000,7 +2080,7 @@ function hideTree(key: string, animated: boolean) {
   realForest?.refresh();
   const a = worldTrees.find((x) => x.key === key);
   if (!a) return;
-  const h = heightAt(a.x, a.z);
+  const h = surfaceHeight(a.x, a.z);
   // stump
   const treeStump: THREE.Object3D = realRocks?.treeStump() ?? new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.45, 9), stumpMat);
   treeStump.position.set(a.x, h + (treeStump instanceof THREE.Mesh ? 0.2 : 0) + treeStump.position.y, a.z);
@@ -2120,7 +2200,7 @@ function updateShiver(dt: number) {
   shiver.t += dt;
   const k = 1 - shiver.t / 0.5;
   if (k <= 0 || chopped.has(shiver.a.key)) {
-    if (!chopped.has(shiver.a.key)) s.items[shiver.a.i]!.copy(shiver.orig);
+    s.items[shiver.a.i]!.copy(shiver.orig);
     realForest?.refresh(shiver.a);
     shiver = null;
     return;
@@ -2136,7 +2216,7 @@ function removeNotch() { if (notch) { scene.remove(notch); notch.geometry.dispos
 function axeStrike(a: WorldTree) {
   const r = trunkRadius(a);
   const dx = player.x - a.x, dz = player.z - a.z, dd = Math.hypot(dx, dz) || 1;
-  const nx = dx / dd, nz = dz / dd, y = heightAt(a.x, a.z) + 0.95; // where the blade meets the trunk
+  const nx = dx / dd, nz = dz / dd, y = surfaceHeight(a.x, a.z) + 0.95; // where the blade meets the trunk
   const hx = a.x + nx * r * 0.95, hz = a.z + nz * r * 0.95;
   const strikes = a.speciesKey === "holmOak" ? 3 : 4;
   chopProgress.value = Math.min(1, chopProgress.value + 1 / strikes + 0.001);
@@ -2156,24 +2236,30 @@ function axeStrike(a: WorldTree) {
   const s = systemOf(a);
   if (s && !shiver) shiver = { a, t: 0, orig: s.items[a.i]!.clone(), axis: new THREE.Vector3(nz, 0, -nx) };
   else if (shiver) shiver.t = 0;
-  camShake = Math.max(camShake, 0.05);
+  if (!reduced) camShake = Math.max(camShake, .024);
   if (sound.value && soundModule) { void soundModule.noise(-12, 0.05); void soundModule.to(210 - k * 50, "triangle", -14, 0.08); }
 }
 // the real tree, cloned from its model, falls away from you around its foot: slow at first, then faster,
 // it hits the ground and bounces; once it settles it breaks into logs and branches you pick up
-type Falling = { a: WorldTree; pivot: THREE.Group; tilt: THREE.Group; yaw: number; len: number; th: number; om: number; hit: number; rest: number; gone: number };
+type Falling = { a: WorldTree; pivot: THREE.Group; tilt: THREE.Group; yaw: number; len: number; limit: number; canopy: THREE.Mesh; trunk: THREE.Mesh; th: number; om: number; hit: number; rest: number; gone: number };
 const fallings: Falling[] = [];
 function startFall(a: WorldTree): boolean {
   const s = systemOf(a);
   if (!s) return false;
-  const h = heightAt(a.x, a.z);
+  const h = surfaceHeight(a.x, a.z);
   const pivot = new THREE.Group(), tilt = new THREE.Group();
   const yaw = Math.atan2(a.x - player.x, a.z - player.z);
   pivot.position.set(a.x, h + 0.55, a.z);
   pivot.rotation.y = yaw;
-  const tree = s.t.clone();
+  // The generator constructor would add a second, default tree on clone.
+  // Keep the exact branch mesh and canopy which were standing here.
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(s.t.branchesMesh.geometry, s.t.branchesMesh.material);
+  const canopy = new THREE.Mesh(s.t.leavesMesh.geometry, s.t.leavesMesh.material);
+  tree.add(trunk, canopy);
   // the tree's own turn and size from its place in the forest, without the position
-  const m = s.items[a.i]!.clone(); m.setPosition(0, -0.55, 0);
+  const m = (shiver?.a === a ? shiver.orig : s.items[a.i]!).clone();
+  m.setPosition(0, m.elements[13]! - pivot.position.y, 0);
   // the instance's own turn is about the world, while the pivot is already turned by `yaw`: undo that
   tree.matrixAutoUpdate = false;
   tree.matrix.copy(new THREE.Matrix4().makeRotationY(-yaw).multiply(m).multiply(s.base));
@@ -2182,7 +2268,17 @@ function startFall(a: WorldTree): boolean {
   pivot.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(tree);
   const len = Math.max(3, box.max.y - box.min.y || 8);
-  fallings.push({ a, pivot, tilt, yaw, len, th: 0.05, om: 0.3, hit: 0, rest: 0, gone: 0 });
+  // Test along the stem, not just at a single point below its tip.
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  let limit = Math.PI * .72;
+  for (let j = 2; j <= 12; j++) {
+    const d = len * j / 13;
+    const floor = surfaceHeight(a.x + fx*d, a.z + fz*d);
+    const clearance = j < 6 ? .14 : len * .085;
+    limit = Math.min(limit, Math.PI/2 - Math.atan2(floor + clearance - pivot.position.y, d));
+  }
+  fallings.push({ a, pivot, tilt, yaw, len, limit: Math.max(.22,limit), canopy, trunk,
+    th: 0, om: .26, hit: 0, rest: 0, gone: 0 });
   if (sound.value && soundModule) void soundModule.noise(-20, 1.1); // the creak and rush of the falling crown
   return true;
 }
@@ -2190,39 +2286,43 @@ function updateFallings(dt: number) {
   for (let i = fallings.length - 1; i >= 0; i--) {
     const f = fallings[i]!;
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-    // the ground slope along the fall: the trunk lies on it, not through it
-    const tip = Math.min(f.len, 7);
-    const ground = Math.PI / 2 - Math.atan2(heightAt(f.a.x + fx * tip, f.a.z + fz * tip) - (heightAt(f.a.x, f.a.z) + 0.55), tip) - 0.03;
+    const ground = f.limit;
     if (f.gone > 0) {
-      // it breaks up: the crown sinks in a puff of leaves
       f.gone += dt;
-      const k = Math.min(1, f.gone / 0.45);
-      f.tilt.scale.setScalar(Math.max(0.01, 1 - k));
-      if (k >= 1) { scene.remove(f.pivot); fallings.splice(i, 1); }
+      // Leaves fold down first, then the felled stem settles into the
+      // split logs in place. Its length stays constant through impact.
+      const k = THREE.MathUtils.smoothstep(f.gone, 0, .54);
+      f.canopy.scale.x = f.canopy.scale.z = Math.max(.001, 1-k);
+      f.canopy.visible = k < .98;
+      const split = THREE.MathUtils.smoothstep(f.gone, .23, .62);
+      f.trunk.scale.x = f.trunk.scale.z = Math.max(.001, 1-split);
+      f.pivot.position.y -= .44 * dt;
+      if (split === 1) { scene.remove(f.pivot); fallings.splice(i, 1); }
       continue;
     }
     // a rigid pole falling around its foot, θ'' = (3g / 2L)·sin θ, a bit livelier than real life: the whole fall takes 1.4–2 s
-    if (f.hit < 3) {
-      f.om += 1.6 * (1.5 * 9.8 / f.len) * Math.sin(f.th) * dt;
+    if (!f.hit) {
+      f.om += 1.45 * (1.5 * 9.8 / f.len) * Math.sin(f.th + .105) * dt;
       f.th += f.om * dt;
       if (f.th >= ground) {
         f.th = ground;
-        if (f.hit === 0) {
+        if (!reduced) {
           // the crash: leaves and dust burst along the trunk, the ground shakes
           for (let k = 0.35; k <= 1; k += 0.13) {
             const px = f.a.x + fx * f.len * k, pz = f.a.z + fz * f.len * k;
             spawnDebris(px, heightAt(px, pz) + 0.8, pz, 9, { colors: k > 0.55 ? ["#6f8f4a", "#8aa35a", "#a7b46a", "#5d7a3c"] : ["#8a7356", "#a38c6c"], speed: 2.2, up: 4, size: 0.12, flat: k > 0.55 });
           }
-          camShake = Math.max(camShake, 0.32);
-          if (sound.value && soundModule) { void soundModule.noise(-6, 0.35); void soundModule.to(55, "sine", -8, 0.5); }
+          camShake = Math.max(camShake, 0.105);
         }
-        f.hit++;
-        f.om = -Math.abs(f.om) * (f.hit === 1 ? 0.22 : 0.12); // it bounces, less each time
-        if (f.hit >= 3) { f.om = 0; f.th = ground; }
+        if (sound.value && soundModule) { void soundModule.noise(-8, .33); void soundModule.to(63, "sine", -10, .45); }
+        f.hit = 1;
       }
     } else {
       f.rest += dt;
-      if (f.rest > 0.9) breakUp(f);
+      const spring = reduced ? 0 : Math.sin(Math.min(Math.PI, f.rest * 9)) * Math.exp(-f.rest * 6);
+      f.th = ground - Math.min(.13, f.om*.052) * spring;
+      f.canopy.rotation.x = .064 * Math.sin(f.rest * 17) * Math.exp(-f.rest * 5);
+      if (f.rest > .8) breakUp(f);
     }
     f.tilt.rotation.x = f.th;
   }
@@ -2237,8 +2337,12 @@ function breakUp(f: Falling) {
     const px = f.a.x + fx * d, pz = f.a.z + fz * d;
     newPickup("trunk", px, pz);
     const p = pickups[pickups.length - 1]!;
-    p.m.rotation.y = f.yaw - Math.PI / 2;
-    p.m.position.y = heightAt(px, pz) + 0.21;
+    // Align the cylinder's local X axis with the slope beneath both ends.
+    const left = surfaceHeight(px - fx*.6, pz - fz*.6);
+    const right = surfaceHeight(px + fx*.6, pz + fz*.6);
+    const angle = Math.atan2(right-left,1.2);
+    p.m.rotation.set(0, f.yaw - Math.PI / 2, angle, "YXZ");
+    p.m.position.y = Math.max(surfaceHeight(px,pz), (left+right)*.5) + .21*Math.cos(angle);
     spawnDebris(px, p.m.position.y + 0.2, pz, 5, { colors: ["#a38c6c", "#8a7356"], speed: 1, up: 2, size: 0.08 });
   }
   // and two branches from the crown
@@ -3041,7 +3145,7 @@ function updateRoll(dt: number, forward: number, right: number) {
 }
 function setupRaces() {
   if (startGates.length) return;
-  setObstacleTest((x, z) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; });
+  setObstacleTest((x, z) => { const [a, b] = staticCollision(x, z, 0); return Math.hypot(a - x, b - z) > 0.01; });
   const wood = buildMaterials().wood;
   for (const c of courses()) {
     const g = buildGate(c.gates[0]!, wood, false);
@@ -3351,7 +3455,44 @@ const siteNear = shallowRef<Site | null>(null);
 const working = ref(false);
 const workProgress = ref(0);
 const siteTick = ref(0); // bumps whenever a site changes, so the HUD text follows
-const pops: { o: THREE.Object3D; t: number }[] = [];
+const villagesBuilt = computed(() => { void siteTick.value; return settlements(sites); });
+type BuildPiece = Structure["pieces"][number];
+const fittingPieces: { pose: (p: number) => void; phase: number }[] = [];
+let queuedPiece = false;
+let stroke: { site: Site; piece: BuildPiece; index: number; phase: number; pose: (p: number) => void } | null = null;
+function beginWork() {
+  if (!siteNear.value) return;
+  queuedPiece = true;
+  working.value = true;
+}
+function stopWork() {
+  working.value = queuedPiece = false;
+  if (stroke) stroke.pose(1);
+  stroke = null;
+  workProgress.value = 0;
+  if (character) character.work.on = false;
+}
+function fitRemote(piece: BuildPiece) {
+  if (!reduced) fittingPieces.push({ pose: fitPiece(piece.obj, piece.needs, 1), phase: .32 });
+}
+function impact(piece: BuildPiece, complete: boolean) {
+  const stone = piece.needs === "stone";
+  if (!reduced) {
+    piece.obj.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(piece.obj);
+    if (!box.isEmpty()) {
+      const point = box.clampPoint(new THREE.Vector3(player.x, player.y + 1, player.z), new THREE.Vector3());
+      spawnDebris(point.x, point.y, point.z, complete ? 13 : 7, {
+        colors: stone ? ["#b6aea2", "#79736a", "#ddd4be"] : ["#e7c288", "#a47243", "#dab182"],
+        speed: stone ? .86 : 1.45, up: 1.7, size: stone ? .046 : .061, flat: !stone,
+      });
+    }
+  }
+  if (sound.value && soundModule) {
+    void soundModule.noise(stone ? -13 : -18, stone ? .115 : .055);
+    void soundModule.to(stone ? 412 : piece.needs === "log" ? 132 : 193, "triangle", -15, complete ? .19 : .092);
+  }
+}
 let leafMat: THREE.Material | null = null;
 // built wood is dark: in the shade it went almost black. It takes more of the sky's light than the trees do (their bark is left as it is)
 const shadeLitMats = new Map<string, THREE.Material>();
@@ -3519,6 +3660,7 @@ function refreshSite(st: Site) {
     st.fire = null;
   }
   siteTick.value++;
+  if (st.owner === undefined && st.built > 0) chart.visit(st.x, st.z);
 }
 // puts a piece in its place: a chute lies along the slope under it; the rest stand upright
 function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
@@ -3623,8 +3765,10 @@ function footprint(id: BlueprintId, built?: Structure): [number, number] {
   let h = halfOf.get(id) ?? blueprintById[id].half;
   if (!h) {
     const g = (built ?? buildStructure(id, buildMaterials())).group;
+    const pos = g.position.clone(), rotation = g.quaternion.clone();
     g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(g);
+    g.position.copy(pos); g.quaternion.copy(rotation); g.updateMatrixWorld(true);
     h = [Math.max(Math.abs(b.min.x), Math.abs(b.max.x)), Math.max(Math.abs(b.min.z), Math.abs(b.max.z))];
     halfOf.set(id, h);
   }
@@ -3845,7 +3989,7 @@ function confirmPlace() {
   addSite(st, placeStruct);
   placeStruct = null;
   placing.value = null;
-  say(hinted("Obra començada. Porta-hi el material i mantén E al costat per construir."));
+  say(hinted("Prem E per posar una peça o mantén-la per continuar."));
   saveGame();
   shareSites();
 }
@@ -3882,7 +4026,7 @@ network.on("sites", (d) => {
     const st = theirs.find((o) => o.id === l.id);
     if (!st) { const ns: Site = { ...l, s: null, solids: [], fire: null, owner: from }; sites.push(ns); addSite(ns); }
     else if (st.built !== l.built) {
-      if (st.s && l.built > st.built) for (let i = st.built; i < l.built; i++) if (st.s.pieces[i]) pops.push({ o: st.s.pieces[i]!.obj, t: 0 });
+      if (st.s && l.built > st.built) for (let i = st.built; i < l.built; i++) if (st.s.pieces[i]) fitRemote(st.s.pieces[i]!);
       st.built = l.built;
       refreshSite(st);
     }
@@ -3896,7 +4040,7 @@ network.on("work", (d) => {
   if (owner !== network.me()) return;
   const st = sites.find((o) => !o.owner && o.id === id);
   if (st && st.s && st.built === at && st.built < st.s.pieces.length) {
-    pops.push({ o: st.s.pieces[st.built]!.obj, t: 0 });
+    fitRemote(st.s.pieces[st.built]!);
     st.built++;
     refreshSite(st);
     saveGame();
@@ -3937,41 +4081,64 @@ function updateBuilding(dt: number) {
     if (d < (furniture ? -98.8 : dd) && d < dd) { dd = d; done = st; }
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
-  if (working.value && best && best.s && !sleeping.value) {
-    const p = best.s.pieces[best.built]!;
-    const have = haveOf(p.needs);
-    if (have.value < p.qty) {
-      working.value = false;
-      say(`Et falta material: ${matText(p.needs, p.qty - have.value)} més.`);
-    } else {
-      workProgress.value = Math.min(1, workProgress.value + dt / 0.8);
-      player.dir = Math.atan2(best.x - player.x, best.z - player.z);
-      if (character) character.group.rotation.x = Math.sin(time * 11) * 0.14;
-      if (workProgress.value >= 1) {
-        have.value -= p.qty;
-        if (best.owner) network.emit("work", { owner: best.owner, id: best.id, at: best.built }); // their building, my materials
-        best.built++;
-        workProgress.value = 0;
-        refreshSite(best);
-        pops.push({ o: p.obj, t: 0 });
-        if (best.built >= best.s.pieces.length) {
-          working.value = false;
-          say(`Obra acabada: ${blueprintById[best.bp].name}.`);
-          updateSafety();
-        }
-        saveGame();
-        if (!best.owner) shareSites();
-      }
-    }
+  for (let i = fittingPieces.length - 1; i >= 0; i--) {
+    const q = fittingPieces[i]!;
+    q.phase = Math.min(1, q.phase + dt / .61);
+    q.pose(q.phase);
+    if (q.phase >= 1) fittingPieces.splice(i, 1);
   }
-  // each new piece drops into place with a little bounce
-  for (let i = pops.length - 1; i >= 0; i--) {
-    const q = pops[i]!;
-    q.t += dt;
-    const k = Math.min(1, q.t / 0.35);
-    const e = 1 + Math.sin(k * Math.PI) * 0.12;
-    q.o.scale.setScalar(k < 1 ? Math.max(0.01, k) * e : 1);
-    if (k >= 1) pops.splice(i, 1);
+  if (sleeping.value || mount || surf || roll || ride || fainting || !player.grounded || placing.value || chopping.value) {
+    stopWork(); return;
+  }
+  if (stroke && stroke.phase < CONTACT && (best !== stroke.site || best.built !== stroke.index)) {
+    stopWork(); return;
+  }
+  if (!stroke && (working.value || queuedPiece)) {
+    if (!best?.s) { stopWork(); return; }
+    const piece = best.s.pieces[best.built]!;
+    const have = haveOf(piece.needs).value;
+    if (have < piece.qty) {
+      stopWork();
+      say("Et falta material. " + matText(piece.needs, piece.qty - have) + " més.");
+      return;
+    }
+    queuedPiece = false;
+    stroke = { site: best, piece, index: best.built, phase: 0,
+      pose: fitPiece(piece.obj, piece.needs, best.built % 2 ? -1 : 1) };
+  }
+  if (!stroke) return;
+  const { site, piece, phase } = stroke;
+  const next = Math.min(1, phase + dt / strokeDuration(piece.needs));
+  stroke.phase = next;
+  if (!reduced) stroke.pose(next);
+  player.dir = Math.atan2(site.x - player.x, site.z - player.z);
+  workProgress.value = Math.min(1, next / CONTACT);
+  if (character) {
+    character.work.on = true;
+    character.work.phase = phase < CONTACT && next >= CONTACT ? CONTACT : next;
+  }
+  if (phase < CONTACT && next >= CONTACT) {
+    const have = haveOf(piece.needs);
+    if (!site.s || have.value < piece.qty) { stopWork(); return; }
+    stroke.pose(CONTACT);
+    have.value -= piece.qty;
+    if (site.owner) network.emit("work", { owner: site.owner, id: site.id, at: site.built });
+    site.built++;
+    refreshSite(site);
+    const complete = site.built === site.s.pieces.length;
+    impact(piece, complete);
+    if (complete) {
+      working.value = queuedPiece = false;
+      say("Obra acabada. " + blueprintById[site.bp].name + ".");
+      updateSafety();
+    }
+    saveGame();
+    if (!site.owner) shareSites();
+  }
+  if (next >= 1) {
+    stroke = null;
+    workProgress.value = 0;
+    if (character) character.work.on = false;
   }
 }
 // "de" before a consonant, "d'" before a vowel or h: "de Mescla", "d'Harmonia"
@@ -4132,6 +4299,14 @@ function moveFauna(dt: number) {
       if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
       f.a.group.rotation.y = Math.atan2(dx, dz);
     }
+    if (dPlayer < 3 && !inside.value && !f.a.aquatic) {
+      const space = animalSpace(f.a.species, model.rotation.y, player.x-f.x, player.z-f.z,
+        player.y-footing.height(f), mount ? .93 : BODY_RADIUS, player.x-f.x, player.z-f.z);
+      if (space) {
+        footing.step(f, player.x-space[0], player.z-space[1], false);
+        f.obj = [f.x, f.z];
+      }
+    }
     const y = footing.height(f);
     if (f.a.aquatic) {
       const yaw = f.a.group.rotation.y, dx = Math.sin(yaw)*.036, dz = Math.cos(yaw)*.036;
@@ -4217,7 +4392,7 @@ function cull() {
   }
   crouchKey = 0.45;
   player.dir = Math.atan2(c.x - player.x, c.z - player.z);
-  say(count === 2 ? `×2 · ${PICKUP_NAME[k]} T’ha ajudat ${nameWithArticle(companion.value!)}.` : PICKUP_NAME[k]);
+  say(count === 2 ? `×2 · ${PICKUP_NAME[k]} · ${animalLabel(companion.value!)}.` : PICKUP_NAME[k]);
   saveGame();
 }
 function goTo() {
@@ -4338,7 +4513,7 @@ watch([loading, editor, index, storyOpen], () => {
 });
 
 /* ---------- input ---------- */
-let down: { x: number; y: number } | null = null;
+let down: { id: number; x: number; y: number } | null = null;
 let dragging = false;
 const fingers = new Map<number, { x: number; y: number }>(); // on the landscape: one turns the camera, two zoom
 function onPointerDown(e: PointerEvent) {
@@ -4351,7 +4526,9 @@ function onPointerDown(e: PointerEvent) {
   }
   if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
   if (e.button === 2) { lightOn = true; return; }
-  down = { x: e.clientX, y: e.clientY }; dragging = false;
+  if (e.button !== 0 || !e.isPrimary) return;
+  canvasEl.value?.setPointerCapture(e.pointerId);
+  down = { id: e.pointerId, x: e.clientX, y: e.clientY }; dragging = false;
 }
 function onPointerMove(e: PointerEvent) {
   if(editor.value) {
@@ -4375,33 +4552,26 @@ function onPointerMove(e: PointerEvent) {
     finger.x = e.clientX; finger.y = e.clientY;
     return;
   }
-  if (document.pointerLockElement === canvasEl.value) {
-    azimuth -= e.movementX * 0.0035;
-    tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.0025));
-    return;
-  }
-  if (!down || !(e.buttons & 1)) return;
-  const dx = e.clientX - down.x;
-  if (Math.abs(dx) > 4 || Math.abs(e.clientY - down.y) > 4) dragging = true;
-  if (dragging) {
-    azimuth -= e.movementX * 0.006;
-    tilt = Math.min(1.2, Math.max(-0.9, tilt + e.movementY * 0.004));
-  }
+  if (!down || e.pointerId !== down.id) return;
+  if (!(e.buttons & 1)) { releaseMouse(); return; }
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+  dragging = true;
+  down.x = e.clientX; down.y = e.clientY;
+  // CSS pixels are independent of device pixel ratio and OS mouse units.
+  azimuth -= THREE.MathUtils.clamp(dx, -64, 64) * .0035;
+  tilt = THREE.MathUtils.clamp(tilt + THREE.MathUtils.clamp(dy, -64, 64) * .0025, -.9, 1.2);
 }
-// the mouse is held to turn the camera: say so on screen, and let it go whenever a window opens
-const mouseHeld = ref(false);
-function onLockChange() { mouseHeld.value = !!canvasEl.value && document.pointerLockElement === canvasEl.value; }
-function releaseMouse() { if (canvasEl.value && document.pointerLockElement === canvasEl.value) document.exitPointerLock?.(); }
-const ray = new THREE.Raycaster();
+function releaseMouse() {
+  const id = down?.id;
+  down = null;
+  if (id !== undefined && canvasEl.value?.hasPointerCapture(id)) canvasEl.value.releasePointerCapture(id);
+}
 function onPointerUp(e: PointerEvent) {
   if(previewDrag?.id===e.pointerId) {previewDrag=undefined;return;}
   if (e.pointerType === "touch") { fingers.delete(e.pointerId); return; }
   if (e.button === 2) { lightOn = false; return; }
-  const click = down && !dragging;
-  down = null;
-  if (!click || !renderer || editor.value) return;
-  // like third-person games: click to control the camera with the mouse, Esc to release it
-  if (document.pointerLockElement !== canvasEl.value) canvasEl.value!.requestPointerLock?.();
+  if (down?.id === e.pointerId) releaseMouse();
 }
 function onWheel(e: WheelEvent) {
   if (editor.value) return;
@@ -4433,7 +4603,7 @@ function holdClimb(e: PointerEvent) {
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   climbHeld = true;
 }
-function releaseKeys() { climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; working.value = false; }
+function releaseKeys() { releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
@@ -4482,7 +4652,7 @@ function onKey(e: KeyboardEvent) {
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
     if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
-    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (siteNear.value) working.value = true; else if (nearestTree) chopping.value = true; }
+    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (siteNear.value) beginWork(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (nearestTree) chopping.value = true; }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
     if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
@@ -4497,7 +4667,7 @@ function onKey(e: KeyboardEvent) {
 
     if (k === "f" && !e.repeat) eat();
     if (k === "z" && !e.repeat && canSleep.value) sleep();
-    if (k === "escape") { if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (collectionOpen.value) collectionOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
+    if (k === "escape") { releaseMouse(); if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (collectionOpen.value) collectionOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
   } else {
     keys.delete(k);
     if (k === "g") lightOn = false;
@@ -4767,6 +4937,7 @@ function startRide(dest: Station) {
   if (roll) stopRoll();
   if (surf) stopSurf();
   if (mount) mountOrDismount();
+  if (mount) return;
   train.boarded = true;
   waitingForTrain.value = false;
   const g = train.g, { W, GAP, DOOR_Z } = TRAIN;
@@ -4934,7 +5105,6 @@ const LIKES: Partial<Record<Species, Food[]>> = {
   genet: ["strawberryTree", "blackberry"],
 };
 const ANIMAL_NAME: Partial<Record<Species, string>> = { goat: "cabra", boar: "senglar", roeDeer: "cabirol", fox: "guineu", squirrel: "esquirol", badger: "teixó", genet: "geneta" };
-const ARTICLE: Partial<Record<Species, string>> = { goat: "la", boar: "el", roeDeer: "el", fox: "la", squirrel: "l'", badger: "el", genet: "la" };
 const RIDEABLE: Species[] = ["boar", "roeDeer"];
 const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
 const canMount = shallowRef<Beast | null>(null);
@@ -4945,6 +5115,7 @@ function putInPen(f: Beast, st: Site) {
   f.obj = [st.x, st.z];
 }
 // the pets you left in a pen are still there when you come back to the game
+let savedNames: unknown[] = [], savedPens: unknown[] = [];
 let savedFriends: string[] = [], savedActive: number | undefined;
 let savedPenned: [string, string][] = [];
 function restorePenned(tries = 0) {
@@ -4959,10 +5130,10 @@ function restorePenned(tries = 0) {
     if (f.flock !== undefined) { f.paid = true; continue; } // a goat is not a pet: it just lives there
     f.pet = true; f.trust = 99;
   }
-  const restored = restoreCompanions(fauna, savedFriends, savedActive);
+  const restored = restoreCompanions(fauna, savedFriends, savedActive, savedNames, savedPens);
   pets.value = restored.members;
   companion.value = restored.active;
-  savedPenned = []; savedFriends = [];
+  savedPenned = []; savedFriends = []; savedNames = []; savedPens = [];
 }
 function usePen() {
   const p = canPen.value;
@@ -4971,14 +5142,14 @@ function usePen() {
     const going = pets.value.filter((m) => m === companion.value && !m.pen && m !== mount);
     companion.value = null;
     for (const f of going) putInPen(f, p.st);
-    say(going.length === 1 ? `${nameWithArticle(going[0]!).replace(/^./, (c) => c.toUpperCase())} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
+    say(going.length === 1 ? `${animalLabel(going[0]!)} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
   } else {
     const everyone = fauna.filter((f) => f.pen === p.st.id), goats = everyone.filter((f) => f.flock !== undefined), back = everyone.filter((f) => f.flock === undefined);
     if (back.length && !mount) companion.value = back[0]!;
     for (const f of back) { f.pen = undefined; if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; } }
     goats.forEach((f, i) => { f.pen = undefined; const a = (i / goats.length) * Math.PI * 2; f.house = [p.st.x + Math.cos(a) * (PEN_R + 9), p.st.z + Math.sin(a) * (PEN_R + 9)]; f.radius = 5; f.obj = [f.house[0], f.house[1]]; });
     if (!back.length) say(goats.length === 1 ? "La cabra surt del tancat." : `${goats.length} cabres surten del tancat.`);
-    else say(back.length === 1 ? `${nameWithArticle(back[0]!).replace(/^./, (c) => c.toUpperCase())} torna a seguir-te.` : `Surten ${back.length} animals. Tria qui t’acompanya a Animals.`);
+    else say(back.length === 1 ? `${animalLabel(back[0]!)} torna a seguir-te.` : `Surten ${back.length} animals. Tria qui t’acompanya a Animals.`);
   }
   pets.value = [...pets.value];
   canPen.value = null;
@@ -4990,7 +5161,7 @@ const mounted = ref(false);
 const companion = shallowRef<Beast | null>(null);
 const feeding = shallowRef<Beast | null>(null);
 const animalHint = ref("");
-const petsText = computed(() => companion.value ? nameWithArticle(companion.value).replace(/^./, (c) => c.toUpperCase()) + " t’acompanya" : "");
+const petsText = computed(() => companion.value && pets.value.includes(companion.value) ? animalLabel(companion.value) + " t’acompanya" : "");
 function chooseCompanion(f: Beast | null) {
   if (inside.value || feedAnim || sleeping.value || surf || ride || roll || fainting || !player.grounded) {
     say("Atura’t a terra ferma per canviar d’animal.");
@@ -5048,9 +5219,24 @@ const detail = computed(() => {
   const giveable = !!canFeed.value && ((LIKES[canFeed.value.f.a.species] || []) as Dish[]).includes(k) && pantry[k] > 0;
   return { k, name: FOOD_NAME[k][1], n: pantry[k], lines, edible: true, giveable };
 });
-function nameWithArticle(f: Beast) {
-  const a = ARTICLE[f.a.species] || "";
-  return `${a}${a === "l'" ? "" : " "}${ANIMAL_NAME[f.a.species]}`;
+function speciesLabel(f: Beast) {
+  return (ANIMAL_NAME[f.a.species] || f.a.species).replace(/^./, c => c.toUpperCase());
+}
+function animalLabel(f: Beast) {
+  return f.nickname || speciesLabel(f);
+}
+const naming = shallowRef<Beast | null>(null);
+const nameDraft = ref("");
+watch([backpackOpen, animalPage], () => { naming.value = null; });
+function editName(f: Beast) {
+  nameDraft.value = f.nickname || "";
+  naming.value = f;
+}
+function saveName(f: Beast) {
+  f.nickname = petName(nameDraft.value);
+  naming.value = null;
+  pets.value = [...pets.value];
+  saveGame();
 }
 // giving food: you set it down in front of the animal, it steps up, lowers its head and eats it in two bites
 type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; meal: Food };
@@ -5154,13 +5340,15 @@ function mountOrDismount() {
   if (mount) {
     if (!player.grounded) return;
     const animal = mount;
+    let landed = false;
     // Try both sides, checking the same walls and river banks as walking.
     for(const side of [1,-1]) {
       const x=animal.x+side*Math.cos(player.dir)*1.48, z=animal.z-side*Math.sin(player.dir)*1.48;
       const [rx,rz]=resolveCollision(x,z);
       if(!traversable(player.x, player.z, rx, rz, player.y, surfaceHeight) || Math.hypot(rx-animal.x,rz-animal.z)<1.08 || waterSurfaceAt(rx,rz)!==null) continue;
-      player.x=rx; player.z=rz; break;
+      player.x=rx; player.z=rz; landed = true; break;
     }
+    if (!landed) { say("Busca un lloc amb espai per baixar."); return; }
     animal.obj = [animal.x, animal.z];
     animal.a.ride.on = animal.a.ride.airborne = false;
     animal.a.animate(time,false,false);
@@ -5183,7 +5371,7 @@ function mountOrDismount() {
   jump.clear(); crouchKey=0; chopping.value=false;
   f.a.ride.on=true;
   mounted.value = true;
-  say(`Muntes ${nameWithArticle(f)}. ${touch.value ? "Toca «Baixa» per tornar a peu." : "Prem R per baixar."}`);
+  say(`Muntura · ${animalLabel(f)}. ${touch.value ? "Toca «Baixa» per tornar a peu." : "Prem R per baixar."}`);
 }
 
 const canExit = shallowRef(false);
@@ -6092,7 +6280,7 @@ function loop(now: number, manual = false) {
         else if (!meal && dd < close) {
           const seasonal = foods.filter(food=>SEASON[currentSeason()]?.some(([k])=>k===food));
           const choices = (seasonal.length ? seasonal : foods).slice(0,2).map(food=>FOOD_NAME[food][1].toLowerCase());
-          hint = nameWithArticle(f).replace(/^./, c=>c.toUpperCase()) + " · Li agraden " + choices.join(" o ");
+          hint = animalLabel(f) + " · Li agraden " + choices.join(" o ");
           close = dd;
         }
       }
@@ -6169,7 +6357,11 @@ function loop(now: number, manual = false) {
     const b = worldTrees[nearestIndex] ?? null;
     if (b !== nearestTree) { nearestTree = b; chopProgress.value = 0; removeNotch(); }
     if (canChop.value !== !!b) canChop.value = !!b;
-    if (chopping.value && b && !sleeping.value && !surf && !mount) {
+    if (axeRecovery > 0 && character && !mount && !stroke) {
+      axeRecovery = Math.max(0, axeRecovery - dt);
+      character.chop.on = axeRecovery > 0;
+      character.chop.phase = 1 - axeRecovery / .78;
+    } else if (chopping.value && b && !sleeping.value && !surf && !mount && !stroke) {
       player.dir = Math.atan2(b.x - player.x, b.z - player.z);
       // stand where the swing's arc brings the blade half into the trunk (not closer: the body would hit it)
       const want = 1.1 + trunkRadius(b) * 0.5, dNow = Math.hypot(b.x - player.x, b.z - player.z);
@@ -6177,12 +6369,12 @@ function loop(now: number, manual = false) {
         const st = Math.sign(dNow - want) * Math.min(dt * 2.5, Math.abs(dNow - want));
         [player.x, player.z] = moveOutside(player.x + Math.sin(player.dir) * st, player.z + Math.cos(player.dir) * st);
       }
-      // one stroke every 0.95 s; the blade bites at CHOP_BITE of each stroke
+      // Begin the swing once the cutting edge can actually reach the bark.
       const before = chopPhase;
-      chopPhase += dt / 0.95;
+      if (Math.abs(dNow - want) < .33 || chopPhase > 0) chopPhase += dt / .86;
       if (Math.floor(before - CHOP_BITE) !== Math.floor(chopPhase - CHOP_BITE)) axeStrike(b);
       if (character) { character.chop.on = true; character.chop.phase = chopPhase % 1; }
-      if (chopProgress.value >= 1) { chopPhase = 0; if (character) character.chop.on = false; chop(); }
+      if (chopProgress.value >= 1) { axeRecovery = .78 * (1 - CHOP_BITE); chopPhase = 0; chopping.value = false; chop(); }
     } else {
       chopPhase = 0;
       if (character) character.chop.on = false;
@@ -6211,7 +6403,7 @@ function loop(now: number, manual = false) {
     c.m.rotation.x = (Math.PI / 2 - 0.08) * k * k; // speeds up as it falls
     if (c.t > 25) { scene.remove(c.m); fallen.splice(i, 1); }
   }
-  const message = what === "branch" ? "Una branca a terra." : what === "stone" ? "Una pedra a terra." : what === "trunk" ? "Un tronc a terra." : what ? PICKUP_NAME[what] : canFeed.value ? `${nameWithArticle(canFeed.value.f).replace(/^./, (c) => c.toUpperCase())}.` : nearestTree ? "Un arbre." : "";
+  const message = what === "branch" ? "Una branca a terra." : what === "stone" ? "Una pedra a terra." : what === "trunk" ? "Un tronc a terra." : what ? PICKUP_NAME[what] : canFeed.value ? `${animalLabel(canFeed.value.f)}.` : nearestTree ? "Un arbre." : "";
   if (nearby.value !== message) nearby.value = message;
 
   // antenna light: points where the camera looks
@@ -6289,6 +6481,7 @@ function loop(now: number, manual = false) {
         rewardUntil = time + 6;
       }
     }
+    if (!inside.value && !editor.value && !loading.value && !ride && !fainting && chart.visit(player.x, player.z) && mapOpen.value) preparePoints();
     if (!inside.value && miniEl.value) drawMap(miniEl.value, [player.x, player.z], 1.1);
     if (mapOpen.value && mapEl.value) {
       // as many pixels as the screen has, so names and lines are sharp; centred on you or where you dragged it, never beyond the land
@@ -6719,7 +6912,13 @@ onMounted(() => {
         gatheredWeek.forEach((_, i) => { if (d.gatheredWeek[i] === week) gatheredWeek[i] = week; });
       }
       visited.value = explored(d.excursions);
+      chart.restore(d.chart);
+      for (const e of excursions) if (visited.value.has(e.zone)) chart.visit(e.x, e.z);
+      for (const entry of shelters.value) if (Array.isArray(entry)) chart.visit(entry[0], entry[1]);
+      for (const place of PLACES) if (place.id === d.lastHouse) chart.visit(place.pos[0], place.pos[1]);
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
+      if (Array.isArray(d.petNames)) savedNames = d.petNames;
+      if (Array.isArray(d.petPens)) savedPens = d.petPens;
       if (Array.isArray(d.pets)) { savedFriends = d.pets; savedActive = d.following; }
       if (Array.isArray(d.penned)) savedPenned = (d.penned as [string, string][]).filter((p) => Array.isArray(p) && p.length === 2);
       lastReview.value = d.lastReview || {}; lastHouse = (d.lastHouse && placeById[d.lastHouse]) || null; calm.value = !!d.calm; raceBest.value = d.raceBest && typeof d.raceBest === "object" ? d.raceBest : {}; raceRuns.value = d.raceRuns && typeof d.raceRuns === "object" ? d.raceRuns : {}; skipBest.value = Number(d.skipBest) || 0; diveBest.value = Number(d.diveBest) || 0; hasRod.value = !!d.rod;
@@ -6790,6 +6989,8 @@ onMounted(() => {
   world.setStates(placeState.value);
   indexSolids();
   prepareMapBackdrop();
+  chart.visit(player.x, player.z);
+  chart.clouds();
   prepareLight();
   prepareFruitBushes();
   refillPickups(true);
@@ -6825,7 +7026,6 @@ onMounted(() => {
   window.addEventListener("pagehide", saveOnLeave);
   window.addEventListener("blur", releaseKeys); // a key held when the window loses focus never sends its release
   document.addEventListener("visibilitychange", releaseKeys);
-  document.addEventListener("pointerlockchange", onLockChange);
   window.addEventListener("pointermove", onPointerMove);
   canvasEl.value!.addEventListener("wheel", onWheel, { passive: false });
   if (!created.value) editor.value = true;
@@ -6897,7 +7097,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("keyup", onKey);
   window.removeEventListener("blur", releaseKeys);
   document.removeEventListener("visibilitychange", releaseKeys);
-  document.removeEventListener("pointerlockchange", onLockChange);
   releaseMouse();
   window.removeEventListener("pointermove", onPointerMove);
   soundModule?.mute(true);
@@ -7095,6 +7294,8 @@ onBeforeUnmount(() => {
 .game--touch .game__context .game__status { max-width:calc(100vw - 12.5rem); }
 .game__pets.game__companions li { display: flex; padding: .62rem .8rem; justify-content: space-between; flex-wrap: wrap; border: 1px solid transparent; }
 .game__pets.game__companions .is-following { border-color: var(--accent); }
+.game__pet-name { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: .45rem; }
+.game__pet-name input { flex: 1 1 9rem; min-width: 0; padding: .6rem; font: inherit; color: inherit; border: 1px solid var(--muted); background: #101914; border-radius: .6rem; }
 .game__companions small { display: block; font-weight: 400; margin-top: .18rem; color: var(--muted); }
 .game__pets { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .game__topic { border-radius: 0.8rem; background: var(--slot); margin-top: 0.45rem; }
@@ -7123,8 +7324,6 @@ onBeforeUnmount(() => {
 .game__chip input:focus-visible + span, .game__color input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
 .game__row { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; margin-top: 0.55rem; }
 .game__line { margin: 0.45rem 0 0; font-size: 0.9rem; }
-.game__mouse { position: absolute; left: 50%; bottom: 0.9rem; transform: translateX(-50%); margin: 0; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(12, 14, 12, 0.72); color: #f1ede2; font-size: 0.8rem; pointer-events: none; z-index: 4; }
-.game__mouse kbd { font: inherit; font-weight: 700; padding: 0 0.3rem; border: 1px solid rgba(241, 237, 226, 0.5); border-radius: 4px; }
 .game__help { margin: 0.6rem 0 0; font-size: 0.84rem; color: var(--muted); line-height: 1.45; }
 
 /* ---------- actions (bottom centre) ---------- */

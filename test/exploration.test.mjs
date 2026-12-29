@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { climbStep, terrainStep, traversable } from "../app/lib/game/movement.ts";
 
 const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
-const { riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
+const { summits, riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
 
 test("walking, riding and boost steps cannot tunnel into low cliffs", () => {
   const bank = x => 9 + Math.max(0, Math.min(7, x)) * 5;
@@ -271,4 +271,16 @@ test("skipping needs reachable water at the end of an unobstructed throw", async
   assert.equal(reachableBank(origin,target,water,()=>0),true);
   assert.equal(reachableBank(origin,target,()=>null,()=>0),false);
   assert.equal(reachableBank({...origin,y:40},target,water,()=>0),false);
+});
+
+test("the three unlabeled summits rise at the same coordinates on the map and terrain", () => {
+  assert.equal(summits.length, 3);
+  const levels = [];
+  for (const [x,z] of summits) {
+    const y = height(x,z);
+    for (let a = 0; a < 6.28; a += .25)
+      assert.ok(height(x + 10*Math.cos(a), z + 10*Math.sin(a)) < y);
+    levels.push(y);
+  }
+  assert.ok(levels[0] > levels[1] && levels[1] > levels[2], levels.join(" / "));
 });

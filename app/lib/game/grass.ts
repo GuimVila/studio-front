@@ -89,15 +89,21 @@ vec4 m = texture2D(uMap, tuv);
 float dist = distance(wxz, uCenter);
 // These blades have zero area. Exit before doing the noise, wind and lighting work.
 if (dist >= span * .5 || m.g <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
-float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;           // big damp and dry patches
-vDamp = smoothstep(0.45, 0.75, patchy);
 float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
+// All three meshes collapse to a line or point at zero size. Reject
+// bare earth before eight lattice hashes, trigonometry and lighting.
+if (bare <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
 float size = m.g * bare * (1.0 - smoothstep(span * .32, span * .5, dist));
 for (int b = 0; b < 16; b++) {
   if (b >= uBoxCount) break;
   vec2 bd = wxz - uBox[b].xy; float bc = uBox[b].z, bs = uBox[b].w;
-  if (abs(bd.x * bc - bd.y * bs) < uBoxHalf[b].x && abs(bd.x * bs + bd.y * bc) < uBoxHalf[b].y) size = 0.0;
+  if (abs(bd.x * bc - bd.y * bs) < uBoxHalf[b].x && abs(bd.x * bs + bd.y * bc) < uBoxHalf[b].y) {
+    gl_Position = vec4(0.,0.,2.,1.);
+    return;
+  }
 }
+float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;
+vDamp = smoothstep(0.45, 0.75, patchy);
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
 float gust = .56 + .4 * sin(uTime * .95 - dot(wxz, vec2(.15, .12)));

@@ -1,4 +1,4 @@
-import { surfaceLights, groundLights, landscapeLights, landscapeShadows } from "./surfaceLight";
+import { surfaceLights, groundLights, groundMaps, landscapeLights, landscapeShadows } from "./surfaceLight";
 import { fixedDielectric, fixedWaterOptics, surfaceRG, waterClock, waterOptics } from "./surfacePbr";
 // Realistic style: CC0 textures from Poly Haven (public/game/textures), HDR sky and reflective water.
 import { groundLook } from "./groundLook";
@@ -94,6 +94,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFace = normal; vWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <lights_fragment_begin>", groundLights)
+        .replace("#include <lights_fragment_maps>", groundMaps)
         .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
         .replace("#include <common>", `#include <common>
 uniform sampler2D nGrass, nLeaf, nRock, nShore;
@@ -127,7 +128,9 @@ float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1
 float wPath = smoothstep(0.04, .94, vPath + (texture2D(tLeaf, p * .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 wPath *= 1. - cliff;
 wRock = max(wRock, cliff);
-float closeDetail = 1.0 - smoothstep(13.0, 40.0, length(vViewPosition));
+float viewDistance2 = dot(vViewPosition,vViewPosition);
+float closeDetail = viewDistance2 <= 169. ? 1. : (viewDistance2 >= 1600. ? 0. :
+  1. - smoothstep(13.,40.,sqrt(viewDistance2)));
 bool hiddenByFog = false;
 #if defined(USE_FOG) && !defined(FOG_EXP2)
   hiddenByFog = vFogDepth >= fogFar;
@@ -150,8 +153,9 @@ if (wPath > 0.0 && !hiddenByFog) {
   wetFilm = uRain * (1.-smoothstep(.26,.55,relief.a)) * tread;
   if (tread > 0. && wSnow < 1.) {
     if (closeDetail > 0.) {
-      vec3 eye = normalize(vViewPosition * mat3(viewMatrix));
-      bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43,eye.y);
+      // Cancel the common reciprocal length in the projected slope.
+      vec3 eye = vViewPosition * mat3(viewMatrix);
+      bed -= (relief.a - .44) * .028 * closeDetail * eye.xz / max(.43 * sqrt(viewDistance2),eye.y);
     }
     dirt = readAt(tSoil,bed,.35).rgb;
     dirt *= vec3(1.09,1.,.86) * (.79 + .43*macro + .21*pebbles);
@@ -204,7 +208,7 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
 wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
 wetFilm *= 1.-max(wSnow,uSnowCover);
 c *= 1.-.33*wetFilm;
-if (closeDetail > 0.) {
+if (closeDetail > 0. && wSnow < 1. && !hiddenByFog) {
   float crag = smoothstep(.07,.6,grain)*.28 + .84;
   c *= mix(1.,crag,closeDetail);
 }

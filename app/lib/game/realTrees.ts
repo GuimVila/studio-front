@@ -3,7 +3,7 @@
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
 import { groundLook } from "./groundLook";
 import { treeModel } from "./treeModel";
-import { treeRoots, weatherBark } from "./treeRoots";
+import { treeRoots, weatherBark, barkCoordinates } from "./treeRoots";
 import { spatialIndex } from "./spatial";
 import { distantTrees } from "./distantTrees";
 import * as THREE from "three";
@@ -23,10 +23,10 @@ const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 export type ForestSystem = { speciesKey: Species; variant: number; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
 export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number, visibility?: number) => void; refresh: (moved?: { speciesKey: string; i: number }) => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
 
-export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }): Promise<RealForest> {
+export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }, detail: THREE.MeshStandardMaterial): Promise<RealForest> {
   const [{ Tree }, library] = await Promise.all([import("@dgreenheck/ez-tree"), modelLibrary()]);
   const group = new THREE.Group();
-  const clock = { value: 0 };
+  const clock = { value: 0 }, transition = { value: new THREE.Vector4() };
   const cleanup: (() => void)[] = [];
   const pending = new Set<() => boolean>();
   const photographs: (() => void)[] = [];
@@ -100,6 +100,7 @@ function cleanEdges(tex: THREE.Texture) {
     leavesMat.vertexColors = true;
     leavesMat.onBeforeCompile = (sh) => {
       sh.uniforms.uCanopyTime = clock;
+      sh.uniforms.uCanopyBand = transition;
       // settled snow on the leaves that face up
       sh.uniforms.uSnowCover = groundLook.snowCover;
       sh.fragmentShader = sh.fragmentShader
@@ -109,20 +110,28 @@ function cleanEdges(tex: THREE.Texture) {
       // together, with faster flutter at the tips. Keep Three's instancing,
       // shadow projection and world coordinates on the same displaced branch.
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime;")
+        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime; uniform vec4 uCanopyBand; attribute vec3 sprayEnd;")
         .replace("#include <begin_vertex>", `
           #include <begin_vertex>
           #ifdef USE_INSTANCING
+            vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
+            transformed = mix(transformed, sprayEnd, smoothstep(uCanopyBand.z, uCanopyBand.w, dot(offset,offset)));
             float wind = uCanopyTime * 1.41 - dot(instanceMatrix[3].xz, vec2(.155,.12));
-            float tip = .056 * sin(wind*3.4 + dot(position,vec3(.39,.17,.21)));
-            float gust = sin(wind+position.y*.076) * .16 + .078*sin(1.87*wind + position.z*.11);
+            float tip = .056 * sin(wind*3.4 + dot(transformed,vec3(.39,.17,.21)));
+            float gust = sin(wind+transformed.y*.076) * .16 + .078*sin(1.87*wind + transformed.z*.11);
             transformed += vec3(gust+tip, -.59*tip, gust*.63-tip) * uv.y;
           #endif`);
     };
     leavesMat.customProgramCacheKey = () => "valley-canopy";
     lightPlant(leavesMat, { leaf: true, grey: 0.42 });
     const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
-    weatherBark(bark);
+    const branch = (t.options as {branch:{sections:Record<number, number>}}).branch;
+    barkCoordinates(branches.geometry, scl, branch.sections[0]!);
+    for (const map of [bark.map, bark.normalMap, bark.aoMap, bark.specularMap]) if (map) {
+      map.repeat.set(1,1);
+      map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    }
+    weatherBark(bark, detail);
     lightPlant(bark, { grey: .21 });
     const radius = (t.options as { branch: { radius: Record<number, number> } }).branch.radius[0]! * scl;
     const roots = treeRoots(group, bark, radius, variant, NEARBY);
@@ -154,6 +163,11 @@ function cleanEdges(tex: THREE.Texture) {
     branches.count = leaves.count = 0;
     branches.frustumCulled = leaves.frustumCulled = false;
     leaves.userData.noAO = true; // drawn without their cut-out in the occlusion pass they would be squares, and they cost a lot there
+    {
+      const box = leaves.userData.treeBounds as THREE.Box3;
+      box.union(middle.userData.treeBounds);
+      leaves.geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    }
     middle.customDepthMaterial = leaves.customDepthMaterial;
     const winter = speciesKey === "beech" && station === "winter";
     bindDetail(branches, speciesKey + variant + (winter ? "-winter" : ""), library);
@@ -221,7 +235,7 @@ function cleanEdges(tex: THREE.Texture) {
       release();
     });
     const photoW = halfW * 2 * scl, photoH = (cam.top - cam.bottom) * scl;
-    const plane = new THREE.PlaneGeometry(photoW, photoH).translate(0, photoH / 2, 0);
+    const plane = new THREE.PlaneGeometry(photoW, photoH).translate(0, photoH / 2 + cam.bottom * scl, 0);
     const plane2 = plane.clone().rotateY(Math.PI / 2);
     const cross = mergeFlats(plane, plane2);
     // the picture already carries the lighting: we don't light it again (otherwise far trees turn black)
@@ -278,6 +292,8 @@ function cleanEdges(tex: THREE.Texture) {
   let nearR = NEAR_R, lastRadius = 0;
   function update(x: number, z: number, time: number, visibility = FAR_R) {
     clock.value = time;
+    const finish = Math.min(nearR * .81, 26);
+    transition.value.set(x,z,(finish*.68)**2,finish**2);
     if (pending.size) preparePictures();
     if (refreshPictures) {
       // Render targets have no CPU pixels for WebGL to upload again.
@@ -309,7 +325,8 @@ function cleanEdges(tex: THREE.Texture) {
           const tree = s.items[i * 2 + s.variant]!;
           s.roots.place(tree, d2);
           tmp.multiplyMatrices(tree, s.base);
-          const detailed = d2 < Math.min(nearR * .81, 26) ** 2;
+          // Between selection passes the player can move up to five metres.
+          const detailed = d2 < (finish+5) ** 2;
           const canopy = detailed ? s.leaves : s.middle;
           const slot = detailed ? near++ : mid++;
           canopy.setColorAt(slot, s.colors[i]!);

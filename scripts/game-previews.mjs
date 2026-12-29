@@ -1,6 +1,7 @@
 // Run with the local Nuxt dev server, Chrome and Playwright installed.
 // From studio-front, run node scripts/game-previews.mjs [port] after model changes.
 // The WebGL readbacks and PNG encoding run here, outside the player's frame loop.
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -93,15 +94,19 @@ try {
     return result;
   });
   await writeFile("app/lib/game/buildCosts.json", JSON.stringify(costs, null, 2) + "\n");
+  const versions = {};
   for (const [kind, entries] of Object.entries(pictures)) {
     const dir = resolve("public/game/previews", kind);
     await mkdir(dir, { recursive: true });
     for (const [key, data] of Object.entries(entries)) {
       if (!/^[a-zA-Z0-9_-]+$/.test(key)) throw new Error("Invalid preview name");
-      await writeFile(resolve(dir, key + ".png"), Buffer.from(data, "base64"));
+      const bytes = Buffer.from(data, "base64");
+      versions[kind + "/" + key] = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+      await writeFile(resolve(dir, key + ".png"), bytes);
     }
     console.log(`Rendered ${Object.keys(entries).length} ${kind}`);
   }
+  await writeFile("app/lib/game/previewVersions.json", JSON.stringify(versions, Object.keys(versions).sort(), 2) + "\n");
 } finally {
   await browser.close();
 }
