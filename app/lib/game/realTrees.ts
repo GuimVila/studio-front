@@ -161,7 +161,7 @@ function cleanEdges(tex: THREE.Texture) {
 
     // impostor: a picture of the tree, from the side, on a transparent background
     const W = 256, H = 512;
-    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
+    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
     rt.texture.anisotropy = 4;
     const scl2 = new THREE.Scene();
     // Cloning a generator also constructs its default tree. Render only

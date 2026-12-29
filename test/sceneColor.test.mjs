@@ -31,6 +31,8 @@ test("compact HDR preserves depth, sample count and dimensions across quality ch
     configureSceneBuffer(target,samples,z,requested);
     assert.deepEqual([target.width,target.height,target.samples],[2160,1350,samples]);
     assert.equal(target.depthTexture,z);
+    assert.equal(target.depthBuffer,true);
+    assert.equal(target.resolveDepthBuffer,z !== null);
     assert.equal(target.texture.type,packed ? THREE.UnsignedInt101111Type : THREE.HalfFloatType);
     assert.equal(target.texture.format,packed ? THREE.RGBFormat : THREE.RGBAFormat);
     assert.equal(releases,expected);
@@ -44,4 +46,15 @@ test("compact HDR preserves depth, sample count and dimensions across quality ch
   check(4,depth,false,false,5);
   target.dispose();
   depth.dispose();
+});
+
+test("a colour-only scene skips depth resolve even when storage already matches", () => {
+  const target = new THREE.WebGLRenderTarget(1280,720,{ samples:4, type:THREE.HalfFloatType });
+  let releases = 0;
+  target.addEventListener("dispose", () => releases++);
+  configureSceneBuffer(target,4,null,false);
+  assert.equal(target.depthBuffer,true);
+  assert.equal(target.resolveDepthBuffer,false);
+  assert.equal(releases,0);
+  target.dispose();
 });

@@ -15,6 +15,8 @@ export class TerrainCover {
   private centre = new THREE.Vector3();
   private extent = new THREE.Vector3();
   private grid?: THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+  private gridX = 0;
+  private gridZ = 0;
   private row = 0;
   private step = 0;
   private nearRadius = 0;
@@ -50,6 +52,8 @@ export class TerrainCover {
         if (pos.getY(j*row+i) >= eye.y-radius) return;
       }
     }
+    this.gridX = x / step;
+    this.gridZ = z / step;
     this.grid = pos;
     this.row = row;
     this.step = step;
@@ -98,19 +102,25 @@ export class TerrainCover {
     if (!pos) return false;
     const { min, max } = box, { eye, step, row } = this;
     const acrossX = Math.abs(min.x + max.x - 2*eye.x) > Math.abs(min.z + max.z - 2*eye.z);
-    const a = acrossX ? "x" : "z", b = acrossX ? "z" : "x";
-    const sign = min[a] > eye[a] ? 1 : -1;
-    const near = sign > 0 ? min[a]-eye[a] : eye[a]-max[a];
+    // Reading Vector3 with a variable axis boxes each coordinate in V8.
+    // Keep the numbers scalar and reuse the eye's fractional grid position.
+    const low = acrossX ? min.x : min.z, high = acrossX ? max.x : max.z;
+    const origin = acrossX ? eye.x : eye.z;
+    const sign = low > origin ? 1 : -1;
+    const near = sign > 0 ? low - origin : origin - high;
     if (near < (everyLine ? 3 : 12)) return false;
-    const far = near + max[a] - min[a];
-    const start = (eye[a] - (acrossX ? pos.getX(0) : pos.getZ(0))) / step;
-    const centre = (eye[b] - (acrossX ? pos.getZ(0) : pos.getX(0))) / step;
-    const lo = min[b] - eye[b], hi = max[b] - eye[b], height = max.y - eye.y;
+    const far = near + high - low;
+    const start = acrossX ? this.gridX : this.gridZ;
+    const centre = acrossX ? this.gridZ : this.gridX;
+    const lo = acrossX ? min.z - eye.z : min.x - eye.x;
+    const hi = acrossX ? max.z - eye.z : max.x - eye.x;
+    const height = max.y - eye.y;
+    const first = Math.round(start), stride = acrossX ? row : 1;
     // Project the whole box onto a few grid lines. If the highest ray
     // lies below every vertex spanning the interval, every ray has hit
     // the ground already. At gaps and tile edges keep the patch.
     for (let offset = everyLine ? 2 : 5; offset < row; offset = everyLine ? offset + 1 : offset * 2) {
-      const line = Math.round(start) + sign*offset;
+      const line = first + sign*offset;
       const distance = Math.abs(line-start)*step;
       if (line < 0 || line >= row || distance >= near-.1) break;
       if (distance <= this.nearRadius) continue;
@@ -118,7 +128,7 @@ export class TerrainCover {
       const r = Math.ceil(centre + hi*distance/(hi > 0 ? near : far)/step + .01);
       if (l < 0 || r >= row) break;
       const top = eye.y + height * distance / (height > 0 ? near : far) + .1;
-      const stride = acrossX ? row : 1, base = acrossX ? line : line*row;
+      const base = acrossX ? line : line*row;
       let i = l;
       while (i <= r && pos.getY(base+i*stride) > top) i++;
       if (i > r) return true;

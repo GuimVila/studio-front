@@ -694,6 +694,7 @@ import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { supportsCompactHDR } from "~/lib/game/sceneColor";
+import { gamepadInput } from "~/lib/game/gamepadInput";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
@@ -1901,7 +1902,8 @@ function setQuality(level: number) {
   quality = QUALITIES[level]!;
   if (!renderer || !world) return;
   const pixels = Math.min(quality.pixels, window.devicePixelRatio);
-  renderer.setPixelRatio(pixels);
+  // Three resets the canvas even if the pixel ratio has not changed.
+  if (renderer.getPixelRatio() !== pixels) renderer.setPixelRatio(pixels);
   postProcess?.quality(pixels, quality.samples, quality.bloom, canPackHDR.value && graphics.value === "compact");
   grass?.density(quality.grass);
   forestFloor?.density(quality.grass);
@@ -2867,7 +2869,7 @@ function startRoll() {
   airJump.vx = 0; airJump.vz = 0;
   if (!rollExplained) {
     rollExplained = true;
-    const pad = !!navigator.getGamepads?.().find((g) => g);
+    const pad = !!gamepads?.read(performance.now());
     say(touch.value ? "Bola! La palanca la dirigeix i enrere frena. Prem «Bola» un altre cop per aixecar-te." : pad ? "Bola! Mentre mantens RB rodoles: la palanca la dirigeix i enrere frena. Deixa anar RB per aixecar-te." : "Bola! W A S D la dirigeixen i S frena. Prem C un altre cop per aixecar-te (si t'atures, t'aixeques sense prémer res).");
   }
 }
@@ -4070,7 +4072,8 @@ function spawnFauna() {
 function moveFauna(dt: number) {
   for (const f of fauna) {
     const resting = f.pet && !f.pen && f !== companion.value && f !== mount;
-    const visible = !resting && (f === mount || Math.hypot(f.x-player.x,f.z-player.z) < (f.a.aquatic?22:120));
+    const dPlayer = resting || f === mount ? 0 : Math.hypot(f.x - player.x, f.z - player.z);
+    const visible = !resting && (f === mount || dPlayer < (f.a.aquatic ? 22 : 120));
     const model = f.a.group;
     // Three still walks invisible skeletons when updating world transforms.
     if (visible && !model.parent) scene.add(model);
@@ -4089,17 +4092,15 @@ function moveFauna(dt: number) {
     if (f.pet && !f.pen) {
       // the pet follows you and stops one step away
       const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
-      const dj = Math.hypot(f.x - player.x, f.z - player.z);
       if (inside.value) f.obj = [f.x, f.z];
-      else if (dj > 40) { f.x = behind[0]; f.z = behind[1]; f.obj = behind; }
-      else if (dj > 2.6) f.obj = behind;
-      f.fleeing = dj > 9; // if it falls behind, it runs
+      else if (dPlayer > 40) { f.x = behind[0]; f.z = behind[1]; f.obj = behind; }
+      else if (dPlayer > 2.6) f.obj = behind;
+      f.fleeing = dPlayer > 9; // if it falls behind, it runs
     } else if (f.flock !== undefined && !f.pen) {
       // a goat steps away when you walk up to it, and grazes wherever you have driven it
-      const dj = Math.hypot(f.x - player.x, f.z - player.z);
-      if (dj < 7 && dj > 0.01 && !inside.value && !fainting) {
-        const away = 7.5 - dj;
-        f.obj = [f.x + ((f.x - player.x) / dj) * away, f.z + ((f.z - player.z) / dj) * away];
+      if (dPlayer < 7 && dPlayer > 0.01 && !inside.value && !fainting) {
+        const away = 7.5 - dPlayer;
+        f.obj = [f.x + ((f.x - player.x) / dPlayer) * away, f.z + ((f.z - player.z) / dPlayer) * away];
         f.house = [f.obj[0], f.obj[1]]; f.radius = 5;
         f.fleeing = true; // their brisk walk, not a run
       } else if (Math.hypot(f.obj[0] - f.x, f.obj[1] - f.z) < 0.4) {
@@ -4109,7 +4110,6 @@ function moveFauna(dt: number) {
       if (sites.length) goatInPen(f);
     } else {
     // they never flee from you: the game is kind to animals
-    const dPlayer = Math.hypot(f.x - player.x, f.z - player.z);
     const stop = (MOUTH[f.a.species] ?? .5) + 1.25;
     if (!f.pen && !f.a.flies && dPlayer < 14 && !inside.value && (LIKES[f.a.species] || []).some((m) => pantry[m] > 0)) {
       // Leave space between the muzzle and the player for the offering.
@@ -4888,7 +4888,7 @@ const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt
 // picture of what you see from the door, looking out; the room's door shows it
 function photoOfOutside(l: Place) {
   if (!renderer || !house) return;
-  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4, resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const [px, pz] = doorOf(l);
   const y = heightAt(px, pz) + 1.6;
   doorCam.position.set(px, y, pz - 0.6);
@@ -5613,7 +5613,8 @@ function leaveHouse() {
   lastSafe = "";
 }
 let lastLightNotice = -10;
-let padBefore: boolean[] = [];
+let gamepads: ReturnType<typeof gamepadInput> | undefined;
+const padBefore: boolean[] = [];
 let prev = performance.now();
 let time = 0;
 let windLevel = 0, rumbleLevel = 0;
@@ -5649,7 +5650,7 @@ function loop(now: number, manual = false) {
 
   // gamepad (Gamepad API)
   let gx = stick.x, gz = stick.y;
-  const pad = navigator.getGamepads?.().find((g) => g);
+  const pad = gamepads?.read(now);
   if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
@@ -5676,7 +5677,15 @@ function loop(now: number, manual = false) {
     if (b(5) && !padBefore[5]) { if (!torch && fireNearby()) lightTorch(); else startRoll(); }
     if (!b(5) && padBefore[5] && roll) stopRoll();
     if (b(4) !== !!padBefore[4]) fishKey(b(4)); // LB: fish (press to cast and strike, hold to reel)
-    padBefore = pad.buttons.map((x) => x.pressed);
+    padBefore.length = pad.buttons.length;
+    for (let i = 0; i < pad.buttons.length; i++) padBefore[i] = pad.buttons[i]!.pressed;
+  } else if (!pad && padBefore.length) {
+    if (padBefore[4]) fishKey(false);
+    if (padBefore[5] && roll) stopRoll();
+    if (padBefore[6]) focusOn(false);
+    if (padBefore[7] && !keys.has("__g")) lightOn = false;
+    padBefore.length = 0;
+    padStickBefore = false;
   }
 
   // choosing a station or getting on the train: the little one doesn't move on its own
@@ -6675,10 +6684,12 @@ function updateQuestionMarks() {
   });
 }
 
+const canvasSize = new THREE.Vector2();
 function onResize() {
   if (!renderer || !canvasEl.value) return;
   const w = canvasEl.value.clientWidth, h = canvasEl.value.clientHeight;
-  renderer.setSize(w, h, false);
+  renderer.getSize(canvasSize);
+  if (canvasSize.x !== w || canvasSize.y !== h) renderer.setSize(w, h, false);
   postProcess?.size(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -6807,6 +6818,7 @@ onMounted(() => {
   spawnFauna();
   onResize();
 
+  gamepads = gamepadInput(window);
   window.addEventListener("resize", onResize);
   window.addEventListener("keydown", onKey);
   window.addEventListener("keyup", onKey);
@@ -6879,6 +6891,7 @@ onBeforeUnmount(() => {
   finds?.dispose();
   network.leave();
   cancelAnimationFrame(raf);
+  gamepads?.dispose();
   window.removeEventListener("resize", onResize);
   window.removeEventListener("keydown", onKey);
   window.removeEventListener("keyup", onKey);
