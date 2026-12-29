@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { shadowWarmup } from "./shadowWarmup";
 import { configureSceneBuffer } from "./sceneColor";
 import { BloomField } from "./bloomField";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
@@ -112,6 +113,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
+  let shadows: ReturnType<typeof shadowWarmup> | undefined;
   let loading = true, disposed = false;
   return {
     render: () => {
@@ -138,6 +140,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     },
     dispose: () => {
       disposed = true;
+      shadows?.dispose();
       loading = false;
       // The scene target owns its depth attachment while detail is enabled.
       if (!sceneBuffer.depthTexture) depth.dispose();
@@ -156,7 +159,11 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       let ready;
       try {
         renderer.setRenderTarget(composer.renderTarget2);
-        ready = renderer.compileAsync(batch ?? scene, camera, scene);
+        const world = renderer.compileAsync(batch ?? scene, camera, scene);
+        if (!batch && renderer.shadowMap.enabled) {
+          shadows ??= shadowWarmup();
+          ready = Promise.all([world, shadows.prepare(renderer, scene, camera)]);
+        } else ready = world;
       } finally {
         renderer.setRenderTarget(previous);
       }
