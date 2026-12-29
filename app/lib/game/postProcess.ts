@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { animalCoatWarmup } from "./world3d";
 import { shadowWarmup } from "./shadowWarmup";
 import { configureSceneBuffer } from "./sceneColor";
 import { BloomField } from "./bloomField";
@@ -113,6 +114,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
+  let coats: ReturnType<typeof animalCoatWarmup> | undefined;
   let shadows: ReturnType<typeof shadowWarmup> | undefined;
   let loading = true, disposed = false;
   return {
@@ -141,6 +143,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     dispose: () => {
       disposed = true;
       shadows?.dispose();
+      coats?.dispose();
       loading = false;
       // The scene target owns its depth attachment while detail is enabled.
       if (!sceneBuffer.depthTexture) depth.dispose();
@@ -160,10 +163,13 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       try {
         renderer.setRenderTarget(composer.renderTarget2);
         const world = renderer.compileAsync(batch ?? scene, camera, scene);
-        if (!batch && renderer.shadowMap.enabled) {
-          shadows ??= shadowWarmup();
-          ready = Promise.all([world, shadows.prepare(renderer, scene, camera)]);
-        } else ready = world;
+        if (batch) ready = world;
+        else {
+          coats ??= animalCoatWarmup();
+          const fur = renderer.compileAsync(coats.stage, camera, scene);
+          if (renderer.shadowMap.enabled) shadows ??= shadowWarmup();
+          ready = Promise.all([world, fur, shadows?.prepare(renderer, scene, camera)]);
+        }
       } finally {
         renderer.setRenderTarget(previous);
       }

@@ -14,9 +14,15 @@ export function shadowWarmup() {
   // Three includes the presence of normals in the program key, even for
   // depth-only geometry. Both variants occur on the path from the village.
   const positions = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
+  // Untextured two-sided casters have a different program from both
+  // cutouts and solid back faces. Cover indexed surfaces and bare positions.
+  const twoSided = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+  const twoSidedPositions = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   const rock = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map });
   const rocks = new THREE.InstancedMesh(surface, rock, 1);
   stage.add(new THREE.Mesh(surface, leaves), new THREE.Mesh(surface, solid), new THREE.Mesh(bare, positions), rocks);
+
+  stage.add(new THREE.Mesh(surface, twoSided), new THREE.Mesh(bare, twoSidedPositions));
 
   return {
     prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
@@ -35,7 +41,7 @@ export function shadowWarmup() {
     },
     dispose() {
       // Retain a reference to each warmed program until the game closes.
-      for (const material of [leaves, solid, positions, rock]) material.dispose();
+      for (const material of [leaves, solid, positions, rock, twoSided, twoSidedPositions]) material.dispose();
       rocks.dispose();
       surface.dispose();
       bare.dispose();

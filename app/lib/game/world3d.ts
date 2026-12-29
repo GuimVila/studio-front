@@ -1841,6 +1841,7 @@ export type Character3D = {
 // Each layer keeps only the points where there is a hair, and each hair thins towards the tip.
 // All layers are drawn in one go (instances) and the layer number comes from gl_InstanceID.
 const FUR_LAYERS = 22;
+const ANIMAL_FUR_LAYERS = 9;
 export function furryMesh(geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number], layerCount = FUR_LAYERS): THREE.Group {
   const g = new THREE.Group();
   const vc = !!geo.getAttribute("color"); // if the shape carries colours (spots, stripes), the fur follows them
@@ -1917,6 +1918,30 @@ diffuseColor.rgb *= mix(.52, 1.08, vLayer) * (.79 + h*.42);`)
   g.userData.wind = u.uWind.value;
   g.userData.layers = layers;
   return g;
+}
+
+// The population is still empty groups during scene compilation. Prepare
+// the two real animal coat programs without building any of their rigs.
+export function animalCoatWarmup() {
+  const stage = new THREE.Group();
+  for (const painted of [false, true]) {
+    const geometry = new THREE.PlaneGeometry();
+    if (painted) geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(12), 3));
+    stage.add(furryMesh(geometry, "#ffffff", .04, [12, 12], ANIMAL_FUR_LAYERS));
+  }
+  return {
+    stage,
+    dispose() {
+      stage.traverse(object => {
+        if (object instanceof THREE.Mesh) object.material.dispose();
+        // A coat's base and its instanced layers share one geometry.
+        if (object instanceof THREE.InstancedMesh) {
+          object.dispose();
+          object.geometry.dispose();
+        }
+      });
+    },
+  };
 }
 
 // small cloth and leather textures, drawn once: greyish so the material colour tints them
@@ -2774,7 +2799,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
   };
   const furs: THREE.Group[] = [];
   const furryBody = (geo: THREE.BufferGeometry, color: string, len: number, dens: [number, number], x = 0, y = 0, z = 0, parent: THREE.Object3D = g) => {
-    const p = furryMesh(geo, vcWhite(geo, color), len * .69, [dens[0] * 1.65, dens[1] * 1.5], 9);
+    const p = furryMesh(geo, vcWhite(geo, color), len * .69, [dens[0] * 1.65, dens[1] * 1.5], ANIMAL_FUR_LAYERS);
     p.position.set(x, y, z);
     parent.add(p);
     furs.push(p);

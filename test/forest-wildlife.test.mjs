@@ -9,7 +9,36 @@ const { surfaceHeight:height,waterSurfaceAt }=await loader.import("../app/lib/ga
 
 import * as THREE from "three";
 const {flightPath}=await loader.import("../app/lib/game/wildlife.ts");
-const {buildAnimal}=await loader.import("../app/lib/game/world3d.ts");
+const {buildAnimal,animalCoatWarmup}=await loader.import("../app/lib/game/world3d.ts");
+
+test("warm the same coat programs as deferred wildlife without constructing it", () => {
+  const deer = buildAnimal("roeDeer", true);
+  const warm = animalCoatWarmup();
+  assert.equal(deer.group.children.length, 0);
+  const keys = group => {
+    const set = new Set();
+    group.traverse(o => {
+      if (!o.isInstancedMesh || !o.material.customProgramCacheKey().startsWith("fur")) return;
+      assert.equal(o.material.vertexColors, !!o.geometry.getAttribute("color"));
+      set.add([o.material.customProgramCacheKey(),o.count,o.material.vertexColors,o.material.transparent].join("/"));
+    });
+    return set;
+  };
+  deer.animate(1,true,false);
+  const actual = keys(deer.group);
+  assert.equal(actual.size, 2);
+  assert.deepEqual(keys(warm.stage), actual);
+  let materials = 0, geometries = 0, instances = 0;
+  warm.stage.traverse(o => {
+    if (o.isMesh) o.material.addEventListener("dispose", () => materials++);
+    if (o.isInstancedMesh) {
+      o.geometry.addEventListener("dispose", () => geometries++);
+      o.addEventListener("dispose", () => instances++);
+    }
+  });
+  warm.dispose();
+  assert.deepEqual([materials,geometries,instances], [4,2,2]);
+});
 
 test("goshawk keeps a continuous course over the sawmill and a rocky ridge",async()=>{
   const {mill,makeMill}=await loader.import("../app/lib/game/riverMill.ts");

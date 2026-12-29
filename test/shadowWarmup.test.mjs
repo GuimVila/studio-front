@@ -31,15 +31,17 @@ test("sun warmup covers leaf cutouts, plain geometry and instanced rocks without
       [THREE.BackSide, false, 0, false, true],
       [THREE.BackSide, false, 0, false, false],
       [THREE.DoubleSide, true, 0, true, true],
+      [THREE.DoubleSide, false, 0, false, true],
+      [THREE.DoubleSide, false, 0, false, false],
     ]);
     return Promise.resolve(target);
   };
   await warmup.prepare({compileAsync}, scene, camera);
-  assert.equal(stage.children.length, 4);
+  assert.equal(stage.children.length, 6);
   assert.equal(disposed, 0);
   assert.throws(() => warmup.prepare({compileAsync(){throw Error("context lost");}}, scene, camera));
-  assert.equal(stage.children.length, 4);
+  assert.equal(stage.children.length, 6);
   assert.equal(group.children[0], sun);
   warmup.dispose();
-  assert.equal(disposed, 4);
+  assert.equal(disposed, 6);
 });
