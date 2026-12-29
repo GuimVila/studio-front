@@ -128,6 +128,11 @@ function cleanEdges(tex: THREE.Texture) {
     const roots = treeRoots(group, bark, radius, variant, NEARBY);
     const leaves = new THREE.InstancedMesh(t.leavesMesh.geometry, leavesMat, NEARBY);
     const middle = new THREE.InstancedMesh(medium, leavesMat, NEARBY);
+    // Both distance bands use tree tints. Either may be empty at startup.
+    for (const canopy of [leaves, middle]) {
+      canopy.setColorAt(0, new THREE.Color());
+      canopy.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    }
     middle.castShadow = middle.receiveShadow = true;
     middle.count = 0;
     middle.frustumCulled = false;

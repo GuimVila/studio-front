@@ -124,7 +124,11 @@ test("gravel bars follow the inside bend, stay grounded, and leave the channel a
   const group = new THREE.Group();
   const ground = (x,z) => z - .03*(x/5)**2 - 3;
   const place = riverShingle(group,[{im:source,size:1}],[stream],ground,x=>x<12);
+  const colors = group.children[0].instanceColor;
+  assert.ok(colors);
+  assert.equal(group.children[0].count,0);
   place(22,0);
+  assert.equal(group.children[0].instanceColor,colors);
   const draw = group.children[0], saved = draw.instanceMatrix.array.slice();
   assert.ok(draw.count > 3 && draw.count <= draw.instanceMatrix.count);
   for (let i=0; i<draw.count; i++) {

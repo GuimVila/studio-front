@@ -71,6 +71,9 @@ export function riverShingle(group: THREE.Group, rocks: Scan[], streams: Course[
     if (!geo?.index || geo.index.count > 960) return [];
     const stones = new THREE.InstancedMesh(geo, im.material, 128);
     stones.name = "River shingle";
+    // Precompile the tinted variant even when starting far from water.
+    stones.setColorAt(0, new THREE.Color());
+    stones.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     stones.count = 0;
     stones.receiveShadow = true;
     boundScenery(stones);

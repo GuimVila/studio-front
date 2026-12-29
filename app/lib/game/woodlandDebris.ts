@@ -76,6 +76,10 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
     1600,
   );
   for (const im of [loose, stones]) {
+    // A first leaf may arrive only after leaving the yard. Give the
+    // empty batch the same shader inputs it will have on the trail.
+    im.setColorAt(0, new THREE.Color());
+    im.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     im.count = 0;
     im.receiveShadow = true;
     im.frustumCulled = false;

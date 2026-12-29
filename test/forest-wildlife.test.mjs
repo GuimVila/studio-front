@@ -78,3 +78,26 @@ test("the first flight frame cannot move behind the start of the spline",()=>{
     assert.ok(start.distanceTo(bird.position)>.1);
   }
 });
+
+test("leaving the yard does not change the shader inputs of empty woodland batches", async () => {
+  const { woodlandDebris } = await loader.import("../app/lib/game/woodlandDebris.ts");
+  const root = new THREE.Group();
+  const update = woodlandDebris(root,"winter");
+  const [leaves, stones] = root.children;
+  const colors = root.children.map(mesh => {
+    assert.equal(mesh.count,0);
+    assert.ok(mesh.instanceColor);
+    assert.equal(mesh.instanceColor.count,mesh.instanceMatrix.count);
+    assert.equal(mesh.instanceColor.usage,THREE.DynamicDrawUsage);
+    return mesh.instanceColor;
+  });
+  update(2,290.8);
+  update(-8,287);
+  update(480,-360);
+  assert.ok(leaves.count > 0 && stones.count > 0);
+  for (const [i,mesh] of root.children.entries()) {
+    assert.equal(mesh.instanceColor,colors[i]);
+    assert.ok(mesh.instanceColor.version > 0);
+    assert.ok(mesh.instanceColor.getX(0) < 1);
+  }
+});
