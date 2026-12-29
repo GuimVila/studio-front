@@ -419,7 +419,7 @@
       "formatLabel": "How you want to see the resources",
       "formatList": "List",
       "formatGame": "Game",
-      "gameImageAlt": "The character in front of the waterfall, in the game world",
+      "gameImageAlt": "The character in front of the farmhouse, in the game world",
       "countOf": "{read} of {total}",
       "gameTitle": "Game",
       "gameText": "The resources as a 3D world: each area is a zone and each module, a place.",

@@ -69,7 +69,7 @@
     <div v-show="format === 'game'" class="game-view">
       <section class="game" aria-labelledby="game-title">
         <figure class="game__image">
-          <img src="/images/resources/game-waterfall.jpg" :alt="t('resourcesHub.hub.gameImageAlt')" width="800" height="450" loading="lazy" />
+          <img src="/images/resources/game-farmhouse.webp" :alt="t('resourcesHub.hub.gameImageAlt')" width="1600" height="900" loading="lazy" />
         </figure>
         <div>
           <h2 id="game-title" class="game__title">{{ t("resourcesHub.hub.gameTitle") }}</h2>
