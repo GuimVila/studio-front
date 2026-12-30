@@ -5,7 +5,7 @@ import { bindDetail, modelLibrary } from "./modelDetail";
 import { spatialIndex } from "./spatial";
 import { boundScenery } from "./frameScenery";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { surfaceHeight, riverCourses, builtNear, pathDistance } from "./world3d";
+import { surfaceHeight, riverCourses, builtNear, pathDistance, type RockSite } from "./world3d";
 import { riverShingle, stoneWeather } from "./riverShingle";
 import { fixedDielectric } from "./surfacePbr";
 
@@ -16,7 +16,7 @@ export type RealRocks = { group: THREE.Group; update: (x: number, z: number) => 
 
 type Variant = { size: number; im: THREE.InstancedMesh };
 
-export async function createRealRocks(rocks: [number, number, number][]): Promise<RealRocks> {
+export async function createRealRocks(rocks: RockSite[]): Promise<RealRocks> {
   const loader = new GLTFLoader();
   const group = new THREE.Group();
   const [sets, stumpG, library] = await Promise.all([
@@ -37,8 +37,8 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
   // An instance can only belong to one scan. Allocate its transform
   // once per level, not once for every other rock in the valley.
   const capacities = scans.map(() => 0);
-  const choices = rocks.map(([x, z], i) => {
-    const v = (i * 7 + Math.floor(Math.abs(x * 13 + z * 7))) % scans.length;
+  const choices = rocks.map(([x, z, , seed]) => {
+    const v = (seed * 7 + Math.floor(Math.abs(x * 13 + z * 7))) % scans.length;
     capacities[v]!++;
     return v;
   });
@@ -68,12 +68,12 @@ export async function createRealRocks(rocks: [number, number, number][]): Promis
   const bars = riverShingle(group, variants, riverCourses(), surfaceHeight,
     (x, z) => builtNear(x, z) || pathDistance(x, z) < 2);
   // each rock in the world always has the same variant and the same rotation
-  const assignment = rocks.map(([x, z, r], i) => {
+  const assignment = rocks.map(([x, z, r, seed, y], i) => {
     const v = choices[i]!;
-    const turn = ((i * 2.399) % (Math.PI * 2));
+    const turn = ((seed * 2.399) % (Math.PI * 2));
     const scl = (r * 2.1) / variants[v]!.size;
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(x, surfaceHeight(x, z) - r * 0.25, z),
+      new THREE.Vector3(x, y - r * 0.25, z),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn),
       new THREE.Vector3(scl, scl, scl),
     );

@@ -18,6 +18,18 @@ const terrain = {
   woodedAt: () => 0,
 };
 
+test("the stone support slope comes from the same three vertices as its height", async () => {
+  const { surfaceGrid } = await import("../app/lib/game/surfaceGrid.ts");
+  let reads = 0;
+  const sample = surfaceGrid((x,z) => { reads++; return x===0 && z===0 ? 6 : 0; });
+  const face = { slopeSquared: -1 };
+  assert.equal(sample(-1.5,-1.5,face),0);
+  assert.equal(face.slopeSquared,0);
+  assert.equal(sample(-.5,-.5,face),3);
+  assert.equal(face.slopeSquared,18);
+  assert.equal(reads,4);
+});
+
 test("vegetation uses exact terrain triangles across negative coordinates, wraps and teleports", async () => {
   const { surfaceGrid } = await import("../app/lib/game/surfaceGrid.ts");
   let samples = 0;

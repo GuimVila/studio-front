@@ -16,13 +16,18 @@ export function surfaceGrid(heightAt: (x: number, z: number) => number) {
     return heights[i]!;
   }
   // Match the exact diagonal and interpolation order of the detailed terrain.
-  return (x: number, z: number) => {
+  return (x: number, z: number, face?: { slopeSquared: number }) => {
     const x0 = Math.floor(x / 2) * 2, z0 = Math.floor(z / 2) * 2;
     const u = (x - x0) * .5, v = (z - z0) * .5;
     const b = vertex(x0 + 2, z0), c = vertex(x0, z0 + 2);
-    return u + v <= 1
-      ? (1 - u - v) * vertex(x0, z0) + u * b + v * c
-      : (u + v - 1) * vertex(x0 + 2, z0 + 2) + (1 - v) * b + (1 - u) * c;
+    const lower = u + v <= 1;
+    const a = lower ? vertex(x0, z0) : vertex(x0 + 2, z0 + 2);
+    // Both legs of the right triangle are two metres long. Report its
+    // slope to the rock scatterer without doing a second terrain survey.
+    if (face) face.slopeSquared = ((b - a) ** 2 + (c - a) ** 2) * .25;
+    return lower
+      ? (1 - u - v) * a + u * b + v * c
+      : (u + v - 1) * a + (1 - v) * b + (1 - u) * c;
   };
 }
 

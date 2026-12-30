@@ -97,6 +97,56 @@ test("all six tributaries join a wet reach at the same elevation", async () => {
   }
 });
 
+test("wading follows the wide river even when the narrow tributary is closer", () => {
+  // At this fork the character could run on a submerged bank between
+  // two wading steps. Check both the water and the dry tip of the bank.
+  const level=riverCourses()[2].alt.at(-1)-.4;
+  for(const [x,z] of [[1017.8,225.2],[1017.96,225.78],[1018.2,225.81],[1018.28,226.03]]) {
+    assert.ok(level-height(x,z)>.15);
+    assert.equal(waterSurfaceAt(x,z),level);
+  }
+  assert.ok(height(1017,224)>level);
+  assert.equal(waterSurfaceAt(1017,224),null);
+});
+
+test("stream height matches vertical rays against both arms of every fork", async () => {
+  const { riverGeometry, confluences, streamSurfaceAt } = await loader.import("../app/lib/game/world3d.ts");
+  const { Mesh, MeshBasicMaterial, DoubleSide, Raycaster, Vector3 } = await import("three");
+  const mesh = new Mesh(riverGeometry(), new MeshBasicMaterial({ side: DoubleSide }));
+  const pos = mesh.geometry.attributes.position;
+  const indices = mesh.geometry.index.array;
+  const ray = new Raycaster(new Vector3(),new Vector3(0,-1,0));
+  const courses = riverCourses();
+  for (const [tributary] of confluences) {
+    const end = courses[tributary].points.at(-1);
+    // Restrict ray tests to the triangles near this fork.
+    const local = [];
+    for (let i=0; i<indices.length; i+=3) {
+      const a = indices[i];
+      if (Math.hypot(pos.getX(a)-end.x,pos.getZ(a)-end.y)<40)
+        local.push(a,indices[i+1],indices[i+2]);
+    }
+    mesh.geometry.setIndex(local);
+    let wet = 0, dry = 0;
+    for (let i=-32; i<=32; i++) for (let j=-32; j<=32; j++) {
+      const x=end.x+i*.5, z=end.y+j*.5;
+      ray.ray.origin.set(x,150,z);
+      const y=ray.intersectObject(mesh,false)[0]?.point.y;
+      const actual=streamSurfaceAt(x,z);
+      if (y === undefined || y <= height(x,z)) {
+        assert.equal(actual,null,[x,z,y,actual].join(", "));
+        dry++;
+      } else {
+        assert.ok(actual!==null && Math.abs(actual-y)<.00001,[x,z,y,actual].join(", "));
+        wet++;
+      }
+    }
+    assert.ok(wet>0 && dry>0);
+  }
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});
+
 test("surfing carries speed, steering and the preview through all six mouths", async ()=>{
   const {confluences}=await loader.import("../app/lib/game/world3d.ts");
   const {nearestRiver,rideRiver,aheadOnRiver}=await loader.import("../app/lib/game/surf.ts");
@@ -283,6 +333,29 @@ test("the three unlabeled summits rise at the same coordinates on the map and te
     levels.push(y);
   }
   assert.ok(levels[0] > levels[1] && levels[1] > levels[2], levels.join(" / "));
+});
+
+test("loose boulders cannot hang from the waterfall or shift later rock variants", async () => {
+  const { groundedRocks } = await loader.import("../app/lib/game/world3d.ts");
+  const samples = [
+    [-521.03,257.70,1.71], [-523.07,253.79,1.45], [-523.48,255.07,.85],
+    [1017,224,.33],
+  ];
+  assert.deepEqual(groundedRocks(samples),[[...samples[3],3,height(1017,224)]]);
+});
+
+test("the water leaving the lip clears the cliff instead of crossing a raised end cap", () => {
+  const upper=riverCourses()[9], end=upper.points.at(-1), y=upper.alt.at(-1)-.4;
+  const pool=waterSurfaceAt(-511,250);
+  assert.ok(pool!==null);
+  for (const z of [249,250,251,252]) {
+    for(let i=1;i<=32;i++) {
+      const travel=i*.25;
+      const sheet=y-(y-pool)*(travel/16.4)**2;
+      const bed=height(end.x+travel,z);
+      assert.ok(bed<sheet,[travel,z,bed,sheet].join(", "));
+    }
+  }
 });
 
 test("the spring above the falls is cut into a hillside on both sides", () => {

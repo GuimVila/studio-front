@@ -23,7 +23,7 @@ try {
     });
     if (!ground) throw Error("missing terrain material");
     const scene = new T.Scene();
-    const camera = new T.OrthographicCamera(-1,1,1,-1,.1,10);
+    const camera = new T.OrthographicCamera(-1,1,1,-1,.1,180);
     camera.position.y = 2;
     camera.rotation.x = -Math.PI / 2;
     const target = new T.WebGLRenderTarget(1,1);
@@ -48,7 +48,7 @@ try {
       const final = "diffuseColor.rgb *= c;";
       injected = sh.fragmentShader.includes(final);
       sh.fragmentShader = sh.fragmentShader.replace(final,
-        "gl_FragColor = vec4(wPath, tread, wetFilm, 1.); return;");
+        "gl_FragColor = vec4(wPath, tread, wetFilm, 1.-faceRelief); return;");
     };
     material.customProgramCacheKey = () => "path-support-test";
     const draw = value => {
@@ -62,7 +62,16 @@ try {
     try {
       r.setRenderTarget(target);
       const pixels = [0,.001,.01,.02,.03,.04,.5,1].map(draw);
-      return {pixels, injected, error:r.getContext().getError()};
+      // Project a vertical face normal on the same test pixel. Distant
+      // cliff relief should fade continuously, with no path underneath.
+      const normals = plane.getAttribute("normal");
+      for (let i=0;i<normals.count;i++) normals.setXYZ(i,1,0,0);
+      normals.needsUpdate = true;
+      const cliff = [5,45,75,105,125].map(distance => {
+        camera.position.y = distance;
+        return draw(1);
+      });
+      return {pixels, cliff, injected, error:r.getContext().getError()};
     } finally {
       r.setRenderTarget(previous);
       target.dispose();
@@ -83,6 +92,12 @@ try {
   assert.deepEqual(result.pixels.map(v => v[2]),tread);
   assert.deepEqual(tread,tread.slice().sort((a,b)=>a-b));
   assert.deepEqual(result.pixels.at(-1),[255,255,255,255]);
+  for (const [path,soil] of result.cliff) assert.equal(path+soil,0);
+  const relief = result.cliff.map(p => 255-p[3]);
+  assert.equal(relief[0],255);
+  assert.equal(relief[1],255);
+  assert.ok(relief[1]>relief[2] && relief[2]>relief[3] && relief[3]>0);
+  assert.equal(relief[4],0);
 } finally {
   await browser.close();
 }

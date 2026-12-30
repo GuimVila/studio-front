@@ -135,7 +135,8 @@ float facingX = 0.;
 if (cliff > 0.) {
   vec2 rockSide = vFace.xz * vFace.xz;
   rockSide *= rockSide;
-  facingX = rockSide.x / max(.0001, rockSide.x + rockSide.y);
+  // Eliminate the vanishing projection continuously at grazing angles.
+  facingX = clamp((rockSide.x / max(.0001, rockSide.x + rockSide.y) - .003) / .994, 0., 1.);
 }
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
 // Only perturb the edge of a painted trail. A bright leaf in the meadow
@@ -187,6 +188,7 @@ if (wPath > 0.0 && !hiddenByFog) {
 // Opaque paths replace the layers below them entirely. Only transitions
 // need both sets of maps. readAt uses the derivatives taken before branching.
 vec3 c = dirt;
+float faceRelief = 0.;
 // Retain the depth and the fog silhouette of distant mountains. All
 // derivative-dependent lighting still runs on both sides of the boundary.
 if (tread < 1. && wSnow < 1. && !hiddenByFog) {
@@ -209,7 +211,7 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
   if (wWet > 0.0 && wRock < 1.) c = mix(c, sampleGrid(tRiverbed, p, 1.0) * vec3(0.6, 0.56, 0.48), wWet); // wet stones and mud by the water
   if (wRock > 0.0 && cliff < 1.) c = mix(c, sampleGrid(tRock, p, 0.7), wRock);
   // under the beeches: their own fallen leaves, in drifts (thicker here, thinner there)
-  if (vBeech > 0.0) {
+  if (vBeech > 0.0 && cliff < 1.) {
     float drift = 0.72 + 0.28 * smoothstep(0.3, 0.7, readAt(tLeaf, p, 0.035).r);
     c = mix(c, sampleGrid(tLeaf, p, 1.4) * uBeechLitter * (0.75 + 0.5 * grain), clamp(vBeech * drift, 0.0, 0.94));
   }
@@ -217,15 +219,34 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
   // Project stone across the face and up its height. Both axes have
   // explicit gradients even where the flat ground skips these samples.
   if (cliff > 0.) {
-    vec3 uvw = vWorldPos * .21;
-    vec3 ledge = mix(textureGrad(tRock, uvw.xy, faceDx.xy*.21, faceDy.xy*.21).rgb,
-                     textureGrad(tRock, uvw.zy, faceDx.zy*.21, faceDy.zy*.21).rgb, facingX);
-    vec2 stratum = vec2(p.x + .68*p.y, vWorldPos.y * 1.9 + .25*p.x);
-    float seam = textureGrad(tRock, stratum*.044, vec2(faceDx.x+.68*faceDx.z,1.9*faceDx.y+.25*faceDx.x)*.044, vec2(faceDy.x+.68*faceDy.z,1.9*faceDy.y+.25*faceDy.x)*.044).g;
-    float shade = smoothstep(.05,.44,seam);
-    vec3 mineral = mix(vec3(.46,.51,.51),vec3(1.02,.92,.78),shade);
-    vec3 lichen = vec3(.52,.67,.33);
-    c = mix(c, ledge * mix(mineral, lichen, .42 * (1.-shade) * smoothstep(.1,.48,macro)), cliff);
+    // A broad tilted bedding plane cuts across the two projections.
+    // Keep detail in the joints from the scan instead of repeating a
+    // four-metre square along the full height of the escarpment.
+    vec3 uvw = vWorldPos * .079;
+    // A single oblique sample collapses to a line where a buttress
+    // faces along its axis. Dip each projection in its own plane.
+    mat2 dip = mat2(.174, -.083, .027, .294);
+    vec3 ledge = vec3(0.), grainSide = vec3(0.);
+    if (facingX < 1.) {
+      ledge = textureGrad(tRock, uvw.xy, faceDx.xy*.079, faceDy.xy*.079).rgb;
+      grainSide = textureGrad(tRock, dip*vWorldPos.xy, dip*faceDx.xy, dip*faceDy.xy).rgb;
+    }
+    if (facingX > 0.) {
+      ledge = mix(ledge, textureGrad(tRock, uvw.zy, faceDx.zy*.079, faceDy.zy*.079).rgb, facingX);
+      grainSide = mix(grainSide, textureGrad(tRock, dip*vWorldPos.zy, dip*faceDx.zy, dip*faceDy.zy).rgb, facingX);
+    }
+    float seam = min(ledge.g*1.14,grainSide.g);
+    float cavities = smoothstep(.024,.155,seam);
+    float layer = smoothstep(.058,.235,grainSide.g);
+    float stain = wWet * (1.-.56*cavities);
+    float moss = smoothstep(.098,.26,macro) * (1.-cavities) * (.44 + .55*wWet);
+    vec3 stone = mix(ledge, grainSide, .31);
+    vec3 mineral = mix(vec3(.48,.59,.65),vec3(.90,.92,.89),layer);
+    mineral = mix(mineral, vec3(.32,.54,.22), moss);
+    mineral *= (.54+.61*cavities) * (1.-.46*stain);
+    c = mix(c, stone*mineral, cliff);
+    wetFilm = max(wetFilm, cliff*stain*.64);
+    faceRelief = cliff * (1.-smoothstep(2304.,14400.,viewDistance2));
   }
 }
 wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
@@ -233,7 +254,7 @@ wetFilm *= 1.-max(wSnow,uSnowCover);
 c *= 1.-.33*wetFilm;
 if (closeDetail > 0. && wSnow < 1. && !hiddenByFog) {
   float crag = smoothstep(.07,.6,grain)*.28 + .84;
-  c *= mix(1.,crag,closeDetail);
+  c *= mix(1.,crag,closeDetail*(1.-cliff));
 }
 if (!hiddenByFog && (wSnow > 0.0 || uSnowCover > 0.0)) {
   vec3 snow = sampleGrid(tSnow, p, 1.0);
@@ -255,10 +276,10 @@ float roughnessFactor = mix(.96, clamp(relief.b,.51,1.),tread);
 roughnessFactor = mix(roughnessFactor,.24,wetFilm);`)
         .replace("#include <normal_fragment_maps>", `
 // Project the ground relief in the same XZ axes as its albedo. Fade it before it aliases.
-if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
+if (!hiddenByFog && (closeDetail > 0. || faceRelief > 0.) && max(wSnow, uSnowCover) < 1.) {
   float cover = tread * (1. - .32 * wetFilm);
   vec2 slope = relief.rg;
-  if (cover < 1. && cliff < 1.) {
+  if (closeDetail > 0. && cover < 1. && cliff < 1.) {
     if (wWet < 1.) {
       if (wRock < 1.) {
         float leaves = max(wWood, vBeech);
@@ -270,13 +291,14 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
     if (wWet > 0.0) slope = mix(slope, readAt(nShore, p, 0.256).rg, wWet);
     slope = mix(slope, relief.rg, cover);
   }
-  vec3 gradient = vec3(slope.x, .5, slope.y) * 2. - 1.;
-  if (cliff > 0.) {
-    vec2 xy = textureGrad(nRock, vWorldPos.xy*.21, faceDx.xy*.21, faceDy.xy*.21).rg * 2. - 1.;
-    vec2 zy = textureGrad(nRock, vWorldPos.zy*.21, faceDx.zy*.21, faceDy.zy*.21).rg * 2. - 1.;
-    gradient = mix(gradient, mix(vec3(xy,0.), vec3(0.,zy.yx), facingX), cliff);
+  vec3 gradient = (vec3(slope.x, .5, slope.y) * 2. - 1.) * (closeDetail * .86);
+  if (faceRelief > 0.) {
+    vec2 xy = vec2(0.), zy = vec2(0.);
+    if (facingX < 1.) xy = textureGrad(nRock, vWorldPos.xy*.079, faceDx.xy*.079, faceDy.xy*.079).rg * 2. - 1.;
+    if (facingX > 0.) zy = textureGrad(nRock, vWorldPos.zy*.079, faceDx.zy*.079, faceDy.zy*.079).rg * 2. - 1.;
+    gradient = gradient*(1.-cliff) + mix(vec3(xy,0.), vec3(0.,zy.yx), facingX) * (1.22*faceRelief);
   }
-  gradient *= closeDetail * (1. - max(wSnow,uSnowCover)) * .86;
+  gradient *= 1. - max(wSnow,uSnowCover);
   normal = normalize(normal + mat3(viewMatrix) * gradient);
 }`);
     };

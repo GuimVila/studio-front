@@ -11,6 +11,7 @@ import { rimClearing, terrace } from "./windTerrace";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
+import { indexRiverSurface } from "./riverSurface";
 import { surfaceGrid } from "./surfaceGrid";
 import { CONTACT, mallet, swing } from "./craftMotion";
 import { peakField } from "./peakField";
@@ -273,6 +274,16 @@ export const POOLS: [number, number, number][] = [
   [1010, -430, 46],
   [-900, 520, 38],
 ];
+
+// Anchor the falling sheets to the final, asymmetric river cross section.
+export const waterfallLip = (() => {
+  const r = RIVERS[9]!, i = r.points.length - 1, p = r.points[i]!;
+  const tangent = p.clone().sub(r.points[i-1]!).normalize();
+  const left = bankWidth(r,i,1), right = bankWidth(r,i,-1);
+  const mid = (left-right)*.5;
+  return { x: p.x, z: p.y + mid*tangent.x, y: r.alt[i]! - .4,
+    across: -tangent.y/tangent.x, width: (left+right)*tangent.x };
+})();
 
 /* ---------- paths: tracks between zones and footpaths to each place ---------- */
 // where the far stations stand (east, south, west, north), and the tracks that reach them and the lakes
@@ -743,6 +754,15 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
       h = THREE.MathUtils.lerp(c.y + section + spring, h, smooth(1.3, 3.8, offset));
     }
   }
+  // The rounded end of a channel is correct at a spring. At a cliff it
+  // formed a dam in mid-air. Cut back the rock below the ballistic sheet
+  // only downstream of the final terrain cell, leaving the banks intact.
+  if (!forestSeed && x > waterfallLip.x+1 && x < waterfallLip.x+9) {
+    const d = x-waterfallLip.x;
+    const edge = Math.abs(z-waterfallLip.z) - waterfallLip.width*.5;
+    const mouth = (1-smooth(.5,3.8,edge))*smooth(1,3,d)*(1-smooth(6,9,d));
+    h = Math.min(h, THREE.MathUtils.lerp(h,waterfallLip.y-1.6-.41*d*d,mouth));
+  }
   for (let k = 0; k < basins.length; k++) {
     const [gx, gz, gr] = basins[k]!;
     if (Math.abs(x-gx)>gr*1.17+12 || Math.abs(z-gz)>gr*1.17+12) continue;
@@ -763,14 +783,45 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
   return h;
 }
 const lakeLevel: number[] = [];
-// the height of the water surface (as drawn) where you stand, or null if there is no water there
-export function streamSurfaceAt(x: number, z: number): number | null {
-  prepareRiver();
-  if (sampleGrid(gRiver!, x, z) < 9) {
-    const c = channelAt(x, z);
-    if (c && c.distance <= c.width + 1.5 && surfaceHeight(x, z) < c.y) return c.y;
+// Build the render strip and its footprint from the same vertices and cuts.
+// In particular, omit the same submerged sections through the two lakes.
+function makeRiverStrip() {
+  const vs: number[] = [], idx: number[] = [], flow: number[] = [];
+  for (const r of RIVERS) {
+    const pts = r.points, alts = r.alt;
+    const base = vs.length / 3;
+    pts.forEach((p, i) => {
+      const n = pts[Math.min(i + 1, pts.length - 1)]!.clone().sub(pts[Math.max(i - 1, 0)]!).normalize();
+      const nx = -n.y, nz = n.x;
+      const left = bankWidth(r, i, 1) + 1.54, right = bankWidth(r, i, -1) + 1.54;
+      const y = alts[i]! - 0.4; // always downhill, like real water
+      vs.push(p.x + nx * left, y, p.y + nz * left, p.x - nx * right, y, p.y - nz * right);
+      // the current, for the waves: downstream, faster where the river drops (metres per second)
+      const a0 = alts[Math.max(i - 1, 0)]!, a1 = alts[Math.min(i + 1, pts.length - 1)]!;
+      const run = pts[Math.max(i - 1, 0)]!.distanceTo(pts[Math.min(i + 1, pts.length - 1)]!) || 1;
+      const speed = THREE.MathUtils.clamp(1.3 + ((a0 - a1) / run) * 40, 1.3, 7);
+      flow.push(n.x * speed, n.y * speed, n.x * speed, n.y * speed);
+      const lake = r === RIVERS[7] ? POOLS[5] : r === RIVERS[8] ? POOLS[6] : null;
+      if (lake && Math.hypot(p.x-lake[0],p.y-lake[1]) < lake[2] * .64) return;
+      if (i < pts.length - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    });
   }
-  return null;
+  return { vs, idx, flow, levelAt: indexRiverSurface(vs, idx) };
+}
+let strip: ReturnType<typeof makeRiverStrip> | undefined;
+export function riverGeometry() {
+  const { vs, idx, flow } = strip ??= makeRiverStrip();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
+  geometry.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
+  geometry.setIndex(idx);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function streamSurfaceAt(x: number, z: number): number | null {
+  const y = (strip ??= makeRiverStrip()).levelAt(x, z);
+  return y !== null && surfaceHeight(x, z) < y ? y : null;
 }
 export function waterSurfaceAt(x: number, z: number): number | null {
   const stream=streamSurfaceAt(x,z);
@@ -845,6 +896,20 @@ export function palette(e: Station) {
 /* ---------- world construction ---------- */
 // an obstacle: x, z, radius, and optionally a height (low ones, like rails, can be jumped over)
 export type Solid = [number, number, number, number?];
+// Keep the scatter index as the visual seed. Rejecting an unsupported
+// boulder must not reroll the shape or heading of every subsequent rock.
+export type RockSite = [x: number, z: number, radius: number, seed: number, height: number];
+export function groundedRocks(candidates: [number, number, number][]) {
+  const sites: RockSite[] = [];
+  const face = { slopeSquared: 0 };
+  for (const [seed, [x, z, r]] of candidates.entries()) {
+    const y = surfaceHeight(x, z, face);
+    // Loose stones belong on the banks, not on a wall rising over 2:1.
+    if (face.slopeSquared <= 4) sites.push([x, z, r, seed, y]);
+  }
+  return sites;
+}
+
 export type World = {
   group: THREE.Group;
   places: Record<string, THREE.Group>;
@@ -852,7 +917,7 @@ export type World = {
   paths: Record<string, THREE.Vector3[]>; // key "a|b" → path points
   update: (t: number) => void;
   trees: [number, number][]; // where branches can be picked
-  rocks: [number, number, number][]; // where stones can be picked (x, z, radius)
+  rocks: RockSite[];
   solids: Solid[]; // obstacles: x, z, radius (and, for low ones you can jump over, their height)
   ground: {
     update: (x: number, z: number, most?: number, ms?: number) => number;
@@ -1040,27 +1105,6 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
 
   // water: river and pools
   const waterMat = new THREE.MeshStandardMaterial({ color: "#5aa3c8", roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-  const riverGeo = new THREE.BufferGeometry();
-  const vs: number[] = [], idx: number[] = [], flow: number[] = [];
-  for (const r of RIVERS) {
-  const pts = r.points, alts = r.alt;
-  const base = vs.length / 3;
-  pts.forEach((p, i) => {
-    const n = pts[Math.min(i + 1, pts.length - 1)]!.clone().sub(pts[Math.max(i - 1, 0)]!).normalize();
-    const nx = -n.y, nz = n.x;
-    const left = bankWidth(r, i, 1) + 1.54, right = bankWidth(r, i, -1) + 1.54;
-    const y = alts[i]! - 0.4; // always downhill, like real water
-    vs.push(p.x + nx * left, y, p.y + nz * left, p.x - nx * right, y, p.y - nz * right);
-    // the current, for the waves: downstream, faster where the river drops (metres per second)
-    const a0 = alts[Math.max(i - 1, 0)]!, a1 = alts[Math.min(i + 1, pts.length - 1)]!;
-    const run = pts[Math.max(i - 1, 0)]!.distanceTo(pts[Math.min(i + 1, pts.length - 1)]!) || 1;
-    const speed = THREE.MathUtils.clamp(1.3 + ((a0 - a1) / run) * 40, 1.3, 7);
-    flow.push(n.x * speed, n.y * speed, n.x * speed, n.y * speed);
-    const lake = r === RIVERS[7] ? POOLS[5] : r === RIVERS[8] ? POOLS[6] : null;
-    if (lake && Math.hypot(p.x-lake[0],p.y-lake[1]) < lake[2] * .64) return;
-    if (i < pts.length - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  });
-  }
   // Place boulders on the lips of each spring and gravel bars in clusters.
   // A separate seed leaves the layout of trees and saved villages untouched.
   const shore = rng(3141);
@@ -1080,11 +1124,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       }
     }
   }
-  riverGeo.setAttribute("position", new THREE.Float32BufferAttribute(vs, 3));
-  riverGeo.setAttribute("flow", new THREE.Float32BufferAttribute(flow, 2));
-  riverGeo.setIndex(idx);
-  riverGeo.computeVertexNormals();
-  const river = new THREE.Mesh(riverGeo, waterMat);
+  const river = new THREE.Mesh(riverGeometry(), waterMat);
   river.userData.kind = "water";
   landscapeRanges([river], { terrain: cover });
   group.add(river);
@@ -1465,6 +1505,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (Math.abs(rock[0]-mill.x)<5 && Math.abs(rock[1]-mill.z)<3) rock[0]+=9;
     if (Math.abs(rock[0]-keep.x+8)<16 && Math.abs(rock[1]-keep.z)<3.5) rock[1]+=5.5;
   }
+  const rocks = groundedRocks(rockPositions);
   const caveSolids: Solid[] = [];
   for (const c of caves()) {
     const shelter = rockShelter(c, surfaceHeight);
@@ -1480,7 +1521,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const trunks = { beech: trunkSolids(beeches), holmOak: trunkSolids(holmOaks), fir: trunkSolids(firs, true) };
   const solids: Solid[] = [
     ...trunks.beech, ...trunks.holmOak, ...trunks.fir,
-    ...rockPositions.map(([x, z, r]) => [x, z, r * .85, r * 1.38] as Solid),
+    ...rocks.map(([x, z, r]) => [x, z, r * .85, r * 1.38] as Solid),
     ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number])),
     ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
     ...caveSolids,
@@ -1505,7 +1546,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cover.update(camera, tile?.fine?.geometry, farm);
     return cover;
   }
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */

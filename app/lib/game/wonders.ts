@@ -13,7 +13,7 @@ import { mistBow } from "./mistBow";
 import { cragMartins } from "./cragMartins";
 import { makeTors } from "./granite";
 import { makeKeep } from "./lookouts";
-import { waterSurfaceAt, surfaceHeight, heightAt, waterLevel, pathDistance, WONDERS, WATERFALL_POOL } from "./world3d";
+import { waterSurfaceAt, surfaceHeight, heightAt, waterLevel, pathDistance, WONDERS, WATERFALL_POOL, waterfallLip } from "./world3d";
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -50,20 +50,27 @@ function fallTexture(seed: number) {
   const R = rng(seed);
   const c = document.createElement("canvas"); c.width = 128; c.height = 256;
   const x = c.getContext("2d")!;
-  x.clearRect(0, 0, 128, 256);
-  for (let i = 0; i < 128; i++) {
-    const u = i / 127, edge = smooth(0, 0.16, u) * smooth(1, 0.84, u);
-    const base = .12 + R() * .15;
-    for (let j = 0; j < 256; j += 4) {
-      const streak = Math.sin(j * 0.05 + i * 1.7 + R() * 0.3) * 0.5 + 0.5;
-      const ribbon = Math.sin(i*.27 + Math.sin(j*Math.PI/64)*.57 + seed) * .5 + .5;
-      const breakUp = Math.sin(i*.08 + j*Math.PI/128 + seed) * .5 + .5;
-      const a = edge * (.085 + (base + streak * .33) * ribbon + .18*breakUp);
-      const w = 161 + Math.round(streak * 78);
-      x.fillStyle = `rgba(${w},${Math.min(255,w+21)},255,${Math.min(1, a).toFixed(3)})`;
-      x.fillRect(i, j, 1, 4);
+  const pixels = x.createImageData(c.width, c.height);
+  // All variation along the flow is periodic. Bend neighbouring strands
+  // together and break up the foam so no strand reaches from lip to pool.
+  for (let j = 0; j < c.height; j++) {
+    const t = j * Math.PI / 128;
+    for (let i = 0; i < c.width; i++) {
+      const flow = i + 2.8*Math.sin(t+i*.092+seed) + 1.2*Math.sin(3*t-i*.24);
+      const u = flow / 127;
+      const edge = smooth(0, .15, u) * smooth(1, .84, u);
+      const plume = .5 + .5*Math.sin(.173*flow + 2*t + seed + .7*Math.sin(t*5-i*.1));
+      const thread = .5 + .5*Math.sin(.71*flow - t + .8*Math.cos(4*t+i*.32));
+      const froth = .5 + .5*Math.cos(t*9 + .32*i + 1.25*Math.sin(5*t-i*.17));
+      const foam = Math.min(1,.43*plume+.32*thread+.19*froth+.16*R());
+      const k = (j*c.width+i)*4;
+      pixels.data[k] = 106 + 149*foam;
+      pixels.data[k+1] = 148 + 107*foam;
+      pixels.data[k+2] = 165 + 90*foam;
+      pixels.data[k+3] = 255*edge*(.055+.84*foam*foam);
     }
   }
+  x.putImageData(pixels,0,0);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -158,36 +165,48 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   /* ---------- the waterfall ---------- */
   {
     const w = WONDERS.waterfall, [px, pz, pr] = WATERFALL_POOL;
-    const lipX = w.x + w.r - 4.2;
-    const topY = waterLevel(lipX, w.z) + .4;
+    const { x: lipX, y: topY, z: centre, width: span, across } = waterfallLip;
     const waterY = waterLevel(px, pz) + 0.3;
     const drop = topY - waterY;
     // the falling sheet: leaves the lip, arcs out a little and lands in the pool
     const build = (width: number, out: number, seed: number) => {
-      const segL = 36, segW = 8, pos: number[] = [], uv: number[] = [], idx: number[] = [];
-      for (let j = 0; j <= segL; j++) {
-        const v = j / segL;
+      const segL = 36, segW = 16, pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [];
+      // A transparent first row follows the stream upstream. Fade the
+      // foam in over the last metre instead of starting with a hard seam.
+      for (let j = -1; j <= segL; j++) {
+        const v = Math.max(0, j) / segL;
         // it shoots out from the lip and falls clear of the face (the face leans out about 10 m over the drop)
         const x = lipX + (out + 14.5) * v, y = topY - drop * v * v;
-        const wide = width * (1 + v * .22 + .06 * Math.sin(v * 17 + seed));
+        const leaving = smooth(0, .29, v);
+        const wide = THREE.MathUtils.lerp((span + 1.75) * width / 5.4,
+          width * (1 + v * .22 + .06 * Math.sin(v * 17 + seed)), leaving);
         for (let i = 0; i <= segW; i++) {
-          const u = i / segW;
-          pos.push(x + Math.sin(u * 9 + seed) * .27 + v * (.24 * Math.sin(u*19 + v*12) + .38 * Math.sin(v*18 + seed)),
-            y, w.z + (u - .5) * wide + v * .58 * Math.cos(seed + v * 9));
-          uv.push(u, 1 - v);
+          const u = i / segW, offset = (u - .5) * wide;
+          const z = THREE.MathUtils.lerp(centre, w.z, leaving) + offset;
+          // Overlap the last few centimetres of the river, including
+          // its diagonal edge. Break up the sheet only once in flight.
+          const skew = (1-leaving) * ((z-w.z)*across - .17);
+          const fold = .27*Math.sin(u*9 + seed) + v*(.24*Math.sin(u*19 + v*12) + .38*Math.sin(v*18 + seed));
+          const overlap = j < 0 ? 1 + .21*Math.sin(u*19 + seed) : 0;
+          pos.push(x + skew + leaving*fold - overlap, y + .008*(1-leaving) + .061*overlap,
+            z + v*(.58*Math.cos(seed + v*9) + .14*Math.sin(u*21 + seed)));
+          const foam = smooth(0, .17 + .045*Math.sin(u*19 + seed), v);
+          colors.push(.45+.55*foam, .62+.38*foam, .67+.33*foam, j < 0 ? 0 : 1);
+          uv.push(u, 1 - v + overlap / (out + 14.5));
         }
       }
-      for (let j = 0; j < segL; j++) for (let i = 0; i < segW; i++) {
+      for (let j = 0; j <= segL; j++) for (let i = 0; i < segW; i++) {
         const a = j * (segW + 1) + i;
         idx.push(a, a + segW + 1, a + 1, a + 1, a + segW + 1, a + segW + 2);
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      g.setIndex(idx); g.computeVertexNormals();
+      g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+      g.setIndex(idx);
       const tex = fallTexture(seed);
       tex.repeat.set(1, Math.max(2, drop / 9));
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       m.material.forceSinglePass=true;
       m.renderOrder = 2;
       return { m, tex };

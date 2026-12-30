@@ -2826,7 +2826,7 @@ function refillPickups(initial = false) {
         (dx-cx)**2+(dz-cz)**2 < (r+.9)**2);
     })) continue;
     // branches under trees, stones near rocks, rivers and paths
-    const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
+    const prop = (ll: World["trees"] | World["rocks"], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
     const underTree = branchIndex ? branchIndex.any(x, z, 5) : prop(world!.trees, 5);
     let food: Food | null = null;
