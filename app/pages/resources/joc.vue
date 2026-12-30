@@ -627,8 +627,14 @@
     </div>
     <!-- nothing is shown until it can move smoothly -->
     <div v-if="loading" class="game__loading" role="status">
-      <p>Carregant el joc…</p>
-      <span class="game__bar"><span :style="{ width: loadProgress + '%' }" /></span>
+      <template v-if="loadFailed">
+        <p>No s’ha pogut carregar el joc.</p>
+        <button type="button" class="game__btn game__btn--primary" @click="retryGame">Torna-ho a provar</button>
+      </template>
+      <template v-else>
+        <p>Carregant el joc…</p>
+        <span class="game__bar" role="progressbar" aria-label="Càrrega del joc" :aria-valuenow="loadProgress"><span :style="{ width: loadProgress + '%' }" /></span>
+      </template>
       <NuxtLink :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir</NuxtLink>
     </div>
 
@@ -637,7 +643,7 @@
       @choose="placeLantern" @build="villageBuild" @ring="ringBell" @save="saveGame" />
 
     <!-- character editor -->
-    <div v-if="editor" ref="editorPanel" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
+    <div v-if="editor && !loadFailed" ref="editorPanel" class="game__editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
       <p class="game__kicker">Montseny · La vall del silenci</p>
       <h2 id="editor-title">{{ created ? "El teu personatge" : "Qui arriba a la vall?" }}</h2>
       <p v-if="!created" class="game__sub">
@@ -726,6 +732,7 @@ import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
 import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomView";
 import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
+import { modelLibrary } from "~/lib/game/modelDetail";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -1039,6 +1046,8 @@ function turnPlacing() { placeTurnGoal += Math.PI / 2; }
 // ---------- loading ----------
 const loading = ref(true);
 const loadProgress = ref(5);
+const loadFailed = ref(false);
+function retryGame() { window.location.reload(); }
 // Before opening, the game is drawn behind the loading screen at each level until one runs smoothly:
 // otherwise the first seconds of playing were spent finding out.
 async function chooseQuality() {
@@ -1070,11 +1079,13 @@ async function openGame() {
     await chooseQuality();
     if (renderer && world) warmup = geometryWarmup(world.group, touch.value, ...(wonders ? [wonders.group] : []), ...stations.map(st => st.g));
     loadProgress.value = 100;
-  } catch (e) {
-    console.error(e);
-  } finally {
     prev = performance.now();
     loading.value = false;
+  } catch (e) {
+    // Never start a playable session without the saved buildings, companions
+    // and visuals. Keep simulation and autosave paused until a fresh start.
+    console.error(e);
+    loadFailed.value = true;
   }
 }
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1086,7 +1097,7 @@ function say(txt: string) {
 }
 function saveGame() {
   // A settings change during startup must not overwrite unrestored companions.
-  if (savedFriends.length || savedPenned.length) return;
+  if (loading.value || savedFriends.length || savedPenned.length) return;
   const storedFood = { ...pantry };
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
@@ -1492,7 +1503,7 @@ function updateFriends(dt: number, time: number) {
       scene.add(p.group, label);
       v = { p, label, x: s.x, y: s.y, z: s.z, dir: s.dir, key };
       visibleFriends.set(a.id, v);
-      applyStyle();
+      styleMeshes(p.group);
     }
     // visible if both of us are outside (or both inside the house); if they haven't said anything for a while, hide them
     const visible = (s.inside || "") === (inside.value?.id ?? "") && tNow - a.seen < 8000;
@@ -1925,18 +1936,27 @@ const sunInView = new THREE.Vector3();
 let animateRealistic: ((t: number) => void) | null = null;
 // applied through a queue: if it is requested twice in a row, textures and forest are not loaded twice
 let styleQueued: Promise<void> = Promise.resolve();
-function applyStyle() {
-  styleQueued = styleQueued.then(applyStyleNow, applyStyleNow);
-  return styleQueued;
+// The initial traversal includes the player and saved shelters. For a new
+// visitor or a change of clothes, leave the rest of the world untouched.
+function styleMeshes(root: THREE.Object3D) {
+  if (!realistic) return;
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (o.userData.chunk || !m.isMesh || !m.material || Array.isArray(m.material)) return;
+    const orig = (m.userData.originalMat ||= m.material) as THREE.MeshStandardMaterial;
+    if (!(orig as THREE.Material).visible) return;
+    const kind = m.userData.kind as string | undefined;
+    m.material = kind === "crown" ? realisticCrown(orig) : (kind && realistic!.materials[kind]) || orig;
+    // The map has consumed the palette. Drop it before the first GPU
+    // upload, only after the PBR material has loaded successfully.
+    if (loading.value && kind === "ground" && m.material === realistic!.materials.ground) m.geometry.deleteAttribute("color");
+  });
 }
-async function applyStyleNow() {
-  if (!scene) return;
-  if (!realistic) {
-    say("Carregant les textures…");
-    realistic = await loadRealistic(renderer!, useHD());
-    animateRealistic = animateRealisticFn;
-    notice.value = "";
-  }
+async function prepareWorld(textures: Promise<Realistic>) {
+  realistic = await textures;
+  if (!renderer) return;
+  loadProgress.value = 60;
+  animateRealistic = animateRealisticFn;
   if (!realForest && world) {
     say("Fent créixer el bosc…");
     const { createRealForest } = await import("~/lib/game/realTrees");
@@ -1944,6 +1964,7 @@ async function applyStyleNow() {
     const forest = await createRealForest(world.forests, currentSeason(), renderer, chopped, realistic.materials.trunk as THREE.MeshStandardMaterial);
     if (!renderer) { forest.dispose(); return; }
     realForest = forest;
+    if (loading.value) loadProgress.value = 68;
     scene.add(realForest.group);
     notice.value = "";
   }
@@ -1966,15 +1987,19 @@ async function applyStyleNow() {
   if (realRocks) realRocks.group.visible = true;
   if (!postProcess && renderer && canvasEl.value) {
     const { createPostProcess } = await import("~/lib/game/postProcess");
+    if (!renderer || !canvasEl.value) return;
     postProcess = createPostProcess(renderer, scene, camera, canvasEl.value.clientWidth, canvasEl.value.clientHeight);
     const { createGrass } = await import("~/lib/game/grass");
+    if (!renderer) return;
     grass = createGrass(currentSeason());
     grass.clear(plots);
     scene.add(grass.mesh);
   }
   if (!forestFloor && world) {
     const { createForestFloor } = await import("~/lib/game/forestFloor");
-    forestFloor = await createForestFloor(currentSeason());
+    const floor = await createForestFloor(currentSeason());
+    if (!renderer) { floor.dispose(); return; }
+    forestFloor = floor;
     forestFloor.clear(plots);
     // Scanned understory arrives after scene compilation has started.
     // Prepare each new batch with the same environment, lighting and
@@ -1991,17 +2016,7 @@ async function applyStyleNow() {
   if (grass) grass.mesh.visible = true;
   if (realForest) realForest.group.visible = true;
   world?.group.traverse((o) => { if (o.userData.forest) o.visible = false; });
-  scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (o.userData.chunk || !m.isMesh || !m.material || Array.isArray(m.material)) return;
-    const orig = (m.userData.originalMat ||= m.material) as THREE.MeshStandardMaterial;
-    if (!(orig as THREE.Material).visible) return;
-    const kind = m.userData.kind as string | undefined;
-    m.material = kind === "crown" ? realisticCrown(orig) : (kind && realistic!.materials[kind]) || orig;
-    // The map has consumed the palette. Drop it before the first GPU
-    // upload, only after the PBR material has loaded successfully.
-    if (loading.value && kind === "ground" && m.material === realistic!.materials.ground) m.geometry.deleteAttribute("color");
-  });
+  styleMeshes(scene);
   scene.background = realistic!.sky;
   scene.environment = realistic!.sky;
   // distance fog: far mountains turn bluish and read as big and far away
@@ -2009,16 +2024,12 @@ async function applyStyleNow() {
   scene.backgroundIntensity = 1;
   if (renderer) renderer.toneMappingExposure = 0.86;
   updateSky(true); // the time of day on top
-  if (!merged) {
-    merged = true;
-    const buildings = mergeStatic(world.group);
-    landscapeRanges(buildings, occlusion);
-    occlusion.depth?.addBuildings(buildings, () => !!world?.group.visible);
-  }
+  const buildings = mergeStatic(world.group);
+  landscapeRanges(buildings, occlusion);
+  occlusion.depth?.addBuildings(buildings, () => !!world?.group.visible);
   governor ||= createGovernor(startLevel(), setQuality);
 }
 // ---------- quality: what the device can draw smoothly ----------
-let merged = false;
 let governor: ReturnType<typeof createGovernor> | null = null;
 let quality: Quality = QUALITIES[0]!;
 let frameCount = 0;
@@ -3505,7 +3516,9 @@ function rebuildCharacter() {
   spinBall = buildSpinBall(look.color);
   spinBall.ball.traverse((o) => ((o as THREE.Mesh).castShadow = true));
   scene.add(spinBall.group, ...spinBall.trail);
-  applyStyle();
+  styleMeshes(character.group);
+  styleMeshes(spinBall.group);
+  for (const trail of spinBall.trail) styleMeshes(trail);
 }
 
 function addShelter(x: number, z: number) {
@@ -3517,7 +3530,7 @@ function addShelter(x: number, z: number) {
   f.group.position.set(0, 0.1, 1.9);
   r.add(f.group);
   shelterFires.push(f);
-  applyStyle();
+  styleMeshes(r);
 }
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
@@ -5036,6 +5049,7 @@ function dialogKey(k: string) {
   } else if (close) menuOpen.value = false;
 }
 function onKey(e: KeyboardEvent) {
+  if (loading.value) return;
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
   if (editor.value) {
@@ -7486,7 +7500,11 @@ onMounted(() => {
   camera.position.set(player.x + 5.8, player.y + 3.2, player.z + 8.6);
   camera.lookAt(player.x, player.y + 1.6, player.z);
   // every download starts now, all at once, while the land is being built (they used to queue one after another)
-  void loadRealistic(renderer, useHD()).catch(() => {});
+  void modelLibrary();
+  const textures = loadRealistic(renderer, useHD(), fraction => {
+    if (renderer && loading.value && !loadFailed.value)
+      loadProgress.value = Math.max(loadProgress.value, 5 + Math.floor(52 * fraction));
+  });
   for (const part of [() => import("~/lib/game/realTrees"), () => import("@dgreenheck/ez-tree"), () => import("~/lib/game/realRocks"), () => import("~/lib/game/postProcess"), () => import("~/lib/game/grass"), () => import("~/lib/game/forestFloor")]) void part().catch(() => {});
   world = buildWorld(currentSeason(), catLabel);
   tracks = snowTracks(trackHeight);
@@ -7530,7 +7548,7 @@ onMounted(() => {
   if (!wardrobe.value.some(p=>p.zone===look.weave)) delete look.weave;
   rebuildCharacter();
   // Build once the PBR materials exist, including on a cold first visit.
-  styleQueued = applyStyle().then(() => {
+  styleQueued = prepareWorld(textures).then(() => {
     if (!renderer) return;
     restoreSites(); setupRaces(); restorePenned();
     const materials = buildMaterials();
@@ -8051,6 +8069,7 @@ onBeforeUnmount(() => {
 /* ---------- touch ---------- */
 .game--touch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .game--touch .game__overlay, .game--touch .game__map, .game--touch .game__panel, .game--touch .game__editor { touch-action: pan-y; overscroll-behavior: contain; }
+.game--touch .game__rearrange { touch-action: none; }
 .game--touch kbd { display: none; }
 .game__stick {
   position: absolute; z-index: 5; left: calc(1.25rem + env(safe-area-inset-left)); bottom: calc(1.5rem + env(safe-area-inset-bottom));

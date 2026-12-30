@@ -16,11 +16,24 @@ export type Realistic = {
 
 let promise: Promise<Realistic> | null = null;
 
-export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): Promise<Realistic> {
+// Retry only a failed resource. Rebuilding the entire material set on a
+// transient error would duplicate all the other requests and GPU uploads.
+async function requiredMap<T>(load: () => Promise<T>): Promise<T> {
+  try { return await load(); }
+  catch {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    return load();
+  }
+}
+
+export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false, report?: (fraction: number) => void): Promise<Realistic> {
   promise ||= (async () => {
-    const tl = new THREE.TextureLoader();
+    const manager = new THREE.LoadingManager();
+    manager.onProgress = (_, done, total) => report?.(done / total);
+    const tl = new THREE.TextureLoader(manager);
+    const image = (path: string) => requiredMap(() => tl.loadAsync(BASE + path));
     const tex = async (name: string, repeat = 1): Promise<Tex> => {
-      const [color, normal] = await Promise.all([tl.loadAsync(`${BASE}${name}.jpg`), tl.loadAsync(`${BASE}${name}_normal.jpg`)]);
+      const [color, normal] = await Promise.all([image(`${name}.jpg`), image(`${name}_normal.jpg`)]);
       color.colorSpace = THREE.SRGBColorSpace;
       for (const t of [color, normal]) {
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -37,7 +50,7 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
         if (name === "white_plaster_rough_01") return [`${name}_diff.webp`, `${name}_nor_gl.webp`];
         return [`${name}_diff.jpg`, `${name}_nor.jpg`];
       };
-      const pair = (hd: boolean) => Promise.all(maps(hd).map(path => tl.loadAsync(BASE + path)));
+      const pair = (hd: boolean) => Promise.all(maps(hd).map(image));
       const [textures, arm] = await Promise.all([
         highRes ? pair(true).catch(() => pair(false)) : pair(false),
         name === "leafy_grass" ? undefined : tl.loadAsync(BASE + name + "_arm.webp").catch(() => undefined),
@@ -55,16 +68,16 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false): P
       return { color, normal, arm };
     };
     const dirt = async (name: string) => {
-      const t = await tl.loadAsync(BASE + name + (highRes ? ".webp" : "_small.webp"));
+      const t = await image(name + (highRes ? ".webp" : "_small.webp"));
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       return t;
     };
     const [grass, leaf, rock, bark, snow, riverbed, hdr, wall, tile, wood, plaster, waterNormal, soil, relief] = await Promise.all([
       surface("leafy_grass"), tex("leafLitter"), tex("rock"), tex("bark", 1), tex("snow"), tex("riverbed"),
-      new HDRLoader().loadAsync(`${BASE}sky.hdr`),
+      requiredMap(() => new HDRLoader(manager).loadAsync(`${BASE}sky.hdr`)),
       surface("old_stone_wall"), surface("clay_roof_tiles"), surface("weathered_planks"), surface("white_plaster_rough_01"),
-      tl.loadAsync(`${BASE}water_normal.jpg`), dirt("earth"), dirt("earth_surface"),
+      image("water_normal.jpg"), dirt("earth"), dirt("earth_surface"),
     ]);
     soil.colorSpace = THREE.SRGBColorSpace;
     waterNormal.wrapS = waterNormal.wrapT = THREE.RepeatWrapping;
@@ -285,7 +298,11 @@ if (!hiddenByFog && closeDetail > 0.0 && max(wSnow, uSnowCover) < 1.) {
     };
     for (const material of Object.values(materials)) fixedDielectric(material);
     return { materials, sky: hdr };
-  })();
+  })().catch(error => {
+    // Re-entering via the router after a failure must be able to try again.
+    promise = null;
+    throw error;
+  });
   return promise;
 }
 
