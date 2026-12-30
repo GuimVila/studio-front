@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { fitRoom, boxesOverlap } from "../app/lib/game/placement.ts";
+import { fitRoom, boxesOverlap, roomArm } from "../app/lib/game/placement.ts";
 import { makeBed, cabinBase, CABIN_FLOOR } from "../app/lib/game/homestead.ts";
 
 const materials = {
@@ -111,4 +111,22 @@ test("the rotated cabin reaches downhill soil with matching visible and walkable
   }
   assert.equal(fitEntrance(home, () => 2), 3);
   assert.equal(mesh.geometry, flat);
+});
+
+test("room camera lifts over the near wall, including in rotated and oblique views", () => {
+  const size = { w: 10, d: 8 };
+  for (const rot of [0, Math.PI / 2, -.82]) {
+    const room = { x: 17, z: -11, rot };
+    const arm = (x, z, angle) => roomArm(room, size,
+      room.x + x * Math.cos(rot) + z * Math.sin(rot),
+      room.z - x * Math.sin(rot) + z * Math.cos(rot), rot + angle);
+    assert.equal(arm(0, 0, 0), 1);
+    assert.equal(arm(0, 3.5, 0), .3);
+    assert.equal(arm(0, 3.5, Math.PI), 1);
+    assert.equal(arm(-4.6, 0, -Math.PI / 2), .3);
+    const reach = arm(0, 2, 0);
+    assert.ok(reach > .5 && reach < .6);
+    assert.ok(arm(0, 2, Math.PI / 4) > reach);
+    assert.ok(arm(4, 2, Math.PI / 4) < reach);
+  }
 });

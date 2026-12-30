@@ -461,7 +461,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
@@ -479,6 +479,8 @@
       <p v-if="!touch" class="game__line game__line--keys">Fletxes per ajustar · Roda per girar {{ arrangingFurniture ? "" : "· Maj i arrossega per mirar" }} {{ snapped ? " · Encaixat" : "" }}</p>
       </template>
       <div v-else-if="siteNear" class="game__row">
+        <button v-if="canCook" type="button" class="game__btn" @click="cook">{{ cookLabel }}</button>
+        <button v-if="canSleep" type="button" class="game__btn" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
           type="button"
           class="game__btn game__btn--primary game__chop"
@@ -501,7 +503,7 @@
         <button v-else-if="canPick" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="cull">Recull{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canFind" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="takeFind">Agafa-ho{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canStation && !atDoor" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
-        <button v-else-if="canCook && !atDoor" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
+        <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
           v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
@@ -749,7 +751,7 @@ import { cleared, type Clearing } from "~/lib/game/plantPatches";
 import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomView";
 import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { modelLibrary } from "~/lib/game/modelDetail";
-import { fitRoom, boxesOverlap } from "~/lib/game/placement";
+import { fitRoom, boxesOverlap, roomArm } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
@@ -3612,7 +3614,7 @@ const fittingPieces: { pose: (p: number) => void; phase: number }[] = [];
 let queuedPiece = false;
 let stroke: { site: Site; piece: BuildPiece; index: number; phase: number; pose: (p: number) => void } | null = null;
 function beginWork() {
-  if (!siteNear.value || placing.value) return;
+  if (!siteNear.value || placing.value || cooking.value || sleeping.value) return;
   queuedPiece = true;
   working.value = true;
 }
@@ -4164,7 +4166,7 @@ function pickFurnitureAt(e: PointerEvent) {
   if (nearest) moveFurniture(nearest, e);
 }
 function moveSite(st: Site) {
-  if (st.owner || !sites.includes(st)) return;
+  if (cooking.value || sleeping.value || st.owner || !sites.includes(st)) return;
   if (blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0, true) !== homeAt(player.x, player.z, 0, true)) {
     say("Entra a casa per moure el moble.");
     return;
@@ -4513,7 +4515,7 @@ function updateBuilding(dt: number) {
     q.pose(q.phase);
     if (q.phase >= 1) fittingPieces.splice(i, 1);
   }
-  if (sleeping.value || mount || surf || roll || ride || fainting || !player.grounded || placing.value || chopping.value) {
+  if (sleeping.value || cooking.value || mount || surf || roll || ride || fainting || !player.grounded || placing.value || chopping.value) {
     stopWork(); return;
   }
   if (stroke && stroke.phase < CONTACT && (best !== stroke.site || best.built !== stroke.index)) {
@@ -5789,7 +5791,7 @@ function saveName(f: Beast) {
 type FeedAnim = { f: Beast; food: THREE.Object3D; from: THREE.Vector3; fx: number; fz: number; t: number; eaten: number; meal: Food };
 let feedAnim: FeedAnim | null = null;
 const offerFrame = new THREE.Vector2();
-let portraitFocus = 0;
+let portraitFocus = 0, roomPitch = 0;
 // how far in front of its middle each animal's mouth is when its head is down
 const MOUTH: Partial<Record<Species, number>> = { boar: 1.6, goat: 1.1, roeDeer: 1.26, fox: 0.55, badger: 0.52, genet: 0.38, squirrel: 0.17 };
 function feedAnimal(which?: Food) {
@@ -6118,7 +6120,8 @@ function fireSpot() {
         Math.abs(base.position.x-x) > 9 || Math.abs(base.position.z-z) > 9) continue;
     group.getWorldPosition(flamePosition);
     const d = (flamePosition.x-x)**2 + (flamePosition.z-z)**2;
-    if (d < reach * reach && d < best) {
+    if (d < reach * reach && d < best &&
+        homeAt(flamePosition.x, flamePosition.z, 0) === homeAt(x, z, 0)) {
       nearestFlame.set(flamePosition.x, flamePosition.z);
       best = d;
     }
@@ -6231,7 +6234,9 @@ function finishCooking(chestnuts: number, trout: number) {
   say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
   saveGame();
 }
-const cookLabel = computed(() => (cooking.value ? "Cuinant…" : pantry.chestnut > 0 && pantry.trout > 0 ? "Cuina al foc (E)" : pantry.trout > 0 ? "Fes les truites a la brasa (E)" : "Torra les castanyes (E)"));
+const cookShortcut = computed(() => !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
+const cookLabel = computed(() => pantry.chestnut > 0 && pantry.trout > 0
+  ? "Cuina al foc" : pantry.trout > 0 ? "Fes les truites a la brasa" : "Torra les castanyes");
 function eat() {
   if (full.value) { say("Ja tens tota la salut i l’energia. Guarda el menjar per a més tard."); return; }
   const k = chooseMeal(pantry, bodyEnergy.value, health.value);
@@ -6249,10 +6254,21 @@ function eatOne(k: Dish) {
   say(`${FOOD_NAME[k][0]} · ${parts.join(" · ")}`);
   saveGame();
 }
+function nearestBed() {
+  let nearest: Site | null = null, best = 2.3 ** 2;
+  for (const st of sites) {
+    if (st.bp !== "bed" || !siteDone(st)) continue;
+    const d = (player.x - st.x) ** 2 + (player.z - st.z) ** 2;
+    if (d >= best || homeAt(st.x, st.z, 0) !== homeAt(player.x, player.z, 0)) continue;
+    nearest = st;
+    best = d;
+  }
+  return nearest;
+}
 function bedNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
   return camp.indoors(player.x,player.z) || chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
-    || sites.some((st) => st.bp === "bed" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.3);
+    || !!nearestBed();
 }
 // where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
 type BedSpot = { x: number; z: number; y: number; dir: number; hx: number; hz: number };
@@ -6279,7 +6295,7 @@ function bedSpot(): BedSpot | null {
   if (inside.value) {
     cx = INTERIOR_BED.x; cz = INTERIOR_BED.z; y = INTERIOR.y + BED_TOP; hx = 0; hz = -1;
   } else {
-    const st = sites.find((b) => b.bp === "bed" && siteDone(b) && Math.hypot(player.x - b.x, player.z - b.z) < 2.3);
+    const st = nearestBed();
     if (!st) return null;
     cx = st.x; cz = st.z; y = (st.s?.group.position.y ?? heightAt(st.x, st.z)) + BED_TOP;
     hx = -Math.sin(st.rot); hz = -Math.cos(st.rot);
@@ -6346,7 +6362,19 @@ function wakeUp() {
   bedKey = "";
   if (sleepTillDawn) { gameHour = night.to + 0.4; outsideLight = null; updateSky(true); }
   // you get up beside the bed (two of you: one towards each end)
-  if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1 + sleepAt.hx * 0.6 * slot; player.z = sleepAt.z - sleepAt.hx * 1.1 + sleepAt.hz * 0.6 * slot; player.y = sleepAt.y - 0.6; sleepAt = null; }
+  if (sleepAt) {
+    const {x,z,hx,hz,y} = sleepAt;
+    const room = !inside.value && homeAt(x, z, 0);
+    for (const side of [1,-1]) {
+      const px = x + hz * 1.1 * side + hx * .6 * slot;
+      const pz = z - hx * 1.1 * side + hz * .6 * slot;
+      if (room && homeAt(px, pz, .64) !== room) continue;
+      player.x = px; player.z = pz;
+      player.y = room ? rollGround(px,pz) : y - .6;
+      break;
+    }
+    sleepAt = null;
+  }
   say("Has descansat. Salut i energia al màxim.");
   saveGame();
 }
@@ -6857,9 +6885,10 @@ function loop(now: number, manual = false) {
     if (canStation.value !== es) canStation.value = es;
     const ps = !!inside.value && Math.hypot(player.x - INTERIOR.x, player.z - (INTERIOR.z + INTERIOR.backdrop / 2)) < 2.2;
     if (canExit.value !== ps) canExit.value = ps;
-    const tc = !torch && !fishing && !inside.value && fireNearby();
+    const byFire = !fishing && fireNearby();
+    const tc = !torch && !inside.value && byFire;
     if (canTorch.value !== tc) canTorch.value = tc;
-    const cu = !sleeping.value && !fainting && !surf && !roll && !mount && !fishing && fireNearby() && (pantry.chestnut > 0 || pantry.trout > 0);
+    const cu = !sleeping.value && !fainting && !surf && !roll && !mount && byFire && (pantry.chestnut > 0 || pantry.trout > 0);
     if (canCook.value !== cu) canCook.value = cu;
     sleepToDawn.value = canSkipNight();
     const ll = !sleeping.value && !cooking.value && !editor.value && !fainting && !ride && !mount && !surf && !roll && !placing.value && !fishing
@@ -7127,11 +7156,12 @@ function loop(now: number, manual = false) {
   if (inside.value) dCam = Math.min(dCam, 4.6);
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
-  const alt = camDist * (roofOf ? Math.max(inc, 1.0) : inc);
+  const arm = roofOf ? roomArm(roofOf, blueprintById[roofOf.bp].home!, player.x, player.z, azimuth) : 1;
+  const alt = camDist * (roofOf ? Math.sqrt(1 + Math.max(inc, 1) ** 2 - arm * arm) : inc);
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
   const gaze = inside.value ? 1.28 : mount ? 1.16 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
-  const cx = player.x + Math.sin(azimuth) * camDist, cz = player.z + Math.cos(azimuth) * camDist;
+  const cx = player.x + Math.sin(azimuth) * camDist * arm, cz = player.z + Math.cos(azimuth) * camDist * arm;
   // Show the jump against the terrain. Follow long falls and climbs, but
   // keep most of the first metre of ascent in frame instead of lifting the lens.
   const jumpHeight = player.grounded || ride || surf || roll || fainting || inside.value
@@ -7220,6 +7250,11 @@ function loop(now: number, manual = false) {
   const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
   if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
   else camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
+  // In a narrow room view the two rows of touch actions otherwise cover
+  // both the player's hands and the hearth. Ease back out at the door.
+  const roomOffset = touch.value && roofOf && !ride && !closeView && !mount ? narrow * (cooking.value ? .06 : .125) : 0;
+  roomPitch += (roomOffset - roomPitch) * (reduced ? 1 : perFrame(.12));
+  if (roomPitch > .0001) camera.rotateX(-roomPitch);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);

@@ -29,6 +29,22 @@ export function boxesOverlap(
 type Pose = { x: number; z: number; rot: number };
 type Size = [number, number];
 
+// Shorten the horizontal camera arm only when the line of sight crosses
+// a nearby wall. The caller converts the lost reach to camera height.
+export function roomArm(room: Pose, size: { w: number; d: number }, x: number, z: number, azimuth: number) {
+  const c = Math.cos(room.rot), s = Math.sin(room.rot);
+  const dx = x - room.x, dz = z - room.z;
+  const angle = azimuth - room.rot;
+  const wall = (local: number, direction: number, width: number) =>
+    Math.abs(direction) < 1e-6 ? Infinity : (width / 2 - Math.sign(direction) * local) / Math.abs(direction);
+  const gap = Math.min(
+    wall(c * dx - s * dz, Math.sin(angle), size.w),
+    wall(s * dx + c * dz, Math.cos(angle), size.d),
+  );
+  // Allow for the thickness of the logs and keep the view off the vertical.
+  return Math.max(.30, Math.min(1, (gap - .18) / 3.45));
+}
+
 // The room's origin and axes are also the furniture editor's axes.
 export function fitRoom(room: Pose, size: { w: number; d: number }, target: Pose, half: Size, snap: boolean) {
   const c = Math.cos(room.rot),
