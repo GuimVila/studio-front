@@ -778,6 +778,7 @@ import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/g
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
+import { crownCover, ForestCamera } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -2334,6 +2335,7 @@ function prepareTrees() {
 let treeIndex: SpatialIndex | null = null, branchIndex: SpatialIndex | null = null, rockIndex: SpatialIndex | null = null;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 function setTreeMissing(a: WorldTree, hidden: boolean) {
+  woods.invalidate();
   if (hidden) {
     missingTrees.add(a.key);
     missingTrunks.add(a.trunk);
@@ -5548,6 +5550,7 @@ function onPointerMove(e: PointerEvent) {
   const finger = fingers.get(e.pointerId);
   if (finger) {
     const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
+    if (dx || dy) takeCamera();
     if (fingers.size === 1) {
       azimuth -= dx * 0.007;
       tilt = Math.min(1.2, Math.max(-0.9, tilt + dy * 0.005));
@@ -5564,6 +5567,7 @@ function onPointerMove(e: PointerEvent) {
   const dx = e.clientX - down.x, dy = e.clientY - down.y;
   if (!dragging && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
   dragging = true;
+  takeCamera();
   down.x = e.clientX; down.y = e.clientY;
   // CSS pixels are independent of device pixel ratio and OS mouse units.
   azimuth -= THREE.MathUtils.clamp(dx, -64, 64) * .0035;
@@ -5591,6 +5595,7 @@ function onWheel(e: WheelEvent) {
     else placeTurnGoal += Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? Math.PI / 180 : Math.PI / 12);
     return;
   }
+  if (e.deltaY) takeCamera();
   camDistance = Math.min(60, Math.max(2.5, camDistance - e.deltaY * 0.02)); // up zooms in, down zooms out
 }
 // focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead, so
@@ -5757,6 +5762,38 @@ function onKey(e: KeyboardEvent) {
 let nearestKey: string | null = null;
 let refillX = Infinity, refillZ = Infinity;
 let camDist = camDistance;
+const travelEye = new THREE.Vector3();
+let planCamera = false;
+const woods = new ForestCamera();
+const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
+const UNDER_BRANCHES = 4.85;
+function takeCamera() {
+  const low = woods.steer(player);
+  if (!low) return;
+  camDistance = THREE.MathUtils.lerp(camDistance, Math.min(UNDER_BRANCHES, camDistance), low);
+  tilt = THREE.MathUtils.lerp(tilt, .06, low);
+}
+function canopyInView() {
+  const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
+  const reach = Math.min(UNDER_BRANCHES, camDistance);
+  const x = player.x + sx*reach, z = player.z + sz*reach;
+  forestFace.set(player.x, player.y + 1.18, player.z);
+  highEye.set(player.x + sx*camDistance, player.y + 1.5 + tilt*camDistance, player.z + sz*camDistance);
+  lowEye.set(x, Math.max(player.y + 1.5 + .06*reach, heightAt(x,z) + 1.2), z);
+  let high = 0, low = 0;
+  const midX = (player.x + highEye.x)*.5, midZ = (player.z + highEye.z)*.5;
+  const radius = camDistance*.5 + 8;
+  treeIndex?.near(midX, midZ, radius, i => {
+    const tree = worldTrees[i]!;
+    if ((tree.x-midX)**2 + (tree.z-midZ)**2 > radius*radius || missingTrees.has(tree.key)) return;
+    const model = systemOf(tree);
+    if (!model) return;
+    const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
+    high += crownCover(leaves, transform, model.base, forestFace, highEye);
+    low += crownCover(leaves, transform, model.base, forestFace, lowEye);
+  });
+  return low < high * .7 ? high : 0;
+}
 // entering houses
 let house: ReturnType<typeof buildInterior> | null = null;
 let hearth: Fire | null = null;
@@ -7010,6 +7047,7 @@ function loop(now: number, manual = false) {
   } else if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
+    if (zone(pad.axes[2] ?? 0) || zone(pad.axes[3] ?? 0)) takeCamera();
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
     const b = (i: number) => !!pad.buttons[i]?.pressed;
@@ -7715,7 +7753,7 @@ function loop(now: number, manual = false) {
   const inc = surf ? 0.16 : raceV ? Math.min(0.24, Math.max(0.06, tilt)) : Math.max(0.06, tilt);
   // past the lowest angle you look up at the sky (as in BotW): the camera comes down close and tips its gaze upwards
   const lookUp = surf || inside.value ? 0 : Math.max(0, Math.min(1, (0.06 - tilt) / 0.96));
-  // Keep manual framing in woods. Leaves can occlude the character.
+  // The travelling camera follows the chosen heading, including in woods.
   let dCam = surf ? Math.max(4.2, Math.min(camDistance, 7.5 - surf.v * 0.1)) : raceV ? Math.max(3.8, Math.min(camDistance, 6.2 - raceV * 0.08))  : camDistance;
   // In portrait, preview the gift before the tap. Keep both characters in
   // view until mounting, without panning towards animals as we walk past.
@@ -7745,9 +7783,16 @@ function loop(now: number, manual = false) {
   }
   if (inside.value) dCam = Math.min(dCam, 4.6);
   if (roofOf) dCam = Math.min(dCam, 9); // in your own home (roof hidden), look in from above the walls
+  // The overview renders from its own position. Keep the travelling
+  // view ready underneath it, also when a player cancels construction.
+  const underBranches = woods.update(player, dt, !!realForest?.group.visible &&
+    !inside.value && !roofOf && !ride && !editor.value && !mount && !offering &&
+    !surf && !roll && !raceV && !fainting && !sleeping.value && !focusHeld &&
+    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced);
+  if (underBranches) dCam = THREE.MathUtils.lerp(dCam, Math.min(dCam, UNDER_BRANCHES), underBranches);
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const arm = roofOf ? roomArm(roofOf, blueprintById[roofOf.bp].home!, player.x, player.z, azimuth) : 1;
-  const alt = camDist * (roofOf ? Math.sqrt(1 + Math.max(inc, 1) ** 2 - arm * arm) : inc);
+  const alt = camDist * (roofOf ? Math.sqrt(1 + Math.max(inc, 1) ** 2 - arm * arm) : THREE.MathUtils.lerp(inc, .06, underBranches));
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
   const gaze = inside.value ? 1.28 : mount ? 1.16 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
@@ -7765,6 +7810,10 @@ function loop(now: number, manual = false) {
     : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
   const cameraRock = !inside.value && atShelter(cx,cz);
   if (cameraRock) camTarget.y = Math.min(camTarget.y, cameraRock.floor+3.12);
+  // The overhead plan borrows the lens for rendering only. Continue
+  // following the player from the previous travel pose, never from a
+  // point above the canopy when closing a plan or switching views.
+  if (planCamera) camera.position.copy(travelEye);
   // A fast-travel jump can put the old camera on the other side of a hill.
   if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
   else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
@@ -7840,10 +7889,11 @@ function loop(now: number, manual = false) {
   const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
   if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
   else camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
-  // In a narrow room view the two rows of touch actions otherwise cover
-  // both the player's hands and the hearth. Ease back out at the door.
+  // Keep the face and the hearth above the touch actions at short
+  // distances, both under a roof and below low branches.
   const roomOffset = touch.value && roofOf && !ride && !closeView && !mount ? narrow * (cooking.value ? .06 : .125) : 0;
-  roomPitch += (roomOffset - roomPitch) * (reduced ? 1 : perFrame(.12));
+  const framing = roomOffset || (.07 + narrow * .105) * woods.framing;
+  roomPitch += (framing - roomPitch) * (reduced ? 1 : perFrame(.12));
   if (roomPitch > .0001) camera.rotateX(-roomPitch);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
@@ -7864,6 +7914,8 @@ function loop(now: number, manual = false) {
     character.group.rotation.y = a - 0.14;
   }
   const overhead = choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null;
+  planCamera = !ride && (!!overhead?.s || siteOverview.value);
+  if (planCamera) travelEye.copy(camera.position);
   if (overhead?.s && !ride) {
     frameRoom(overhead, camera);
     if (character) character.group.visible = false;

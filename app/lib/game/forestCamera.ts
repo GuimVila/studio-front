@@ -1,0 +1,129 @@
+import * as THREE from "three";
+
+// A tree template has pairs of crossed quads. Their opposite corners
+// describe the centre and half diagonal of each spray of leaves. Cache
+// these once per model, independently of the changing draw lists.
+const sprays = new WeakMap<THREE.BufferGeometry, Float32Array>();
+function leafSprays(geometry: THREE.BufferGeometry) {
+  let data = sprays.get(geometry);
+  if (!data) {
+    const pos = geometry.getAttribute("position");
+    data = new Float32Array(Math.floor(pos.count / 8) * 4);
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let i = 0; i < data.length; i += 4) {
+      a.fromBufferAttribute(pos, i * 2);
+      b.fromBufferAttribute(pos, i * 2 + 2);
+      data[i+3] = a.distanceTo(b) * .5;
+      a.lerp(b, .5).toArray(data, i);
+    }
+    sprays.set(geometry, data);
+  }
+  return data;
+}
+
+const inverse = new THREE.Matrix4(), start = new THREE.Vector3(), ray = new THREE.Vector3();
+const segment = new THREE.Box3();
+
+// Estimate how many layers of foliage fill the centre of the frame.
+// The 48 cm soft margin covers the face and absorbs small wind movement.
+// Do not raycast thousands of triangles or change the leaves themselves.
+export function crownCover(geometry: THREE.BufferGeometry, tree: THREE.Matrix4, base: THREE.Matrix4,
+  from: THREE.Vector3, to: THREE.Vector3) {
+  inverse.multiplyMatrices(tree, base);
+  const scale = inverse.getMaxScaleOnAxis();
+  if (!scale) return 0;
+  inverse.invert();
+  start.copy(from).applyMatrix4(inverse);
+  ray.copy(to).applyMatrix4(inverse);
+  const pad = .48 / scale;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  segment.makeEmpty().expandByPoint(start).expandByPoint(ray).expandByScalar(pad);
+  if (!segment.intersectsBox(geometry.boundingBox!)) return 0;
+  ray.sub(start);
+  const length = ray.length();
+  if (!length) return 0;
+  ray.multiplyScalar(1 / length);
+  const data = leafSprays(geometry);
+  let score = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const x = data[i]! - start.x, y = data[i+1]! - start.y, z = data[i+2]! - start.z;
+    const depth = ray.x*x + ray.y*y + ray.z*z;
+    if (depth < .6 / scale || depth > length + .1 / scale) continue;
+    const offset2 = x*x + y*y + z*z - depth*depth;
+    const radius = data[i+3]!, width2 = (radius + pad) ** 2;
+    if (offset2 < width2) score += (1 - offset2 / width2) * radius*radius / width2;
+  }
+  return score;
+}
+
+type Point = { x: number; z: number };
+
+// Always probe the player's chosen view, even when looking from below
+// the branches. Otherwise every clear frame sends the lens back into them.
+export class ForestCamera {
+  private x = Infinity;
+  private z = Infinity;
+  private delay = 0;
+  private dirty = true;
+  private blocked = false;
+  private hold = 0;
+  private manual = false;
+  private amount = 0;
+  private wanted = false;
+  private clearFor = 0;
+
+  // Preserve the vertical space above the touch controls during a
+  // manual pan, even though the user now controls zoom and tilt.
+  get framing() { return this.amount; }
+
+  // Adopt the current visible framing on the first input. Subsequent
+  // deltas in this gesture must never be rescaled.
+  steer(p: Point) {
+    const start = this.manual ? 0 : this.amount;
+    this.x = p.x;
+    this.z = p.z;
+    this.manual = true;
+    this.invalidate();
+    this.wanted = false;
+    return start;
+  }
+
+  invalidate() {
+    this.dirty = true;
+    this.blocked = false;
+    this.hold = this.clearFor = 0;
+  }
+
+  update(p: Point, dt: number, enabled: boolean, probe: () => number, reduced = false) {
+    const travel = (p.x-this.x)**2 + (p.z-this.z)**2;
+    const leftSpot = this.manual && travel > 1.8 ** 2;
+    if (leftSpot) this.manual = false;
+    if (!enabled || leftSpot || travel > 4 ** 2) {
+      this.invalidate();
+      this.wanted = false;
+      this.amount = 0;
+    }
+    if (!enabled || this.manual) return 0;
+    // A stationary view can reuse the same result until the forest changes.
+    this.delay -= dt;
+    if (this.dirty || (this.delay <= 0 && travel >= .03 ** 2)) {
+      this.dirty = false;
+      this.delay = .09;
+      this.x = p.x;
+      this.z = p.z;
+      const score = probe();
+      this.blocked = score > (this.wanted ? 2 : 5);
+    }
+    // Let isolated boughs pass. Hold the low view across narrow gaps.
+    this.hold = this.blocked ? this.hold + dt : 0;
+    this.clearFor = this.blocked ? 0 : this.clearFor + dt;
+    if (this.hold >= .14) this.wanted = true;
+    if (this.clearFor >= .45) this.wanted = false;
+    // Limit boom travel as well as rotation. The terrain guard clamps
+    // the smoothed camera to the length of this arm on every frame.
+    this.amount = reduced ? Number(this.wanted) : this.wanted
+      ? Math.min(1, this.amount + dt / .42)
+      : Math.max(0, this.amount - dt / .65);
+    return this.amount;
+  }
+}
