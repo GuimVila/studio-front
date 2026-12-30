@@ -28,6 +28,8 @@ export class ForestDepth {
   private buildings: { group: THREE.Group; visible: () => boolean; sources: THREE.Mesh[] }[] = [];
   private boundary = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
   private saved?: THREE.WebGLRenderTarget;
+  // The overlap is copied from the original capture, even after several scrolls.
+  readonly savedView = new THREE.Frustum();
   private matrix = new THREE.Matrix4();
   private region = new THREE.Box2();
   private destination = new THREE.Vector2();
@@ -190,6 +192,7 @@ export class ForestDepth {
         renderer.initRenderTarget(this.saved);
         renderer.copyTextureToTexture(depth, cached);
         this.matrix.copy(this.source!.matrix);
+        this.savedView.copy(this.source!.getFrustum());
         this.align(this.source!);
         this.valid = true;
       } else {

@@ -44,6 +44,7 @@ type View = {
   transforms?: THREE.InstancedBufferAttribute;
   version?: number;
   cutoutVersion?: number;
+  recorded?: RecordedCasters;
   geometry?: THREE.BufferGeometry;
   count?: number;
 };
@@ -82,7 +83,7 @@ function fixedShadow(mesh: THREE.Object3D) {
 // the whole forest before reducing any batch to the two exposed strips.
 // Light-only casters live outside their original groups, so mirror any
 // visibility change even on a frame which already needs a full redraw.
-function forestChanged(groups: (THREE.Group | undefined)[]) {
+function forestChanged(groups: (THREE.Group | undefined)[], depth: ForestDepth) {
   let changed = false;
   for (const group of groups) {
     if (!group) continue;
@@ -94,7 +95,8 @@ function forestChanged(groups: (THREE.Group | undefined)[]) {
         batch.caster.visible = visible;
         changed = true;
       }
-      if (visible && (!batch?.caster || !sameInstances(mesh, batch) || batch.cutoutVersion !== cutoutVersion(mesh))) changed = true;
+      if (visible && !changed && (!batch?.caster || batch.cutoutVersion !== cutoutVersion(mesh) ||
+          (!sameInstances(mesh, batch) && !sameDepth(mesh, batch, depth)))) changed = true;
     }
   }
   return changed;
@@ -143,6 +145,62 @@ export function boundScenery(mesh: THREE.InstancedMesh, bendX = 0, bendZ = 0) {
 function boxVisible(box: THREE.Box3, view: THREE.Frustum) {
   for (const plane of view.planes) if (!touchesPlane(box, matrix, plane)) return false;
   return true;
+}
+
+// A new forest-floor or rock window often changes only the far edge,
+// outside the saved sunlight map. Keep an independent copy of the exact
+// matrices drawn into that map. The live caster buffer will be overwritten
+// with narrow strips, and the colour pass is free to permute the source.
+class RecordedCasters {
+  private data = new Float32Array(0);
+  private index = new Map<number, number>();
+  private indexed = false;
+  private used = new Uint8Array(0);
+  private count = 0;
+
+  save(caster: THREE.InstancedMesh) {
+    this.indexed = false;
+    this.count = caster.count;
+    if (!this.count) return;
+    if (this.used.length < this.count) {
+      this.used = new Uint8Array(caster.instanceMatrix.count);
+      this.data = new Float32Array(this.used.length * 16);
+    }
+    this.data.set(caster.instanceMatrix.array.subarray(0, this.count * 16));
+  }
+
+  matches(mesh: THREE.InstancedMesh, view: THREE.Frustum) {
+    // Index only when a source actually changes. X is just a lookup key.
+    // Ambiguous entries force a redraw, as do missing or modified instances.
+    if (mesh.count < this.count) return false;
+    if (!this.indexed) {
+      this.index.clear();
+      for (let i = 0; i < this.count; i++) this.index.set(this.data[i * 16 + 12]!, i);
+      this.indexed = true;
+    }
+    if (this.index.size !== this.count) return false;
+    this.used.fill(0, 0, this.count);
+    const box = mesh.userData.treeBounds ?? mesh.geometry.boundingBox!;
+    let found = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const slot = this.index.get(matrix.elements[12]!);
+      if (slot === undefined) {
+        if (boxVisible(box, view)) return false;
+        continue;
+      }
+      if (this.used[slot]) return false;
+      this.used[slot] = 1;
+      for (let j = 0; j < 16; j++) if (matrix.elements[j] !== this.data[slot * 16 + j]) return false;
+      found++;
+    }
+    return found === this.count;
+  }
+}
+
+function sameDepth(mesh: THREE.InstancedMesh, batch: View, depth: ForestDepth) {
+  return depth.reusable && mesh.userData.fixedShadow && batch.geometry === mesh.geometry &&
+    batch.recorded?.matches(mesh, depth.savedView);
 }
 
 function pack(mesh: THREE.InstancedMesh, base: number, length: number, unchanged: boolean) {
@@ -304,11 +362,12 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   }
 
   const unchanged = sameInstances(mesh, batch);
-  // Reordering for the colour pass does not move a single tree. A new
-  // source list or a leaf mask that finished loading changes its shadow.
+  // Sun frames have already checked every source before selecting strips.
+  // A colour-only view may be the first to observe a change in between.
   if (cache) {
     const version = cutoutVersion(mesh);
-    if (!unchanged || batch.cutoutVersion !== version) cache.invalidate();
+    if (batch.cutoutVersion !== version || ((!shadow || !cover?.depth) &&
+        !unchanged && !sameDepth(mesh, batch, cache))) cache.invalidate();
     batch.cutoutVersion = version;
   }
   const caster = shadow && (!cache || cache.trees.visible) && batch.caster;
@@ -352,6 +411,9 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   }
   if (caster) {
     caster.count = shadows;
+    if (mesh.userData.fixedShadow && cache?.fullMap && !cache.reusable) {
+      (batch.recorded ??= new RecordedCasters()).save(caster);
+    }
     if (shadowEnd) {
       caster.instanceMatrix.addUpdateRange(shadowStart, shadowEnd - shadowStart);
       caster.instanceMatrix.needsUpdate = true;
@@ -384,7 +446,7 @@ export function frameScenery(
     sun.target.updateWorldMatrix(true, false);
     sun.shadow.updateMatrices(sun);
     const depth = cover?.depth;
-    if (depth && forestChanged(groups)) depth.invalidate();
+    if (depth && forestChanged(groups, depth)) depth.invalidate();
     depth?.prepare(sun);
   }
   projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

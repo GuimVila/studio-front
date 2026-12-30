@@ -157,6 +157,8 @@ function cleanEdges(tex: THREE.Texture) {
       // The trunk is fixed. Include the maximum displacement of the
       // foliage vertex shader before transforming the local bounds.
       mesh.geometry.computeBoundingBox();
+      // Fixed depth geometry, even when the colour shader adds wind.
+      mesh.userData.fixedShadow = true;
       mesh.userData.treeBounds = mesh.geometry.boundingBox!.clone();
       if (mesh !== branches) mesh.userData.treeBounds.expandByVector(new THREE.Vector3(.30, .034, .21));
     }

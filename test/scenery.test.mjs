@@ -2086,3 +2086,110 @@ test("fully rough fur reuses the PMREM texel while preserving both lighting term
   assert.ok(furMaps.includes("vec3 iblRadiance = iblIrradiance * RECIPROCAL_PI"));
   assert.ok(furMaps.includes("radiance += iblRadiance;"));
 });
+
+test("distant renewals and reordered plants preserve only an exact set of saved shadow casters", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), floor = new THREE.Group();
+  const fern = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1,2,2,2), new THREE.MeshStandardMaterial(), 8);
+  fern.castShadow = fern.userData.fixedShadow = true;
+  floor.add(fern);
+  const frame = () => frameScenery(camera, light, { depth }, floor);
+  const put = (...xs) => {
+    fern.count = xs.length;
+    xs.forEach((x,i) => fern.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x,0,0)));
+    fern.instanceMatrix.needsUpdate = true;
+  };
+  put(-20, 1, 2, 20);
+  frame(); frame(); draw();
+  const caster = depth.trees.children[0];
+  assert.ok(depth.reusable);
+  assert.equal(caster.count, 2);
+  put(2, 21, 1);
+  frame();
+  assert.ok(depth.reusable);
+  put(2, 1, 11, -11);
+  frameScenery(camera, undefined, undefined, floor);
+  assert.ok(depth.reusable);
+  for (const edit of [
+    () => put(2, 2),
+    () => put(2, 1, 5.3), // edge of a fern whose centre misses the map
+    () => put(2),
+    () => { put(1,2); fern.setMatrixAt(0,new THREE.Matrix4().makeScale(1,2,1).setPosition(1,0,0)); },
+    () => { put(1,2); fern.setMatrixAt(1,new THREE.Matrix4().makeTranslation(2,0,.001)); },
+  ]) {
+    edit();
+    frame();
+    assert.equal(depth.reusable, false);
+    put(1,2); frame(); draw();
+    assert.equal(depth.reusable, true);
+  }
+  depth.dispose();
+});
+
+test("plant checks use the saved sun frustum after a scroll, not the current edge buffer", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), group = new THREE.Group();
+  const stone = new THREE.InstancedMesh(new THREE.BoxGeometry(.2,.2,.2,2,2,2), new THREE.MeshStandardMaterial(), 3);
+  group.add(stone);
+  stone.castShadow = stone.userData.fixedShadow = true;
+  const frame = () => frameScenery(camera, light, { depth }, group);
+  const fill = (edge) => {
+    stone.count = 3;
+    for (const [i,x] of [-4.7,0,edge].entries()) stone.setMatrixAt(i,new THREE.Matrix4().makeTranslation(x,0,0));
+    stone.instanceMatrix.needsUpdate = true;
+  };
+  fill(20); frame(); frame(); draw();
+  const caster = depth.trees.children[0];
+  assert.equal(caster.count, 2);
+  for (const x of [5.4,5.6,5.2]) {
+    light.position.x = light.target.position.x = 1.25;
+    fill(x);
+    frame();
+    assert.equal(depth.reusable,true);
+    assert.equal(caster.count,1);
+    assert.ok(Math.abs(caster.instanceMatrix.array[12]-x) < .001);
+    draw();
+  }
+  // With the view shifted right, this change lies just outside today's
+  // left edge. It would be copied back into view on the return trip.
+  stone.setMatrixAt(0,new THREE.Matrix4().makeTranslation(-4.6,0,0));
+  stone.instanceMatrix.needsUpdate = true;
+  frame();
+  assert.equal(depth.reusable,false);
+  depth.dispose();
+});
+
+test("felling the last tree refreshes the whole map including earlier batches and an empty forest", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), floor = new THREE.Group(), trees = new THREE.Group();
+  function add(group, x) {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.4,2,.4,2,2,2), new THREE.MeshStandardMaterial(), 1);
+    mesh.castShadow = mesh.userData.fixedShadow = true;
+    mesh.setMatrixAt(0, new THREE.Matrix4().makeTranslation(x,0,0));
+    group.add(mesh);
+    return mesh;
+  }
+  const fern = add(floor, 1), tree = add(trees, 2);
+  tree.geometry.computeBoundingBox();
+  tree.userData.treeBounds = tree.geometry.boundingBox.clone().expandByScalar(.3);
+  const frame = () => frameScenery(camera, light, { depth }, floor, trees);
+  const counts = () => depth.trees.children.map(c => c.count);
+  frame(); frame(); draw();
+  light.position.x = light.target.position.x = .625;
+  fern.instanceMatrix.needsUpdate = tree.instanceMatrix.needsUpdate = true;
+  frame();
+  assert.ok(depth.reusable);
+  assert.deepEqual(counts(), [0,0]);
+  draw();
+  tree.count = 0;
+  fern.instanceMatrix.needsUpdate = true;
+  frame();
+  assert.ok(!depth.reusable);
+  assert.deepEqual(counts(), [1,0]);
+  draw();
+  tree.count = 1;
+  frame();
+  assert.ok(!depth.reusable);
+  assert.deepEqual(counts(), [1,1]);
+  depth.dispose();
+});
