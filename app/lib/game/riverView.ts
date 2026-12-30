@@ -142,7 +142,7 @@ export class RiverView {
           if (cover) {
             const piece = this.clippedWater.makeEmpty();
             for (let i = 0; i < count; i++) piece.expandByPoint(input[i]!);
-            if (piece.distanceToPoint(camera.position) > reach || cover.hidesWater(piece.expandByScalar(.05))) continue;
+            if (piece.distanceToPoint(camera.position) > reach || cover.hidesWater(piece.expandByScalar(.05), input, count)) continue;
           }
           visible = true;
           for (let i = 0; i < count; i++) {

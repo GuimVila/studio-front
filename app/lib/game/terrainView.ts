@@ -19,6 +19,10 @@ export class TerrainCover {
   private gridZ = 0;
   private row = 0;
   private step = 0;
+  // Three corners plus the nine possible clipping planes in RiverView.
+  private readonly side = new Float64Array(12);
+  private readonly rise = new Float64Array(12);
+  private readonly inverse = new Float64Array(12);
   private nearRadius = 0;
   private farm?: FarmOcclusion;
   private farmRevision = -1;
@@ -91,12 +95,86 @@ export class TerrainCover {
     return !!this.farm?.hidesBox(box) || this.behindRidge(box, everyLine);
   }
 
-  // Only a few river strips can reflect into the current view. Check
-  // every grid line along their sightlines, including narrow banks.
-  hidesWater(box: THREE.Box3) {
-    return this.hides(box, true);
+  // A diagonal bend may still span several metres after frustum clipping.
+  // Its bounding box reaches closer and higher than the actual water.
+  // Only for the mirror, narrow that last test to the polygon we can sample.
+  hidesWater(box: THREE.Box3, polygon?: readonly THREE.Vector3[], count = 0) {
+    if (this.hides(box, true)) return true;
+    if (!polygon || !this.grid || count < 3 || count > polygon.length || count > this.side.length) return false;
+    const { min, max } = box, { eye, step, row, grid, side, rise, inverse } = this;
+    const dx = min.x + max.x - 2*eye.x, dz = min.z + max.z - 2*eye.z;
+    const acrossX = Math.abs(dx) > Math.abs(dz);
+    const sign = (acrossX ? dx : dz) > 0 ? 1 : -1;
+    let left = Infinity, right = -Infinity;
+    for (let i=0; i<count; i++) {
+      const p = polygon[i]!;
+      const depth = sign*(acrossX ? p.x-eye.x : p.z-eye.z);
+      if (!(depth >= 4)) return false;
+      const x = (acrossX ? p.z-eye.z : p.x-eye.x) / depth;
+      side[i] = x;
+      rise[i] = (p.y-eye.y) / depth;
+      inverse[i] = 1 / depth;
+      left = Math.min(left,x);
+      right = Math.max(right,x);
+    }
+    const start = acrossX ? this.gridX : this.gridZ;
+    const centre = acrossX ? this.gridZ : this.gridX;
+    const stride = acrossX ? row : 1;
+    const first = Math.round(start);
+    // Projected height and inverse depth vary linearly along every edge.
+    // Bound both at the vertices and every cut. Each band may be hidden
+    // by a different bank, but it must be hidden across its entire width.
+    const bands = right-left < .008 ? 1 : 4;
+    for (let band=0; band<bands; band++) {
+      const low = left + (right-left)*band/bands;
+      const high = band === bands-1 ? right : left + (right-left)*(band+1)/bands;
+      let top = -Infinity, nearest = 0;
+      for (let i=0; i<count; i++) {
+        const j = i === 0 ? count-1 : i-1;
+        const a = side[j]!, b = side[i]!;
+        if (b >= low && b <= high) {
+          top = Math.max(top,rise[i]!);
+          nearest = Math.max(nearest,inverse[i]!);
+        }
+        if (Math.max(a,b) <= low || Math.min(a,b) >= high || a === b) continue;
+        for (let k=0; k<2; k++) {
+          const t = ((k ? high : low)-a)/(b-a);
+          if (t <= 0 || t >= 1) continue;
+          top = Math.max(top, rise[j]! + (rise[i]!-rise[j]!)*t);
+          nearest = Math.max(nearest, inverse[j]! + (inverse[i]!-inverse[j]!)*t);
+        }
+      }
+      if (!nearest) return false;
+      const limit = 1/nearest - .1;
+      let blocked = false;
+      for (let line=first+sign; line>=0 && line<row; line+=sign) {
+        const distance = Math.abs(line-start)*step;
+        if (distance >= limit) break;
+        if (distance <= this.nearRadius) continue;
+        const l = centre + low*distance/step - .015;
+        const r = centre + high*distance/step + .015;
+        if (l<0 || r>=row-1) break;
+        const base = acrossX ? line : line*row;
+        const y = eye.y + top*distance + .06;
+        // The rendered edge is piecewise linear. Test the two fractional
+        // endpoints as well as every grid vertex strictly between them.
+        let i = Math.floor(l);
+        const j = Math.floor(r);
+        const y0 = grid.getY(base+i*stride);
+        if (y0 + (l-i)*(grid.getY(base+(i+1)*stride)-y0) <= y) continue;
+        i++;
+        while (i<=j && grid.getY(base+i*stride)>y) i++;
+        if (i<=j) continue;
+        const y1 = grid.getY(base+j*stride);
+        if (y1 + (r-j)*(grid.getY(base+(j+1)*stride)-y1) > y) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return false;
+    }
+    return true;
   }
-
   private behindRidge(box: THREE.Box3, everyLine = false) {
     const pos = this.grid;
     if (!pos) return false;
