@@ -105,3 +105,24 @@ test("unfinished walls only block masonry and fences only block posts until conn
     assert.ok(draws <= 2 * pieces.length && draws >= pieces.length, id);
   }
 });
+
+test("the dry wall keeps its footing and an opaque core through all four courses", async () => {
+  const { createJiti } = await import("jiti");
+  const { fileURLToPath } = await import("node:url");
+  const { Raycaster, Vector3 } = await import("three");
+  const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
+  const { buildStructure, defaultBuildMaterials } = await loader.import("../app/lib/game/building.ts");
+  const { pieces, group } = buildStructure("wall", defaultBuildMaterials());
+  assert.equal(pieces.length, 8);
+  assert.ok(pieces.every(p => p.needs === "stone" && p.qty === 3));
+  group.updateMatrixWorld(true);
+  for (const sign of [-1, 1]) {
+    const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -sign), 0, 2);
+    for (let x = -23; x <= 23; x++) {
+      for (const y of [-.04, .11, .26, .36, .48, .57, .71, .86]) {
+        ray.ray.origin.set(x / 10, y, sign);
+        assert.ok(ray.intersectObject(group).length, [sign, x, y].join(", "));
+      }
+    }
+  }
+});

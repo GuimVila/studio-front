@@ -277,6 +277,72 @@ export function seatShelterFire(group: THREE.Group, height: (x: number, z: numbe
   group.userData.fireY = localHeight(0, SHELTER_FIRE) + .08;
 }
 
+// One CPU template. Each block needs its own deformed positions, but
+// welding the same unit mesh for every stone would stall the build menu.
+let stoneTemplate: THREE.BufferGeometry | undefined;
+
+// A battered dry-stone wall. The two leaves taper together, with smaller
+// stones in the gap. A shared course boundary keeps the seams staggered
+// even where the builder paid for one half before the other.
+function dryCourse(m: BuildMaterials, row: number, side: number) {
+  const part = new THREE.Group();
+  const bottom = row === 0 ? -.095 : .26 + (row - 1) * .225;
+  const top = .26 + row * .225;
+  const depth = .34 - row * .029;
+  const seam = row === 0 ? 0 : row % 2 ? -.125 : .105;
+  const left = side < 0 ? -FENCE_L / 2 : seam;
+  const right = side < 0 ? seam : FENCE_L / 2;
+  const mid = (right + left) * .5;
+  // Recessed hearting also prevents daylight showing through the joints.
+  part.add(box(m.rock, right - left, top - bottom, depth * 1.15,
+      mid, (top + bottom) * .5 - .018, 0));
+  const stoneBlock = (x0: number, x1: number, lo: number, hi: number, face: number, seed: number) => {
+    const geo = (stoneTemplate ??= lumpyGeometry(1, 0, 2, 1, 0)).clone();
+    const pos = geo.getAttribute("position");
+    const a = (x1 - x0) * .5, b = (hi - lo) * .5;
+    const d = face ? depth * .415 : depth + .018;
+    // Rounded, split faces with distinct fracture planes. Keep the two
+    // bedding surfaces flatter than the exposed edge of the stone.
+    for (let k = 0; k < pos.count; k++) {
+      const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k);
+      const r = (x ** 6 + y ** 6 + z ** 6) ** (-1 / 6);
+      const chip = .057 * Math.sin(seed + x*4 + y*3) * Math.cos(seed*.7 + z*6);
+      pos.setXYZ(k, a * (x*r*(1+chip) + .09*y*Math.sin(seed)),
+        b * (y*r*(1+.55*chip) + .07*x*Math.cos(seed)),
+        d * z * r * (1 + chip + .067 * Math.sin(x*5 + seed)));
+    }
+    geo.computeVertexNormals();
+    const st = new THREE.Mesh(geo, m.rock);
+    st.position.set(x0+a, lo+b, face * (depth*.58 + .015*Math.sin(seed)));
+    part.add(st);
+  };
+  // Large footings, more joints above, then flat coping stones spanning
+  // both faces. Distinct seeds keep both halves from mirroring each other.
+  for (const face of [-1, 1]) {
+    const count = 5 + row + (face > 0 ? 1 : 0);
+    let u = left;
+    for (let i=0; i<count; i++) {
+      const seed = row*57 + side*29 + face*12 + i*7;
+      const v = i === count-1 ? right : left + (right-left)*(i+1+.21*Math.sin(seed))/count;
+      if (row > 0 && (i + row + face + side) % 4 === 0) {
+        const joint = bottom + .11 + .023*Math.sin(seed);
+        stoneBlock(u,v,bottom-.006,joint,face,seed);
+        stoneBlock(u,v,joint,top+.006,face,seed+3);
+      } else stoneBlock(u,v,bottom-.006,top+.006,face,seed);
+      u = v;
+    }
+  }
+  if (row === 3) {
+    let u = left;
+    for (let i=1; i<=6; i++) {
+      const v = i === 6 ? right : left+(right-left)*(i+.16*Math.cos(i*3+side))/6;
+      stoneBlock(u,v,top-.015,top+.098+.013*Math.cos(i+side),0,side*11+i*5);
+      u = v;
+    }
+  }
+  return part;
+}
+
 // Only the posts are solid until the rails connect them.
 function postFootprints(): Segment[] {
   return [-FENCE_L / 2, 0, FENCE_L / 2].map(x => [x, 0, x, 0]);
@@ -463,22 +529,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "wall") {
-    // dry-stone wall, 4.8 m long and about a metre high: four courses of flat stones, two faces
-    const L = 4.8, h = 0.23;
     for (let row = 0; row < 4; row++) {
       for (const side of [-1, 1]) {
-        const half = new THREE.Group();
-        for (let k = 0; k < 8; k++) {
-          const x = side * (0.17 + k * 0.32 + (row % 2) * 0.16);
-          if (Math.abs(x) > L / 2 - 0.1) continue;
-          for (const face of [-1, 1]) {
-            const seed = row * 60 + k * 4 + (side > 0 ? 2 : 0) + (face > 0 ? 1 : 0);
-            const st = stone(m, 0.2, x, 0.13 + row * h, face * (0.16 - row * 0.02), seed);
-            st.scale.set(1.0 + (seed % 3) * 0.12, 0.62, 0.85); // flat stones, laid lengthwise
-            half.add(st);
-          }
-        }
-        add(half, "stone", 3, row === 0 ? [0, 0, side * L / 2, 0] : undefined);
+        add(dryCourse(m, row, side), "stone", 3, row === 0 ? [0, 0, side * FENCE_L / 2, 0] : undefined);
       }
     }
   }
