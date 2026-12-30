@@ -1385,7 +1385,11 @@ function staticCollision(x: number, z: number, lift: number): [number, number] {
     for (const [ox, oz, r, hgt] of grid.get(`${cx + i},${cz + j}`) || []) {
       if (hgt !== undefined && lift > hgt) continue;
       const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz), min = r + PLAYER_RADIUS;
-      if (d < min && d > 1e-4) { x = ox + (dx / d) * min; z = oz + (dz / d) * min; }
+      if (d >= min) continue;
+      // A post can be placed exactly under a player by a room update.
+      if (d <= 1e-4) { z = oz + min; continue; }
+      x = ox + (dx / d) * min;
+      z = oz + (dz / d) * min;
     }
   }
   return [x, z];
@@ -4029,6 +4033,11 @@ function refreshSite(st: Site) {
     if (!p.solid || i >= shown) return;
     const segs = (Array.isArray(p.solid[0]) ? p.solid : [p.solid]) as [number, number, number, number][];
     for (const [x1, z1, x2, z2] of segs) {
+      if (x1 === x2 && z1 === z2) {
+        const post = st.bp === "fencePlank" || st.bp === "fenceTurned";
+        st.solids.push([st.x + x1 * c + z1 * sn, st.z - x1 * sn + z1 * c, post ? 0.12 : 0.26]);
+        continue;
+      }
       const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.45));
       for (let k = 0; k <= n; k++) {
         const lx = x1 + ((x2 - x1) * k) / n, lz = z1 + ((z2 - z1) * k) / n;
@@ -4127,7 +4136,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
   if (run) {
     // a fence or wall run follows the ground: each end sits at its own height and the uprights stay upright (a shear, not a tilt)
     const c = Math.cos(rot), s = Math.sin(rot), h = run[0];
-    const a = heightAt(x + c * h, z - s * h), b = heightAt(x - c * h, z + s * h);
+    const a = surfaceHeight(x + c * h, z - s * h), b = surfaceHeight(x - c * h, z + s * h);
     g.position.set(x, (a + b) / 2, z);
     g.rotation.set(0, rot, 0);
     g.matrixAutoUpdate = false;

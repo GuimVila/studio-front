@@ -83,3 +83,25 @@ test("the shelter opens toward its fire and seats every hearth stone on rotated 
     assert.ok(Math.abs(fire.y-height(fire.x,fire.z)-.08)<1e-6);
   }
 });
+
+test("unfinished walls only block masonry and fences only block posts until connected", async () => {
+  const { createJiti } = await import("jiti");
+  const { fileURLToPath } = await import("node:url");
+  const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
+  const { buildStructure, defaultBuildMaterials, blueprintById } = await loader.import("../app/lib/game/building.ts");
+  const materials = defaultBuildMaterials();
+  for (const id of ["wall", "wallMortar", "wallCapped", "fencePlank", "fenceTurned"]) {
+    const { pieces, group } = buildStructure(id, materials);
+    const half = blueprintById[id].half[0];
+    if (id.startsWith("wall")) {
+      assert.deepEqual(pieces[0].solid, [0, 0, -half, 0], id);
+      assert.deepEqual(pieces[1].solid, [0, 0, half, 0], id);
+    } else {
+      assert.deepEqual(pieces[0].solid, [-half, 0, half].map(x => [x, 0, x, 0]), id);
+      assert.deepEqual(pieces[1].solid, [-half, 0, half, 0], id);
+    }
+    let draws = 0;
+    group.traverse(o => { if (o.isMesh) draws++; });
+    assert.ok(draws <= 2 * pieces.length && draws >= pieces.length, id);
+  }
+});

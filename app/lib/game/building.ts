@@ -277,6 +277,11 @@ export function seatShelterFire(group: THREE.Group, height: (x: number, z: numbe
   group.userData.fireY = localHeight(0, SHELTER_FIRE) + .08;
 }
 
+// Only the posts are solid until the rails connect them.
+function postFootprints(): Segment[] {
+  return [-FENCE_L / 2, 0, FENCE_L / 2].map(x => [x, 0, x, 0]);
+}
+
 export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
@@ -956,9 +961,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     // square posts at the ends and the middle, two rails, and upright boards with a pointed top
     const L = FENCE_L, posts = new THREE.Group(), rails = new THREE.Group();
     for (const x of [-L / 2, 0, L / 2]) posts.add(box(m.planks, 0.13, 1.25, 0.13, x, 0.625, 0));
-    add(posts, "log", 1, [-L / 2, 0, L / 2, 0]);
+    add(posts, "log", 1, postFootprints());
     for (const y of [0.38, 0.92]) rails.add(box(m.planks, L, 0.1, 0.045, 0, y, -0.05));
-    add(rails, "log", 1);
+    add(rails, "log", 1, [-L / 2, 0, L / 2, 0]);
     const shape = new THREE.Shape();
     shape.moveTo(-0.055, 0); shape.lineTo(0.055, 0); shape.lineTo(0.055, 1.02); shape.lineTo(0, 1.1); shape.lineTo(-0.055, 1.02); shape.closePath();
     const board = new THREE.ExtrudeGeometry(shape, { depth: 0.028, bevelEnabled: false });
@@ -982,9 +987,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       ball.position.set(x, 1.4, 0);
       posts.add(ball);
     }
-    add(posts, "log", 2, [-L / 2, 0, L / 2, 0]);
+    add(posts, "log", 2, postFootprints());
     rails.add(box(m.planks, L, 0.07, 0.13, 0, 1.08, 0), box(m.planks, L, 0.035, 0.17, 0, 1.13, 0), box(m.planks, L, 0.09, 0.11, 0, 0.2, 0));
-    add(rails, "log", 2);
+    add(rails, "log", 2, [-L / 2, 0, L / 2, 0]);
     const prof = [[0.03, 0], [0.045, 0.03], [0.03, 0.08], [0.055, 0.2], [0.06, 0.3], [0.035, 0.42], [0.028, 0.5], [0.04, 0.56], [0.03, 0.62], [0.045, 0.72], [0.03, 0.8]].map(([r, y]) => new THREE.Vector2(r!, y!));
     const baluster = new THREE.LatheGeometry(prof, 12);
     for (const side of [-1, 1]) {
@@ -1011,7 +1016,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         st.scale.set(1.0 + (seed % 3) * 0.15, 0.6, 0.4);
         half.add(st);
       }
-      add(half, "stone", tall ? 6 : 5, side < 0 ? [-L / 2, 0, L / 2, 0] : undefined);
+      add(half, "stone", tall ? 6 : 5, [0, 0, side * L / 2, 0]);
     }
     if (tall) {
       // flat slabs on top, a little wider than the wall, and a pillar with a cap at each end
@@ -1284,7 +1289,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(wood, "branch", 2);
   }
 
-  if (id === "bridgeWood" || id === "bridgeStone") {
+  if (id === "bridgeWood" || id === "bridgeStone" || id === "wall" || id === "wallMortar" || id === "wallCapped" ||
+      id === "fencePlank" || id === "fenceTurned" || id === "fenceBranch") {
     // Each group remains a separate construction/animation step. Keep
     // the adjustable trestles and the masonry foundations independent.
     for (const {obj} of pieces) {
