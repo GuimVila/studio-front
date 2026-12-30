@@ -1494,7 +1494,7 @@ function updateFriends(dt: number, time: number) {
    of where it started; then the seeker has HIDE_TIME to walk up to each one. Names over heads and dots on the map
    are off for the seeker while it lasts. It pays in branches: two for each one found, four for staying hidden. */
 const HIDE_COUNT = 30, HIDE_TIME = 180, HIDE_AREA = 150, HIDE_REACH = 4;
-type Hide = { seeker: number; seekerName: string; x: number; z: number; seekAt: number; endAt: number; found: Set<number>; hiders: number; over: boolean; outSince: number };
+type Hide = { seeker: number; seekerName: string; x: number; z: number; seekAt: number; endAt: number; found: Set<number>; hiders: Set<number>; over: boolean; outSince: number };
 let hide: Hide | null = null;
 const hideView = ref<null | { role: string; line: string; counting: number }>(null);
 const amSeeker = () => !!hide && hide.seeker === network.me();
@@ -1503,7 +1503,7 @@ function startHide() {
   if (network.state.value !== "inside" || !network.friends.value.size) { say("Per jugar a fet i amagar hi ha d'haver algun amic a la partida."); return; }
   if (inside.value || race) { say("Surt a fora i acaba la cursa abans de començar."); return; }
   const now = performance.now();
-  hide = { seeker: network.me(), seekerName: myName(), x: player.x, z: player.z, seekAt: now + HIDE_COUNT * 1000, endAt: now + (HIDE_COUNT + HIDE_TIME) * 1000, found: new Set(), hiders: network.friends.value.size, over: false, outSince: 0 };
+  hide = { seeker: network.me(), seekerName: myName(), x: player.x, z: player.z, seekAt: now + HIDE_COUNT * 1000, endAt: now + (HIDE_COUNT + HIDE_TIME) * 1000, found: new Set(), hiders: new Set(network.friends.value.keys()), over: false, outSince: 0 };
   network.emit("hide", { seeker: network.me(), name: myName(), x: player.x, z: player.z, count: HIDE_COUNT, time: HIDE_TIME });
   friendsOpen.value = false;
   say(`Pares tu. Compta fins a ${HIDE_COUNT} amb la pantalla tapada mentre s'amaguen.`);
@@ -1512,23 +1512,31 @@ network.on("hide", (d) => {
   const { seeker, name, x, z, count, time: secs } = d as { seeker: number; name: string; x: number; z: number; count: number; time: number };
   if (hide) return;
   const now = performance.now();
-  hide = { seeker, seekerName: name, x, z, seekAt: now + count * 1000, endAt: now + (count + secs) * 1000, found: new Set(), hiders: network.friends.value.size, over: false, outSince: 0 };
+  hide = { seeker, seekerName: name, x, z, seekAt: now + count * 1000, endAt: now + (count + secs) * 1000, found: new Set(), hiders: new Set([network.me(), ...network.friends.value.keys()].filter(id => id !== seeker)), over: false, outSince: 0 };
   say(`${name} para a fet i amagar. Tens ${count} segons per amagar-te a menys de ${HIDE_AREA} m d'on ha començat (el cercle del mapa).`);
 });
 network.on("hideFound", (d) => {
   const { id, name, why } = d as { id: number; name: string; why?: string };
-  if (!hide || hide.found.has(id)) return;
+  if (!hide || !hide.hiders.has(id) || hide.found.has(id)) return;
   hide.found.add(id);
   if (id === network.me()) say(why === "out" ? byGender("Has sortit de la zona: compta com a trobat.", "Has sortit de la zona: compta com a trobada.", "Has sortit de la zona: compta com si t'haguessin trobat.") : `${hide.seekerName} t'ha trobat.`);
   else say(why === "out" ? `${name} ha sortit de la zona: compta com si l'haguessin trobat.` : `${amSeeker() ? "Has trobat" : `${hide.seekerName} ha trobat`} ${name}.`);
 });
 network.on("hideEnd", (d) => { if (hide && !hide.over) finishHide((d as { why: string }).why, false); });
-network.on("left", (id) => { if (hide && id === hide.seeker && !hide.over) finishHide("gone", false); });
+network.on("left", (id) => {
+  if (!hide || hide.over || typeof id !== "number") return;
+  if (id === hide.seeker) { finishHide("gone", false); return; }
+  // Visitors arriving after the count began are spectators. Don't count
+  // them as targets, or wait three minutes for somebody who has left.
+  if (!hide.hiders.delete(id)) return;
+  hide.found.delete(id);
+  if (!hide.hiders.size) finishHide("stop", false);
+});
 function finishHide(why: string, tell = true) {
   if (!hide || hide.over) return;
   hide.over = true;
   if (tell) network.emit("hideEnd", { why });
-  const n = hide.found.size, total = hide.hiders, left = Math.max(0, total - n);
+  const n = hide.found.size, total = hide.hiders.size, left = Math.max(0, total - n);
   let prize = 0;
   if (why !== "gone" && why !== "stop") prize = amSeeker() ? n * 2 : hide.found.has(network.me()) ? 0 : 4;
   branches.value += prize;
@@ -1546,7 +1554,7 @@ function updateHide() {
     if (!counting) {
       // walk up to someone and they are found (only the seeker decides, and tells everybody)
       for (const [id, v] of visibleFriends) {
-        if (h.found.has(id) || !v.p.group.visible) continue;
+        if (!h.hiders.has(id) || h.found.has(id) || !v.p.group.visible) continue;
         if (Math.hypot(v.x - player.x, v.z - player.z) < HIDE_REACH && Math.abs(v.y - player.y) < 4) {
           const name = network.friends.value.get(id)?.name || "un amic";
           h.found.add(id);
@@ -1554,10 +1562,10 @@ function updateHide() {
           say(`Has trobat ${name}.`);
         }
       }
-      if (h.found.size >= h.hiders) { finishHide("all"); return; }
+      if (h.found.size >= h.hiders.size) { finishHide("all"); return; }
       if (now >= h.endAt) { finishHide("time"); return; }
     }
-    hideView.value = { role: "Pares tu", line: counting ? `Comptant: ${counting}` : `Trobats ${h.found.size} de ${h.hiders} · ${mmss}`, counting };
+    hideView.value = { role: "Pares tu", line: counting ? `Comptant: ${counting}` : `Trobats ${h.found.size} de ${h.hiders.size} · ${mmss}`, counting };
   } else {
     // a hider who leaves the area for five seconds counts as found
     const out = Math.hypot(player.x - h.x, player.z - h.z) > HIDE_AREA;
@@ -3250,7 +3258,16 @@ network.on("raceAt", (d) => {
   const o = group.racers.get(from);
   if (o) o.next = Math.max(o.next, next); else group.racers.set(from, { name, next, time: 0 });
 });
-network.on("left", (id) => { group?.racers.delete(id as number); });
+network.on("reset", () => {
+  if (group) endRace();
+  roomBest.value = {};
+  hide = null;
+  hideView.value = null;
+});
+network.on("left", (id) => {
+  if (!group || !group.racers.delete(id as number)) return;
+  if (!group.racers.size && performance.now() < group.startAt) endRace();
+});
 const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
 function armRace(c: Course, quiet = false) {
   if (race) endRace();
@@ -7261,7 +7278,7 @@ onMounted(() => {
   if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = {
     // scripts/game-previews.mjs runs these factories in an isolated dev session.
     previews: { THREE, pickup: pickupMesh, items: ["branch", "stone", "trunk", ...ALL_FOODS], plans: BLUEPRINTS.map(b => b.id) },
-    shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+    shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders.size }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });

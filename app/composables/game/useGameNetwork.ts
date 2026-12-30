@@ -36,10 +36,14 @@ export function useGameNetwork() {
   const error = ref("");
   const friends = shallowRef<Map<number, Friend>>(new Map());
   const version = ref(0); // to refresh the list in the UI
+  // A slow join, reconnect or module import can finish after the player
+  // has moved to another room. Only the current session can publish events.
+  let session = 0;
+  let closeLocal: (() => void) | null = null;
   let echo: EchoLite | null = null;
   let channel: Channel | null = null;
-  // other events between players (shared buildings, work on a friend's building…), plus two local ones:
-  // "joined" (someone is here, or I just came in: time to tell them my things) and "left" (a player id)
+  // other events between players (shared buildings, work on a friend's building…), plus local ones:
+  // "joined" (someone is here, or I just came in: time to tell them my things) "left" (a player id) and "reset" (leaving the room)
   const handlers = new Map<string, ((d: unknown) => void)[]>();
   function on(ev: string, f: (d: unknown) => void) { (handlers.get(ev) || handlers.set(ev, []).get(ev)!).push(f); }
   const fire = (ev: string, d: unknown) => handlers.get(ev)?.forEach((f) => f(d));
@@ -56,37 +60,29 @@ export function useGameNetwork() {
 
   function touch() { version.value++; friends.value = new Map(friends.value); }
 
-  async function enter(newCode: string) {
-    if (!loggedIn()) { state.value = "error"; error.value = "login_required"; return; }
+  const enter = (newCode: string) => openRoom(`/game/rooms/${encodeURIComponent(newCode.trim().toUpperCase())}/join`);
+  const create = () => openRoom("/game/rooms");
+  async function openRoom(path: string) {
     leave();
+    if (!loggedIn()) { state.value = "error"; error.value = "login_required"; return; }
+    const current = session;
     state.value = "connecting";
     error.value = "";
     try {
-      const r = await request(`/game/rooms/${encodeURIComponent(newCode.trim().toUpperCase())}/join`);
-      code.value = r.data.code;
+      const room = await request(path);
+      if (current !== session) return;
+      code.value = room.data.code;
+      await connect(current);
     } catch (e: unknown) {
+      if (current !== session) return;
       state.value = "error";
       error.value = (e as { status?: number })?.status === 404 ? "not_found" : "no_server";
-      return;
     }
-    await connect();
   }
 
-  async function create() {
-    if (!loggedIn()) { state.value = "error"; error.value = "login_required"; return; }
-    leave();
-    state.value = "connecting";
-    error.value = "";
-    try {
-      code.value = (await request("/game/rooms")).data.code;
-    } catch {
-      state.value = "error"; error.value = "no_server"; return;
-    }
-    await connect();
-  }
-
-  async function connect() {
+  async function connect(current: number) {
     const [{ default: Echo }, { default: Pusher }] = await Promise.all([import("laravel-echo"), import("pusher-js")]);
+    if (current !== session) return;
     (window as unknown as { Pusher: unknown }).Pusher = Pusher;
     const p = config.public as Record<string, string | number | undefined>;
     const scheme = String(p.reverbScheme || "https");
@@ -110,25 +106,39 @@ export function useGameNetwork() {
     }) as unknown as EchoLite;
     // if the real-time server doesn't respond, say so instead of waiting forever
     const conn = (echo as unknown as { connector: { pusher: { connection: { bind: (e: string, f: () => void) => void } } } }).connector.pusher.connection;
-    conn.bind("unavailable", () => { state.value = "error"; error.value = "no_server"; });
-    conn.bind("failed", () => { state.value = "error"; error.value = "no_server"; });
+    const failed = () => {
+      if (current !== session) return;
+      state.value = "error";
+      error.value = "no_server";
+    };
+    conn.bind("unavailable", failed);
+    conn.bind("failed", failed);
     channel = echo.join(`game.${code.value}`)
       .here((us) => {
+        if (current !== session) return;
+        error.value = "";
         state.value = "inside";
         localStorage.setItem(ROOM_KEY, code.value!);
         const m = new Map<number, Friend>();
         for (const u of us) if (u.id !== player()) m.set(u.id, { id: u.id, name: u.name, state: null, seen: 0 });
+        // Reverb may send a replacement roster without a leaving event
+        // for people who disconnected while we had no network.
+        for (const id of friends.value.keys()) if (!m.has(id)) fire("left", id);
         friends.value = m; touch();
         fire("joined", null);
       })
-      .joining((u) => { friends.value.set(u.id, { id: u.id, name: u.name, state: null, seen: 0 }); touch(); fire("joined", u.id); })
-      .leaving((u) => { friends.value.delete(u.id); touch(); fire("left", u.id); })
-      .error(() => { state.value = "error"; error.value = "no_server"; })
+      .joining((u) => { if (current !== session) return; friends.value.set(u.id, { id: u.id, name: u.name, state: null, seen: 0 }); touch(); fire("joined", u.id); })
+      .leaving((u) => { if (current !== session) return; friends.value.delete(u.id); touch(); fire("left", u.id); })
+      .error(failed);
     listen(channel);
   }
   function listen(channel: Pick<Channel, "listenForWhisper">) {
-    for (const ev of handlers.keys()) if (ev !== "joined" && ev !== "left") channel.listenForWhisper(ev, (d) => fire(ev, d));
+    const current = session;
+    for (const ev of handlers.keys()) if (ev !== "joined" && ev !== "left" && ev !== "reset") channel.listenForWhisper(ev, (d) => {
+      if (current === session && state.value === "inside") fire(ev, d);
+    });
     channel.listenForWhisper("pos", (d) => {
+        if (current !== session || state.value !== "inside") return;
         const { id, s } = d as { id: number; s: FriendState };
         const a = friends.value.get(id);
         if (!a) { friends.value.set(id, { id, name: s.look?.name || "", state: s, seen: performance.now() }); touch(); return; }
@@ -158,6 +168,10 @@ export function useGameNetwork() {
   }
 
   function leave() {
+    session++;
+    fire("reset", null);
+    closeLocal?.();
+    closeLocal = null;
     for (const id of friends.value.keys()) fire("left", id);
     if (echo && code.value) echo.leave(`game.${code.value}`);
     echo?.disconnect();
@@ -168,7 +182,9 @@ export function useGameNetwork() {
   function forget() { leave(); code.value = null; localStorage.removeItem(ROOM_KEY); }
 
   async function resumeLast() {
+    const current = session;
     await loadMe();
+    if (current !== session) return;
     const c = localStorage.getItem(ROOM_KEY);
     if (c && loggedIn()) await enter(c);
   }
@@ -179,6 +195,14 @@ export function useGameNetwork() {
     leave();
     myId = id; code.value = room;
     const bc = new BroadcastChannel(`game-room-${room}`);
+    const current = session;
+    const goodbye = () => bc.postMessage({ ev: "__bye", from: id });
+    window.addEventListener("pagehide", goodbye);
+    closeLocal = () => {
+      window.removeEventListener("pagehide", goodbye);
+      goodbye();
+      bc.close();
+    };
     const heard = new Map<string, (d: unknown) => void>();
     const local = {
       whisper(ev: string, d: unknown) { bc.postMessage({ ev, d, from: id }); return local; },
@@ -186,7 +210,12 @@ export function useGameNetwork() {
     };
     channel = local as unknown as Channel;
     bc.onmessage = (m) => {
+      if (current !== session) return;
       const { ev, d, from } = m.data as { ev: string; d: { name: string }; from: number };
+      if (ev === "__bye") {
+        if (friends.value.delete(from)) { touch(); fire("left", from); }
+        return;
+      }
       if (ev === "__hello") {
         const known = friends.value.get(from);
         if (known?.name) return;
