@@ -146,6 +146,15 @@ test("clock follows the creator only and cannot leak across sessions",async()=>{
   const seen=net.friends.value.get(20).seen;
   assert.equal(net.hostHour(seen).hour,0);
   assert.equal(net.hostHour(seen+8000),null);
+  const host=net.friends.value.get(20);
+  // Subtracting these timestamps gives 7999.999999999999 in JS.
+  host.seen=882.219167;
+  const deadline=host.seen+8000;
+  net.checkPresence(deadline-.001);
+  assert.equal(net.hostHour(deadline-.001).hour,0);
+  assert.equal(net.hostHour(deadline),null);
+  net.checkPresence(deadline);
+  assert.equal(host.away,true);
   room.depart({id:20});
   assert.equal(net.hostHour(seen),null);
   globalThis.$fetch=ok;

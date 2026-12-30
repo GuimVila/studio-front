@@ -745,7 +745,7 @@ import { useI18n, useLocalePath } from "#i18n";
 import { resourceCategoryLabel } from "~/utils/resourceCategories";
 import { PLACES, ZONES, placeById, useWorldData, type Place } from "~/composables/game/useWorldData";
 import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/game/useCharacter";
-import { useGameNetwork } from "~/composables/game/useGameNetwork";
+import { friendPresent, useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
@@ -6511,7 +6511,7 @@ const bedKeyOf = (b: BedSpot) => (inside.value ? `in:${inside.value.id}` : `out:
 function bedMate() {
   if (!bedKey) return null;
   const tNow = performance.now();
-  for (const a of network.friends.value.values()) if (a.state?.bed === bedKey && tNow - a.seen < 8000) return a;
+  for (const a of network.friends.value.values()) if (a.state?.bed === bedKey && friendPresent(a, tNow)) return a;
   return null;
 }
 function bedPlace(): { x: number; z: number; dir: number } | null {

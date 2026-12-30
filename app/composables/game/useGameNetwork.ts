@@ -15,6 +15,12 @@ export type FriendState = {
 };
 export type Friend = { id: number; name: string; state: FriendState | null; seen: number; away?: boolean };
 
+// Compare with the deadline directly. Subtracting fractional performance
+// timestamps can round an exact eight-second gap down by one ulp.
+export function friendPresent(friend: Friend, now: number) {
+  return !friend.away && now < friend.seen + 8000;
+}
+
 type Channel = {
   here: (f: (u: { id: number; name: string }[]) => void) => Channel;
   joining: (f: (u: { id: number; name: string }) => void) => Channel;
@@ -168,7 +174,7 @@ export function useGameNetwork() {
   function checkPresence(now: number) {
     let changed = false;
     for (const a of friends.value.values()) {
-      if (!a.state || a.away || now - a.seen < 8000) continue;
+      if (!a.state || a.away || friendPresent(a, now)) continue;
       a.away = true;
       fire("away", a.id);
       changed = true;
@@ -180,7 +186,7 @@ export function useGameNetwork() {
     if (owner === null || state.value !== "inside" || owner === myId) return null;
     const host = friends.value.get(owner);
     const hour = host?.state?.hour;
-    if (!host || host.away || now - host.seen >= 8000 || typeof hour !== "number" || !(hour >= 0 && hour < 24)) return null;
+    if (!host || !friendPresent(host, now) || typeof hour !== "number" || !(hour >= 0 && hour < 24)) return null;
     // Run locally between packets, including while the host's tab is paused.
     return { hour, seen: host.seen };
   }
