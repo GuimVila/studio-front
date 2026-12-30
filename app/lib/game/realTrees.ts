@@ -5,6 +5,7 @@ import { groundLook } from "./groundLook";
 import { treeModel } from "./treeModel";
 import { treeRoots, weatherBark, barkCoordinates } from "./treeRoots";
 import { spatialIndex } from "./spatial";
+import { blendTree, followBand, treeBand, treeQueryRadius, TREE_GUARD } from "./treeTransition";
 import { distantTrees } from "./distantTrees";
 import * as THREE from "three";
 import { bindDetail, modelLibrary } from "./modelDetail";
@@ -250,6 +251,10 @@ function cleanEdges(tex: THREE.Texture) {
       sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb /= clamp(sampledDiffuseColor.a, 0.3, 1.0);");
     };
     impostorMat.color = farTreeColor; // shared: it follows the time of day
+    const blend = new THREE.Vector4(0, 0, 0, 0);
+    blendTree(leavesMat, blend);
+    blendTree(bark, blend);
+    blendTree(impostorMat, blend, true);
     const count = Math.ceil((items.length - variant) / 2);
     const far = new THREE.InstancedMesh(cross, impostorMat, count);
     // Only the 3D branches and leaves cast shadows. A crossed card makes
@@ -271,7 +276,7 @@ function cleanEdges(tex: THREE.Texture) {
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
     const cards = distantTrees(far, sources, colors);
-    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards };
+    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards, blend, follower: followBand(blend) };
   });
 
   // The generator shares maps across silhouettes. Finish setting their
@@ -294,6 +299,9 @@ function cleanEdges(tex: THREE.Texture) {
     clock.value = time;
     const finish = Math.min(nearR * .81, 26);
     transition.value.set(x,z,(finish*.68)**2,finish**2);
+    const move = Math.hypot(x - lastX, z - lastZ);
+    const progress = Math.max(move / TREE_GUARD, (time - last) / .4);
+    for (const sys of systems) sys.follower.advance(x, z, progress);
     if (pending.size) preparePictures();
     if (refreshPictures) {
       // Render targets have no CPU pixels for WebGL to upload again.
@@ -302,11 +310,10 @@ function cleanEdges(tex: THREE.Texture) {
     }
     // In the mist skip fully obscured impostors. Allow for the camera offset,
     // the edges of a wide view and the width of the crown.
-    const radius = Math.min(FAR_R, Math.max(nearR, Math.ceil((visibility * 1.65 + 30) / 40) * 40));
-    const move = Math.hypot(x - lastX, z - lastZ);
-    if (radius === lastRadius && (move < .8 || (time - last < .4 && move < 5))) return;
+    const radius = Math.min(FAR_R, Math.max(treeQueryRadius(nearR), Math.ceil((visibility * 1.65 + 30) / 40) * 40));
+    if (radius === lastRadius && (move < .8 || (time - last < .4 && move < TREE_GUARD))) return;
     last = time; lastX = x; lastZ = z; lastRadius = radius;
-    const anyChopped = chopped.size > 0, near2 = nearR * nearR, far2 = radius * radius;
+    const anyChopped = chopped.size > 0, near2 = treeQueryRadius(nearR) ** 2, far2 = radius * radius;
     for (const s of systems) {
       // only the trees around you are looked at: the nearest as full models, the rest as their picture
       close.length = 0;
@@ -318,15 +325,20 @@ function cleanEdges(tex: THREE.Texture) {
         else distant(i);
       });
       close.sort((a, b) => a[0] - b[0]);
+      // In an unusually dense patch the first overflow tree, rather than
+      // the nominal radius, is the last safe distance for both draw lists.
+      const band = treeBand(nearR, Math.sqrt(close[NEARBY]?.[0] ?? Infinity));
+      s.follower.select(band);
       let n = 0, near = 0, mid = 0;
       s.roots.reset();
       for (const [d2, i] of close) {
         if (n < NEARBY) {
+          if (d2 >= band.cardFrom ** 2) distant(i);
           const tree = s.items[i * 2 + s.variant]!;
           s.roots.place(tree, d2);
           tmp.multiplyMatrices(tree, s.base);
-          // Between selection passes the player can move up to five metres.
-          const detailed = d2 < (finish+5) ** 2;
+          // Never switch geometry until the near crown has fully morphed.
+          const detailed = d2 < (finish + TREE_GUARD) ** 2;
           const canopy = detailed ? s.leaves : s.middle;
           const slot = detailed ? near++ : mid++;
           canopy.setColorAt(slot, s.colors[i]!);
