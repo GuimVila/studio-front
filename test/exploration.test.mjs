@@ -284,3 +284,19 @@ test("the three unlabeled summits rise at the same coordinates on the map and te
   }
   assert.ok(levels[0] > levels[1] && levels[1] > levels[2], levels.join(" / "));
 });
+
+test("the spring above the falls is cut into a hillside on both sides", () => {
+  // Formerly the 2 m terrain triangles fell away from a narrow raised
+  // channel faster than the water mesh ended. Check both exposed edges.
+  for (const [x,z,level] of [
+    [-603.27,261.05,50.94], [-604.57,260.71,50.98],
+    [-610.67,258.91,51.19], [-609.30,259.31,51.14],
+    [-607.16,255.31,51.10], [-608.99,254.97,51.15],
+  ]) {
+    assert.ok(height(x,z) > level, [x,z,height(x,z),level].join(", "));
+    assert.equal(waterSurfaceAt(x,z),null);
+  }
+  assert.ok(waterSurfaceAt(-604,258)>50);
+  // A low meadow must not start immediately behind the bank.
+  for (const z of [252,254,262,264]) assert.ok(height(-604,z)>50.98);
+});

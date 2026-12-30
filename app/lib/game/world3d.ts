@@ -217,17 +217,19 @@ const reachKey = (x: number, z: number) => x * 512 + z;
 for (const river of RIVERS) for (let index = 0; index + 1 < river.points.length; index++) {
   const a = river.points[index]!, b = river.points[index + 1]!;
   const reach = { river, index };
-  for (let x = Math.floor((Math.min(a.x, b.x) - 10) / 16); x <= Math.floor((Math.max(a.x, b.x) + 10) / 16); x++)
-    for (let z = Math.floor((Math.min(a.y, b.y) - 10) / 16); z <= Math.floor((Math.max(a.y, b.y) + 10) / 16); z++) {
+  // Only the perched headstream needs a wide shoulder on the plateau.
+  const pad = river === RIVERS[9] ? 20 : 10;
+  for (let x = Math.floor((Math.min(a.x, b.x) - pad) / 16); x <= Math.floor((Math.max(a.x, b.x) + pad) / 16); x++)
+    for (let z = Math.floor((Math.min(a.y, b.y) - pad) / 16); z <= Math.floor((Math.max(a.y, b.y) + pad) / 16); z++) {
       const key = reachKey(x, z);
       if (!channels.has(key)) channels.set(key, []);
       channels.get(key)!.push(reach);
     }
 }
-function channelAt(x: number, z: number) {
+function channelAt(x: number, z: number, radius = 10) {
   const near = channels.get(reachKey(Math.floor(x / 16), Math.floor(z / 16)));
   if (!near) return null;
-  let best = 100, r: River | undefined, i = 0, u = 0, side = 0;
+  let best = radius * radius, r: River | undefined, i = 0, u = 0, side = 0;
   for (const { river, index } of near) {
     const a = river.points[index]!, b = river.points[index + 1]!;
     const dx = b.x - a.x, dz = b.y - a.y, px = x - a.x, pz = z - a.y;
@@ -239,6 +241,7 @@ function channelAt(x: number, z: number) {
   if (!r) return null;
   const mix = THREE.MathUtils.lerp;
   return {
+    headstream: r === RIVERS[9],
     distance: Math.sqrt(best), y: mix(r.alt[i]!, r.alt[i + 1]!, u) - .4,
     run: mix(r.run[i]!, r.run[i + 1]!, u),
     width: mix(bankWidth(r, i, side), bankWidth(r, i + 1, side), u),
@@ -718,12 +721,20 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
   }
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
-  if (dr < 10) {
-    const c = channelAt(x, z);
+  const plateau = !forestSeed && x > -635 && x < -532 && z > 226 && z < 281;
+  if (dr < 10 || plateau) {
+    const c = channelAt(x, z, plateau ? 20 : 10);
     if (c) {
       // The mesh extends under the banks. The shoreline is its intersection
       // with the ground, never an exposed edge of the strip. Bury the head.
       const offset = c.distance - c.width;
+      if (plateau && c.headstream) {
+        // The spring is above the surrounding plateau. Support both banks
+        // beyond the 2 m terrain cells without lifting the cliff or outlet.
+        const rise = c.y + .96 + .24 * Math.sin(.35 * x + .21 * z) + .17 * Math.cos(.57 * z - .29 * x);
+        const shoulder = (1 - smooth(2.8, 15, offset)) * (1 - smooth(-546, -532, x));
+        h += Math.max(0, rise - h) * shoulder;
+      }
       const depth = .68 + .94 * smooth(2, 25, c.run);
       const rim = 1.18 + .21 * Math.sin(x * 1.15 + z * .51) + .29 * Math.sin(z * .91 - x * .38);
       const section = THREE.MathUtils.lerp(-depth, rim, smooth(-Math.min(c.width, 2), 1.68, offset));
