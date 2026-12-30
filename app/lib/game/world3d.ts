@@ -10,7 +10,7 @@ import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
 import { rimClearing, terrace } from "./windTerrace";
 import { lookoutTower } from "./lookoutTower";
-import { hasRidgeTrail, ridgeTrails, trailSteps } from "./ridgeTrails";
+import { hasRidgeTrail, ridgeTrails, trailSteps, RidgePaving } from "./ridgeTrails";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
@@ -454,6 +454,22 @@ export function pathDistance(x: number, z: number) {
 }
 
 
+// A stone on the paved switchbacks should still be collectible nearby.
+// Search outward without advancing either the landscape or the pickup RNG.
+// At forks and hairpins check the distance to every lane, not just the first.
+export function ridgeVerge(x: number, z: number, allowed: (x: number,z: number)=>boolean): [number,number] | null {
+  if (!village.inside(x,z) || pathDistance(x,z) >= 1.65) return [x,z];
+  const phase = x*7.32 + z*3.59;
+  for (let ring=1;ring<=5;ring++) {
+    for (let i=0;i<12;i++) {
+      const angle = phase + i*Math.PI/6;
+      const u=x+Math.cos(angle)*ring*.87, v=z+Math.sin(angle)*ring*.87;
+      if (pathDistance(u,v)>=1.65 && allowed(u,v)) return [u,v];
+    }
+  }
+  return null; // let the normal replenishment loop try another site
+}
+
 // Keep an adult bush clear of the path, including the soft verge and
 // the apron in front of each farm. Small loose finds still belong there.
 export function fruitBushSite(x: number, z: number) {
@@ -555,6 +571,12 @@ const towerSpokes = new Set<Path>();
 
 // Only replace the village spokes. The older lines are still needed
 // for seeded props, the original relief and stable saves.
+const ridgePaving = new RidgePaving();
+export function footSurface(x:number,z:number) {
+  const h=surfaceHeight(x,z);
+  return village.inside(x,z) ? ridgePaving.support(x,z,h) : h;
+}
+
 const village = ridgeTrails(PLACES, WORLD_PATHS.filter(path => !towerSpokes.has(path)));
 
 /* ---------- caves: on the slopes, facing downhill ---------- */
@@ -1195,7 +1217,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // paths: the terrain draws them (dug in, earthen); here we only add stones along the edges and signposts
-  group.add(trailSteps(village.routes,surfaceHeight));
+  group.add(trailSteps(village.routes,surfaceHeight,ridgePaving));
   const paths: Record<string, THREE.Vector3[]> = {};
   worldPaths().forEach((c, i) => (paths[String(i)] = c.points.map((p) => new THREE.Vector3(p.x, 0, p.y))));
   const edgeStone = new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 });

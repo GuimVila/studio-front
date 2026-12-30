@@ -123,11 +123,50 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
 }
 
 
-// Inlay fieldstones across the steep runs. Every corner is seated on
-// the same terrain triangles as the player's feet, including crossfall.
-// All flights share one static mesh and the stone material of the sills.
-export function trailSteps(routes: Map<string,THREE.Vector2[]>, ground:(x:number,z:number)=>number) {
-  const vertices:number[]=[];
+type Tread = {
+  x:number; z:number; dx:number; dz:number;
+  across:number; along:number; width:number; depth:number; y:number;
+};
+
+// Keep locomotion on the continuous grade. Only the soles follow the small
+// changes at stone edges. The local index is built with the mesh, never by
+// raycasting the whole village during a frame.
+export class RidgePaving {
+  private cells = new Map<number,Tread[]>();
+  clear() { this.cells.clear(); }
+
+  add(t:Tread) {
+    const radius = Math.hypot(t.width,t.depth) + .13;
+    for(let i=Math.floor(t.x-radius);i<=t.x+radius;i++){
+      for(let j=Math.floor(t.z-radius);j<=t.z+radius;j++){
+        const key = i*4096 + j;
+        const cell = this.cells.get(key);
+        if (cell) cell.push(t);
+        else this.cells.set(key,[t]);
+      }
+    }
+  }
+
+  support(x:number,z:number,ground:number) {
+    const cell = this.cells.get(Math.floor(x)*4096+Math.floor(z));
+    let y = ground;
+    if(cell) for(const t of cell){
+      const u=(x-t.x)*t.dz-(z-t.z)*t.dx, v=(x-t.x)*t.dx+(z-t.z)*t.dz;
+      const gap=Math.max(Math.abs(u)-t.width,Math.abs(v)-t.depth);
+      // The sole spans the narrow joint between successive stones.
+      if (gap>=.13) continue;
+      const lift=t.y+t.across*u+t.along*v-ground;
+      y=Math.max(y,ground+Math.min(.16,lift)*(1-THREE.MathUtils.smoothstep(gap,0,.13)));
+    }
+    return y;
+  }
+}
+
+// A flight consists of split stones bedded into the hillside. Give the
+// walking face a small drainage pitch and sink its skirt into the ground.
+export function trailSteps(routes: Map<string,THREE.Vector2[]>, ground:(x:number,z:number)=>number, paving?:RidgePaving) {
+  paving?.clear();
+  const vertices:number[]=[], indices:number[]=[];
   const seen=new Set<THREE.Vector2>();
   // Treat junctions as landings. Laying each branch right up to their
   // shared point would stack the first stones on top of one another.
@@ -150,33 +189,58 @@ export function trailSteps(routes: Map<string,THREE.Vector2[]>, ground:(x:number
       const w=.71+noise()*.23, gap=.012+noise()*.022;
       const split=(noise()-.5)*1.03;
       const half=Math.min(.24,len*(.214+.024*noise()));
-      const worn=Math.sin(p.x*1.6+p.y*1.07)*.026;
+      const worn=Math.sin(p.x*1.6+p.y*1.07)*.012;
       for(const sign of [-1,1]){
         const left=sign<0 ? -w : split+gap;
         const right=sign<0 ? split-gap : w;
-        const scuff=noise()*.042;
-        const corner=(u:number,v:number)=>{
-          const px=p.x+u*z+v*x,pz=p.y-u*x+v*z;
-          const lip=.035-slope*v*.16+noise()*.014+worn-scuff;
-          return [px,ground(px,pz)+lip,pz];
-        };
-        const top=[
-          corner(left,-half+.07),corner(left,half-.07),
-          corner(left+.06+noise()*.04,half),corner(right-.05,half-.02),
-          corner(right,half-.055),corner(right,-half+.045),
-          corner(right-.08,-half),corner(left+.09,-half+.01),
-        ];
-        for(let j=2;j<top.length;j++)vertices.push(...top[0]!,...top[j-1]!,...top[j]!);
-        for(let j=0;j<top.length;j++){
-          const a=top[j]!,b=top[(j+1)%top.length]!;
-          const lowerA=[a[0]!,a[1]!-.23,a[2]!],lowerB=[b[0]!,b[1]!-.23,b[2]!];
-          vertices.push(...a,...lowerA,...lowerB,...a,...lowerB,...b);
+        const mid=(left+right)*.5, width=(right-left)*.5;
+        const cx=p.x+mid*z, cz=p.y-mid*x;
+        const across=THREE.MathUtils.clamp((ground(cx+width*z,cz-width*x)-ground(cx-width*z,cz+width*x))/(2*width),-.12,.12);
+        const along=THREE.MathUtils.clamp(slope*.12,-.09,.09);
+        const rim=.016+noise()*.012;
+        const outline=[
+          [-width,-half+.052],[-width,half-.054],
+          [-width+.04+noise()*.03,half],[width-.043,half-.013],
+          [width,half-.055],[width,-half+.046],
+          [width-.063,-half],[-width+.058,-half+.009],
+        ] as const;
+        const bed=ground(cx,cz);
+        // Cap the exposed lip and reject extreme crossfall rather than
+        // stretching the stone or letting its front edge hang in the air.
+        let level=bed+.087+worn-noise()*.022, lowest=-Infinity;
+        const edge=outline.map(([u,v])=>{
+          const px=cx+u*z+v*x,pz=cz-u*x+v*z;
+          const h=ground(px,pz), offset=u*across+v*along;
+          level=Math.min(level,h-offset+.158);
+          lowest=Math.max(lowest,h-offset-.215);
+          return {u,v,px,pz,h,offset};
+        });
+        if (level<lowest || level<bed-.055) continue;
+        paving?.add({x:cx,z:cz,dx:x,dz:z,width,depth:half,y:level,across,along});
+        const top=edge.map(({u,v})=>{
+          const a=u*(1-rim/width), b=v*(1-rim/half);
+          return [cx+a*z+b*x,level+across*a+along*b,cz-a*x+b*z];
+        });
+        const bevel=edge.map(({px,pz,offset})=>[px,level+offset-rim,pz]);
+        const bottom=edge.map(({px,pz,h,offset})=>[px,Math.min(h-.08,level+offset-.14),pz]);
+        // Keep sharp normals across the bevel, share vertices within each face.
+        const first=vertices.length/3;
+        for(const point of top)vertices.push(...point);
+        for(let j=2;j<top.length;j++)indices.push(first,first+j-1,first+j);
+        for(const [upper,lower] of [[top,bevel],[bevel,bottom]] as const){
+          for(let j=0;j<upper.length;j++){
+            const k=(j+1)%upper.length;
+            const start=vertices.length/3;
+            vertices.push(...upper[j]!,...lower[j]!,...lower[k]!,...upper[k]!);
+            indices.push(start,start+1,start+2,start,start+2,start+3);
+          }
         }
       }
     }
   }
   const geo=new THREE.BufferGeometry();
   geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0xb6a58c,roughness:.89}));
   mesh.name="Ridge paving";

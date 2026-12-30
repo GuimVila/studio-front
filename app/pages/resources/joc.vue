@@ -799,7 +799,7 @@ import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -2735,6 +2735,11 @@ function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
   // model for that one frame beyond the outer edge.
   m.visible = Math.hypot(player.x-x, player.z-z) < 61;
   m.position.set(x, surfaceHeight(x, z) + (isFruitBush(kind) ? -0.02 : 0.08), z);
+  if (kind === "stone") {
+    const normal = new THREE.Vector3(surfaceHeight(x-.25,z)-surfaceHeight(x+.25,z), .5,
+      surfaceHeight(x,z-.25)-surfaceHeight(x,z+.25)).normalize();
+    m.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), normal));
+  }
   m.traverse((o) => { o.castShadow = true; });
   scene.add(m);
   pickups.push({ m, kind, x, z, grove });
@@ -2856,9 +2861,11 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
     }
     m = g;
   } else {
-    m = new THREE.Mesh(lumpyGeometry(0.22 + Math.random() * 0.12, 0.2, 2), realistic?.materials.rock || stoneMat);
+    // Hover and distance fades animate the object scale. Preserve the
+    // flattened stone silhouette in its geometry throughout both effects.
+    const pebble = lumpyGeometry(0.22 + Math.random() * 0.12, 0.2, 2).scale(1.17, .67, .9);
+    m = new THREE.Mesh(pebble, realistic?.materials.rock || stoneMat);
     m.userData.kind = "rock";
-    m.scale.set(1.17, 0.67, 0.9);
     m.rotation.y = Math.random() * Math.PI;
     m.receiveShadow = true;
   }
@@ -2881,12 +2888,9 @@ function refillPickups(initial = false) {
         newPickup("chestnut", ...chestnut.point(u,v), i);
     });
   }
-  let tries = 0;
-  while (pickups.length < 36 && tries++ < 200) {
-    const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 62 + Math.random() * 21;
-    const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
-    if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10 || riverDistance(x, z) < 3 || surfaceHeight(x, z) > 86 || steepFace(x,z) || waterSurfaceAt(x,z) !== null) continue;
-    if(cleared(x,z,plots,1.05) || PLACES.some(l => {
+  function pickupSite(x:number,z:number) {
+    if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10 || riverDistance(x, z) < 3 || surfaceHeight(x, z) > 86 || steepFace(x,z) || waterSurfaceAt(x,z) !== null) return false;
+    return !cleared(x,z,plots,1.05) && !PLACES.some(l => {
       const dx=x-l.pos[0], dz=z-l.pos[1];
       if (Math.abs(dx)>15 || Math.abs(dz)>15) return false;
       const farm = l.zone === "fonaments";
@@ -2894,7 +2898,18 @@ function refillPickups(initial = false) {
       if (Math.abs(dx)<3 && Math.abs(dz-front-1.3)<3) return true;
       return (farm ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).some(([cx,cz,r]) =>
         (dx-cx)**2+(dz-cz)**2 < (r+.9)**2);
-    })) continue;
+    });
+  }
+  function freeVerge(x:number,z:number) {
+    return Math.hypot(player.x-x,player.z-z) >= (initial ? 4 : 62)
+      && !pickups.some(p=>(p.x-x)**2+(p.z-z)**2 < .85**2)
+      && pickupSite(x,z);
+  }
+  let tries = 0;
+  while (pickups.length < 36 && tries++ < 200) {
+    const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 62 + Math.random() * 21;
+    const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
+    if (!pickupSite(x,z)) continue;
     // branches under trees, stones near rocks, rivers and paths
     const prop = (ll: World["trees"] | World["rocks"], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
@@ -2912,7 +2927,10 @@ function refillPickups(initial = false) {
       newPickup(food, x, z); continue;
     }
     const kind: PickupType = underTree ? "branch" : riverDistance(x, z) < 14 || pathDistance(x, z) < 6 || (rockIndex ? rockIndex.any(x, z, 6) : prop(world!.rocks, 6)) ? "stone" : Math.random() < 0.5 ? "branch" : "stone";
-    newPickup(kind, x, z);
+    if (kind === "stone") {
+      const spot = ridgeVerge(x,z,freeVerge);
+      if (spot) newPickup(kind,spot[0],spot[1]);
+    } else newPickup(kind, x, z);
   }
 }
 
@@ -7499,10 +7517,10 @@ function loop(now: number, manual = false) {
       for (const foot of character.feet) {
         const px=player.x+PLAYER_SCALE*(cs*foot.position.x+sn*foot.position.z);
         const pz=player.z+PLAYER_SCALE*(cs*foot.position.z-sn*foot.position.x);
-        const height=surfaceHeight(px,pz), deck=floorAt(px,pz);
+        const height=footSurface(px,pz), deck=floorAt(px,pz);
         const contact=Math.max(height,deck);
-        const forward=deck>height ? 0 : surfaceHeight(px+sn*.16,pz+cs*.16)-surfaceHeight(px-sn*.16,pz-cs*.16);
-        const cross=deck>height ? 0 : surfaceHeight(px+cs*.13,pz-sn*.13)-surfaceHeight(px-cs*.13,pz+sn*.13);
+        const forward=deck>height ? 0 : footSurface(px+sn*.16,pz+cs*.16)-footSurface(px-sn*.16,pz-cs*.16);
+        const cross=deck>height ? 0 : footSurface(px+cs*.13,pz-sn*.13)-footSurface(px-cs*.13,pz+sn*.13);
         const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
         // Near a vertical ledge limit the gradient, so a cliff beside a
         // foot cannot pull the whole leg up the wall.

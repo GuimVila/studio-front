@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 import * as T from "three";
 
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
-const {lookoutRoutes,worldPaths,surfaceHeight,pathDistance,fruitBushSite,waterSurfaceAt,PLACE_SIZE,MARKERS,MARKER_SCALE}=
+const {lookoutRoutes,worldPaths,surfaceHeight,pathDistance,fruitBushSite,ridgeVerge,steepFace,waterSurfaceAt,PLACE_SIZE,MARKERS,MARKER_SCALE}=
   await loader.import("../app/lib/game/world3d.ts");
 const {PLACES}=await loader.import("../app/composables/game/useWorldData.ts");
 const {traversable}=await loader.import("../app/lib/game/movement.ts");
 const {lookoutTower}=await loader.import("../app/lib/game/lookoutTower.ts");
-const {trailSteps,hasRidgeTrail}=await loader.import("../app/lib/game/ridgeTrails.ts");
+const {trailSteps,hasRidgeTrail,RidgePaving}=await loader.import("../app/lib/game/ridgeTrails.ts");
 const towers=PLACES.filter(v=>v.zone==="disseny-de-so");
 const routes=lookoutRoutes();
 
@@ -89,12 +89,57 @@ test("stone flights form one embedded mesh without blocking the ford",()=>{
   const mesh=trailSteps(routes,surfaceHeight);
   assert.ok(mesh.isMesh && mesh.children.length===0);
   const p=mesh.geometry.attributes.position;
-  assert.ok(p.count>0 && p.count/3<24000);
+  const idx=mesh.geometry.index;
+  assert.ok(p.count>0 && idx && idx.count/3<24000 && p.count < idx.count*.65);
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),z=p.getZ(i);
     const dy=p.getY(i)-surfaceHeight(x,z);
     assert.ok(dy>=-.39 && dy<=.17,dy);
     assert.equal(waterSurfaceAt(x,z),null);
+  }
+});
+
+test("walking faces drain gently across a steep run and support the animated feet",()=>{
+  const paving=new RidgePaving();
+  const slope=(x,z)=>.72*x+.12*z;
+  const path=Array.from({length:16},(_,i)=>new T.Vector2(i*.4,0));
+  const mesh=trailSteps(new Map([["climb",path]]),slope,paving);
+  const p=mesh.geometry.attributes.position, n=mesh.geometry.attributes.normal;
+  let tops=0, buried=0;
+  const idx=mesh.geometry.index;
+  for(let t=0;t<idx.count;t+=3){
+    const i=idx.getX(t),j=idx.getX(t+1),k=idx.getX(t+2);
+    if(n.getY(i)>.98) {
+      tops++;
+      const x=(p.getX(i)+p.getX(j)+p.getX(k))/3;
+      const y=(p.getY(i)+p.getY(j)+p.getY(k))/3;
+      const z=(p.getZ(i)+p.getZ(j)+p.getZ(k))/3;
+      assert.ok(Math.abs(y-slope(x,z))<.24);
+      assert.ok(paving.support(x,z,slope(x,z))>=y-1e-5);
+    }
+    if(p.getY(i)<slope(p.getX(i),p.getZ(i))-.04)buried++;
+  }
+  assert.equal(tops,(path.length-2)*2*6);
+  assert.ok(buried>0);
+  assert.equal(paving.support(2,2,slope(2,2)),slope(2,2));
+  assert.ok(paving.support(2,0,slope(2,0))>slope(2,0));
+  trailSteps(new Map(),slope,paving);
+  assert.equal(paving.support(2,0,slope(2,0)),slope(2,0));
+});
+
+test("loose stones keep a nearby dry site clear of both legs of a junction",()=>{
+  const dry=(x,z)=>!steepFace(x,z) && waterSurfaceAt(x,z)===null;
+  for(const [x,z] of [[-278,-38],[-275,-40],[-257.4,-53.1],[-280.48,-53.78],[-270.59,-45.78]]){
+    assert.ok(pathDistance(x,z)<1.65);
+    const spot=ridgeVerge(x,z,dry);
+    assert.ok(spot && dry(...spot));
+    assert.ok(pathDistance(...spot)>=1.65);
+    assert.ok(Math.hypot(x-spot[0],z-spot[1])<=4.351);
+    assert.deepEqual(ridgeVerge(x,z,dry),spot);
+    assert.equal(ridgeVerge(x,z,()=>false),null);
+  }
+  for(const pos of [[0,290],[-287,-47]]){
+    assert.deepEqual(ridgeVerge(...pos,()=>assert.fail()),pos);
   }
 });
 

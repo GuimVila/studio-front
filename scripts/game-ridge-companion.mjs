@@ -1,0 +1,106 @@
+// Dev only. From studio-front run node scripts/game-ridge-companion.mjs 3183 /tmp/verge
+import { createRequire } from "node:module";
+import { createJiti } from "jiti";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const { chromium }=createRequire(import.meta.url)("playwright");
+const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
+const {worldPaths,pathDistance}=await loader.import("../app/lib/game/world3d.ts");
+const tag=process.argv[3];
+const browser=await chromium.launch({channel:"chrome",headless:true});
+try {
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  const errors=[];
+  page.on("pageerror",err=>errors.push(err.message));
+  page.setDefaultTimeout(150000);
+  await page.addInitScript(()=>{
+    localStorage.setItem("game-graphics","high");
+    localStorage.setItem("game-survival-v1",JSON.stringify({pos:[-280,-40],pets:["roeDeer"],following:0}));
+  });
+  await page.goto("http://127.0.0.1:"+(process.argv[2]||3100)+"/resources/joc",{waitUntil:"domcontentloaded"});
+  await page.waitForFunction(()=>window.__game?.pp() && !window.__game.loading.value);
+  await page.locator(".game__editor .game__btn--primary").click();
+  await page.waitForFunction(()=>window.__game.forest()?.group.visible);
+  const shot=async n=>{if(tag) await page.screenshot({path:tag+"-"+n+".jpg",quality:90})};
+  await page.waitForFunction(()=>window.__game.pets.value.length===1);
+  await page.evaluate(()=>{window.__game.sky(14);window.__game.hour(14)});
+  await page.waitForFunction(()=>window.__game.axe.pickups.length===36);
+  const stones=await page.evaluate(()=>window.__game.axe.pickups.filter(c=>c.kind==="stone").map(c=>{
+    const mesh=c.m;
+    mesh.geometry.computeBoundingBox();
+    const {min,max}=mesh.geometry.boundingBox;
+    return {x:c.x,z:c.z,ratio:(max.y-min.y)/(max.x-min.x)};
+  }));
+  assert.ok(stones.length);
+  for(const stone of stones){
+    const {x,z,ratio}=stone;
+    assert.ok(ratio<.65,"hover must not round the stone");
+    if (x>=-348 && x< -199 && z>=-110 && z<17) assert.ok(pathDistance(x,z)>=1.65);
+  }
+  console.log("initial stones",stones.length);
+  const failed=[];
+  const crossing=worldPaths().find(path=>path.track && path.points[0].x===-280 &&
+    path.points[0].y===-40 && path.points[1].x>-280);
+  // Walk up and down along both verges with a companion, turning around
+  // on the trail rather than resetting either character between attempts.
+  for(const side of [1,-1]){
+    const track=crossing.points.slice(0,44);
+    const points=track.map((p,i)=>{
+      const a=track[Math.max(0,i-1)], b=track[Math.min(track.length-1,i+1)];
+      const dir=b.clone().sub(a).normalize();
+      const off=side*Math.min(1.05,i*.25,(track.length-1-i)*.25);
+      return [p.x+off*dir.y,p.y-off*dir.x];
+    });
+    for(const back of [false,true]){
+      if(back) points.reverse();
+      const label=(side>0?"left":"right")+(back?"-back":"-up");
+      const heading=Math.atan2(points[0][0]-points[1][0],points[0][1]-points[1][1]);
+      await page.evaluate(a=>{window.__game.cam(a,.13,6);window.__game.hour(14)},heading);
+      await page.waitForTimeout(320);
+      await page.keyboard.down("w");
+      let result;
+      try {
+        result=await page.evaluate(async path=>{
+          const g=window.__game,q=g.player;
+          const deer=g.pets.value[0];
+          let i=1,best=Infinity,count=0,wet=0,closest=Infinity,farthest=0,maxStep=0;
+          let lastX=deer.x,lastZ=deer.z;
+          for(let t=0;t<1800;t++){
+            const [u,v]=path[i];
+            const d=Math.hypot(u-q.x,v-q.z);
+            if(d<(i===path.length-1 ? .35 : .72)){
+              i++;best=Infinity;count=0;
+              if(i===path.length)break;
+              continue;
+            }
+            if(d<best-.03){best=d;count=0}
+            else if(++count>90)break;
+            // Check the whole torso, including the two rounded ends.
+            const yaw=deer.a.group.rotation.y, sx=Math.sin(yaw), sz=Math.cos(yaw);
+            const dx=q.x-deer.x, dz=q.z-deer.z, dPet=Math.hypot(dx,dz);
+            const offset=Math.max(-.52,Math.min(.52,dx*sx+dz*sz));
+            closest=Math.min(closest,Math.hypot(dx-offset*sx,dz-offset*sz));
+            farthest=Math.max(farthest,dPet);
+            maxStep=Math.max(maxStep,Math.hypot(deer.x-lastX,deer.z-lastZ));
+            lastX=deer.x;lastZ=deer.z;
+            if(g.waterSurfaceAt(q.x,q.z)!==null) wet++;
+            g.cam(Math.atan2(q.x-u,q.z-v),.13,6);
+            await new Promise(requestAnimationFrame);
+          }
+          return {i,closest,farthest,maxStep,x:q.x,y:q.y,z:q.z,total:path.length,wet,error:g.gl().getContext().getError()};
+        },points);
+      } finally {await page.keyboard.up("w")}
+      console.log(label,JSON.stringify(result));
+      assert.equal(result.error,0);
+      await shot(label);
+      assert.equal(result.wet,0);
+      if(result.i!==points.length || result.maxStep>=2 || result.farthest>20 || result.closest < .63+.43-1e-6){
+        failed.push(label);
+        break;
+      }
+    }
+  }
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(failed,[]);
+} finally {await browser.close()}
