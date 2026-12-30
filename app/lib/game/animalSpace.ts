@@ -22,3 +22,27 @@ export function animalSpace(species: string, yaw: number, x: number, z: number, 
   }
   return [sx * offset + dx * (width + radius) / d, sz * offset + dz * (width + radius) / d];
 }
+
+// A sustained head-on encounter should end with the animal stepping aside.
+// Inspect both shoulders once on contact. Do not send it over a bank, into
+// a wall or out into deep water. Keep collision response active as it moves.
+export function passingSpot(x: number, z: number, dx: number, dz: number, side: number,
+  height: (x: number,z: number)=>number, clear: (x: number,z: number,y: number)=>boolean): [number,number] | null {
+  const len=Math.hypot(dx,dz);
+  if(len<.0001)return null;
+  const u=dx/len, v=dz/len;
+  const preferred=side<0 ? -1 : 1;
+  for(const ahead of [.32,0,.68]) {
+    for(const dir of [preferred,-preferred]) {
+      const sx=(dir*v+ahead*u)*.25, sz=(-dir*u+ahead*v)*.25;
+      let y=height(x,z);
+      for(let i=1;i<=11;i++) {
+        const a=x+i*sx, b=z+i*sz, h=height(a,b);
+        if(Math.abs(h-y)>.28 || h>=90 || !clear(a,b,h))break;
+        if(i===11)return [a,b];
+        y=h;
+      }
+    }
+  }
+  return null;
+}

@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createJiti } from "jiti";
+import { fileURLToPath } from "node:url";
+import * as T from "three";
+
+const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
+const {lookoutRoutes,worldPaths,surfaceHeight,pathDistance,waterSurfaceAt,PLACE_SIZE,MARKERS,MARKER_SCALE}=
+  await loader.import("../app/lib/game/world3d.ts");
+const {PLACES}=await loader.import("../app/composables/game/useWorldData.ts");
+const {traversable}=await loader.import("../app/lib/game/movement.ts");
+const {lookoutTower}=await loader.import("../app/lib/game/lookoutTower.ts");
+const {trailSteps,hasRidgeTrail}=await loader.import("../app/lib/game/ridgeTrails.ts");
+const towers=PLACES.filter(v=>v.zone==="disseny-de-so");
+const routes=lookoutRoutes();
+
+test("all ten approaches run from the crossroads to the front door on the mapped trail",()=>{
+  assert.equal(routes.size,10);
+  assert.equal(hasRidgeTrail("disseny-de-so/10"),false);
+  const mapped=new Set(worldPaths().flatMap(c=>c.points));
+  for (const {id,pos:[x,z]} of towers){
+    const path=routes.get(id);
+    assert.deepEqual(path[0].toArray(),[-280,-40]);
+    assert.ok(Math.abs(path.at(-1).x-x)<.001 && Math.abs(path.at(-1).y-z-5.9)<.001,id);
+    for (const p of path){
+      assert.ok(mapped.has(p),id);
+      assert.ok(pathDistance(p.x,p.y)<.8,id);
+      for(const {pos:[u,v]} of towers) assert.ok(Math.hypot(u-p.x,v-p.y)>5.65,id);
+      for(const m of MARKERS) assert.ok(Math.hypot(m.x-p.x,m.z-p.y)>PLACE_SIZE[m.zone].front*MARKER_SCALE+1,id);
+    }
+  }
+});
+
+test("walk either way across the actual terrain triangles even off the centre line",()=>{
+  for (const [id,path] of routes){
+    for (const side of [-.9,-.5,0,.5,.9]){
+      for (let i=1;i<path.length;i++){
+        const a=path[i-1],b=path[i],dir=b.clone().sub(a).normalize();
+        const point=t=>[a.x+(b.x-a.x)*t+side*dir.y,a.y+(b.y-a.y)*t-side*dir.x];
+        for(let j=0;j<4;j++){
+          const from=point(j/4),to=point((j+1)/4);
+          const diagnostic=[id,i,side,from].join(" ");
+          assert.ok(traversable(...from,...to,surfaceHeight(...from),surfaceHeight),diagnostic);
+          assert.ok(traversable(...to,...from,surfaceHeight(...to),surfaceHeight),diagnostic);
+        }
+      }
+    }
+  }
+});
+
+test("only the west lane crosses the channel, at wading depth",()=>{
+  for (const [id,path] of routes){
+    const wet=path.filter(p=>waterSurfaceAt(p.x,p.y)!==null);
+    if(id!=="disseny-de-so/1"){
+      assert.equal(wet.length,0,id);
+      continue;
+    }
+    assert.ok(wet.length>1 && wet[0].distanceTo(wet.at(-1))>2.5);
+    for (const p of wet){
+      const depth=waterSurfaceAt(p.x,p.y)-surfaceHeight(p.x,p.y);
+      assert.ok(depth>0 && depth<.6,depth);
+    }
+    for(let z=-77;z<=-67;z+=.25)assert.notEqual(waterSurfaceAt(-319,z),null);
+  }
+});
+
+test("stone flights form one embedded mesh without blocking the ford",()=>{
+  const mesh=trailSteps(routes,surfaceHeight);
+  assert.ok(mesh.isMesh && mesh.children.length===0);
+  const p=mesh.geometry.attributes.position;
+  assert.ok(p.count>0 && p.count/3<24000);
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),z=p.getZ(i);
+    const dy=p.getY(i)-surfaceHeight(x,z);
+    assert.ok(dy>=-.39 && dy<=.17,dy);
+    assert.equal(waterSurfaceAt(x,z),null);
+  }
+});
+
+test("lookout roofs fit below their markers, have distinct profiles and use the original footprint",()=>{
+  const profiles=new Set();
+  for(const {id} of towers){
+    const root=new T.Group();
+    const palette=Object.fromEntries(["stone","tile","ashlar","wood","dark","iron","glass"].map(k=>[k,new T.MeshStandardMaterial()]));
+    lookoutTower(id,(geo,mat,x,y,z)=>{
+      const part=new T.Mesh(geo,mat);
+      part.position.set(x,y,z);
+      root.add(part);
+      return part;
+    },palette);
+    root.updateMatrixWorld(true);
+    const shell=new T.Box3().setFromObject(root,true);
+    assert.ok(shell.max.y<=PLACE_SIZE["disseny-de-so"].top+.05 && shell.max.y>7,id);
+    const widths=Array(17).fill(0);
+    for(const mesh of root.children){
+      const p=mesh.geometry.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const v=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld);
+        const r=Math.hypot(v.x,v.z);
+        if(v.y<3)assert.ok(r<5.85,id);
+        if(v.y>=4.5){
+          const k=Math.floor((v.y-4.5)*4);
+          widths[k]=Math.max(widths[k],Math.round(r*10));
+        }
+      }
+    }
+    const signature=widths.join("/");
+    assert.ok(!profiles.has(signature),id);
+    profiles.add(signature);
+  }
+});

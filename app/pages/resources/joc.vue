@@ -729,7 +729,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import * as THREE from "three";
 import { fitPiece, strokeDuration, CONTACT } from "~/lib/game/craftMotion";
 import { settlements } from "~/lib/game/settlements";
-import { animalSpace } from "~/lib/game/animalSpace";
+import { animalSpace, passingSpot } from "~/lib/game/animalSpace";
 import { exploration } from "~/lib/game/exploration";
 import previewVersions from "~/lib/game/previewVersions.json";
 function previewUrl(key: string) {
@@ -1171,7 +1171,7 @@ let character: Character3D | null = null;
 const siteLights = new SiteLights();
 const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; nickname?: string; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; contact?: { since:number; last:number; until:number; spot:[number,number] | null }; nickname?: string; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const footing = animalGround(surfaceHeight, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
@@ -1387,12 +1387,12 @@ function indexSolids() {
 }
 const PLAYER_RADIUS = 0.55;
 // lift: how high above the ground you are (a jump clears the low obstacles)
-function moveOutside(nx: number, nz: number): [number, number] {
+function moveOutside(nx: number, nz: number, walking=false): [number, number] {
   const { x, z, y, grounded } = player;
   const [tx, tz] = terrainStep(x, z, nx, nz, y, surfaceHeight);
   const lift = y - surfaceHeight(tx, tz);
   // Only short obstacles with a known top can be cleared in mid-air.
-  const [rx, rz] = resolveCollision(tx, tz, grounded ? Math.max(0, y - surfaceHeight(x, z)) : lift);
+  const [rx, rz] = resolveCollision(tx, tz, grounded ? Math.max(0, y - surfaceHeight(x, z)) : lift, walking && grounded);
   // A tree or a building may push the player into the wall a second time.
   if (rx === tx && rz === tz) return [tx, tz];
   return traversable(x, z, rx, rz, y, surfaceHeight) ? [rx, rz] : [x, z];
@@ -1412,7 +1412,28 @@ function staticCollision(x: number, z: number, lift: number): [number, number] {
   }
   return [x, z];
 }
-function resolveCollision(tx: number, tz: number, lift = 0): [number, number] {
+function dryShoulder(x: number, z: number, y: number) {
+  if (Math.abs(x)>=WORLD.W/2-10 || Math.abs(z)>=WORLD.D/2-10) return false;
+  const water=waterSurfaceAt(x,z);
+  if (water!==null && water-y>.3) return false;
+  const [u,v]=staticCollision(x,z,0);
+  return x===u && z===v;
+}
+function makeRoom(f: Beast, dx: number, dz: number) {
+  if (f.pen || f.feeding || f.flock!==undefined || (f.x-player.x)*dx+(f.z-player.z)*dz<=0) return;
+  const hit=f.contact;
+  if (hit && hit.until>time) return;
+  if (!hit || time-hit.last>.12) {
+    f.contact={since:time,last:time,until:0,spot:null};
+    return;
+  }
+  hit.last=time;
+  if(time-hit.since<.16)return;
+  const side=(f.x-player.x)*dz-(f.z-player.z)*dx;
+  hit.spot=passingSpot(f.x,f.z,dx,dz,side,surfaceHeight,dryShoulder);
+  hit.until=time+(hit.spot ? 1.45 : .4);
+}
+function resolveCollision(tx: number, tz: number, lift = 0, walking=false): [number, number] {
   const pos = staticCollision(tx, tz, lift);
   if (inside.value) return pos;
   let [x, z] = pos;
@@ -1420,7 +1441,11 @@ function resolveCollision(tx: number, tz: number, lift = 0): [number, number] {
     if (Math.abs(f.x-x) > 3 || Math.abs(f.z-z) > 3 || f === mount || !f.a.group.visible || f.fly || f.a.aquatic) continue;
     const space = animalSpace(f.a.species, f.a.group.rotation.y, x-f.x, z-f.z, player.y-f.a.group.position.y,
       mount ? .93 : BODY_RADIUS, player.x-f.x, player.z-f.z);
-    if (space) { x = f.x + space[0]; z = f.z + space[1]; }
+    if (space) {
+      // Only actual walking input, never a collision probe or a landing.
+      if (walking) makeRoom(f,tx-player.x,tz-player.z);
+      x = f.x + space[0]; z = f.z + space[1];
+    }
   }
   // An animal turning beside a wall must not push us through it.
   let final = x === pos[0] && z === pos[1] ? pos : staticCollision(x, z, lift);
@@ -5244,7 +5269,11 @@ function moveFauna(dt: number) {
     }
     if (f === mount) continue; // your movement moves it
     if (f.feeding) continue; // it is eating what you gave it
-    if (f.pet && !f.pen) {
+    const aside = !inside.value && !f.pen && f.contact && f.contact.until>time && f.contact.spot;
+    if (aside) {
+      f.obj=aside;
+      f.fleeing=false;
+    } else if (f.pet && !f.pen) {
       // the pet follows you and stops one step away
       const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
       if (inside.value) f.obj = [f.x, f.z];
@@ -5282,7 +5311,8 @@ function moveFauna(dt: number) {
     const dx = f.obj[0] - f.x, dz = f.obj[1] - f.z, d = Math.hypot(dx, dz);
     const moving = d > 0.4;
     if (moving) {
-      const v = Math.min(d, (f.fleeing ? f.a.fleeSpeed : f.a.speed) * dt);
+      const pace = aside ? Math.max(f.a.speed,2.55) : f.fleeing ? f.a.fleeSpeed : f.a.speed;
+      const v = Math.min(d, pace * dt);
       const nx = f.x + (dx / d) * v, nz = f.z + (dz / d) * v;
       if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
       f.a.group.rotation.y = Math.atan2(dx, dz);
@@ -7210,7 +7240,7 @@ function loop(now: number, manual = false) {
             if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value-step.cost);
           }
         }
-      } else [player.x, player.z] = moveOutside(nx, nz);
+      } else [player.x, player.z] = moveOutside(nx, nz, true);
     }
   }
   if (!calm.value && !sleeping.value && !fainting && !editor.value && !ride && !mount && !surf && !roll) {

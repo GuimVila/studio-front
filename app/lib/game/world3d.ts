@@ -9,6 +9,8 @@ import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./rai
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
 import { rimClearing, terrace } from "./windTerrace";
+import { lookoutTower } from "./lookoutTower";
+import { hasRidgeTrail, ridgeTrails, trailSteps } from "./ridgeTrails";
 import { keep } from "./lookouts";
 import { landscapeRanges, TerrainCover, terrainView } from "./terrainView";
 import { coarseTerrain } from "./coarseTerrain";
@@ -326,7 +328,8 @@ const WORLD_PATHS: Path[] = (() => {
   items.push({ points: summitTrail, wide: 2.4, track: false });
   return items;
 })();
-export const worldPaths = () => WORLD_PATHS;
+export const worldPaths = () => village.paths;
+export const lookoutRoutes = () => village.routes;
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
   if (snowWell.clear(x,z) || camp.clear(x,z) || rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
@@ -445,7 +448,10 @@ function sampleGrid(grid: Grid, x: number, z: number) {
   return ((a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz) / grid.k;
 }
 export function riverDistance(x: number, z: number) { prepare(); return Math.min(99, sampleGrid(gRiver!, x, z)); }
-export function pathDistance(x: number, z: number) { prepare(); return sampleGrid(gPath!, x, z); }
+function seededPath(x: number, z: number) { prepare(); return sampleGrid(gPath!, x, z); }
+export function pathDistance(x: number, z: number) {
+  return village.inside(x,z) ? village.distance(x,z) : seededPath(x,z);
+}
 
 
 /* ---------- rocks and bushes: rounded, irregular shapes, not polygons ---------- */
@@ -495,6 +501,7 @@ function keepOffRivers(p: { x: number; z: number }, clear: number) {
   }
 }
 for (const m of MARKERS) keepOffRivers(m, 26);
+const towerSpokes = new Set<Path>();
 // buildings at their real size need a street between them: push apart the ones that are too close, off the rivers,
 // away from the landmark and the signpost of their region
 {
@@ -532,8 +539,17 @@ for (const m of MARKERS) keepOffRivers(m, 26);
   for (const a of loose) a.l.pos = [a.x, a.z];
   // a path from the middle of each region to every one of its places
   const R = rng(57);
-  for (const l of PLACES) { const z = ZONES.find((o) => o.slug === l.zone)!; WORLD_PATHS.push({ points: meander(new THREE.Vector2(z.centre[0], z.centre[1]), new THREE.Vector2(l.pos[0], l.pos[1]), R, 7), wide: 1.5, track: false }); }
+  for (const l of PLACES) {
+    const z = ZONES.find((o) => o.slug === l.zone)!;
+    const spur = { points: meander(new THREE.Vector2(...z.centre), new THREE.Vector2(...l.pos), R, 7), wide: 1.5, track: false };
+    WORLD_PATHS.push(spur);
+    if (hasRidgeTrail(l.id)) towerSpokes.add(spur);
+  }
 }
+
+// Only replace the village spokes. The older lines are still needed
+// for seeded props, the original relief and stable saves.
+const village = ridgeTrails(PLACES, WORLD_PATHS.filter(path => !towerSpokes.has(path)));
 
 /* ---------- caves: on the slopes, facing downhill ---------- */
 export type Cave = Alcove;
@@ -547,7 +563,7 @@ export function caves(): Cave[] {
       if (h < 30 || h > 77) continue;
       const dx = terrainRelief(gx + 3, gz) - terrainRelief(gx - 3, gz), dz = terrainRelief(gx, gz + 3) - terrainRelief(gx, gz - 3);
       if (Math.hypot(dx, dz) < 3.2) continue; // the slope has to be steep enough
-      if (pathDistance(gx, gz) < 9 || riverDistance(gx, gz) < 12) continue;
+      if (seededPath(gx, gz) < 9 || riverDistance(gx, gz) < 12) continue;
       if (PLACES.some((l) => Math.hypot(gx - l.pos[0], gz - l.pos[1]) < 30)) continue;
       if (out.some((c) => Math.hypot(gx - c.x, gz - c.z) < 120)) continue;
       const dir = Math.atan2(-dx, -dz), fx = Math.sin(dir), fz = Math.cos(dir);
@@ -733,12 +749,14 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
   // neighbour's slope crossed its edge. Fade in all nearby floors together.
   // Stop at the existing forest clearing, preserving the outer hillside,
   // the random stream and the identities of trees in saved games.
-  let weight = 0, floors = 0;
+  const onTrail = !forestSeed && village.inside(x,z);
+  let weight = 0, floors = 0, clearance = Infinity;
   for (const p of flats()) {
     const dx = x - p.x, dz = z - p.z;
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const d = Math.hypot(dx, dz);
     if (d > 60) continue;
+    if (onTrail) clearance = Math.min(clearance,d-p.radius);
     if (d <= p.radius) { weight = 0; h = p.h; break; }
     if (d < villageClearing) {
       // Squared odds give a horizontal tangent at both ends.
@@ -751,6 +769,7 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
     if (d < r2) h = THREE.MathUtils.lerp(p.h, h, smooth(9.5, r2, d));
   }
   if (weight) h = (h + floors) / (1 + weight);
+  if (onTrail) h = village.grade(x,z,h,clearance);
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
   const plateau = !forestSeed && x > -635 && x < -532 && z > 226 && z < 281;
@@ -767,7 +786,10 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
         const shoulder = (1 - smooth(2.8, 15, offset)) * (1 - smooth(-546, -532, x));
         h += Math.max(0, rise - h) * shoulder;
       }
-      const depth = .68 + .94 * smooth(2, 25, c.run);
+      // A gravel sill between the two low towers. Keep the stream
+      // continuous under the crossing, even at the shallowest point.
+      const ford = onTrail ? (1-smooth(4,7,Math.abs(x+319)))*(1-smooth(2,5,Math.abs(z+72))) : 0;
+      const depth = THREE.MathUtils.lerp(.68 + .94 * smooth(2, 25, c.run),.39,ford);
       const rim = 1.18 + .21 * Math.sin(x * 1.15 + z * .51) + .29 * Math.sin(z * .91 - x * .38);
       const section = THREE.MathUtils.lerp(-depth, rim, smooth(-Math.min(c.width, 2), 1.68, offset));
       const spring = 1.83 * (1 - smooth(0, 4.8, c.run));
@@ -1139,7 +1161,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       for (let k = 0; k < count; k++) {
         const along = (shore() - .5) * 4, cross = (bankWidth(r, i, side) + shore() * 1.42 - .46) * side;
         const x = p.x + dir.x * along - dir.y * cross, z = p.y + dir.y * along + dir.x * cross;
-        if (pathDistance(x, z) < 3 || builtNear(x, z)) continue;
+        if (seededPath(x, z) < 3 || builtNear(x, z)) continue;
         rockPositions.push([x, z, source ? .53 + shore() * 1.1 : .15 + shore() ** 2 * .64]);
       }
     }
@@ -1167,8 +1189,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // paths: the terrain draws them (dug in, earthen); here we only add stones along the edges and signposts
+  group.add(trailSteps(village.routes,surfaceHeight));
   const paths: Record<string, THREE.Vector3[]> = {};
-  WORLD_PATHS.forEach((c, i) => (paths[String(i)] = c.points.map((p) => new THREE.Vector3(p.x, 0, p.y))));
+  worldPaths().forEach((c, i) => (paths[String(i)] = c.points.map((p) => new THREE.Vector3(p.x, 0, p.y))));
   const edgeStone = new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 });
   for (const c of WORLD_PATHS) {
     for (let i = 4; i < c.points.length - 4; i += 5) {
@@ -1180,7 +1203,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const rr = 0.25 + R() * 0.35;
       const pe = new THREE.Mesh(lumpyGeometry(rr, 0.22, 2), edgeStone);
       pe.scale.y = 0.6;
-      if (steepFace(x,z) || waterSurfaceAt(x,z)!==null) continue;
+      if (towerSpokes.has(c) || steepFace(x,z) || waterSurfaceAt(x,z)!==null) continue;
       pe.position.set(x, surfaceHeight(x,z) - rr * .075, z);
       pe.castShadow = true;
       pe.userData.kind = "rock";
@@ -1228,7 +1251,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     return { t, tB, shape, total };
   };
   for (const z of ZONES) {
-    const x = z.centre[0] + 4, zz = z.centre[1] + 4;
+    // The south lane now passes directly over the original signpost.
+    // Keep the original seed exclusion above, move only the visible post.
+    const [x,zz] = z.slug==="disseny-de-so"
+      ? [-277,-46] as const
+      : [z.centre[0]+4,z.centre[1]+4] as const;
     const pole = new THREE.Group();
     pole.position.set(x, surfaceHeight(x, zz) - .08, zz);
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 3, 6).translate(0, 1.5, 0), poleWood);
@@ -1273,7 +1300,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // forests: beeches, holm oaks and firs (instanced)
   const far = (x: number, z: number, fromRiver = 7) => {
     if (riverDistance(x, z) < fromRiver) return false;
-    if (pathDistance(x, z) < 4.5) return false;
+    if (seededPath(x, z) < 4.5) return false;
     for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < villageClearing) return false; // room for a masia and the open ground in front of it
     for (const f of MARKERS) if (Math.hypot(x - f.x, z - f.z) < 16) return false;
     for (const c of caves()) if (Math.hypot(x - c.x, z - c.z) < 13) return false;
@@ -1294,7 +1321,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const dCl = Math.hypot(x - wcl.x, z - wcl.z), dFog = Math.hypot(x - wfog.x, z - wfog.z);
     if (dCl < wcl.r || Math.hypot(x - wro.x, z - wro.z) < wro.r * 0.8) continue; // the clearing and the rocks stay open
     if (dCl < wcl.r + 35) { // a dense ring of trees closes the clearing in
-      if (pathDistance(x, z) < 8) continue;
+      if (seededPath(x, z) < 8) continue;
       const h0 = heightAt(x, z), sc = 1 + R() * 0.7;
       treePositions.push([x, z]);
       m.compose(new THREE.Vector3(x, h0, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(sc, sc, sc));
@@ -1302,14 +1329,14 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       continue;
     }
     if (dFog < wfog.r) { // the beech wood: only beeches, tall and close together
-      if (pathDistance(x, z) < 5) continue;
+      if (seededPath(x, z) < 5) continue;
       const h0 = heightAt(x, z), sc = 1.2 + R() * 0.6;
       treePositions.push([x, z]);
       m.compose(new THREE.Vector3(x, h0, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(sc, sc, sc));
       beeches.push(m.clone());
       continue;
     }
-    if (pathDistance(x, z) < 8) continue; // paths with views, not tunnels
+    if (seededPath(x, z) < 8) continue; // paths with views, not tunnels
     // A cut for a track must not consume a different number of values
     // from the forest seed or change the indices of felled trees.
     const h = terrainRelief(x, z, true);
@@ -1336,7 +1363,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       for (let k = 0; k < 2; k++) {
         const side = RR() < 0.5 ? -1 : 1, off = 5.8 + Math.pow(RR(), 1.4) * 26, sc = 1.7 + RR() * 0.8, turn = RR() * 6.28; // tall: their crowns meet over the water
         const x = p.x + (-dz / len) * side * off + (RR() - 0.5) * 1.5, z = p.y + (dx / len) * side * off + (RR() - 0.5) * 1.5;
-        if (Math.abs(x) > W / 2 - 6 || Math.abs(z) > D / 2 - 6 || !riversideWood(x, z) || !far(x, z, 5.6) || waterSurfaceAt(x, z) !== null || pathDistance(x, z) < 6) continue;
+        if (Math.abs(x) > W / 2 - 6 || Math.abs(z) > D / 2 - 6 || !riversideWood(x, z) || !far(x, z, 5.6) || waterSurfaceAt(x, z) !== null || seededPath(x, z) < 6) continue;
         const h = besideSummitTrail(x,z) ? terrainRelief(x,z,true) : heightAt(x,z);
         if (h > 78) continue;
         const cell = `${Math.round(x / 3.2)}:${Math.round(z / 3.2)}`;
@@ -1390,7 +1417,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const centre = 3 + (mill.x - 3) * (z - 291) / (mill.z - 291);
       if (Math.abs(x - centre) < 3.8) {
         const px = x + (x < centre ? -4.25 : 4.25);
-        if (pathDistance(px,z)>1.8 && riverDistance(px,z)>5) {
+        if (seededPath(px,z)>1.8 && riverDistance(px,z)>5) {
           shifted.set(x,[px,z]);
           tree.setPosition(px,surfaceHeight(px,z),z);
           continue;
@@ -1509,7 +1536,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     const x = (R() - 0.5) * (W - 20), z = (R() - 0.5) * (D - 20);
     if (!far(x, z) && riverDistance(x, z) > 9) continue;
     if (Math.hypot(x - wcl.x, z - wcl.z) < wcl.r) continue; // the flower clearing stays soft
-    if (pathDistance(x, z) < 3.5) continue;
+    if (seededPath(x, z) < 3.5) continue;
     const rr = 0.4 + R() * (R() > 0.9 ? 2.2 : 0.7);
     rockPositions.push([x, z, rr]); // realRocks.ts puts a scanned rock there
   }
@@ -1837,32 +1864,8 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
         for (const y of [5.4, 9.4, 12.6]) windowAt(0, y, at(y + 0.5), 0.6, 1.0);
         break;
       }
-      default: { // Round stone lookout with a timber lantern and tiled eaves.
-        cyl(stone, 4.5, 4.61, 4.38, 1.6, 40);
-        cyl(ashlar, 4.67, 4.78, .44, .12, 40);
-        cyl(wood, 4.69, 4.65, .21, 3.78, 40);
-        cyl(wood, 5.02, 4.92, .16, 3.99, 32);
-        for (let k=0; k<16; k++) {
-          const a = k * Math.PI/8;
-          box(wood,.14,.24,.74,4.59*Math.sin(a),3.76,4.59*Math.cos(a)).rotation.y = a;
-        }
-        // Separate overlapping courses give the eaves a stepped silhouette.
-        for (let j=0; j<5; j++) {
-          const r = 5.11 - j*.77;
-          cyl(tile, r-.88,r,.55,4.29 + j*.46, 32);
-        }
-        cyl(ashlar,1.34,1.41,.2,6.37,16);
-        cyl(dark,1.14,1.14,1.03,6.94,12);
-        for (let k=0; k<8; k++) {
-          const a = k * Math.PI/4;
-          box(wood,.16,1.15,.16,1.17*Math.sin(a),6.95,1.17*Math.cos(a)).rotation.y=a;
-        }
-        cyl(wood,1.57,1.51,.13,7.5,16);
-        cyl(tile,.12,1.68,.95,8.02,16);
-        cyl(iron,.055,.14,.32,8.52,12);
-        doorway(4.6);
-        for (const x of [-2.6, 2.6]) windowAt(x, 1.5, Math.sqrt(4.55 * 4.55 - x * x), 0.7, 1.1);
-      }
+      default:
+        lookoutTower(id,add,{stone,tile,ashlar,wood,dark,iron,glass});
     }
   }
   // orb: the place has something to learn right now
