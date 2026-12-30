@@ -3,6 +3,7 @@
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
 import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
 import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
@@ -23,7 +24,7 @@ export type Blueprint = {
   home?: { w: number; d: number }; // inside size, for furniture
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
-  bridge?: { l: number; w: number; rise: number }; // spans a river from bank to bank; you walk over its humped deck
+  bridge?: typeof BRIDGE_WOOD; // spans a river from bank to bank; you walk over its humped deck
   steps?: boolean; // a flight that climbs whichever way the ground rises: each tread sits level, at the height of the ground under it
   drape?: boolean; // lies on the ground and takes its shape, point by point
   flat?: boolean; // a floor to walk on: other pieces may stand on it or cross it
@@ -34,9 +35,6 @@ export type Blueprint = {
 export const PORCH = { w: 5.6, d: 3.1 }; // the porch that leans on a wall
 export const PATH = { l: 4.8, w: 1.8 };
 export const STEPS = { l: 2.4, n: 6 };
-const BRIDGE_WOOD = { l: 13, w: 2, rise: 0.75 }, BRIDGE_STONE = { l: 15, w: 2.8, rise: 1.4 };
-// how high the deck of a bridge is over the line between its two ends, `lx` metres from the middle
-export const bridgeRise = (b: { l: number; rise: number }, lx: number) => b.rise * Math.max(0, 1 - (lx / (b.l / 2)) ** 2);
 const GATE_WOOD = 2.5, GATE_STONE = 3.42, GATE_OPEN = 2.1; // length of each gateway piece, and the opening you walk through
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
@@ -58,8 +56,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
   { id: "gardenBed", name: "Bancal d'hort", what: "Un rectangle de terra remoguda amb vora de troncs i tres rengles de plantes.", radius: 1.5, shelters: false },
-  { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
-  { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
+  { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 a 16 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
+  { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 a 18 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
   { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
   { id: "stepsStone", name: "Graons de pedra", what: "Sis graons de lloses sobre obra de pedra. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
   { id: "pathDirt", name: "Camí de terra", what: "Un tram de 4,8 metres de terra trepitjada, d'1,8 d'ample.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
@@ -158,6 +156,40 @@ function plant(radius: number, x: number, y: number, z: number, seed: number, fl
 export type Segment = [number, number, number, number];
 export type Piece = { obj: THREE.Object3D; needs: Material; qty: number; solid?: Segment | Segment[] };
 export type Structure = { group: THREE.Group; pieces: Piece[] };
+
+// Fit the supports when placing or moving a bridge. Its group matrix
+// already includes the shear and span. The deck and the arch stay intact.
+export function seatPiers(group: THREE.Group, ground: (x:number,z:number)=>number) {
+  const pos = new THREE.Vector3();
+  function bottom(u:number,v:number) {
+    pos.set(u,0,v).applyMatrix4(group.matrix);
+    return ground(pos.x,pos.z) - pos.y - .35;
+  }
+  group.traverse(o=>{
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.userData.pier) {
+      const {top,z} = o.userData.pier;
+      // Use a fixed splay. Both tips stay at their intended XZ positions
+      // even when one side of the channel is considerably deeper.
+      const spread = Math.sign(z)*.32;
+      const drop = Math.max(.45,top-bottom(o.position.x,z+spread));
+      o.rotation.x = Math.atan2(-spread,drop);
+      o.scale.y = Math.hypot(drop,spread) / o.geometry.parameters.height;
+      o.position.set(o.position.x,top-drop/2,z+spread/2);
+    } else if (o.userData.pierBase !== undefined) {
+      const points = o.geometry.getAttribute("position");
+      // Cache the original vertices so a second placement can shorten the base.
+      const edge:number[] = o.userData.edge ??= Array.from({length:points.count},(_,i)=>i)
+        .filter(i=>Math.abs(points.getY(i)-o.userData.pierBase)<1e-4);
+      let base=o.userData.pierBase;
+      for(const i of edge) base=Math.min(base,bottom(points.getX(i),points.getZ(i)),bottom(points.getX(i),0));
+      for(const i of edge) points.setY(i,base);
+      points.needsUpdate=true;
+      o.geometry.computeBoundingSphere();
+      o.geometry.computeBoundingBox();
+    }
+  });
+}
 
 // a log lying along X, centred on (x, y, z)
 function log(m: BuildMaterials, len: number, r: number, x: number, y: number, z: number, alongZ = false) {
@@ -686,7 +718,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       const top = y(x) - 0.3;
       for (const sz of [-1, 1]) {
         const leg = post(m, 3.6, 0.11, x, sz * (B.w / 2 - 0.05));
-        leg.position.y = top - 1.8; leg.rotation.x = sz * 0.09;
+        leg.position.y = top - 1.8; leg.rotation.x = -sz * 0.09;
+        leg.userData.pier = { top, z:sz*.8 };
         trestles.add(leg);
       }
       trestles.add(log(m, B.w + 0.5, 0.1, x, top, 0, true));
@@ -705,7 +738,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       add(deck, "log", 3);
     }
     for (const sz of [-1, 1]) {
-      const rail = new THREE.Group(), z = sz * (B.w / 2 - 0.08);
+      const rail = new THREE.Group(), z = sz * (B.w / 2 - B.railInset);
       for (let k = 0; k <= 10; k++) { const x = -h + 0.2 + (k / 10) * (B.l - 0.4); rail.add(box(m.planks, 0.1, 1.05, 0.1, x, y(x) + 0.5, z)); }
       rail.add(bowed(z, 1.0, 0.08, 0.1, m.planks), bowed(z, 0.55, 0.06, 0.06, m.planks));
       add(rail, "log", 2);
@@ -723,7 +756,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     side.closePath();
     const bodyGeo = new THREE.ExtrudeGeometry(side, { depth: B.w, bevelEnabled: false });
     bodyGeo.translate(0, 0, -B.w / 2);
-    add(new THREE.Mesh(bodyGeo, m.masonry), "stone", 30);
+    const body = new THREE.Mesh(bodyGeo, m.masonry);
+    body.userData.pierBase = base;
+    add(body, "stone", 30);
     // the ring of wedge stones round the arch, on both faces
     const ring = new THREE.Group();
     for (const sz of [-1, 1]) for (let k = 0; k < 19; k++) {
@@ -744,12 +779,13 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       wall.moveTo(-h, y(-h) - 0.1);
       for (let k = 0; k <= n; k++) { const x = -h + (k / n) * B.l; wall.lineTo(x, y(x) + 0.72); }
       for (let k = 0; k <= n; k++) { const x = h - (k / n) * B.l; wall.lineTo(x, y(x) - 0.1); }
-      const geo = new THREE.ExtrudeGeometry(wall, { depth: 0.3, bevelEnabled: false });
-      geo.translate(0, 0, sz * (B.w / 2 - 0.15) - 0.15);
+      // Set the facing just proud of the arch to avoid overlapping coplanar faces.
+      const geo = new THREE.ExtrudeGeometry(wall, { depth: 0.32, bevelEnabled: false });
+      geo.translate(0, 0, sz * (B.w / 2 - B.railInset) - 0.16);
       const parapet = new THREE.Group();
       parapet.add(new THREE.Mesh(geo, m.masonry));
       for (let k = 0; k < n; k++) {
-        const x = -h + (k + 0.5) * (B.l / n), cope = box(m.rock, B.l / n - 0.015, 0.08, 0.4, x, y(x) + 0.76, sz * (B.w / 2 - 0.15));
+        const x = -h + (k + 0.5) * (B.l / n), cope = box(m.rock, B.l / n - 0.015, 0.08, B.thickness, x, y(x) + B.height - 0.04, sz * (B.w / 2 - B.railInset));
         cope.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
         parapet.add(cope);
       }

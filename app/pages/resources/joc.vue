@@ -754,7 +754,8 @@ import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, 
 import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
 import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked } from "~/lib/game/placement";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { bridgeContact, bridgeDeck, bridgeFloor, fitBanks } from "~/lib/game/bridge";
+import { BLUEPRINTS, blueprintById, buildStructure, seatPiers, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { supportsCompactHDR } from "~/lib/game/sceneColor";
@@ -1174,6 +1175,17 @@ function syncPlots() {
   const next:Clearing[]=[], foundations:Clearing[]=[];
   for(const st of sites) {
     const bp=blueprintById[st.bp];
+    if (bp.bridge && st.built) {
+      // Keep the approaches passable on regrowth and when a visitor still
+      // has a tree the builder already cut. Leave the channel untouched.
+      const half = (st.s?.group.userData.banks?.l ?? bp.bridge.l) / 2;
+      for (const distance of [-half, half]) {
+        const bank: Clearing = [st.x + distance*Math.cos(st.rot), st.z - distance*Math.sin(st.rot),
+          st.rot, 1.65, bp.bridge.w / 2];
+        next.push(bank);
+        foundations.push(bank);
+      }
+    }
     if(bp.furniture || bp.inWater || !st.built) continue;
     const size=bp.wallHalf || bp.clears || bp.half;
     if(size) {
@@ -1389,7 +1401,12 @@ function resolveCollision(tx: number, tz: number, lift = 0): [number, number] {
     if (space) { x = f.x + space[0]; z = f.z + space[1]; }
   }
   // An animal turning beside a wall must not push us through it.
-  return x === pos[0] && z === pos[1] ? pos : staticCollision(x, z, lift);
+  let final = x === pos[0] && z === pos[1] ? pos : staticCollision(x, z, lift);
+  for (const deck of bridges.values()) {
+    if (Math.abs(deck.x-player.x)>12 || Math.abs(deck.z-player.z)>12) continue;
+    final = bridgeContact(deck, player, final[0], final[1], BODY_RADIUS) ?? final;
+  }
+  return final;
 }
 // indoors the body is a circle as wide as it looks, and the furniture is rectangles: it stops at their edges
 const BODY_RADIUS = 0.63, ROOM_EDGE = 0.66;
@@ -3757,6 +3774,7 @@ function addShelter(x: number, z: number) {
 type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number };
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
 const sites: Site[] = [];
+const bridges = new Map<Site, ReturnType<typeof bridgeDeck>>();
 const buildOpen = ref(false);
 // Movement is imperative. Refresh the reactive catalogue on EVERY opening,
 // including when no materials or building stages have changed since outside.
@@ -3950,16 +3968,8 @@ function floorAt(x: number, z: number): number {
   }
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
   // slope or landed on top); from the ground beside a tall part, it is a wall
+  for (const deck of bridges.values()) y = Math.max(y, bridgeFloor(deck, x, z, player.y));
   for (const st of sites) {
-    const span = blueprintById[st.bp].bridge;
-    if (span && st.s && siteDone(st) && Math.abs(x - st.x) < span.l && Math.abs(z - st.z) < span.l) {
-      const bx = x - st.x, bz = z - st.z, bc = Math.cos(st.rot), bs = Math.sin(st.rot), lx = bx * bc - bz * bs, lz = bx * bs + bz * bc;
-      if (Math.abs(lx) <= span.l / 2 && Math.abs(lz) <= span.w / 2) {
-        const top = st.s.group.position.y + (st.s.group.userData.slope || 0) * lx + bridgeRise(span, lx);
-        if (top > y && player.y > top - 0.7) y = top;
-      }
-      continue;
-    }
     const surface = SURFACES[st.bp];
     if (!surface || !st.s || Math.abs(x - st.x) > 5 || Math.abs(z - st.z) > 5 || !siteDone(st)) continue;
     const dx = x - st.x, dz = z - st.z, c = Math.cos(st.rot), sn = Math.sin(st.rot);
@@ -3989,6 +3999,15 @@ function updateRoofs() {
 function refreshSite(st: Site) {
   if (!st.s) return;
   const shown = visibleBuilt(st);
+  const span = blueprintById[st.bp].bridge;
+  if (span) {
+    const rails = shown - (st.s.pieces.length - 2);
+    if (rails < 0) bridges.delete(st);
+    else {
+      const g = st.s.group;
+      bridges.set(st, bridgeDeck({ ...span, l: g.userData.banks.l }, g.position, st.rot, g.userData.banks.slope, Math.min(rails,2)));
+    }
+  }
   if (st.bp === "shelf") stockShelf(st);
   showPieces(st.s, st.built, "site", shown);
   // the walls that stand block your way
@@ -4080,7 +4099,20 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.rotation.set(0, rot, 0);
     return;
   }
-  const run = blueprintById[bp].half;
+  const { half: run, bridge } = blueprintById[bp];
+  if (bridge) {
+    if (g.userData.banks && g.position.x === x && g.position.z === z && g.rotation.y === rot) return;
+    const bank = fitBanks(bridge, x, z, rot, surfaceHeight);
+    const scale = bank.l / bridge.l;
+    g.userData.banks = bank;
+    g.position.set(x,bank.y,z);
+    g.rotation.set(0,rot,0);
+    g.matrixAutoUpdate = false;
+    g.matrix.makeRotationY(rot).multiply(SHEAR.set(scale,0,0,0, bank.slope*scale,1,0,0, 0,0,1,0, 0,0,0,1)).setPosition(x,bank.y,z);
+    g.matrixWorldNeedsUpdate = true;
+    seatPiers(g, surfaceHeight);
+    return;
+  }
   if (run) {
     // a fence or wall run follows the ground: each end sits at its own height and the uprights stay upright (a shear, not a tilt)
     const c = Math.cos(rot), s = Math.sin(rot), h = run[0];
@@ -4090,7 +4122,6 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.matrixAutoUpdate = false;
     g.matrix.makeRotationY(rot).multiply(SHEAR.set(1, 0, 0, 0, (a - b) / (2 * h), 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)).setPosition(x, (a + b) / 2, z);
     g.matrixWorldNeedsUpdate = true;
-    g.userData.slope = (a - b) / (2 * h); // a bridge's deck is walked on: where it is, between its two ends
     return;
   }
   if (bp === "cabin" && g.userData.treads && g.position.x === x && g.position.z === z && g.rotation.y === rot) return;
@@ -4527,9 +4558,10 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     const rv = nearestRiver(x, z, 8);
     if (!rv) return "Aquesta peça va dins d'un riu, no en un llac ni en una bassa.";
     if (bp.bridge) {
-      if (rv.halfW * 2 > bp.bridge.l - 2) return "El riu és massa ample per a aquest pont.";
-      const c = Math.cos(placeAt.rot), sn = Math.sin(placeAt.rot), h = bp.bridge.l / 2;
-      for (const e of [-1, 1]) if (heightAt(x + e * c * h, z - e * sn * h) < rv.y + 0.15) return "Els dos caps del pont han de tocar terra.";
+      const banks = placeStruct?.group.userData.banks;
+      if (!banks || rv.halfW * 2 > banks.l - 2) return "El riu és massa ample per a aquest pont.";
+      if (banks.lower < rv.y + .15) return "Els dos caps del pont han de tocar terra.";
+      if (!banks.ok) return "La riba és massa dreta. Mou el pont una mica riu amunt o avall.";
     }
   } else if (bp.inWater === "must") {
     return bp.bridge ? "El pont va sobre un riu. Posa't a la riba mirant l'aigua." : "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
@@ -4547,7 +4579,8 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
   // pieces may stand side by side; held against another one, they touch
   if (!bp.flat && sites.some((o) => !blueprintById[o.bp].furniture && !blueprintById[o.bp].flat && o !== host && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
-  const ownSolids = new Set(sites.flatMap((o) => o.solids)), fp = footprint(bp.id), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
+  const ownSolids = new Set(sites.flatMap((o) => o.solids)), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
+  const fp: [number, number] = bp.bridge && placeStruct ? [placeStruct.group.userData.banks.l / 2, bp.bridge.w / 2] : footprint(bp.id);
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
@@ -4628,6 +4661,7 @@ function confirmPlace() {
   shareSites();
 }
 function dropSite(st: Site) {
+  bridges.delete(st);
   if (st.bp === "lanternPost" && st.s) {
     const lamp = st.s.group.getObjectByProperty("isPointLight", true);
     if (lamp instanceof THREE.PointLight) siteLights.remove(lamp);
