@@ -358,6 +358,38 @@ test("the water leaving the lip clears the cliff instead of crossing a raised en
   }
 });
 
+test("the river never cuts a stripe through the foam looking upstream", async () => {
+  const { waterfallSheets } = await loader.import("../app/lib/game/wonders.ts");
+  const { waterfallLip: lip, WONDERS } = await loader.import("../app/lib/game/world3d.ts");
+  const { Texture, Raycaster, Vector3 } = await import("three");
+  const ray = new Raycaster(new Vector3(),new Vector3(0,-1,0));
+  const layers=waterfallSheets(()=>new Texture());
+  const outer=layers[0].m;
+  assert.ok(outer.material.depthWrite);
+  for (const {m: mesh, tex} of layers) {
+    if (mesh!==outer) {
+      assert.ok(!mesh.material.depthWrite);
+      assert.ok(mesh.renderOrder<outer.renderOrder);
+    }
+    const half=lip.width*(mesh===outer ? .42 : .2);
+    for (let i=-8;i<=8;i++) {
+      const z=lip.z+i*half/8;
+      const end=lip.x+(z-WONDERS.waterfall.z)*lip.across;
+      for (let j=0;j<=75;j++) {
+        const x=end-.001-j*.01;
+        const water=waterSurfaceAt(x,z);
+        assert.ok(water!==null);
+        ray.ray.origin.set(x,lip.y+1,z);
+        const hit=ray.intersectObject(mesh,false)[0];
+        assert.ok(hit && hit.point.y>water && hit.point.y-water<.01, [x,z,hit?.point.y,water].join(", "));
+      }
+    }
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    tex.dispose();
+  }
+});
+
 test("the spring above the falls is cut into a hillside on both sides", () => {
   // Formerly the 2 m terrain triangles fell away from a narrow raised
   // channel faster than the water mesh ended. Check both exposed edges.

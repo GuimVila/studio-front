@@ -77,6 +77,65 @@ function fallTexture(seed: number) {
   return t;
 }
 
+export function waterfallSheets(texture: (seed: number) => THREE.Texture = fallTexture) {
+  // Draw the broad sheet last. It carries the depth of the water through
+  // the lip for contact shading, without hiding the two inner strands.
+  const build = (width: number, out: number, seed: number, outer = false) => {
+    const tex = texture(seed);
+    const m = new THREE.Mesh(waterfallSheet(width, out, seed), new THREE.MeshBasicMaterial({
+      map: tex, vertexColors: true, transparent: true, depthWrite: outer, side: THREE.DoubleSide,
+    }));
+    m.material.forceSinglePass = true;
+    m.renderOrder = outer ? 3 : 2;
+    return { m, tex };
+  };
+  return [build(5.4, 2.15, 3, true), build(3.9, 2.32, 8), build(2.4, 1.94, 12)];
+}
+
+function waterfallSheet(width: number, out: number, seed: number) {
+  const { x: lipX, y: topY, z: centre, width: span, across } = waterfallLip;
+  const w = WONDERS.waterfall, [px, pz] = WATERFALL_POOL;
+  const drop = topY - (waterLevel(px, pz) + .3);
+  const segL = 36, segW = 16, pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [];
+  // A transparent first row follows the stream upstream. Fade the
+  // foam in over the last metre instead of starting with a hard seam.
+  for (let j = -1; j <= segL; j++) {
+    const v = Math.max(0, j) / segL;
+    // it shoots out from the lip and falls clear of the face (the face leans out about 10 m over the drop)
+    const x = lipX + (out + 14.5) * v, y = topY - drop * v * v;
+    const leaving = smooth(0, .29, v);
+    const wide = THREE.MathUtils.lerp((span + 1.75) * width / 5.4,
+      width * (1 + v * .22 + .06 * Math.sin(v * 17 + seed)), leaving);
+    for (let i = 0; i <= segW; i++) {
+      const u = i / segW, offset = (u - .5) * wide;
+      const z = THREE.MathUtils.lerp(centre, w.z, leaving) + offset;
+      // Match the diagonal end of the water strip exactly. Starting the
+      // arc upstream lets its first triangle dive under the river before
+      // the edge. Only the transparent lead-in should overlap the water.
+      const skew = (1-leaving) * (z-w.z)*across;
+      const fold = .27*Math.sin(u*9 + seed) + v*(.24*Math.sin(u*19 + v*12) + .38*Math.sin(v*18 + seed));
+      const overlap = j < 0 ? 1 + .21*Math.sin(u*19 + seed) : 0;
+      // Taper to the grade of the incoming stream. A raised leading
+      // edge would cast a thin contact shadow even at zero opacity.
+      pos.push(x + skew + leaving*fold - overlap, y + .003*(1-leaving) + .04*overlap,
+        z + v*(.58*Math.cos(seed + v*9) + .14*Math.sin(u*21 + seed)));
+      const foam = smooth(0, .17 + .045*Math.sin(u*19 + seed), v);
+      colors.push(.45+.55*foam, .62+.38*foam, .67+.33*foam, j < 0 ? 0 : 1);
+      uv.push(u, 1 - v + overlap / (out + 14.5));
+    }
+  }
+  for (let j = 0; j <= segL; j++) for (let i = 0; i < segW; i++) {
+    const a = j * (segW + 1) + i;
+    idx.push(a, a + segW + 1, a + 1, a + 1, a + segW + 1, a + segW + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+  g.setIndex(idx);
+  return g;
+}
+
 export type Wonders = {
   group: THREE.Group;
   camp: ReturnType<typeof makeCamp>;
@@ -164,57 +223,15 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
 
   /* ---------- the waterfall ---------- */
   {
-    const w = WONDERS.waterfall, [px, pz, pr] = WATERFALL_POOL;
-    const { x: lipX, y: topY, z: centre, width: span, across } = waterfallLip;
+    const w = WONDERS.waterfall, [px, pz] = WATERFALL_POOL;
+    const { x: lipX, y: topY } = waterfallLip;
     const waterY = waterLevel(px, pz) + 0.3;
     const drop = topY - waterY;
-    // the falling sheet: leaves the lip, arcs out a little and lands in the pool
-    const build = (width: number, out: number, seed: number) => {
-      const segL = 36, segW = 16, pos: number[] = [], colors: number[] = [], uv: number[] = [], idx: number[] = [];
-      // A transparent first row follows the stream upstream. Fade the
-      // foam in over the last metre instead of starting with a hard seam.
-      for (let j = -1; j <= segL; j++) {
-        const v = Math.max(0, j) / segL;
-        // it shoots out from the lip and falls clear of the face (the face leans out about 10 m over the drop)
-        const x = lipX + (out + 14.5) * v, y = topY - drop * v * v;
-        const leaving = smooth(0, .29, v);
-        const wide = THREE.MathUtils.lerp((span + 1.75) * width / 5.4,
-          width * (1 + v * .22 + .06 * Math.sin(v * 17 + seed)), leaving);
-        for (let i = 0; i <= segW; i++) {
-          const u = i / segW, offset = (u - .5) * wide;
-          const z = THREE.MathUtils.lerp(centre, w.z, leaving) + offset;
-          // Overlap the last few centimetres of the river, including
-          // its diagonal edge. Break up the sheet only once in flight.
-          const skew = (1-leaving) * ((z-w.z)*across - .17);
-          const fold = .27*Math.sin(u*9 + seed) + v*(.24*Math.sin(u*19 + v*12) + .38*Math.sin(v*18 + seed));
-          const overlap = j < 0 ? 1 + .21*Math.sin(u*19 + seed) : 0;
-          pos.push(x + skew + leaving*fold - overlap, y + .008*(1-leaving) + .061*overlap,
-            z + v*(.58*Math.cos(seed + v*9) + .14*Math.sin(u*21 + seed)));
-          const foam = smooth(0, .17 + .045*Math.sin(u*19 + seed), v);
-          colors.push(.45+.55*foam, .62+.38*foam, .67+.33*foam, j < 0 ? 0 : 1);
-          uv.push(u, 1 - v + overlap / (out + 14.5));
-        }
-      }
-      for (let j = 0; j <= segL; j++) for (let i = 0; i < segW; i++) {
-        const a = j * (segW + 1) + i;
-        idx.push(a, a + segW + 1, a + 1, a + 1, a + segW + 1, a + segW + 2);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
-      g.setIndex(idx);
-      const tex = fallTexture(seed);
+    const sheets = waterfallSheets();
+    for (const { m, tex } of sheets) {
       tex.repeat.set(1, Math.max(2, drop / 9));
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-      m.material.forceSinglePass=true;
-      m.renderOrder = 2;
-      return { m, tex };
-    };
-    // Use the walkable terrain as the face. A second cylinder here used
-    // to hide the character several metres before reaching the real cliff.
-    const sheets = [build(5.4, 2.15, 3), build(3.9, 2.32, 8), build(2.4, 1.94, 12)];
-    for (const s of sheets) group.add(s.m);
+      group.add(m);
+    }
     const spray=mistBow(lipX+16.9,waterY,w.z,puff);
     group.add(spray.mesh);
     // foam on the pool
