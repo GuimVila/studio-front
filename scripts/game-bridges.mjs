@@ -111,6 +111,57 @@ try {
         }
       }
   }
+  // Same coordinates, two different supports. Simulate pagehide and
+  // actually reload through the save loader without copying the player.
+  const snapshot = () =>
+    p.evaluate(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      return JSON.parse(localStorage.getItem("game-survival-v1"));
+    });
+  const locate = async (under) =>
+    p.evaluate((under) => {
+      const g = window.__game,
+        st = g.sites.find((s) => s.bp === "bridgeStone");
+      delete st.owner;
+      const { x, z } = st;
+      const y = under
+        ? g.waterSurfaceAt(x, z) - 0.62
+        : st.s.group.position.y + 1.4;
+      Object.assign(g.player, { x, y, z, vy: 0, grounded: true });
+      return { x, y, z, id: st.id };
+    }, under);
+  // Let the velocity from the final held W key settle before moving
+  // the fixture. The browser will also issue pagehide during reload.
+  await p.waitForTimeout(1000);
+  const deck = await locate(false);
+  const checkpoint = await snapshot();
+  console.log("Deck before reload",deck,"saved position",checkpoint.pos);
+  assert.equal(checkpoint.bridge, deck.id);
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await p.waitForFunction(
+    () => window.__game?.pp() && !window.__game.loading.value,
+  );
+  await p.waitForTimeout(1000);
+  const saved = await p.evaluate(() => {
+    const { x, y, z } = window.__game.player;
+    return { x, y, z };
+  });
+  console.log("After reload",saved);
+  assert.ok(
+    Math.hypot(saved.x - deck.x, saved.y - deck.y, saved.z - deck.z) < 0.1,
+  );
+  await shot("reloaded");
+  await locate(true);
+  assert.equal((await snapshot()).bridge, undefined);
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await p.waitForFunction(
+    () => window.__game?.pp() && !window.__game.loading.value,
+  );
+  await p.waitForTimeout(800);
+  const swimmer = await p.evaluate(() => window.__game.player.y);
+  assert.ok(swimmer < deck.y - 1);
+  console.log("Restored walker and swimmer", saved, swimmer);
+  await shot("below");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

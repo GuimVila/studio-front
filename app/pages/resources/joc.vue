@@ -1134,7 +1134,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(),
+    builds: ownSites(), bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -3775,6 +3775,16 @@ type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; bu
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
 const sites: Site[] = [];
 const bridges = new Map<Site, ReturnType<typeof bridgeDeck>>();
+// A swimmer under the arch has the same map coordinates as a walker.
+// Persist only the supporting site's identity, never an arbitrary height.
+function savedBridgeId() {
+  if (inside.value || surf || ride) return;
+  for (const [site, deck] of bridges) {
+    if (site.owner) continue;
+    const floor = bridgeFloor(deck, player.x, player.z, Infinity);
+    if (Number.isFinite(floor) && player.y >= floor - .08) return site.id;
+  }
+}
 const buildOpen = ref(false);
 // Movement is imperative. Refresh the reactive catalogue on EVERY opening,
 // including when no materials or building stages have changed since outside.
@@ -7791,6 +7801,7 @@ function onResize() {
 onMounted(() => {
   touch.value = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
   migrateLegacySave();
+  let restoreBridge: string | undefined;
   network.resumeLast();
   try {
     const setting = localStorage.getItem("game-graphics");
@@ -7802,6 +7813,7 @@ onMounted(() => {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
+      if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
@@ -7907,7 +7919,14 @@ onMounted(() => {
   // Build once the PBR materials exist, including on a cold first visit.
   styleQueued = prepareWorld(textures).then(() => {
     if (!renderer) return;
-    restoreSites(); setupRaces(); restorePenned();
+    restoreSites();
+    if (restoreBridge) for (const [site, deck] of bridges) {
+      if (site.owner || site.id !== restoreBridge) continue;
+      const floor = bridgeFloor(deck, player.x, player.z, Infinity);
+      if (Number.isFinite(floor)) player.y = Math.max(floor, surfaceHeight(player.x,player.z));
+      break;
+    }
+    setupRaces(); restorePenned();
     const materials = buildMaterials();
     if (house) {
       const bed = roomBed(materials.planks, INTERIOR.scale);
