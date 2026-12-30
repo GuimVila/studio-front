@@ -1,3 +1,4 @@
+import { trailHat } from "./hats";
 import { footRadius, footHeight, footLength, footRest } from "./sole";
 import { snowWell, wellTree } from "./snowWell";
 import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
@@ -2142,11 +2143,13 @@ export function buildCharacter(a: Look): Character3D {
   // antenna with light: glows according to energy
   const bulbs: THREE.Mesh[] = [];
   const antennas: THREE.Group[] = []; // each antenna turns from its base on the head (it droops when the light is out)
+  const headwear = a.complement === "hat" ? trailHat(a.hat) : null;
   const antenna = (x: number, inc: number) => {
     const base = new THREE.Group();
-    base.position.set(x, headY - 0.05, 0);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 5), black);
-    stem.position.set(0, 0.35, 0);
+    const length = headwear ? .42 : .7;
+    base.position.set(x, headY + (headwear ? headwear.rise - .025 : -.05), 0);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, length, 8), black);
+    stem.position.set(0, length / 2, 0);
     stem.rotation.z = inc;
     // the light has one shape per gender, none of them a cliché: the meaning is learnt on the choice screen
     let bulbGeo: THREE.BufferGeometry = new THREE.SphereGeometry(0.13, 24, 16);
@@ -2158,7 +2161,7 @@ export function buildCharacter(a: Look): Character3D {
       bulbGeo = new THREE.ExtrudeGeometry(star, { depth: 0.09, bevelEnabled: false }).translate(0, 0, -0.045);
     }
     const b = new THREE.Mesh(bulbGeo, light.clone());
-    b.position.set(-Math.sin(inc) * 0.38, 0.71, 0);
+    b.position.set(-Math.sin(inc) * 0.38, length + .01, 0);
     base.add(stem, b);
     rig.add(base);
     bulbs.push(b);
@@ -2305,13 +2308,9 @@ export function buildCharacter(a: Look): Character3D {
       strap.position.set(x, body.position.y - 0.1, 0);
       rig.add(strap);
     }
-  } else if (a.complement === "hat") {
-    const bm = new THREE.MeshStandardMaterial({ color: "#3b3b44", roughness: 0.85 }); // felt
-    const wing = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 40), bm);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.5, 40), bm);
-    wing.position.y = headY + 0.12;
-    crown.position.y = headY + 0.38;
-    rig.add(wing, crown);
+  } else if (headwear) {
+    headwear.mesh.position.y = headY;
+    rig.add(headwear.mesh);
   }
 
   // feet

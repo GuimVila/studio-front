@@ -95,6 +95,14 @@
           <button type="button" class="game__new-scarf" :aria-label="'Posa’t la bufanda · '+textiles[tripReward.zone].label" :aria-pressed="look.complement==='scarf' && look.weave===tripReward.zone" @click.stop="wearScarf(tripReward.zone,true)">
             <img :src="textiles[tripReward.zone].sample" alt="" width="44" height="22">
           </button>
+          <button v-if="hatReward" type="button" class="game__new-scarf" :aria-label="'Posa’t el barret · ' + hatReward.label"
+                  :aria-pressed="look.complement === 'hat' && look.hat === hatReward.id" @click="wearHat(hatReward.id, true)">
+            <svg width="35" height="22" viewBox="0 0 42 26" :fill="hatReward.color" stroke="#fff1cd" stroke-width="1.3" aria-hidden="true">
+              <path v-if="hatReward.id === 'wool'" d="M7 20Q7 6 21 3Q35 6 35 20ZM6 18h30v5H6z"/>
+              <path v-else-if="hatReward.id === 'beret'" d="M6 17C-1 6 14 4 25 4Q45 7 34 19H8ZM8 18h26v4H8z"/>
+              <path v-else d="M9 15Q10 3 21 3T33 15C46 18 42 23 21 23S-4 18 9 15ZM9 15Q21 19 33 15"/>
+            </svg>
+          </button>
           <template v-for="(n, i) of tripReward.kit" :key="i">
             <span v-if="n" class="game__mat" aria-hidden="true"><svg><use :href="'#mat-' + kitMaterials[i]" /></svg>+{{ n }}</span>
           </template>
@@ -660,7 +668,14 @@
           <span>{{ v[1] }}</span>
         </label>
       </fieldset>
-      <fieldset v-if="wardrobe.length>1" class="game__option game__patterns">
+      <fieldset v-if="availableHats.length > 1 && look.complement === 'hat'" class="game__option">
+        <legend>Barrets</legend>
+        <label v-for="h in availableHats" :key="h.id" class="game__chip">
+          <input type="radio" name="hat" :checked="(look.hat || 'felt') === h.id" :value="h.id" @change="wearHat(h.id)">
+          <span>{{ h.label }}</span>
+        </label>
+      </fieldset>
+      <fieldset v-if="wardrobe.length>1 && look.complement !== 'hat'" class="game__option game__patterns">
         <legend>Bufandes <span v-if="look.complement==='scarf'">· {{ fabric(look.weave).label }}</span></legend>
         <label v-for="pattern in wardrobe" :key="pattern.id" class="game__swatch">
           <input type="radio" name="scarf" :checked="look.complement==='scarf' && (look.weave || '')===pattern.zone" :value="pattern.zone" :aria-label="pattern.label" @change="wearScarf(pattern.zone)">
@@ -709,6 +724,7 @@ function previewUrl(key: string) {
 }
 import { specialty, restoreCompanions, petName } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
+import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { snowWell } from "~/lib/game/snowWell";
@@ -827,6 +843,15 @@ const visited = ref(explored(null));
 const kitMaterials = ["branch","stone","log"] as const;
 const tripReward = shallowRef<Excursion | null>(null);
 let rewardUntil = 0;
+const availableHats = computed(() => earnedHats(visited.value));
+const hatReward = computed(() => hats.find(h => h.zone === tripReward.value?.zone));
+function wearHat(id: Hat, immediate = false) {
+  if (!availableHats.value.some(h => h.id === id)) return;
+  look.hat = id;
+  look.complement = "hat";
+  rebuildCharacter();
+  if (immediate) saveLook();
+}
 const wardrobe = computed(()=>[
   {zone:"", ...classic},
   ...excursions.filter(t=>visited.value.has(t.zone)).map(t=>({zone:t.zone,...textiles[t.zone]})),
@@ -2432,7 +2457,7 @@ function breakUp(f: Falling) {
     const px = f.a.x + fx * f.len * k, pz = f.a.z + fz * f.len * k;
     spawnDebris(px, heightAt(px, pz) + 1, pz, 8, { colors: ["#6f8f4a", "#8aa35a", "#a7b46a"], speed: 1.4, up: 2.5, size: 0.12, flat: true });
   }
-  say(`L'arbre és a terra: recull-ne els ${n} troncs i les branques (E).`);
+  say(`Recull els ${n} troncs i les branques${hint(" (E)")}.`);
 }
 function chop() {
   const a = nearestTree;
@@ -2677,7 +2702,7 @@ function pick(key: string, value: string) {
   rebuildCharacter();
 }
 const boardHint = "A l'aigua! El corrent t'emporta riu avall. A i D per apartar-te, espai per saltar, V per baixar.";
-const swimHint = "Neda! W per avançar. El corrent t'arrossega riu avall; per sortir, salta on la riba sigui a tocar.";
+const swimHint = "El corrent t’arrossega riu avall. Salta a prop de la riba per sortir de l’aigua.";
 function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 5);
@@ -7204,12 +7229,13 @@ function loop(now: number, manual = false) {
   if (editor.value && !created.value && character && !ride) {
     // Frame the avatar in the space left by the editor. Do not change the player's heading.
     const portrait = window.innerWidth <= 760 && window.innerHeight > 500;
-    const distance = portrait ? 7.3 : 3.65;
+    // Leave room for the antenna above the hat in the mobile editor.
+    const distance = portrait ? 8.25 : 3.65;
     const panel = Math.min(415, window.innerWidth * 0.53);
     const offset = portrait ? 0 : panel / window.innerHeight * distance * 0.46;
     const a = inside.value ? 0 : 0.42;
     camera.position.set(player.x + Math.sin(a) * distance, player.y + 1.24, player.z + Math.cos(a) * distance);
-    camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -1.32 : 0.94), player.z - offset * Math.sin(a));
+    camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -1.23 : 0.94), player.z - offset * Math.sin(a));
     character.group.rotation.y = a - 0.14;
   }
   const overhead = choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null;
@@ -7266,7 +7292,7 @@ function loop(now: number, manual = false) {
   }
   if(editor.value && created.value && editorPanel.value && renderer && character && !ride) {
     fitting ||= fittingRoom(realistic?.materials.wood);
-    fitting.draw(renderer,scene.environment,character.group,editorPanel.value,previewTurn);
+    fitting.draw(renderer,scene.environment,character.group,editorPanel.value,previewTurn,look.complement === "hat");
     return;
   }
   if (++frameCount % quality.shadowEvery === 0) renderer!.shadowMap.needsUpdate = true;
@@ -7546,6 +7572,7 @@ onMounted(() => {
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
   if (!wardrobe.value.some(p=>p.zone===look.weave)) delete look.weave;
+  if (!availableHats.value.some(h => h.id === look.hat)) delete look.hat;
   rebuildCharacter();
   // Build once the PBR materials exist, including on a cold first visit.
   styleQueued = prepareWorld(textures).then(() => {
@@ -7712,9 +7739,10 @@ onBeforeUnmount(() => {
 }
 .game__status .game__line { margin: 0.3rem 0 0; font-size: 0.95rem; }
 .game__new-scarf, .game__swatch { display:inline-grid; place-items:center; min-height:44px; padding:0; border:none; background:none; cursor:pointer; position:relative; pointer-events:auto; }
+.game__new-scarf { min-width: 44px; }
 .game__new-scarf img,.game__swatch img { border-radius:4px; outline:1px solid #ffffff3d; box-shadow:0 2px 6px #0005; }
 .game__swatch input { position:absolute; inset:0; margin:0; width:100%; height:100%; cursor:pointer; opacity:0; }
-.game__new-scarf[aria-pressed=true] img, .game__swatch input:checked + img { outline:2px solid #ffda92; outline-offset:2px; }
+.game__new-scarf[aria-pressed=true] svg, .game__new-scarf[aria-pressed=true] img, .game__swatch input:checked + img { outline:2px solid #ffda92; outline-offset:2px; }
 .game__new-scarf:focus-visible, .game__swatch:focus-within { outline:2px solid #fff; outline-offset:2px; border-radius:6px; }
 .game__patterns legend span { color:var(--ink,#fff7df); font-weight:400; }
 .game__status .game__trip-reward { align-items:center; gap:.4rem; margin: .35rem 0 0; color: #ffe4ad; }

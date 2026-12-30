@@ -9,6 +9,7 @@ export type Look = {
   eyes: "round" | "sleepy" | "single";
   antenna: "one" | "two" | "none";
   weave?: string;
+  hat?: import("../../lib/game/hats").Hat;
   complement: "scarf" | "backpack" | "hat" | "none";
   sex?: "male" | "female" | "nonbinary"; // same body for everyone: it only changes the shape of the antenna light and the wording; not choosing is allowed
 };

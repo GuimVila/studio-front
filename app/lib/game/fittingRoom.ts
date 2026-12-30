@@ -83,13 +83,15 @@ export function fittingRoom(wood?:THREE.Material) {
   }));
   shade.position.y=.006;platter.add(shade);
   const pos=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();
-  function draw(renderer:THREE.WebGLRenderer,env:THREE.Texture|null,model:THREE.Group,panel:HTMLElement,angle:number) {
+  function draw(renderer:THREE.WebGLRenderer,env:THREE.Texture|null,model:THREE.Group,panel:HTMLElement,angle:number,hat=false) {
     const {clientWidth:w,clientHeight:h}=renderer.domElement;
     const frame=fittingFrame(w,h,panel.getBoundingClientRect());
+    if (hat) frame.scale *= .94;
     camera.left=-frame.x/frame.scale;
-    camera.top=frame.y/frame.scale;
+    const lift = hat ? .34 : 0;
+    camera.top=frame.y/frame.scale+lift;
     camera.right=(w-frame.x)/frame.scale;
-    camera.bottom=(frame.y-h)/frame.scale;
+    camera.bottom=(frame.y-h)/frame.scale+lift;
     camera.updateProjectionMatrix();
     scene.environment=env;
     const parent=model.parent,visible=model.visible;
