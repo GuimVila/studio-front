@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 const { chromium }=createRequire(import.meta.url)("playwright");
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
-const {lookoutRoutes}=await loader.import("../app/lib/game/world3d.ts");
+const {lookoutRoutes,worldPaths}=await loader.import("../app/lib/game/world3d.ts");
 const routes=lookoutRoutes();
 const tag=process.argv[3];
 const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -34,8 +34,11 @@ try {
   }
   await reset();
   await shot("start");
-  for (const id of [8,4,7,1,3,2,0,9,6,5]) {
-    const points=routes.get("disseny-de-so/"+id).map(p=>[p.x,p.y]);
+  const crossing=worldPaths().find(path=>path.track && path.points[0].x===-280 &&
+    path.points[0].y===-40 && path.points[1].x>-280);
+  for (const id of ["crossing",8,4,7,1,3,2,0,9,6,5]) {
+    const path=id==="crossing" ? crossing.points.slice(0,44) : routes.get("disseny-de-so/"+id);
+    const points=path.map(p=>[p.x,p.y]);
     for (const back of [false,true]) {
       if(back) points.reverse();
       // Reproduce a boar standing broadside across the final descent.

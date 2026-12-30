@@ -57,6 +57,28 @@ export function crownCover(geometry: THREE.BufferGeometry, tree: THREE.Matrix4, 
 }
 
 type Point = { x: number; z: number };
+export const UNDER_BRANCHES = 4.85;
+type View = { score: number; reach: number; clear?: boolean };
+
+// Shorten the boom only if a second, lower branch is still in the way.
+// Keep the widest clear composition. The fallback views are probed only
+// in dense cover, and never require a change of heading.
+export function canopyView(high: number, low: number, reach: number, sample: (distance: number)=>number): View {
+  if (high > 5 && low > 1.3) {
+    for (const candidate of [4.25, 3.4, 2.85]) {
+      if (reach <= candidate) continue;
+      // Reserve a close-up for a second dense screen at arm's length.
+      if (candidate < 3 && low < 3) break;
+      const score = sample(candidate);
+      if (score < low * .75) {
+        low = score;
+        reach = candidate;
+        if (low <= 1.3) break;
+      }
+    }
+  }
+  return { score: low < high * .7 ? high : 0, reach, clear: low < .35 };
+}
 
 // Always probe the player's chosen view, even when looking from below
 // the branches. Otherwise every clear frame sends the lens back into them.
@@ -72,6 +94,20 @@ export class ForestCamera {
   // owns the framing until the player walks away.
   private settle: number | null = null;
   private amount = 0;
+  private reach = UNDER_BRANCHES;
+  private target = UNDER_BRANCHES;
+
+  distance(chosen: number) { return Math.min(chosen, this.reach); }
+
+  private obstructed(probe: () => View | number, threshold: number) {
+    const view = probe();
+    if (typeof view === "number") return view > threshold;
+    // At a turn, a modest cluster can still hide the whole player.
+    // Intervene earlier only if the alternate sightline is clear.
+    if (view.score <= (view.clear ? Math.min(8, threshold) : threshold)) return false;
+    this.target = view.reach;
+    return true;
+  }
   private wanted = false;
   private clearFor = 0;
 
@@ -100,9 +136,9 @@ export class ForestCamera {
     this.hold = this.clearFor = 0;
   }
 
-  update(p: Point, dt: number, enabled: boolean, probe: () => number, reduced = false, dragging = false) {
+  update(p: Point, dt: number, enabled: boolean, probe: () => View | number, reduced = false) {
     const travel = (p.x-this.x)**2 + (p.z-this.z)**2;
-    const leftSpot = this.manual && travel > 1.8 ** 2;
+    const leftSpot = this.manual && travel > (this.settle === null ? 1.8 ** 2 : .35 ** 2);
     if (leftSpot) {
       this.manual = false;
       this.invalidate();
@@ -117,14 +153,13 @@ export class ForestCamera {
     if (!enabled) return 0;
     if (this.manual) {
       if (this.settle === null) return 0;
-      // Never fight a drag. Once released, check once for a lens buried
-      // deep in a crown. Keep ordinary single branches in the foreground.
-      if (dragging) return this.amount;
+      // Every actual drag delta resets settle in steer(). A held button
+      // or a stationary finger should not leave the lens buried forever.
       this.settle = Math.max(0, this.settle - dt);
       if (this.settle > 0) return this.amount;
       if (this.dirty) {
         this.dirty = false;
-        this.wanted = probe() > 11;
+        this.wanted = this.obstructed(probe, 11);
       }
       return this.ease(dt, reduced);
     }
@@ -135,8 +170,7 @@ export class ForestCamera {
       this.delay = .09;
       this.x = p.x;
       this.z = p.z;
-      const score = probe();
-      this.blocked = score > (this.wanted ? 2 : 5);
+      this.blocked = this.obstructed(probe, this.wanted ? 2 : 5);
     }
     // Let isolated boughs pass. Hold the low view across narrow gaps.
     this.hold = this.blocked ? this.hold + dt : 0;
@@ -149,6 +183,12 @@ export class ForestCamera {
   private ease(dt: number, reduced: boolean) {
     // Limit boom travel as well as rotation. The terrain guard clamps
     // the smoothed camera to the length of this arm on every frame.
+    // A bend can move the best clear position by a metre between probes.
+    // Do not jump the lens when changing branches or releasing assistance.
+    if (this.wanted) {
+      this.reach = reduced || !this.amount ? this.target :
+        THREE.MathUtils.clamp(this.target, this.reach - 3*dt, this.reach + 2*dt);
+    }
     this.amount = reduced ? Number(this.wanted) : this.wanted
       ? Math.min(1, this.amount + dt / .42)
       : Math.max(0, this.amount - dt / .65);

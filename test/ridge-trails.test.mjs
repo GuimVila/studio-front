@@ -48,6 +48,27 @@ test("walk either way across the actual terrain triangles even off the centre li
   }
 });
 
+test("the path to Gravació remains walkable across both hillside junctions",()=>{
+  const trail=worldPaths().find(path=>path.track && path.points[0].x===-280 &&
+    path.points[0].y===-40 && path.points[1].x>-280);
+  assert.ok(trail);
+  let length=0;
+  for(let i=1;i<trail.points.length && length<60;i++){
+    const a=trail.points[i-1],b=trail.points[i],dir=b.clone().sub(a).normalize();
+    const steps=Math.ceil(a.distanceTo(b)*8);
+    for(const side of [-1.4,-.9,-.5,0,.5,.9,1.4]){
+      const point=t=>[a.x+(b.x-a.x)*t+side*dir.y,a.y+(b.y-a.y)*t-side*dir.x];
+      for(let j=0;j<steps;j++){
+        const from=point(j/steps),to=point((j+1)/steps);
+        assert.ok(traversable(...from,...to,surfaceHeight(...from),surfaceHeight),from.join());
+        assert.ok(traversable(...to,...from,surfaceHeight(...to),surfaceHeight),to.join());
+      }
+    }
+    length+=a.distanceTo(b);
+  }
+  assert.ok(length>=60);
+});
+
 test("only the west lane crosses the channel, at wading depth",()=>{
   for (const [id,path] of routes){
     const wet=path.filter(p=>waterSurfaceAt(p.x,p.y)!==null);

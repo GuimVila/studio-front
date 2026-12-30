@@ -17,6 +17,13 @@ const bank: Point[] = [saddle,[-286,-58,42.1],[-293,-60,41.5],west];
 const rise: Point[] = [fork,[-275,-40,46.2],bend];
 const climb: Point[] = [bend,[-265,-46,52.4],[-260,-51,56.6],east];
 const ledge: Point[] = [east,[-250,-58,64],pass];
+// The older track to Gravació crosses the slope just north of the
+// stairs. Include its grade at both junctions so blending back to the
+// original hillside never cuts a bank across the existing track.
+const crossing: Point[] = [
+  fork, [-275,-42.8,46],[-270,-45.7,49],[-265,-48.7,52.7],
+  [-260,-51.5,56.9],east,[-246,-58.7,66.8],[-240,-61.2,71.1],
+];
 const upper: Point[] = [bend,[-262,-40,55],[-255,-37,60.7],crest];
 const spur: Point[] = [fork,[-274,-34,49.2],[-266,-26,55.3],south];
 
@@ -56,7 +63,7 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
   const pieces = new Map<Point[],THREE.Vector2[]>();
   const routes = new Map<string,THREE.Vector2[]>();
 
-  function trace(x:number, z:number, height?:number) {
+  function trace(x:number, z:number, height?:number, mapped=true) {
     if (x<x0-7 || x>x0+width+7 || z<z0-7 || z>z0+depth+7) return;
     const u=x-x0, v=z-z0;
     for (let j=Math.max(0,Math.floor(v-6)); j<=Math.min(depth-1,v+6); j++) {
@@ -64,7 +71,7 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
         const k=j*width+i, d2=(u-i)**2+(v-j)**2;
         if (d2>36) continue;
         const d=Math.sqrt(d2);
-        distance[k]=Math.min(distance[k]!,d);
+        if (mapped) distance[k]=Math.min(distance[k]!,d);
         if (height===undefined) continue;
         road[k]=Math.min(road[k]!,d);
         const w=Math.max(0,1-d2/16)**2;
@@ -75,6 +82,7 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
   }
 
   for (const path of paths) for (const p of path.points) trace(p.x,p.y);
+  for (const p of sample(crossing)) trace(p.x,p.z,p.y,false);
   for (const [i,[shared,tail,h]] of branches.entries()) {
     const site=sites.find(p=>p.id==="disseny-de-so/"+i);
     if (!site) continue;

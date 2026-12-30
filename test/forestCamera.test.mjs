@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { crownCover, ForestCamera } from "../app/lib/game/forestCamera.ts";
+import { canopyView, crownCover, ForestCamera } from "../app/lib/game/forestCamera.ts";
 
 test("the canopy probe uses model and instance transforms, ignoring leaves on the far side of the player", () => {
   const geo = new THREE.BufferGeometry();
@@ -98,7 +98,10 @@ test("a released turn under dense leaves settles once, then restores the selecte
   for (const fps of [30,60,120]) {
     const { cam, p, frames, probes } = walk(fps);
     assert.equal(cam.steer(p,true),0);
-    for(let i=0;i<fps;i++) assert.equal(cam.update(p,1/fps,true,()=>assert.fail(),false,true),0);
+    for(let i=0;i<fps;i++){
+      cam.steer(p,true);
+      assert.equal(cam.update(p,1/fps,true,()=>assert.fail()),0);
+    }
     assert.equal(frames(.15,15,false),0);
     assert.equal(probes(),0);
     const easing=frames(.28,15,false);
@@ -132,4 +135,82 @@ test("felling a tree while stationary clears the view after a turn without anoth
   cam.invalidate();
   assert.equal(frames(1,0,false),0);
   assert.equal(probes(),2);
+});
+
+test("the ford keeps a wide view unless the nearer leaves still screen the face",()=>{
+  const probes=[];
+  const view=canopyView(15.02,3.04,4.85,d=>{probes.push(d);return .66});
+  assert.deepEqual(view,{score:15.02,reach:4.25,clear:false});
+  assert.deepEqual(probes,[4.25]);
+  const clear=canopyView(15,.4,4.85,()=>assert.fail());
+  assert.equal(clear.reach,4.85);
+  const sparse=canopyView(3,2,4.85,()=>assert.fail());
+  assert.equal(sparse.reach,4.85);
+  const noImprovement=canopyView(14,12,4.85,()=>11);
+  assert.equal(noImprovement.score,0);
+  assert.equal(noImprovement.reach,4.85);
+  const deeper=canopyView(15,6,4,d=>{assert.ok(d<4);return 1});
+  assert.equal(deeper.reach,3.4);
+});
+
+test("holding a turn still under a crown settles once and zoom starts where the lens is",()=>{
+  for (const fps of [30,60,120]) {
+    const cam=new ForestCamera(), p={x:-16.32,z:333.71};
+    let checks=0;
+    const frame=()=>cam.update(p,1/fps,true,()=>{checks++;return {score:15,reach:4.25}});
+    for(let i=0;i<fps;i++){
+      cam.steer(p,true);
+      assert.equal(frame(),0);
+    }
+    assert.equal(checks,0);
+    for(let i=0;i<2*fps;i++)frame();
+    assert.equal(checks,1);
+    assert.equal(cam.distance(10.1),4.25);
+    assert.equal(cam.distance(3.55),3.55);
+    assert.equal(cam.framing,1);
+    assert.equal(cam.steer(p),1);
+    assert.equal(cam.distance(10.1),4.25);
+    assert.equal(frame(),0);
+    assert.equal(checks,1);
+  }
+});
+
+test("neighbouring low branches cannot snap the camera from one distance to another",()=>{
+  const cam=new ForestCamera(), p={x:0,z:0};
+  const frame=reach=>cam.update(p,1/60,true,()=>({score:18,reach}));
+  for(let i=0;i<60;i++)frame(4.85);
+  cam.invalidate();
+  for(let i=0;i<60;i++){
+    const before=cam.distance(9);
+    frame(3.4);
+    assert.ok(Math.abs(before-cam.distance(9))<=.05001);
+  }
+  assert.equal(cam.distance(9),3.4);
+});
+
+test("turning one step past the ford still clears a dense screen with an empty lower sightline",()=>{
+  const cam=new ForestCamera(), p={x:-17.1,z:335.27};
+  cam.steer(p,true);
+  for(let i=0;i<60;i++)cam.update(p,1/60,true,()=>canopyView(9.37,0,4.85,()=>assert.fail()));
+  assert.equal(cam.framing,1);
+  assert.equal(cam.distance(10.1),4.85);
+  const close=canopyView(20,10,4.85,d=>d>=3.4 ? 6 : 1);
+  assert.equal(close.reach,2.85);
+});
+
+test("walking out of a turn checks the next branches without waiting for the zoom override",()=>{
+  const cam=new ForestCamera(), p={x:-16.32,z:333.71};
+  cam.steer(p,true);
+  let probes=0;
+  const frame=()=>cam.update(p,1/60,true,()=>{
+    probes++;
+    return {score:15,reach:p.z<334 ? 4.25 : 4.85};
+  });
+  for(let i=0;i<60;i++)frame();
+  assert.equal(probes,1);
+  assert.equal(cam.distance(10.1),4.25);
+  p.z+=.48;
+  for(let i=0;i<60;i++)frame();
+  assert.equal(probes,2);
+  assert.equal(cam.distance(10.1),4.85);
 });

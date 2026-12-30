@@ -780,7 +780,7 @@ import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/g
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { crownCover, ForestCamera } from "~/lib/game/forestCamera";
+import { canopyView, crownCover, ForestCamera, UNDER_BRANCHES } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -5806,33 +5806,37 @@ const travelEye = new THREE.Vector3();
 let planCamera = false;
 const woods = new ForestCamera();
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
-const UNDER_BRANCHES = 4.85;
 function takeCamera(allowClearance = true) {
   const low = woods.steer(player, allowClearance);
   if (!low) return;
-  camDistance = THREE.MathUtils.lerp(camDistance, Math.min(UNDER_BRANCHES, camDistance), low);
+  camDistance = THREE.MathUtils.lerp(camDistance, woods.distance(camDistance), low);
   tilt = THREE.MathUtils.lerp(tilt, .06, low);
 }
 function canopyInView() {
   const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
   const reach = Math.min(UNDER_BRANCHES, camDistance);
-  const x = player.x + sx*reach, z = player.z + sz*reach;
   forestFace.set(player.x, player.y + 1.18, player.z);
   highEye.set(player.x + sx*camDistance, player.y + 1.5 + tilt*camDistance, player.z + sz*camDistance);
-  lowEye.set(x, Math.max(player.y + 1.5 + .06*reach, heightAt(x,z) + 1.2), z);
-  let high = 0, low = 0;
   const midX = (player.x + highEye.x)*.5, midZ = (player.z + highEye.z)*.5;
   const radius = camDistance*.5 + 8;
-  treeIndex?.near(midX, midZ, radius, i => {
-    const tree = worldTrees[i]!;
-    if ((tree.x-midX)**2 + (tree.z-midZ)**2 > radius*radius || missingTrees.has(tree.key)) return;
-    const model = systemOf(tree);
-    if (!model) return;
-    const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
-    high += crownCover(leaves, transform, model.base, forestFace, highEye);
-    low += crownCover(leaves, transform, model.base, forestFace, lowEye);
-  });
-  return low < high * .7 ? high : 0;
+  let high = 0;
+  function sample(distance: number) {
+    const x = player.x + sx*distance, z = player.z + sz*distance;
+    lowEye.set(x, Math.max(player.y + 1.5 + .06*distance, heightAt(x,z) + 1.2), z);
+    let low = 0;
+    treeIndex?.near(midX, midZ, radius, i => {
+      const tree = worldTrees[i]!;
+      if ((tree.x-midX)**2 + (tree.z-midZ)**2 > radius*radius || missingTrees.has(tree.key)) return;
+      const model = systemOf(tree);
+      if (!model) return;
+      const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
+      if (distance === reach) high += crownCover(leaves, transform, model.base, forestFace, highEye);
+      low += crownCover(leaves, transform, model.base, forestFace, lowEye);
+    });
+    return low;
+  }
+  const low = sample(reach);
+  return canopyView(high, low, reach, sample);
 }
 // entering houses
 let house: ReturnType<typeof buildInterior> | null = null;
@@ -7856,8 +7860,8 @@ function loop(now: number, manual = false) {
   const underBranches = woods.update(player, dt, !!realForest?.group.visible &&
     !inside.value && !roofOf && !ride && !editor.value && !mount && !offering &&
     !surf && !roll && !raceV && !fainting && !sleeping.value && !focusHeld &&
-    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced, (!!down && dragging) || fingers.size > 0);
-  if (underBranches) dCam = THREE.MathUtils.lerp(dCam, Math.min(dCam, UNDER_BRANCHES), underBranches);
+    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced);
+  if (underBranches) dCam = THREE.MathUtils.lerp(dCam, woods.distance(dCam), underBranches);
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const arm = roofOf ? roomArm(roofOf, blueprintById[roofOf.bp].home!, player.x, player.z, azimuth) : 1;
   const alt = camDist * (roofOf ? Math.sqrt(1 + Math.max(inc, 1) ** 2 - arm * arm) : THREE.MathUtils.lerp(inc, .06, underBranches));
@@ -7908,7 +7912,10 @@ function loop(now: number, manual = false) {
     const v = surf ? surf.v : rollV;
     // A wall limits the camera to just behind the character at the doorway.
     const roomFov = 64 + 14 * (1 - THREE.MathUtils.smoothstep(camera.aspect, .48, 1));
-    const widen = mount ? 5 * narrow : 14 * portraitFocus;
+    // A close branch can bring the lens to 2.85 m. At phone aspect
+    // ratios preserve the width of the usual 4.85 m view as it moves in.
+    const forestFov = 27 * narrow * woods.framing * THREE.MathUtils.clamp((UNDER_BRANCHES - camDist) / 2, 0, 1);
+    const widen = mount ? 5 * narrow : Math.max(14 * portraitFocus, forestFov);
     const fov = inside.value ? roomFov : 50 + widen + Math.min(24, Math.max(0, v - 6) * 1.1);
     if (raceV && !reduced) {
       const k = Math.max(0, raceV - 14) * 0.0025;
