@@ -7,7 +7,7 @@ import { terrainStep } from "../app/lib/game/movement.ts";
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
 const { surfaceHeight:height,waterSurfaceAt }=await loader.import("../app/lib/game/world3d.ts");
 const { makeKeep,keep }=await loader.import("../app/lib/game/lookouts.ts");
-const { makeCoffer,cacheSite,canOpenCache }=await loader.import("../app/lib/game/coffer.ts");
+const { makeCoffer,cacheSite,cacheLocation,canOpenCache }=await loader.import("../app/lib/game/coffer.ts");
 
 test("the hillfort has a continuous approach through both gates and no slope shortcuts",()=>{
   const {root,solids}=makeKeep(height);
@@ -27,6 +27,20 @@ test("the hillfort has a continuous approach through both gates and no slope sho
   for(const child of root.children){
     const a=child.geometry.attributes.position;
     for(let i=0;i<a.count;i++) assert.ok(Number.isFinite(a.getX(i)+a.getY(i)+a.getZ(i)));
+  }
+});
+
+test("turning at the rear wall keeps the eye inside the tower but the gate stays open",()=>{
+  const {armLength}=makeKeep(height);
+  const {x,z}=keep;
+  assert.equal(armLength(x+3.15,z,-1,0,10.1),10.1);
+  assert.equal(armLength(x-10,z,1,0,10.1),10.1);
+  for(const off of [0,3.15]){
+    for(let i=-16;i<=16;i++) {
+      const dx=Math.cos(i*Math.PI/32), dz=Math.sin(i*Math.PI/32);
+      const length=armLength(x+off,z,dx,dz,10.1);
+      assert.ok(length>0 && Math.hypot(off+length*dx,length*dz)<3.92);
+    }
   }
 });
 
@@ -54,6 +68,49 @@ test("supply cache needs feet at the opening, reloading skips the reveal",()=>{
   assert.ok(lid.rotation.x<-1.5);
   update(1,140,true,false);
   assert.equal(group.visible,false);
+});
+
+test("walking through both arches leaves the treasure visible beside the avatar",()=>{
+  const {x,z,rot}=cacheLocation(()=>false);
+  const base=height(x,z);
+  const {group,clearing,update,giftOrigin}=makeCoffer(base,false);
+  // From the near side of the door the hero must not hide the middle
+  // of the box, and the lid must not cut into the inner wall.
+  assert.ok(Math.abs(z-keep.z)>1.5);
+  assert.ok(canOpenCache(keep.x,keep.z,height(keep.x,keep.z),base));
+  assert.equal(canOpenCache(keep.x-4,keep.z,height(keep.x-4,keep.z),base),false);
+  const seam=group.children.find(c=>c.userData.noAO);
+  for (const t of [0,.25,.5,.75,1,1.8]) {
+    update(t,2,true,false);
+    group.updateMatrixWorld(true);
+    assert.ok(Math.abs(seam.position.y-.652)<.001);
+    for(const obj of group.children.flatMap(o=>o.isGroup?o.children:[o])){
+      const a=obj.geometry.attributes.position;
+      for(let i=0;i<a.count;i++){
+        const point=group.position.clone().fromBufferAttribute(a,i).applyMatrix4(obj.matrixWorld);
+        assert.ok(Math.hypot(point.x-keep.x,point.z-keep.z)<3.94);
+        if(obj===seam)assert.ok(Math.abs(point.y-base-.652)<.04);
+      }
+    }
+  }
+  assert.equal(seam.visible,false);
+  for(let i=0;i<3;i++){
+    const local=group.worldToLocal(giftOrigin(i));
+    assert.ok(Math.abs(local.x-(i-1)*.49)<1e-6 && Math.abs(local.z)<1e-6);
+  }
+  assert.equal(clearing[2],rot);
+});
+test("a structure built at the new location keeps the original cache and its clearing",async()=>{
+  const { cleared }=await loader.import("../app/lib/game/plantPatches.ts");
+  const spot=cacheLocation(({x,z})=>x===cacheSite.x && z===cacheSite.z);
+  const base=height(spot.x,spot.z);
+  const {group,clearing,update}=makeCoffer(base,true,spot);
+  update(1,1,true,false);
+  assert.equal(group.position.z,keep.z);
+  assert.ok(canOpenCache(keep.x,keep.z,base,base,spot));
+  assert.ok(cleared(spot.x,spot.z,[clearing]));
+  assert.equal(cleared(cacheSite.x,cacheSite.z,[clearing]),false);
+  assert.equal(group.children.find(c=>c.userData.noAO).visible,false);
 });
 
 test("the wheel dips into flowing water while the board can pass on either edge",async()=>{

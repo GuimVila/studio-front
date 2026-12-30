@@ -788,8 +788,9 @@ import { FarmOcclusion } from "~/lib/game/farmOcclusion";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
+import { keep } from "~/lib/game/lookouts";
 import { chestnut,makeChestnut } from "~/lib/game/chestnut";
-import { cacheSite, canOpenCache, makeCoffer } from "~/lib/game/coffer";
+import { cacheLocation, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore";
@@ -1187,7 +1188,7 @@ let plots:Clearing[]=[];
 function syncPlots() {
   if(plotRevision===siteTick.value) return;
   plotRevision=siteTick.value;
-  const next:Clearing[]=[], foundations:Clearing[]=[];
+  const next:Clearing[]=coffer ? [coffer.clearing] : [], foundations:Clearing[]=[];
   for(const st of sites) {
     const bp=blueprintById[st.bp];
     if (bp.bridge && st.built) {
@@ -1284,10 +1285,10 @@ let grove:ReturnType<typeof makeChestnut> | null = null;
 let cacheGifts = 0, nextGift = 0;
 function visitKeep() {
   if (!coffer) return;
-  const {x,z}=cacheSite, base=coffer.group.position.y;
+  const {x,z}=coffer.spot, base=coffer.group.position.y;
   const dist2=(x-player.x)**2+(z-player.z)**2;
   if (!keepOpened && !editor.value && !loading.value && !inside.value && !ride &&
-      !fainting && player.grounded && canOpenCache(player.x,player.z,player.y,base)) {
+      !fainting && player.grounded && canOpenCache(player.x,player.z,player.y,base,coffer.spot)) {
     keepOpened=true;
     pantry.roastedChestnuts+=3;
     saveGame();
@@ -1299,10 +1300,10 @@ function visitKeep() {
     cacheGifts--;
     nextGift=time+.21;
     if (dist2>144 || inside.value) { cacheGifts=0; return; }
-    const m=pickupMesh("roastedChestnuts"), initial=z+(cacheGifts-1)*.49;
-    m.position.set(x,base+.79,initial);
+    const m=pickupMesh("roastedChestnuts"), initial=coffer.giftOrigin(cacheGifts);
+    m.position.copy(initial);
     scene.add(m);
-    pickups.push({m,kind:"chestnut",x,z:initial,flies:.001,y0:base+.79});
+    pickups.push({m,kind:"chestnut",x:initial.x,z:initial.z,flies:.001,y0:initial.y});
   }
 }
 let dome: ReturnType<typeof buildDome> | null = null;
@@ -7855,14 +7856,17 @@ function loop(now: number, manual = false) {
   // Resolve the *smoothed* camera as it rotates. When a wall is nearer
   // than the character's shoulders, look out from eye height instead.
   let closeView = false;
+  const byKeep = Math.abs(player.x-keep.x)<18 && Math.abs(player.z-keep.z)<18 &&
+    wonders && player.y<wonders.hillfort.root.position.y+5;
   const byHut = Math.abs(player.x-camp.x)<32 && Math.abs(player.z-camp.z)<32 && player.y<camp.y+2.7;
   if (wonders && grove && !inside.value && !ride && !editor.value &&
-    (byHut || (Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32))) {
+    (byKeep || byHut || (Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32))) {
     const dx = camera.position.x-player.x, dz = camera.position.z-player.z;
     const dist = Math.hypot(dx,dz);
     if (dist > .001) {
-      const free = byHut
-        ? clearWalls(wonders.camp.colliders,player.x,player.z,dx/dist,dz/dist,dist)
+      const free = byKeep
+        ? wonders.hillfort.armLength(player.x,player.z,dx/dist,dz/dist,dist)
+        : byHut ? clearWalls(wonders.camp.colliders,player.x,player.z,dx/dist,dz/dist,dist)
         : grove.armLength(player.x,player.z,dx/dist,dz/dist,dist);
       if (free < dist) {
         const ratio = free/dist;
@@ -7871,7 +7875,7 @@ function loop(now: number, manual = false) {
         camera.position.y = frameY + 1.65 + Math.min(.95,inc*free);
       }
       const underRoof = byHut && camp.indoors(player.x,player.z);
-      closeView = free < (underRoof ? 2.55 : 1.28);
+      closeView = free < (underRoof || byKeep ? 2.55 : 1.28);
       if (underRoof) {
         // Keep the eye below the lintel when looking in from the yard.
         // Against the back wall look through the door at standing height.
@@ -8240,7 +8244,10 @@ onMounted(() => {
   grove=makeChestnut(surfaceHeight,currentSeason());
   wonders.group.add(grove.group);
   wonders.solids.push(...grove.solids);
-  coffer=makeCoffer(surfaceHeight(cacheSite.x,cacheSite.z),keepOpened);
+  const cacheSite=cacheLocation(({x,z,rot}) => sites.some(st =>
+    Math.abs(st.x-x)<16 && Math.abs(st.z-z)<16 &&
+    boxesOverlap(x,z,rot,[.94,.83],st.x,st.z,st.rot,footprint(st.bp),.08)));
+  coffer=makeCoffer(surfaceHeight(cacheSite.x,cacheSite.z),keepOpened,cacheSite,wonders.puff);
   wonders.group.add(coffer.group);
   wonders.solids.push([cacheSite.x,cacheSite.z,.69,1.08]);
   scene.add(wonders.group);

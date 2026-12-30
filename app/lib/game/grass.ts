@@ -6,7 +6,7 @@ import { landscapeLights, landscapeShadows } from "./surfaceLight";
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
 import type { FarmOcclusion } from "./farmOcclusion";
-import { MASK_SIDE, MASK_SPAN, paintPlots } from "./plotMask";
+import { MASK_SIDE, MASK_SPAN, plotWindow } from "./plotMask";
 import { meadowMap } from "./meadowMap";
 import { meadowBatch, meadowView } from "./meadowView";
 import { railwayClearing } from "./railway";
@@ -124,7 +124,7 @@ export function createGrass(station: Station): Grass {
   const mask=new THREE.DataTexture(pixels,MASK_SIDE,MASK_SIDE,THREE.RedFormat);
   mask.needsUpdate=true;
   const plotOrigin=new THREE.Vector2(1e8,1e8);
-  let plots: Parameters<Grass["clear"]>[0]=[];
+  const plots=plotWindow(pixels);
   const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: origin }, uSpan: { value: span },
     uPlots:{value:mask},uPlotOrigin:{value:plotOrigin},uPlotScale:{value:0} };
   const winter = station === "winter", autumn = station === "autumn";
@@ -225,16 +225,15 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     frame: (camera, cover) => cull(camera, u.uCenter.value, density, cover, tex.version),
     update: (x,z,time)=>{
       follow(x,z); u.uCenter.value.set(x,z); u.uTime.value=time;
-      if(plots.length && (Math.abs(plotOrigin.x+MASK_SPAN/2-x)>12 || Math.abs(plotOrigin.y+MASK_SPAN/2-z)>12)) {
-        plotOrigin.set(Math.round(x)-MASK_SPAN/2,Math.round(z)-MASK_SPAN/2);
-        paintPlots(pixels,plotOrigin.x,plotOrigin.y,plots);
+      if (plots.follow(x,z)) {
+        plotOrigin.set(plots.x,plots.z);
         mask.needsUpdate=true;
       }
+      u.uPlotScale.value=plots.active ? 1/MASK_SPAN : 0;
     },
     clear: (boxes)=>{
-      plots=boxes;
-      plotOrigin.set(1e8,1e8);
-      u.uPlotScale.value=boxes.length ? 1/MASK_SPAN : 0;
+      plots.clear(boxes);
+      u.uPlotScale.value=0;
     },
     density: (k) => { density = k; },
   };

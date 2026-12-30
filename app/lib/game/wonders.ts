@@ -138,7 +138,9 @@ function waterfallSheet(width: number, out: number, seed: number) {
 
 export type Wonders = {
   group: THREE.Group;
+  puff: THREE.Texture;
   camp: ReturnType<typeof makeCamp>;
+  hillfort: ReturnType<typeof makeKeep>;
   solids: [number, number, number, number?][];
   // night and sun: 0..1 from the sky; cam: the camera position
   update: (t: number, dt: number, cam: THREE.Vector3, night: number, sun: number, dir: THREE.Vector3) => void;
@@ -358,5 +360,5 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   // see-through things (spray, foam, falling water, mist, light shafts, the rainbow, fireflies) must stay out of the
   // ambient-occlusion pass, or it draws them as dark blocks
   group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.transparent) o.userData.noAO = true; });
-  return { group, camp, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
+  return { group, camp, hillfort, puff, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
 }

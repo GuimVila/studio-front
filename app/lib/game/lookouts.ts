@@ -1,3 +1,4 @@
+import { clearWalls } from "./surfaceGrid";
 import { garden } from "./garden";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -79,6 +80,9 @@ export function makeKeep(height: Ground) {
     if(extra) wall(crown-.06,crown+extra);
     arc(trim,a+.001,b-.001,crown+extra-.04,crown+extra+.2+rand()*.08,r-1.28,r+.13);
   }
+  // Only the high curtain wall blocks the view. Keep the doorway and
+  // the low fragments of the outer bailey clear for the camera.
+  const towerWalls=solids.slice();
   arch(0,3.2,4.48,1.85,1.78,.65,trim);
   for (const sign of [-1,1]) {
     for(let i=0;i<7;i++) block(trim,sign*2.15,i*.54-.3,4.4,.6,.54,1.64+rand()*.14,0,sign*rand()*.02);
@@ -182,7 +186,10 @@ export function makeKeep(height: Ground) {
   batch(trim,"ashlar","#b0aa96");
   const ivy=foliage.finish();
   root.add(ivy);
-  return { root, solids, update(px:number,pz:number) {
+  function armLength(px:number,pz:number,dx:number,dz:number,limit:number) {
+    return clearWalls(towerWalls,px,pz,dx,dz,limit);
+  }
+  return { root, solids, armLength, update(px:number,pz:number) {
     ivy.visible=(px-x)**2+(pz-z)**2 < 165**2;
   } };
 }
