@@ -187,3 +187,36 @@ test("fruit bushes leave the stair treads, track and farm aprons clear",()=>{
   assert.equal(fruitBushSite(-257,-49),true);
   assert.equal(fruitBushSite(-25,282),true);
 });
+
+test("the stone gate and gallery read differently at eye level without blocking the entrance or adding batches",async()=>{
+  const {mergeStatic}=await loader.import("../app/lib/game/performance.ts");
+  for(const index of [3,8]){
+    const {id,pos:[x,z]}=towers.find(t=>t.id==="disseny-de-so/"+index);
+    const root=new T.Group();
+    root.position.set(x,0,z);
+    const palette=Object.fromEntries(["stone","tile","ashlar","wood","dark","iron","glass"].map((k,i)=>[k,new T.MeshStandardMaterial({color:0x101010+i})]));
+    lookoutTower(id,(geo,mat,x,y,z)=>{
+      const m=new T.Mesh(geo,mat);
+      m.position.set(x,y,z);
+      root.add(m);
+      return m;
+    },palette);
+    const entry=new T.Box3(new T.Vector3(x-.75,.21,z+4.96),new T.Vector3(x+.75,2.16,z+6));
+    let fan=false,hood=false,lamps=0,triangles=0;
+    root.updateMatrixWorld(true);
+    for(const m of root.children){
+      const shape=new T.Box3().setFromObject(m,true);
+      assert.ok(!shape.intersectsBox(entry),"obstruction at "+id);
+      if(m.material.emissiveIntensity>1 && shape.max.z>z+4.62 && shape.max.x-shape.min.x>2)fan=true;
+      if(m.material===palette.tile && shape.min.y<3.6 && shape.max.z>z+5.4)hood=true;
+      if(m.material.emissiveIntensity>1 && shape.min.y>5)lamps++;
+      triangles+=(m.geometry.index?.count??m.geometry.attributes.position.count)/3;
+    }
+    assert.equal(fan,index===3);
+    assert.equal(hood,index===8);
+    assert.equal(lamps,index===8 ? 4 : 0);
+    assert.ok(triangles<4600);
+    mergeStatic(root);
+    assert.ok(root.children.length<=9);
+  }
+});
