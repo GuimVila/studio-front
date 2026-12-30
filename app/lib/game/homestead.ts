@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Clearing } from "./plantPatches";
 import type { Textile } from "./weaves";
 import type { BuildMaterials } from "./building";
 
@@ -256,13 +257,38 @@ export const STEP_RUN = 0.365;
 export const STEP_COUNT = 3;
 export const STEP_RISE = CABIN_FLOOR / STEP_COUNT;
 export const TOP_EDGE = 4.56;
-const MAX_TREADS = 15;
+// Keep the original 9.67 m limit, even on steep sites in existing saves.
+// Beyond fifteen steps use a shorter going, keeping the same rise.
+const FULL_RUN_TREADS = 15;
+const MAX_TREADS = 20;
+const going = (count: number) => STEP_RUN * (FULL_RUN_TREADS - 1) / Math.max(FULL_RUN_TREADS - 1, count - 1);
 const stairGeometries = new Map<number, T.BufferGeometry>();
 
-export const stairEnd = (count: number) => TOP_EDGE + (count - 1) * STEP_RUN;
+export const stairEnd = (count: number) => TOP_EDGE + Math.min(FULL_RUN_TREADS - 1, count - 1) * STEP_RUN;
+
+// A saved cabin may already have a long stair flight. Never cache its
+// length as the width of the whole buildable apron on both sides.
+export function cabinHalf(group: T.Group): [number, number] {
+  group.updateWorldMatrix(true, true);
+  const inverse = group.matrixWorld.clone().invert();
+  const bounds = new T.Box3(), box = new T.Box3(), local = new T.Matrix4();
+  group.traverse(mesh => {
+    if (!(mesh instanceof T.Mesh) || mesh.name === "Entrance treads") return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    local.multiplyMatrices(inverse,mesh.matrixWorld);
+    bounds.union(box.copy(mesh.geometry.boundingBox).applyMatrix4(local));
+  });
+  return [Math.max(-bounds.min.x,bounds.max.x), Math.max(-bounds.min.z,bounds.max.z)];
+}
+
+// The preview, construction and regrowth checks use the same rotated box.
+export function stairArea(x: number, z: number, rot: number, count: number): Clearing {
+  const centre = (4.2 + stairEnd(count)) / 2;
+  return [x + centre * Math.sin(rot), z + centre * Math.cos(rot), rot, 1.53, centre - 4.1];
+}
 export function treadHeight(u: number, v: number, count: number) {
   if (v < 4.24 || v > stairEnd(count)) return null;
-  const i = Math.max(0, Math.ceil((v - TOP_EDGE) / STEP_RUN - 1e-8));
+  const i = Math.max(0, Math.ceil((v - TOP_EDGE) / going(count) - 1e-8));
   if (Math.abs(u) > 1.2675 + Math.min(i, 2) * 0.0675 + i * 0.002) return null;
   return CABIN_FLOOR - i * STEP_RISE;
 }
@@ -275,9 +301,10 @@ function stairs(count: number, m: T.Material) {
       const top = CABIN_FLOOR - i * STEP_RISE;
       // The treads overlap at the nosing. A buried base supports the open side
       // on a cross slope. Only the exposed stone faces are visible.
-      const depth = i === 0 ? 0.30 : STEP_RUN + 0.034;
-      stone.block(2.535 + Math.min(i,2) * 0.135 + i * 0.004, top + 2.6, depth, 0,
-        (top - 2.6) / 2, TOP_EDGE + i * STEP_RUN - depth / 2, 1.23 - (i%3)*0.043, 0.024);
+      const run = going(count), depth = i === 0 ? .30 : run + .034;
+      const bottom = Math.min(-2.6, top - .8);
+      stone.block(2.535 + Math.min(i,2) * 0.135 + i * 0.004, top - bottom, depth, 0,
+        (top + bottom) / 2, TOP_EDGE + i * run - depth / 2, 1.23 - (i%3)*0.043, 0.024);
     }
     g = stone.mesh(m).geometry;
     stairGeometries.set(count, g);
@@ -287,16 +314,26 @@ function stairs(count: number, m: T.Material) {
 
 // Sample across the entrance on its own axis. A fixed three-step staircase
 // can leave a ledge when the back of the house is uphill.
-export function fitEntrance(group: T.Group, height: (x: number, z: number) => number) {
-  const { x, y, z } = group.position;
-  const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
+export function entranceProfile(x: number, y: number, z: number, rot: number, height: (x: number, z: number) => number) {
+  const c = Math.cos(rot), s = Math.sin(rot);
   let count = STEP_COUNT;
-  for (; count < MAX_TREADS; count++) {
+  for (;; count++) {
     const v = stairEnd(count) + 0.025;
     const px = x + s * v, pz = z + c * v;
     const soil = Math.min(height(px,pz), height(px-c*0.86,pz+s*0.86), height(px+c*0.86,pz-s*0.86));
-    if (y + CABIN_FLOOR - (count-1)*STEP_RISE - soil <= 0.205) break;
+    // After the full run is reached, extra treads occupy the same space.
+    const gap = y + CABIN_FLOOR - (count-1)*STEP_RISE - soil;
+    if (gap <= .205 || count === FULL_RUN_TREADS) {
+      const extra = Math.max(0, Math.ceil((gap - .205) / STEP_RISE));
+      return { treads: Math.min(count + extra, MAX_TREADS), entryGap: count + extra > MAX_TREADS };
+    }
   }
+}
+
+export function fitEntrance(group: T.Group, height: (x: number, z: number) => number) {
+  const { x, y, z } = group.position;
+  const { treads: count, entryGap } = entranceProfile(x, y, z, group.rotation.y, height);
+  group.userData.entryGap = entryGap;
   if (count !== (group.userData.treads ?? STEP_COUNT)) {
     const mesh = group.getObjectByName("Entrance treads") as T.Mesh<T.BufferGeometry,T.Material>;
     mesh.geometry = stairs(count, mesh.material);

@@ -48,19 +48,41 @@ export function grabStructure(centre: Point, ray: Direction, distance: number) {
   };
 }
 
+// Only run on an explicit request. Try the nearest locations first and
+// preserve the chosen facing when several options work at that distance.
+export function* plotCandidates(goal: Pose, bridge: boolean): Generator<Pose> {
+  const { x, z, rot } = goal;
+  if (bridge) {
+    for (let d = .25; d <= 8; d += .25) for (const sign of [-1,1]) {
+      yield { x: x + sign*d*Math.sin(rot), z: z + sign*d*Math.cos(rot), rot };
+    }
+    return;
+  }
+  for (let d = 0; d <= 6; d += .5) {
+    const n = d === 0 ? 1 : Math.ceil(Math.PI * 2 * d / .75);
+    for (const q of [0,1,-1,2]) for (let i = 0; i < n; i++) {
+      const a = i * 2 * Math.PI / n;
+      yield { x: x + d*Math.cos(a), z: z + d*Math.sin(a), rot: rot + q*Math.PI/2 };
+    }
+  }
+}
+
 // Ground brackets follow the actual outer walls. Both home models have
 // their door on local +Z, so point into that opening from the approach.
-export function placementMarks(home: boolean) {
+export function placementMarks(home: boolean, outline = false) {
   const points: number[] = [];
   for (const x of [-1, 1]) for (const z of [-1, 1]) {
     const strip = (w: number, d: number) => {
-      const a = x * (1 - w), b = z * (1 - d);
-      points.push(x,0,z, a,0,z, a,0,b, x,0,z, a,0,b, x,0,b);
+      const pad = outline ? .014 : 0;
+      const a = x * (1 - w - pad), b = z * (1 - d - pad);
+      const u = x * (1 + pad), v = z * (1 + pad);
+      points.push(u,0,v, a,0,v, a,0,b, u,0,v, a,0,b, u,0,b);
     };
     strip(.30, home ? .025 : .096);
     strip(home ? .031 : .055, home ? .25 : .42);
   }
-  if (home) points.push(-.13,0,1.21, .13,0,1.21, 0,0,1.025);
+  if (home && outline) points.push(-.177,0,1.234, .177,0,1.234, 0,0,.976);
+  else if (home) points.push(-.13,0,1.21, .13,0,1.21, 0,0,1.025);
   else points.push(-.16,0,1, .16,0,1, 0,0,1.27);
   return points;
 }

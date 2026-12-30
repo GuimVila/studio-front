@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  bridgeMarks,
   bridgeContact,
   bridgeDeck,
   bridgeFloor,
@@ -13,6 +14,28 @@ const radius = 0.63;
 const origin = { x: -130, y: 12, z: 214 };
 for (const span of [BRIDGE_WOOD, BRIDGE_STONE]) {
   const name = span === BRIDGE_WOOD ? "planks" : "masonry";
+  test(name + " placement marks meet each bank and follow the arch after stretching", () => {
+    const data = bridgeMarks(span);
+    assert.equal(data.length,bridgeMarks(span,true).length);
+    assert.ok(data.length % 9 === 0);
+    for(const extra of [0,1.5,3]){
+      const fitted={...span,l:span.l+extra};
+      const deck=bridgeDeck(fitted,origin,0,.17,2);
+      let left=false, right=false;
+      for(let i=0;i<data.length;i+=3) {
+        const u=data[i]*fitted.l/span.l;
+        const y=origin.y+data[i+1]+.17*u;
+        const v=data[i+2];
+        if(Math.abs(v)<=span.w/2) {
+          const walkable=bridgeFloor(deck,origin.x+u,origin.z+v,y);
+          assert.ok(Math.abs(walkable-y)<1e-6);
+          left ||= Math.abs(u+fitted.l/2)<.0001;
+          right ||= Math.abs(u-fitted.l/2)<.0001;
+        }
+      }
+      assert.ok(left&&right);
+    }
+  });
   test(
     name + ": both rails, angled banks, running across and sliding along",
     () => {

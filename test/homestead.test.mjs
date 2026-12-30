@@ -130,3 +130,129 @@ test("room camera lifts over the near wall, including in rotated and oblique vie
     assert.ok(arm(4, 2, Math.PI / 4) < reach);
   }
 });
+
+test("a downhill entrance has no high last ledge, overlaps its clearing and stays inside its original plot", async () => {
+  const { fitEntrance, treadHeight, stairEnd, STEP_RISE, TOP_EDGE } = await import("../app/lib/game/homestead.ts");
+  const home = new T.Group();
+  home.add(...cabinBase(materials, 6.75, 8.1));
+  const mesh = home.getObjectByName("Entrance treads");
+  const x = -85.77, z = 138.09, y = 16;
+  home.position.set(x,y,z);
+  for (const rot of [0, Math.PI/2, -1.27, Math.PI]) {
+    const s = Math.sin(rot), c = Math.cos(rot);
+    home.rotation.y = rot;
+    const soil = (a,b) => y - .72 - .177 * ((a-x)*s + (b-z)*c);
+    const n = fitEntrance(home, soil);
+    const end = stairEnd(n);
+    const lift = y + treadHeight(0,end,n) - soil(x + end*s,z + end*c);
+    assert.ok(lift <= .205, "last step " + lift + " m above ground");
+    assert.ok(n > 15 && end < 9.68 && !home.userData.entryGap);
+    mesh.geometry.computeBoundingBox();
+    assert.ok(Math.abs(mesh.geometry.boundingBox.max.z - end) < .001);
+    for(let i = 1; i < n; i++) {
+      const centre = TOP_EDGE + (i - .5) * (end - TOP_EDGE) / (n - 1);
+      const top = CABIN_FLOOR - i * STEP_RISE;
+      assert.ok(Math.abs(treadHeight(0,centre,n) - top) < .0001);
+      const ray = new T.Raycaster(new T.Vector3(0,3,centre),new T.Vector3(0,-1,0));
+      const hit = ray.intersectObject(mesh,false)[0];
+      assert.ok(hit && Math.abs(hit.point.y-top)<.0001);
+    }
+    assert.equal(treadHeight(0,end+.01,n), null);
+  }
+  fitEntrance(home, () => y-5);
+  assert.ok(home.userData.entryGap);
+  fitEntrance(home, () => y-.02);
+  assert.equal(home.userData.entryGap,false);
+});
+
+test("stairs reserve space in front of the actual door and never behind it", async () => {
+  const { stairArea, stairEnd } = await import("../app/lib/game/homestead.ts");
+  const { cleared } = await import("../app/lib/game/plantPatches.ts");
+  const x=-85.77,z=138.09;
+  for(const rot of [0, Math.PI/2, -1.27, Math.PI]) {
+    const s=Math.sin(rot), c=Math.cos(rot);
+    const crosses=(u,v,n) => cleared(x+v*s+u*c,z+v*c-u*s,[stairArea(x,z,rot,n)],0);
+    for (const n of [3,9,15,19]) {
+      assert.ok(crosses(1.38,stairEnd(n),n));
+      assert.ok(!crosses(0,stairEnd(n)+.2,n));
+      assert.ok(!crosses(0,-stairEnd(n),n));
+      assert.ok(!crosses(1.7,5,n));
+    }
+    assert.ok(crosses(-1.25,8.8,15));
+    assert.ok(!crosses(-1.25,8.8,3));
+  }
+});
+
+test("the plot camera sections foreground trees, keeping the trunk and leaving the walking model intact", async t => {
+  const { abovePlot, trunkSection } = await import("../app/lib/game/trunkSection.ts");
+  const { treeModel } = await import("../app/lib/game/treeModel.ts");
+  t.mock.method(T.TextureLoader.prototype,"load",()=>new T.Texture());
+  const { Tree } = await import("@dgreenheck/ez-tree");
+  for (const species of ["holmOak", "fir", "beech"]) for (const variant of [0,1]) {
+    const tree = treeModel(Tree,species,variant,"winter");
+    const scale = ({holmOak:6,fir:11,beech:9})[species] / new T.Box3().setFromObject(tree).getSize(new T.Vector3()).y;
+    const geo = tree.branchesMesh.geometry;
+    const before = geo.attributes.position.array.slice();
+    const cut = trunkSection(geo,scale,tree.options.branch.sections[0]);
+    assert.deepEqual(geo.attributes.position.array,before);
+    assert.ok(cut.index.array.every(i=>i<cut.attributes.position.count));
+    assert.ok(cut.index.count < geo.index.count/5);
+    cut.computeBoundingBox();
+    const height = cut.boundingBox.max.y * scale;
+    assert.ok(height > .6 && height < 2.6, species + " " + height);
+    const mesh = new T.Mesh(cut,new T.MeshBasicMaterial());
+    const centre = cut.boundingBox.getCenter(new T.Vector3());
+    const ray = new T.Raycaster(centre.setY(4/scale),new T.Vector3(0,-1,0));
+    assert.ok(ray.intersectObject(mesh).length,"closed stem");
+  }
+  for(const a of [-1.23,0,Math.PI/2,Math.PI]){
+    const s = Math.sin(a), c = Math.cos(a);
+    assert.ok(abovePlot(s*11,c*11,s,c,5.5));
+    assert.ok(!abovePlot(-s*11,-c*11,s,c,5.5));
+    assert.ok(!abovePlot(c*10,-s*10,s,c,5.5));
+  }
+});
+
+test("the first saved cabin loaded cannot impose its staircase depth on future builds", async () => {
+  const { cabinHalf, fitEntrance, entranceProfile } = await import("../app/lib/game/homestead.ts");
+  const home = new T.Group();
+  home.add(...cabinBase(materials, 6.75, 8.1));
+  home.position.set(33,8,7);
+  home.rotation.y = 1.53;
+  const before = cabinHalf(home);
+  assert.ok(before[0]>3.2 && before[1]>4 && before[1]<4.8);
+  const height = x => 7.24 - (x-33)*.17;
+  const test = entranceProfile(33,8,7,1.53,height);
+  assert.ok(test.treads>15 && !test.entryGap);
+  assert.equal(fitEntrance(home,height),test.treads);
+  assert.deepEqual(cabinHalf(home),before);
+  assert.deepEqual(home.position.toArray(),[33,8,7]);
+  assert.equal(home.rotation.y,1.53);
+});
+
+test("plot suggestions are bounded, start at the requested pose and scan along the river on either bank", async () => {
+  const { plotCandidates } = await import("../app/lib/game/placement.ts");
+  for (const rot of [0,Math.PI/2,-1.23]) {
+    const goal = Object.freeze({ x:61, z:-159, rot });
+    const land = Array.from(plotCandidates(goal,false));
+    assert.deepEqual(land[0],goal);
+    assert.ok(land.length < 1500);
+    let last = 0;
+    for(const trial of land) {
+      const d = Math.hypot(trial.x-goal.x,trial.z-goal.z);
+      assert.ok(d>=last-1e-6 && d<=6.0001);
+      assert.ok(Math.abs(Math.sin(2*(trial.rot-rot)))<1e-6);
+      if (d>last+.01) assert.equal(trial.rot,rot);
+      last = d;
+    }
+    const river = [...plotCandidates(goal,true)];
+    assert.equal(river.length,64);
+    for(const [i,t] of river.entries()) {
+      assert.equal(t.rot,rot);
+      const x=t.x-goal.x,z=t.z-goal.z;
+      const along=x*Math.sin(rot)+z*Math.cos(rot);
+      assert.ok(Math.abs(x*Math.cos(rot)-z*Math.sin(rot)) < 1e-6);
+      assert.ok(Math.abs(along - (i%2 ? 1 : -1)*(Math.floor(i/2)+1)*.25) < 1e-6);
+    }
+  }
+});

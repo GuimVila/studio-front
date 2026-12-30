@@ -2,6 +2,7 @@
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
 // "impostors": a picture of the tree taken once, placed on two crossed planes.
 import { groundLook } from "./groundLook";
+import { trunkSection } from "./trunkSection";
 import { treeModel } from "./treeModel";
 import { treeRoots, weatherBark, barkCoordinates } from "./treeRoots";
 import { spatialIndex } from "./spatial";
@@ -24,7 +25,7 @@ const HEIGHT: Record<Species, number> = { beech: 9, holmOak: 6, fir: 11 };
 export type ForestSystem = { speciesKey: Species; variant: number; t: THREE.Object3D & { branchesMesh: THREE.Mesh; leavesMesh: THREE.Mesh }; base: THREE.Matrix4; items: THREE.Matrix4[] };
 export type RealForest = { group: THREE.Group; update: (x: number, z: number, time: number, visibility?: number) => void; refresh: (moved?: { speciesKey: string; i: number }) => void; reach: (metres: number) => void; systems: ForestSystem[]; dispose: () => void };
 
-export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number }, detail: THREE.MeshStandardMaterial): Promise<RealForest> {
+export async function createRealForest(forests: Forests, station: Station, renderer: THREE.WebGLRenderer, chopped: { has: (k: string) => boolean; size: number; sections?: ReadonlySet<string> }, detail: THREE.MeshStandardMaterial): Promise<RealForest> {
   const [{ Tree }, library] = await Promise.all([import("@dgreenheck/ez-tree"), modelLibrary()]);
   const group = new THREE.Group();
   const clock = { value: 0 }, transition = { value: new THREE.Vector4() };
@@ -174,6 +175,23 @@ function cleanEdges(tex: THREE.Texture) {
     bindDetail(branches, speciesKey + variant + (winter ? "-winter" : ""), library);
     group.add(branches, leaves, middle);
 
+    // Allocate only for species that actually obscure an overhead plot.
+    let cut: THREE.InstancedMesh | undefined;
+    function section(matrix: THREE.Matrix4) {
+      if (!cut) {
+        const stem = trunkSection(t.branchesMesh.geometry, scl, branch.sections[0]!);
+        cut = new THREE.InstancedMesh(stem, bark, NEARBY);
+        cut.name = "Plot trunk section";
+        cut.frustumCulled = false;
+        cut.castShadow = cut.receiveShadow = true;
+        cut.customDepthMaterial = trunkDepth;
+        cut.count = 0;
+        group.add(cut);
+        cleanup.push(() => { cut?.dispose(); stem.dispose(); });
+      }
+      cut.setMatrixAt(cut.count++, matrix);
+    }
+
     // impostor: a picture of the tree, from the side, on a transparent background
     const W = 256, H = 512;
     const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
@@ -276,7 +294,8 @@ function cleanEdges(tex: THREE.Texture) {
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
     const cards = distantTrees(far, sources, colors);
-    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards, blend, follower: followBand(blend) };
+    return { speciesKey, variant, t, base, items, pos, keys, colors, index, branches, leaves, middle, roots, far, cards, blend, follower: followBand(blend),
+      section, get cut() { return cut; } };
   });
 
   // The generator shares maps across silhouettes. Finish setting their
@@ -313,6 +332,7 @@ function cleanEdges(tex: THREE.Texture) {
     const radius = Math.min(FAR_R, Math.max(treeQueryRadius(nearR), Math.ceil((visibility * 1.65 + 30) / 40) * 40));
     if (radius === lastRadius && (move < .8 || (time - last < .4 && move < TREE_GUARD))) return;
     last = time; lastX = x; lastZ = z; lastRadius = radius;
+    const sections = chopped.sections?.size ? chopped.sections : undefined;
     const anyChopped = chopped.size > 0, near2 = treeQueryRadius(nearR) ** 2, far2 = radius * radius;
     for (const s of systems) {
       // only the trees around you are looked at: the nearest as full models, the rest as their picture
@@ -329,14 +349,19 @@ function cleanEdges(tex: THREE.Texture) {
       // the nominal radius, is the last safe distance for both draw lists.
       const band = treeBand(nearR, Math.sqrt(close[NEARBY]?.[0] ?? Infinity));
       s.follower.select(band);
-      let n = 0, near = 0, mid = 0;
+      let n = 0, near = 0, mid = 0, total = 0;
+      if (s.cut) s.cut.count = 0;
       s.roots.reset();
       for (const [d2, i] of close) {
-        if (n < NEARBY) {
-          if (d2 >= band.cardFrom ** 2) distant(i);
+        if (total++ < NEARBY) {
           const tree = s.items[i * 2 + s.variant]!;
           s.roots.place(tree, d2);
           tmp.multiplyMatrices(tree, s.base);
+          if (sections?.has(s.keys[i]!)) {
+            s.section(tmp);
+            continue;
+          }
+          if (d2 >= band.cardFrom ** 2) distant(i);
           // Never switch geometry until the near crown has fully morphed.
           const detailed = d2 < (finish + TREE_GUARD) ** 2;
           const canopy = detailed ? s.leaves : s.middle;
@@ -346,6 +371,10 @@ function cleanEdges(tex: THREE.Texture) {
           s.branches.setMatrixAt(n, tmp);
           n++;
         } else distant(i);
+      }
+      if (s.cut) {
+        s.cut.visible = s.cut.count > 0;
+        if (s.cut.visible) s.cut.instanceMatrix.needsUpdate = true;
       }
       s.roots.finish();
       s.branches.count = n;

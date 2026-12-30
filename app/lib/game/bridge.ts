@@ -21,6 +21,29 @@ type Point = { x: number; z: number; y: number };
 export const bridgeRise = (b: Span, u: number) =>
   b.rise * Math.max(0, 1 - (u / (b.l / 2)) ** 2);
 
+// Local coordinates, before the same stretch and shear as the real deck.
+// A fine line along each rail and a wider return at each end make both
+// landings visible even when the water reflects a bright sky.
+export function bridgeMarks(span: Span, outline = false) {
+  const half = span.l / 2, edge = span.w / 2, pad = outline ? .037 : 0;
+  const points: number[] = [];
+  function strip(a: number, b: number, z: number, end: number) {
+    const y0 = bridgeRise(span,a), y1 = bridgeRise(span,b);
+    points.push(a,y0,z, b,y1,z, b,y1,end, a,y0,z, b,y1,end, a,y0,end);
+  }
+  for (const sign of [-1,1]) {
+    for (let i=0; i<32; i++) {
+      const a = -half + span.l*i/32;
+      const w = i < 2 || i >= 30 ? .10 : .038;
+      strip(a,a+span.l/32,sign*(edge+w+pad),sign*(edge-w-pad));
+    }
+    for (const side of [-1,1]) {
+      strip(side*(half-.13-pad),side*(half+pad),sign*(edge+pad),sign*(edge-.63-pad));
+    }
+  }
+  return points;
+}
+
 export function bridgeDeck(
   span: Span,
   centre: Point,
@@ -47,8 +70,10 @@ export function bridgeFloor(d: Deck, x: number, z: number, feet: number) {
     dz = z - d.z,
     u = dx * d.c - dz * d.s;
   if (
-    Math.abs(u) > d.span.l / 2 ||
-    Math.abs(dx * d.s + dz * d.c) > d.span.w / 2
+    // Rotating or subtracting world coordinates can put an exact edge
+    // a few ulps outside the deck (e.g. 215.4 - 214).
+    Math.abs(u) > d.span.l / 2 + 1e-8 ||
+    Math.abs(dx * d.s + dz * d.c) > d.span.w / 2 + 1e-8
   )
     return -Infinity;
   const y = top(d, u);
