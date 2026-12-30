@@ -162,6 +162,34 @@ try {
   assert.ok(swimmer < deck.y - 1);
   console.log("Restored walker and swimmer", saved, swimmer);
   await shot("below");
+  // A new blueprint on the same reach must not duplicate an existing
+  // bridge, including a different type, or a plan with zero pieces paid.
+  for (const [kind, idx, expected] of [
+    ["bridgeStone", 6, 0],
+    ["bridgeWood", 6, 0],
+    ["bridgeWood", 8, 1],
+    ["bridgeWood", 8, 0],
+  ]) {
+    const result = await p.evaluate(([kind, idx]) => {
+      const g = window.__game;
+      const gate = g.courses().find(c => c.id === "river").gates[idx];
+      const d = kind === "bridgeStone" ? 9.2 : 8.2;
+      const x = gate.x + d * Math.cos(gate.dir), z = gate.z - d * Math.sin(gate.dir);
+      Object.assign(g.player, {
+        x, z, y: g.heightAt(x,z), dir: gate.dir - Math.PI / 2, grounded: true, vy: 0,
+      });
+      const n = g.sites.length;
+      g.startPlacing(kind);
+      g.confirmPlace();
+      return { added: g.sites.length - n, why: g.place.at().why };
+    }, [kind, idx]);
+    console.log("Place", kind, idx, result);
+    assert.equal(result.added, expected);
+    if (!expected) {
+      assert.match(result.why, /ja hi ha un pont/);
+      await p.keyboard.press("Escape");
+    }
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -4290,9 +4290,11 @@ function pushPlacing(d: number) {
     aim.set(player.x+dx*scale,player.z+dz*scale);
   } else placeDist = Math.min(8, Math.max(-1.2, placeDist + d));
 }
-// half width and half depth of a piece as built, measured once per kind
+// Bridge lengths depend on the banks. Only cache dimensions shared by all sites.
 const halfOf = new Map<BlueprintId, [number, number]>();
 function footprint(id: BlueprintId, built?: Structure): [number, number] {
+  const bridge = blueprintById[id].bridge;
+  if (bridge) return [(built?.group.userData.banks?.l ?? bridge.l) / 2, bridge.w / 2];
   let h = halfOf.get(id) ?? blueprintById[id].half;
   if (!h) {
     const g = (built ?? buildStructure(id, buildMaterials())).group;
@@ -4344,7 +4346,7 @@ function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
     if (d < bd && d < blueprintById[o.bp].radius + bp.radius + 3) { bd = d; best = o; }
   }
   if (!best) return false;
-  const mh = footprint(bp.id), th = footprint(best.bp);
+  const mh = footprint(bp.id), th = footprint(best.bp, best.s ?? undefined);
   const k = Math.round((placeAt.rot - best.rot) / (Math.PI / 2));
   const odd = Math.abs(k) % 2 === 1, hw = odd ? mh[1] : mh[0], hd = odd ? mh[0] : mh[1];
   const c = Math.cos(best.rot), sn = Math.sin(best.rot), dx = placeAt.x - best.x, dz = placeAt.z - best.z;
@@ -4597,10 +4599,16 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   }
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
+  const fp = footprint(bp.id, placeStruct ?? undefined);
+  // Paths may meet a bridge, but the river cannot hold two decks at the
+  // same spot. Check blueprints and unfinished sites too, before payment.
+  if (bp.bridge && sites.some(o => blueprintById[o.bp].bridge &&
+      boxesOverlap(x, z, placeAt.rot, fp, o.x, o.z, o.rot, footprint(o.bp, o.s ?? undefined), 0.05))) {
+    return "Aquí ja hi ha un pont. Mou el plànol riu amunt o avall.";
+  }
   // pieces may stand side by side; held against another one, they touch
-  if (!bp.flat && sites.some((o) => !blueprintById[o.bp].furniture && !blueprintById[o.bp].flat && o !== host && boxesOverlap(x, z, placeAt.rot, footprint(bp.id), o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
+  if (!bp.flat && sites.some((o) => !blueprintById[o.bp].furniture && !blueprintById[o.bp].flat && o !== host && boxesOverlap(x, z, placeAt.rot, fp, o.x, o.z, o.rot, footprint(o.bp), snapped.value ? -0.08 : 0.3)) || shelters.value.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < bp.radius + 2.2)) return "Hi ha una altra obra al mig.";
   const ownSolids = new Set(sites.flatMap((o) => o.solids)), pc = Math.cos(placeAt.rot), ps = Math.sin(placeAt.rot);
-  const fp: [number, number] = bp.bridge && placeStruct ? [placeStruct.group.userData.banks.l / 2, bp.bridge.w / 2] : footprint(bp.id);
   const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
   // three cells around: the village landmarks are big (6 m), a closer look would miss them
   for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
