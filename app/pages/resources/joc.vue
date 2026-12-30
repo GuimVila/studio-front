@@ -169,7 +169,7 @@
     </nav>
 
     <!-- touch controls: a stick for the left thumb, the moves for the right one; dragging the landscape turns the camera -->
-    <template v-if="touch && !editor && !loading">
+    <template v-if="touch && !editor && !loading && !arrangingFurniture">
       <div
         class="game__stick"
         :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
@@ -280,7 +280,7 @@
               <template v-for="(c, i) in buildChosen.mats.filter((x) => x.short)" :key="c.m"><template v-if="i">, </template><b>{{ matText(c.m, c.short) }}</b></template>.
               Pots començar-la igualment: s'anirà fent a mesura que en portis.</p>
           </div>
-          <button type="button" class="game__btn game__btn--primary" :disabled="!!buildChosen.locked" @click="startPlacing(buildChosen.id)">Col·loca-la <kbd>E</kbd></button>
+          <button type="button" class="game__btn game__btn--primary" :disabled="!!buildChosen.locked" @click="startPlacing(buildChosen.id)">Tria el lloc <kbd>E</kbd></button>
         </div>
       </section>
     </div>
@@ -438,7 +438,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" aria-label="Accions">
+    <section v-if="!fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
@@ -449,7 +449,7 @@
         <button type="button" class="game__btn" @click="turnPlacing">Gira 90°{{ hint(" (R)") }}</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
-        <button type="button" class="game__btn" :aria-pressed="snapOn" @click="snapOn = !snapOn">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
+        <button type="button" class="game__btn" :aria-pressed="snapOn" @click="toggleSnap">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
         <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
       <p v-if="placing && !touch" class="game__line game__line--keys">Fletxes per ajustar · Roda per girar · Maj i arrossega per mirar {{ snapped ? " · Encaixat" : "" }}</p>
@@ -3473,12 +3473,19 @@ type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; bu
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
 const sites: Site[] = [];
 const buildOpen = ref(false);
+// Movement is imperative. Refresh the reactive catalogue on EVERY opening,
+// including when no materials or building stages have changed since outside.
+const canFurnish = ref(false);
+watch(buildOpen, open => {
+  if(open) canFurnish.value=!!homeAt(player.x,player.z,0,true);
+}, {flush:"sync"});
 const buildTab = ref<"works" | "move" | "furniture">("works");
 const buildPick = ref<BlueprintId>("campfire");
 const buildShown = computed(() => buildList.value.filter((b) => (b.furniture ? "furniture" : b.move ? "move" : "works") === buildTab.value));
 const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPick.value) || buildShown.value[0]);
 function pickTab(t: "works" | "move" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
 const placing = ref<BlueprintId | null>(null);
+const arrangingFurniture=computed(()=>!!placing.value && !!blueprintById[placing.value].furniture);
 const placeWhy = ref("");
 let placeStruct: Structure | null = null;
 const placeAt = { x: 0, z: 0, rot: 0, turn: 0 }; // turn: extra rotation with the mouse wheel
@@ -3659,6 +3666,7 @@ const rollGround = (x: number, z: number) => Math.max(surfaceHeight(x, z), floor
 let roofOf: Site | null = null;
 function updateRoofs() {
   const home = homeAt(player.x, player.z, -0.4);
+  if(buildOpen.value) canFurnish.value=!!homeAt(player.x,player.z,0,true);
   if (home === roofOf) return;
   for (const st of [roofOf, home]) {
     if (!st || !st.s) continue;
@@ -3819,6 +3827,7 @@ const aimPlane = new THREE.Plane(new THREE.Vector3(0,1,0));
 const hit = new THREE.Vector3();
 let placePointer = -1;
 let fineAim = false;
+function toggleSnap() { fineAim=false; snapOn.value=!snapOn.value; }
 function aimAtFloor(e: PointerEvent) {
   const el = canvasEl.value;
   if (!el || !placing.value) return;
@@ -3849,7 +3858,15 @@ function aimAtFloor(e: PointerEvent) {
   }
   updatePlacing();
 }
-function pushPlacing(d: number) { aim.set(NaN,NaN); placeDist = Math.min(8, Math.max(-1.2, placeDist + d)); }
+function pushPlacing(d: number) {
+  if(Number.isFinite(aim.x)){
+    const dx=aim.x-player.x,dz=aim.y-player.z;
+    const distance=Math.hypot(dx,dz);
+    const reach=placing.value ? blueprintById[placing.value].radius+8 : 8;
+    const scale=THREE.MathUtils.clamp(distance+d,.3,reach)/Math.max(.001,distance);
+    aim.set(player.x+dx*scale,player.z+dz*scale);
+  } else placeDist = Math.min(8, Math.max(-1.2, placeDist + d));
+}
 // half width and half depth of a piece as built, measured once per kind
 const halfOf = new Map<BlueprintId, [number, number]>();
 function footprint(id: BlueprintId, built?: Structure): [number, number] {
@@ -4261,7 +4278,7 @@ function updateBuilding(dt: number) {
 // "de" before a consonant, "d'" before a vowel or h: "de Mescla", "d'Harmonia"
 const buildList = computed(() => {
   void siteTick.value;
-  const atHome = !!homeAt(player.x, player.z, 0.3, true);
+  const atHome = canFurnish.value;
   return BLUEPRINTS.map((b) => {
     const cost = costOf(b.id);
     const parts = (Object.keys(cost) as BuildMaterial[]).filter((m) => cost[m]).map((m) => `${matText(m, cost[m])} (en tens ${haveOf(m).value})`);
@@ -4277,7 +4294,7 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
-  if (placing.value) return placeWhy.value || "Toca o arrossega la peça fins on la vols i confirma la posició.";
+  if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
   const st = siteNear.value;
   if (!st || !st.s) return "";
   const p = st.s.pieces[st.built];
@@ -4774,7 +4791,9 @@ function onKey(e: KeyboardEvent) {
       const dx=Number(k==="arrowright")-Number(k==="arrowleft"), dz=Number(k==="arrowdown")-Number(k==="arrowup");
       const step=e.shiftKey ? .025:.12;
       fineAim=true;
-      aim.set(placeAt.x+step*(dx*Math.cos(a)+dz*Math.sin(a)),placeAt.z+step*(dz*Math.cos(a)-dx*Math.sin(a)));
+      const nx=placeAt.x+step*(dx*Math.cos(a)+dz*Math.sin(a));
+      const nz=placeAt.z+step*(dz*Math.cos(a)-dx*Math.sin(a));
+      if(roomEdit || Math.hypot(nx-player.x,nz-player.z)<=blueprintById[placing.value].radius+8) aim.set(nx,nz);
       updatePlacing(); e.preventDefault(); return;
     }
     if (placing.value && ["w","a","s","d"].includes(k)) { aim.set(NaN,NaN); fineAim=false; roomEdit=null; }
@@ -4784,12 +4803,15 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault();
     }
     if (placing.value && k === "r") { if (!e.repeat) turnPlacing(); e.preventDefault(); return; }
-    if (k === "n" && !e.repeat && placing.value) snapOn.value = !snapOn.value;
+    if (k === "n" && !e.repeat && placing.value) toggleSnap();
     if (k === "g") lightOn = true;
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
-    if (k === "e" && !e.repeat && buildOpen.value && buildChosen.value && !buildChosen.value.locked) { startPlacing(buildChosen.value.id); return; }
+    if (k === "e" && buildOpen.value) {
+      if (!e.repeat && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
+      return;
+    }
     if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (siteNear.value) beginWork(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (nearestTree) chopping.value = true; }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
@@ -7677,6 +7699,11 @@ onBeforeUnmount(() => {
 .game--touch .game__minimap { top: calc(4.25rem + env(safe-area-inset-top)); right: calc(0.75rem + env(safe-area-inset-right)); bottom: auto; width: 88px; height: 88px; border-width: 2px; }
 .game--touch .game__placeTab { position: static; max-width: calc(100vw - 8.5rem); }
 .game--touch .game__hud--actions { bottom: calc(12rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 1.5rem); }
+.game--touch .game__hud--actions.game__hud--furnish { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+@media (orientation: landscape) and (max-height: 580px) {
+  .game--touch .game__hud--actions.game__hud--furnish { bottom: calc(.5rem + env(safe-area-inset-bottom)); left: auto; right: .6rem; width: min(24vw, 11rem); transform: none; }
+  .game--touch .game__hud--furnish .game__btn { width: 100%; padding-inline: .3rem; }
+}
 .game--touch .game__race { top: calc(11.5rem + env(safe-area-inset-top)); }
 .game--touch .game__fish { top: auto; bottom: calc(12rem + env(safe-area-inset-bottom)); width: min(19rem, calc(100vw - 1.5rem)); min-width: 0; }
 .game--touch .game__notice { top: calc(13.5rem + env(safe-area-inset-top)); width: max-content; }
