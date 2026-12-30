@@ -33,6 +33,29 @@ try {
     await page.locator("#game-build [role=tab]").filter({ hasText: "Mobles" }).click();
     await page.locator(".game__plan-card").filter({ hasText: "Llit" }).click();
   };
+  // Typing in any panel must not move the character underneath. Verify
+  // both the open state and input after dismissal, not just key dispatch.
+  const panel = page.locator(".game__overlay:visible, .game__map:visible");
+  const position = () => page.evaluate(() => {
+    const {x,z} = window.__game.player;
+    return [x,z];
+  });
+  for (const key of ["l","b","m","h","i"]) {
+    await page.keyboard.press(key);
+    await panel.first().waitFor({state:"visible"});
+    const before = await position();
+    await page.keyboard.down("w");
+    await page.evaluate(() => new Promise(resolve => {
+      let frames = 8;
+      function frame() { if (--frames) requestAnimationFrame(frame); else resolve(); }
+      requestAnimationFrame(frame);
+    }));
+    await page.keyboard.up("w");
+    const after = await position();
+    assert.ok(Math.hypot(before[0]-after[0],before[1]-after[1]) < .02, key);
+    await page.keyboard.press("Escape");
+    await panel.first().waitFor({state:"hidden"});
+  }
   await open();
   assert.ok(await button.isDisabled());
   await page.keyboard.press("Escape");

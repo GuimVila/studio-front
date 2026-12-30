@@ -4858,7 +4858,34 @@ function holdClimb(e: PointerEvent) {
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   climbHeld = true;
 }
-function releaseKeys() { placePointer=-1; releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
+function releaseKeys() { chargeHeld=false; placePointer=-1; releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
+// Side panels and full-screen dialogs own input, including a key held
+// before opening them. The small location tab can stay open while walking.
+const dialogOpen = computed(() => mapOpen.value || friendsOpen.value || buildOpen.value ||
+  backpackOpen.value || collectionOpen.value || helpOpen.value || menuOpen.value);
+watch(dialogOpen, open => {
+  if (open) { releaseKeys(); player.goal = null; }
+}, { flush: "sync" });
+
+function dialogKey(k: string) {
+  const close = k === "escape";
+  if (buildOpen.value) {
+    if (k === "e" && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
+    else if (close || k === "b") buildOpen.value = false;
+  } else if (friendsOpen.value) {
+    if (close) friendsOpen.value = false;
+  } else if (backpackOpen.value) {
+    if (close) backpackOpen.value = false;
+    else if (k === "u") toggleAnimals();
+    else if (k === "i") toggleBackpack();
+  } else if (collectionOpen.value) {
+    if (close || k === "l") collectionOpen.value = false;
+  } else if (helpOpen.value) {
+    if (close || k === "h") helpOpen.value = false;
+  } else if (mapOpen.value) {
+    if (close || k === "m") mapOpen.value = false;
+  } else if (close) menuOpen.value = false;
+}
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
@@ -4870,8 +4897,14 @@ function onKey(e: KeyboardEvent) {
     if (created.value && e.key === "Escape" && e.type === "keydown") closeEditor();
     return;
   }
-  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
   const k = e.key.toLowerCase();
+  const editing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+  if (dialogOpen.value) {
+    if (e.type === "keydown" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        (!editing || k === "escape")) dialogKey(k);
+    return;
+  }
+  if (editing) return;
   if (e.type === "keydown" && k === "j" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) { talkToBruna(); return; }
   if (e.type === "keyup" && k === "c") chargeHeld = false;
   if (e.type === "keydown" && choosingStation.value) {
@@ -4918,10 +4951,6 @@ function onKey(e: KeyboardEvent) {
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
-    if (k === "e" && buildOpen.value) {
-      if (!e.repeat && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
-      return;
-    }
     if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (siteNear.value) beginWork(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (nearestTree) chopping.value = true; }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
@@ -4937,7 +4966,11 @@ function onKey(e: KeyboardEvent) {
 
     if (k === "f" && !e.repeat) eat();
     if (k === "z" && !e.repeat && canSleep.value) sleep();
-    if (k === "escape") { releaseMouse(); if (safeOpen.value) safeOpen.value = false; else if (placing.value) cancelPlace(); else if (buildOpen.value) buildOpen.value = false; else if (friendsOpen.value) friendsOpen.value = false; else if (backpackOpen.value) backpackOpen.value = false; else if (collectionOpen.value) collectionOpen.value = false; else if (menuOpen.value) menuOpen.value = false; else if (helpOpen.value) helpOpen.value = false; else if (mapOpen.value) mapOpen.value = false; else if (editor.value && created.value) closeEditor(); }
+    if (k === "escape") {
+      releaseMouse();
+      if (placing.value) cancelPlace();
+      else safeOpen.value = false;
+    }
   } else {
     keys.delete(k);
     if (k === "g") lightOn = false;
@@ -6109,13 +6142,18 @@ function loop(now: number, manual = false) {
   // gamepad (Gamepad API)
   let gx = stick.x, gz = stick.y;
   const pad = gamepads?.read(now);
-  if (pad && !sleeping.value && !fainting) {
+  if (pad && (dialogOpen.value || editor.value || storyOpen.value)) {
+    // Consume edges in the panel. Holding A while closing it must not jump.
+    padBefore.length = pad.buttons.length;
+    for (let i = 0; i < pad.buttons.length; i++) padBefore[i] = pad.buttons[i]!.pressed;
+  } else if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
     const b = (i: number) => !!pad.buttons[i]?.pressed;
-    if (choosingStation.value) {
+    const picking = choosingStation.value;
+    if (picking) {
       // the station list: up and down on the d-pad or the stick, A to get on, B to stay
       const n = stationChoices.value.length, ay = pad.axes[1] ?? 0;
       if ((b(12) && !padBefore[12]) || (ay < -0.6 && !padStickBefore)) stationPick.value = (stationPick.value + n - 1) % n;
@@ -6123,18 +6161,19 @@ function loop(now: number, manual = false) {
       padStickBefore = Math.abs(ay) > 0.6;
       if (b(0) && !padBefore[0]) pickStation(stationChoices.value[stationPick.value]!);
       if (b(1) && !padBefore[1]) choosingStation.value = false;
+    } else {
+      if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
+      player.running = b(1); // B: run
+      if (b(2) && !padBefore[2]) { if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
+      if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
+      lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
+      if (b(3) && !padBefore[3]) throwStone(); // Y: throw a stone
+      // RB: by a fire, light a torch; anywhere else, hold it to roll as a ball
+      if (b(5) && !padBefore[5]) { if (!torch && fireNearby()) lightTorch(); else startRoll(); }
+      if (!b(5) && padBefore[5] && roll) stopRoll();
+      if (b(4) !== !!padBefore[4]) fishKey(b(4)); // LB: fish (press to cast and strike, hold to reel)
     }
-    if (b(0) && !padBefore[0] && !choosingStation.value) jumpRequested = true; // A: jump
-    player.running = b(1); // B: run
-    if (b(2) && !padBefore[2]) { if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
-    if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
-    if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
-    lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
-    if (b(3) && !padBefore[3]) throwStone(); // Y: throw a stone
-    // RB: by a fire, light a torch; anywhere else, hold it to roll as a ball
-    if (b(5) && !padBefore[5]) { if (!torch && fireNearby()) lightTorch(); else startRoll(); }
-    if (!b(5) && padBefore[5] && roll) stopRoll();
-    if (b(4) !== !!padBefore[4]) fishKey(b(4)); // LB: fish (press to cast and strike, hold to reel)
     padBefore.length = pad.buttons.length;
     for (let i = 0; i < pad.buttons.length; i++) padBefore[i] = pad.buttons[i]!.pressed;
   } else if (!pad && padBefore.length) {
@@ -7311,7 +7350,7 @@ onMounted(() => {
 });
 
 watch(placeState, (e) => world?.setStates(e));
-watch(() => mapOpen.value || friendsOpen.value || buildOpen.value || backpackOpen.value || collectionOpen.value || choosingStation.value || helpOpen.value || safeOpen.value || menuOpen.value || editor.value, (open) => { if (open) releaseMouse(); });
+watch(() => dialogOpen.value || choosingStation.value || safeOpen.value || editor.value, (open) => { if (open) releaseMouse(); });
 watch(valleySound, (z) => { if (sound.value) soundModule?.setLayers(z); });
 watch(calm, () => saveGame());
 watch(completed, () => { if (scene) for (const st of sites) if (st.s) refreshSite(st); });
