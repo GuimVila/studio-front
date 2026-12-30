@@ -709,7 +709,8 @@ import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
-import { libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
+import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomView";
+import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -741,7 +742,7 @@ import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -5366,32 +5367,76 @@ function updateTrain(dt: number) {
   if (train.t > train.arrive + 34) { train.g.visible=false; train = null; }
 }
 let rtDoor: THREE.WebGLRenderTarget | null = null;
-const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt, 0.3, 1600);
-// picture of what you see from the door, looking out; the room's door shows it
+let rtWindow: THREE.WebGLRenderTarget | null = null;
+let outsideLight: OutsideLight | null = null;
+const doorCam = new THREE.PerspectiveCamera(62, INTERIOR.door / INTERIOR.doorAlt, .3, 1600);
+const windowCam = new THREE.PerspectiveCamera(56, .9 * INTERIOR.scale / 1.1, .3, 1600);
 function photoOfOutside(l: Place) {
   if (!renderer || !house) return;
-  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { samples: 4, resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const gl = renderer;
+  const options = { resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter };
+  rtDoor ||= new THREE.WebGLRenderTarget(576, 668, { ...options, samples: 4 });
+  rtWindow ||= new THREE.WebGLRenderTarget(352, 320, options);
   const [px, pz] = doorOf(l);
-  const y = heightAt(px, pz) + 1.6;
-  doorCam.position.set(px, y, pz - 0.6);
-  doorCam.lookAt(px, y - 0.15, pz + 10);
-  const pj = character?.group.visible;
-  if (character) character.group.visible = false;
-  const previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(rtDoor);
-  renderer.render(scene, doorCam);
-  renderer.setRenderTarget(previous);
-  if (character) character.group.visible = !!pj;
-  const door = house.group.userData.door as THREE.Mesh;
-  const m = door.material as THREE.MeshBasicMaterial;
-  const pane = house.group.userData.windowPane as THREE.MeshBasicMaterial;
-  if (pane.map !== rtDoor.texture) {
-    pane.map = rtDoor.texture;
-    pane.needsUpdate = true;
+  const y = surfaceHeight(px, pz) + 1.6;
+  doorCam.position.set(px, y, pz - .6);
+  doorCam.lookAt(px, y - .15, pz + 10);
+  const wx = windowX(px, l.zone === "fonaments" ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids);
+  const wz = l.pos[1] - .8 * INTERIOR.scale;
+  const wy = Math.max(y + .1, surfaceHeight(wx, wz) + 1.25);
+  windowCam.position.set(wx, wy, wz);
+  windowCam.lookAt(wx - 10, wy - .6, wz);
+
+  // The outside is normally hidden while in a room. Never draw the panes
+  // into their own textures, or leave the room hidden if a render fails.
+  const previous = gl.getRenderTarget();
+  const visibility = new Map<THREE.Object3D, boolean>();
+  const show = (object: THREE.Object3D | undefined, visible: boolean) => {
+    if (!object) return;
+    visibility.set(object, object.visible);
+    object.visible = visible;
+  };
+  const oldSky = dome?.mesh.position.clone(), oldStars = stars?.points.position.clone();
+  try {
+    show(character?.group, false);
+    show(house.group, false);
+    show(hearth?.group, false);
+    show(occlusion.depth?.root, false);
+    show(world.group, true);
+    show(dome?.mesh, true);
+    for (const o of [realForest?.group, realRocks?.group, grass?.mesh, forestFloor?.group]) {
+      if (o?.userData.hiddenInside) show(o, true);
+    }
+    followLight(world.sun, sky.dir, doorCam.position, !!occlusion.depth);
+    gl.shadowMap.needsUpdate = true;
+    const take = (cam: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget, pane: THREE.MeshBasicMaterial) => {
+      cam.updateMatrixWorld();
+      dome?.mesh.position.copy(cam.position);
+      stars?.points.position.copy(cam.position);
+      // The tree and terrain lists for the entering player face the opposite way.
+      farmCover.update(cam.position, farm?.root.position);
+      world.ground.frame(cam, farmCover);
+      if (grass?.mesh.visible) grass.frame(cam, farmCover);
+      frameScenery(cam, undefined, undefined, realForest?.group, realRocks?.group, forestFloor?.group);
+      gl.setRenderTarget(target);
+      gl.render(scene, cam);
+      if (pane.map !== target.texture) {
+        pane.map = target.texture;
+        pane.color.set(0xffffff);
+        pane.needsUpdate = true;
+      }
+    };
+    take(doorCam, rtDoor, house.group.userData.door.material);
+    take(windowCam, rtWindow, house.group.userData.windowPane);
+    outsideLight = { sun: sky.sun, dusk: sky.dusk, cloud: cloudCover };
+  } finally {
+    gl.setRenderTarget(previous);
+    for (const [object, wasVisible] of visibility) object.visible = wasVisible;
+    if (oldSky) dome?.mesh.position.copy(oldSky);
+    if (oldStars) stars?.points.position.copy(oldStars);
+    followLight(world.sun, sky.dir, player, !!occlusion.depth);
+    gl.shadowMap.needsUpdate = true;
   }
-  m.map = rtDoor.texture;
-  m.color.set("#ffffff");
-  m.needsUpdate = true;
 }
 function enter(l: Place) {
   if (mount) return;
@@ -6036,7 +6081,7 @@ function bedSpot(): BedSpot | null {
   // centre of the bed, height of the top of the mattress and the direction of the pillow
   let cx: number, cz: number, y: number, hx: number, hz: number;
   if (inside.value) {
-    cx = INTERIOR_BED.x; cz = INTERIOR_BED.z; y = INTERIOR.y + 0.62; hx = 0; hz = -1;
+    cx = INTERIOR_BED.x; cz = INTERIOR_BED.z; y = INTERIOR.y + BED_TOP; hx = 0; hz = -1;
   } else {
     const st = sites.find((b) => b.bp === "bed" && siteDone(b) && Math.hypot(player.x - b.x, player.z - b.z) < 2.3);
     if (!st) return null;
@@ -6103,7 +6148,7 @@ function wakeUp() {
   if (camBeforeBed) { [azimuth, tilt, camDistance] = camBeforeBed; camBeforeBed = null; }
   character!.nest.on = false;
   bedKey = "";
-  if (sleepTillDawn) { gameHour = night.to + 0.4; updateSky(true); }
+  if (sleepTillDawn) { gameHour = night.to + 0.4; outsideLight = null; updateSky(true); }
   // you get up beside the bed (two of you: one towards each end)
   if (sleepAt) { player.x = sleepAt.x + sleepAt.hz * 1.1 + sleepAt.hx * 0.6 * slot; player.z = sleepAt.z - sleepAt.hx * 1.1 + sleepAt.hz * 0.6 * slot; player.y = sleepAt.y - 0.6; sleepAt = null; }
   say("Has descansat. Salut i energia al màxim.");
@@ -7006,6 +7051,7 @@ function loop(now: number, manual = false) {
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
+  if (inside.value && needsOutsideView(outsideLight, sky.sun, sky.dusk, cloudCover)) photoOfOutside(inside.value);
   followLight(world.sun, sky.dir, player, !!occlusion.depth);
   if (character?.group.visible && character.bulbs[0]) {
     const bulb = character.bulbs[0];
@@ -7336,6 +7382,9 @@ onMounted(() => {
     restoreSites(); setupRaces(); restorePenned();
     const materials = buildMaterials();
     if (house) {
+      const bed = roomBed(materials.planks, INTERIOR.scale);
+      bed.position.set((INTERIOR_BED.x-INTERIOR.x)/INTERIOR.scale, 0, (INTERIOR_BED.z-INTERIOR.z)/INTERIOR.scale);
+      house.group.add(bed);
       lightRoom = dressRoom(house.group, materials);
       lightRoom(sky.sun, sky.dusk, cloudCover, quality.bloom);
     }
@@ -7407,6 +7456,7 @@ function restoreGraphics() {
   checkSceneColor();
   if (wasPacked && !canPackHDR.value && governor) setQuality(governor.level());
   renderer.shadowMap.needsUpdate = true;
+  outsideLight = null;
   contextLost = false;
 }
 
@@ -7436,6 +7486,7 @@ onBeforeUnmount(() => {
   realForest?.dispose();
   forestFloor?.dispose();
   rtDoor?.dispose();
+  rtWindow?.dispose();
   renderer?.domElement.removeEventListener("webglcontextlost", loseGraphics);
   renderer?.domElement.removeEventListener("webglcontextrestored", restoreGraphics);
   occlusion.depth?.dispose();

@@ -146,7 +146,7 @@ function fabric(nx: number, nz: number, point: (u: number, v: number) => [number
 }
 
 export const BED_TOP = 0.71;
-export function makeBed(m: BuildMaterials) {
+export function makeBed(m: Pick<BuildMaterials, "planks">) {
   const frame = new Batch(),
     cloth = new Batch(),
     cover = new Batch();
@@ -225,6 +225,19 @@ export function makeBed(m: BuildMaterials) {
   blanketMesh.name = "Woven blanket";
   bedding.add(cloth.mesh(linen), blanketMesh);
   return { frame: frame.mesh(tinted(m.planks)), bedding };
+}
+
+// Furniture in the farmhouse has a horizontal parent scale. Keep the same
+// mattress height and pillow position as the bed built in the valley.
+export function roomBed(planks: T.Material, roomScale: number) {
+  const bed = new T.Group();
+  const { frame, bedding } = makeBed({ planks });
+  bed.add(frame, bedding);
+  bed.scale.set(.87 / roomScale, 1, 1 / roomScale);
+  bed.traverse(o => {
+    if (o instanceof T.Mesh) o.castShadow = o.receiveShadow = true;
+  });
+  return bed;
 }
 
 export const CABIN_FLOOR = 0.48;

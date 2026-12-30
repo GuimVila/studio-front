@@ -574,7 +574,7 @@ export function yardDistance(x: number, z: number) {
 }
 export const MASIA = { frontZ: 5.5 };
 // small circles along the walls, so the outline is straight to within a few centimetres
-const MASIA_SOLIDS: [number, number, number][] = [
+export const MASIA_SOLIDS: [number, number, number][] = [
   ...Array.from({ length: 11 }, (_, k) => k - 5).flatMap((x) => [-4, 4].map((z) => [x, z, 1.5] as [number, number, number])),
   ...Array.from({ length: 7 }, (_, k) => k - 3).flatMap((z) => [-5, 5].map((x) => [x, z, 1.5] as [number, number, number])),
   ...[-3, -2, -1, 0, 1].map((z) => [-9.6, z, 1.5] as [number, number, number]), // the shed
@@ -3283,7 +3283,7 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
   // beams
   for (let k = -3; k <= 3; k++) add(new THREE.BoxGeometry(0.22, 0.26, F), dark, k * 1.3, H - 0.13, 0, "wood");
   // window with daylight on the left wall
-  // Both openings share the outdoor capture taken when entering the house.
+  // Its own west-facing capture, separate from the south door.
   const fin = add(new THREE.PlaneGeometry(0.9, 1.1), new THREE.MeshBasicMaterial(), -A / 2 + 0.01, 1.7, -0.8);
   fin.rotation.y = Math.PI / 2;
   g.userData.windowPane = fin.material;
@@ -3385,12 +3385,7 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
       pile.rotation.y = (p - 1) * 0.12;
     }
   }
-  // bed
-  add(new THREE.BoxGeometry(1.1, 0.45, 2.0), dark, A / 2 - 0.7, 0.23, 1.6, "wood");
-  // mattress, a checked wool blanket hanging over the sides, and a soft pillow
-  add(new THREE.BoxGeometry(1.0, 0.14, 1.9), new THREE.MeshStandardMaterial({ color: "#d9cfbd", roughness: 1 }), A / 2 - 0.7, 0.5, 1.6);
-  add(new RoundedBoxGeometry(1.12, 0.07, 1.45, 4, 0.03), new THREE.MeshStandardMaterial({ map: woolCheckTexture(), roughness: 1 }), A / 2 - 0.7, 0.585, 1.85);
-  add(new RoundedBoxGeometry(0.78, 0.15, 0.4, 5, 0.07), new THREE.MeshStandardMaterial({ color: "#ece4d4", roughness: 1 }), A / 2 - 0.7, 0.64, 0.86);
+  // The bed is installed with the other furnishings once wood has loaded.
   // a chest at the foot of the bed
   add(new THREE.BoxGeometry(0.9, 0.4, 0.5), wood, 3.9, 0.2, 2.97, "wood");
   add(new THREE.BoxGeometry(0.94, 0.07, 0.54), dark, 3.9, 0.435, 2.97, "wood");
@@ -3431,7 +3426,7 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
     at(-2.4, -0.2, -0.71, 1.11), // table and its two benches
     at(1.07, 3.33, -F / 2, -F / 2 + 1.0), // fireplace
     at(-3.5, -1.7, -F / 2, -F / 2 + 0.36), // bookshelves
-    at(A / 2 - 1.26, A / 2, 0.6, 2.6), // bed
+    at(A / 2 - 1.31, A / 2, 0.6, 2.6), // bed
     at(3.43, 4.37, 2.7, 3.24), // chest
     at(0.18, 0.92, -F / 2, -F / 2 + 0.55), // firewood
     at(A / 2 - 0.6, A / 2, -2.52, -1.28), // wardrobe
