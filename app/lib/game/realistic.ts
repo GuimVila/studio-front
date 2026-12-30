@@ -138,8 +138,15 @@ if (cliff > 0.) {
   facingX = rockSide.x / max(.0001, rockSide.x + rockSide.y);
 }
 float wWood = clamp(vWeights.y * 0.9, 0.0, 1.0), wWet = clamp(vWeights.w, 0.0, 1.0), wRock = clamp(vWeights.x, 0.0, 1.0);
-float wPath = smoothstep(0.04, .94, vPath + (texture2D(tLeaf, p * .085).r-.22)*.42), wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
-wPath *= 1. - cliff;
+// Only perturb the edge of a painted trail. A bright leaf in the meadow
+// cannot create a path or force soil lookups when the path mask is zero.
+// readAt keeps the pre-branch derivatives at the boundary.
+float wPath = 0.;
+if (vPath > 0. && cliff < 1.) {
+  float edge = readAt(tLeaf,p,.085).r;
+  wPath = smoothstep(.04,.94,vPath + (edge-.22)*.42) * (1.-cliff);
+}
+float wSnow = clamp(vWeights.z * (1.0 - vPath * 0.5), 0.0, 1.0);
 wRock = max(wRock, cliff);
 float viewDistance2 = dot(vViewPosition,vViewPosition);
 float closeDetail = viewDistance2 <= 169. ? 1. : (viewDistance2 >= 1600. ? 0. :
@@ -163,6 +170,9 @@ if (wPath > 0.0 && !hiddenByFog) {
   relief = readAt(tRelief,bed,.35);
   float pebbles = smoothstep(.34,.62,relief.a);
   tread = smoothstep(.014,.83,wPath+.25*(grain-.28)+(pebbles-.42)*.27);
+  // Grain and pebble offsets can lift tread even as the mask approaches
+  // zero. Fade the final weight so colour, roughness and moisture agree.
+  tread *= smoothstep(0.,.04,vPath);
   wetFilm = uRain * (1.-smoothstep(.26,.55,relief.a)) * tread;
   if (tread > 0. && wSnow < 1.) {
     if (closeDetail > 0.) {
