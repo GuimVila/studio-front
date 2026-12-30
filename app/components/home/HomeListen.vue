@@ -2,7 +2,7 @@
   <section class="listen" :data-version="version" aria-labelledby="listen-title">
     <div class="listen__head">
       <h2 id="listen-title" class="listen__title">{{ $t("homePage.listen.title") }}</h2>
-      <span class="listen__credit placeholder">{{ $t("homePage.listen.credit") }}</span>
+      <span class="listen__credit">{{ $t("homePage.listen.credit") }}</span>
     </div>
 
     <!-- Ranures com les dels difusors de fusta de l'estudi: decoratiu, el text ho explica -->
@@ -31,7 +31,7 @@
         </button>
       </div>
 
-      <span class="listen__time">{{ format(current) }} / {{ format(homeListen.durationSeconds) }}</span>
+      <span class="listen__time">{{ format(current) }} / {{ format(duration) }}</span>
     </div>
 
     <p class="listen__note">
@@ -50,19 +50,8 @@ const current = ref(0);
 const ready = Boolean(homeListen.before && homeListen.after);
 let audio = null;
 
-// Forma d'ona de mostra (determinista perquè SSR i client coincideixin)
-const N = 64;
-const shapes = { before: [], after: [] };
-let seed = 7;
-const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-for (let i = 0; i < N; i++) {
-  const t = i / N;
-  const form = 0.45 + 0.35 * Math.sin(t * Math.PI * 3.2 - 0.6) + (t > 0.55 && t < 0.85 ? 0.2 : 0);
-  const r = rnd();
-  shapes.after.push(Math.round(Math.min(1, Math.max(0.28, form * 0.95 + r * 0.12)) * 100));
-  shapes.before.push(Math.round(Math.min(1, Math.max(0.08, form * (0.35 + r * 0.75))) * 100));
-}
-const bars = computed(() => shapes[version.value]);
+const bars = computed(() => homeListen.bars[version.value]);
+const duration = computed(() => homeListen.moments[version.value].at(-1));
 
 function load() {
   if (audio || !ready) return;
@@ -82,14 +71,14 @@ function toggle() {
   else { el.play(); playing.value = true; }
 }
 
-// Canvi instantani al mateix punt de la cançó
+// Switches at once to the same moment of the song, even when the two recordings differ in tempo
 function setVersion(next) {
   if (next === version.value) return;
-  if (audio && playing.value) {
+  if (audio) {
     const from = audio[version.value], to = audio[next];
-    to.currentTime = from.currentTime;
-    from.pause();
-    to.play();
+    to.currentTime = matchPosition(from.currentTime, homeListen.moments[version.value], homeListen.moments[next]);
+    current.value = to.currentTime;
+    if (playing.value) { from.pause(); to.play(); }
   }
   version.value = next;
 }
@@ -216,8 +205,18 @@ onBeforeUnmount(() => { if (audio) Object.values(audio).forEach((el) => el.pause
 }
 
 @media (max-width: 560px) {
+  .listen__head {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
   .listen__time {
     margin-left: 0;
+  }
+
+  /* on a narrow screen show every other bar, so each stays wide enough to read */
+  .wave span:nth-child(even) {
+    display: none;
   }
 }
 
