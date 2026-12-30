@@ -169,7 +169,7 @@
     </nav>
 
     <!-- touch controls: a stick for the left thumb, the moves for the right one; dragging the landscape turns the camera -->
-    <template v-if="touch && !editor && !loading && !arrangingFurniture">
+    <template v-if="touch && !editor && !loading && !arrangingFurniture && !choosingFurniture">
       <div
         class="game__stick"
         :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
@@ -239,7 +239,21 @@
     </div>
 
     <!-- building: what you can build here and what it costs -->
-    <div v-if="buildOpen" class="game__overlay game__overlay--side" @click.self="buildOpen = false">
+    <div v-if="buildOpen && choosingFurniture" id="game-build" class="game__overlay game__rearrange"
+         role="dialog" aria-modal="true" aria-labelledby="room-title" @pointerdown.self="pickFurnitureAt">
+      <button v-for="target in moveTargets" :key="target.site.id" type="button" class="game__move-target"
+              :style="{left:target.left,top:target.top}" :aria-label="target.label" :title="target.label"
+              @pointerdown="moveFurniture(target.site, $event)" @click="moveFurniture(target.site)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>
+        </svg>
+      </button>
+      <div class="game__window game__window-head">
+        <h2 id="room-title">Quin moble vols moure?</h2>
+        <button type="button" class="game__btn" @click="choosingFurniture = false">Torna</button>
+      </div>
+    </div>
+    <div v-else-if="buildOpen" class="game__overlay game__overlay--side" @click.self="buildOpen = false">
       <section id="game-build" class="game__window game__build" role="dialog" aria-modal="true" aria-labelledby="build-title">
         <header class="game__window-head">
           <h2 id="build-title">Construeix</h2>
@@ -257,6 +271,7 @@
             </span>
           </p>
         </div>
+        <button v-if="buildTab === 'furniture' && roomFurniture.length" type="button" class="game__btn game__move-room" @click="chooseFurniture">Mou els mobles</button>
         <ul class="game__plans-grid" role="list">
           <li v-for="b in buildShown" :key="b.id">
             <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
@@ -438,7 +453,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
+    <section v-if="!choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
@@ -676,7 +691,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
 import { fitPiece, strokeDuration, CONTACT } from "~/lib/game/craftMotion";
 import { settlements } from "~/lib/game/settlements";
@@ -3513,10 +3528,19 @@ const sites: Site[] = [];
 const buildOpen = ref(false);
 // Movement is imperative. Refresh the reactive catalogue on EVERY opening,
 // including when no materials or building stages have changed since outside.
-const canFurnish = ref(false);
+const buildHome = shallowRef<Site | null>(null);
+const canFurnish = computed(() => !!buildHome.value);
+const choosingFurniture = ref(false);
+const roomFurniture = computed(() => {
+  const room = buildHome.value;
+  if (!room) return [];
+  void siteTick.value;
+  return sites.filter(st => !st.owner && st.s && blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0, true) === room);
+});
 watch(buildOpen, open => {
+  choosingFurniture.value = false;
+  buildHome.value = open ? homeAt(player.x, player.z, 0, true) : null;
   if (!open) return;
-  canFurnish.value = !!homeAt(player.x, player.z, 0, true);
   if (canFurnish.value) pickTab("furniture");
   else if (buildTab.value === "furniture") pickTab("works");
 }, {flush:"sync"});
@@ -3717,7 +3741,10 @@ const rollGround = (x: number, z: number) => Math.max(surfaceHeight(x, z), floor
 let roofOf: Site | null = null;
 function updateRoofs() {
   const home = homeAt(player.x, player.z, -0.4);
-  if(buildOpen.value) canFurnish.value=!!homeAt(player.x,player.z,0,true);
+  if (buildOpen.value) {
+    buildHome.value = homeAt(player.x, player.z, 0, true);
+    if (!buildHome.value) choosingFurniture.value = false;
+  }
   if (home === roofOf) return;
   for (const st of [roofOf, home]) {
     if (!st || !st.s) continue;
@@ -3887,7 +3914,10 @@ watch(shelfColors, () => {
 const keepsake=travelCover();
 function dressBed(st:Site) {
   if(st.bp!=="bed" || st.owner || !st.s) return;
-  const cloth=st.s.group.getObjectByName("Woven blanket") as THREE.Mesh|undefined;
+  dressBlanket(st.s);
+}
+function dressBlanket(structure: Structure) {
+  const cloth=structure.group.getObjectByName("Woven blanket") as THREE.Mesh|undefined;
   if(!cloth) return;
   const mat=keepsake(excursions.filter(trip=>visited.value.has(trip.zone)).map(trip=>textiles[trip.zone]));
   if(cloth.material===cloth.userData.real)cloth.material=mat;
@@ -4041,7 +4071,66 @@ function blocked(st: Site): string {
   if (st.bp === "pen" && fauna.some((f) => f.pen === st.id)) return "Treu primer els animals del tancat.";
   return "";
 }
+// Use the very same overhead view for picking an existing item and placing it.
+function frameRoom(room: Site, view: THREE.PerspectiveCamera) {
+  const size = blueprintById[room.bp].home!;
+  const reach = Math.max(size.d + 2.4, (size.w + 1.6) / view.aspect) / (1.54 * Math.tan(view.fov * Math.PI / 360));
+  const h = room.s!.group.position.y;
+  view.position.set(room.x + Math.sin(room.rot) * reach * .21, h + reach, room.z + Math.cos(room.rot) * reach * .21);
+  view.lookAt(room.x, h, room.z);
+}
+const roomAspect = ref(1);
+const moveTargets = computed(() => {
+  const room = buildHome.value;
+  if (!choosingFurniture.value || !room?.s) return [];
+  const view = camera.clone();
+  view.aspect = roomAspect.value;
+  view.updateProjectionMatrix();
+  frameRoom(room, view);
+  view.updateMatrixWorld();
+  const counts = new Map<BlueprintId, number>();
+  return roomFurniture.value.map(site => {
+    const pos = new THREE.Vector3(site.x, site.s!.group.position.y + .4, site.z).project(view);
+    const n = (counts.get(site.bp) || 0) + 1;
+    counts.set(site.bp, n);
+    const label = "Mou " + blueprintById[site.bp].name + " " + n + (siteDone(site) ? "" : " (en obres)");
+    return {site, label, left: (1 + pos.x) * 50 + "%", top: (1 - pos.y) * 50 + "%"};
+  });
+});
+function chooseFurniture() {
+  roomAspect.value = camera.aspect;
+  choosingFurniture.value = true;
+  nextTick(() => document.querySelector<HTMLButtonElement>(".game__move-target")?.focus({preventScroll:true}));
+}
+function moveFurniture(st: Site, e?: PointerEvent) {
+  if (e && (!e.isPrimary || e.button !== 0)) return;
+  if (choosingFurniture.value && roomFurniture.value.includes(st) && homeAt(player.x, player.z, 0, true) === buildHome.value) {
+    moveSite(st);
+    // Hand this gesture directly to the preview. A tap selects, a drag
+    // positions it, and only explicit confirmation commits the change.
+    if (e && movingFrom?.id === st.id) {
+      placePointer = e.pointerId;
+      canvasEl.value?.setPointerCapture(e.pointerId);
+    }
+  }
+}
+function pickFurnitureAt(e: PointerEvent) {
+  const rect = canvasEl.value!.getBoundingClientRect();
+  const uv = new THREE.Vector2((e.clientX-rect.left)*2/rect.width-1, 1-(e.clientY-rect.top)*2/rect.height);
+  aimRay.setFromCamera(uv, camera);
+  let nearest: Site | null = null, distance = Infinity;
+  for (const site of roomFurniture.value) {
+    const first = aimRay.intersectObject(site.s!.group, true)[0];
+    if (first && first.distance < distance) { nearest = site; distance = first.distance; }
+  }
+  if (nearest) moveFurniture(nearest, e);
+}
 function moveSite(st: Site) {
+  if (st.owner || !sites.includes(st)) return;
+  if (blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0, true) !== homeAt(player.x, player.z, 0, true)) {
+    say("Entra a casa per moure el moble.");
+    return;
+  }
   const why = blocked(st);
   if (why) { say(why); return; }
   stopWork();
@@ -4056,7 +4145,7 @@ function moveSite(st: Site) {
     placeAt.turn=placeTurnGoal=from.rot-roomEdit.rot;
     updatePlacing();
   }
-  say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
+  if (!roomEdit) say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
 }
 function undoSite(st: Site) {
   const why = blocked(st);
@@ -4071,6 +4160,34 @@ function undoSite(st: Site) {
   saveGame();
   shareSites();
 }
+// Four corners show the clearance and the triangle marks the front. Keep
+// the actual wood and upholstery visible while arranging a furnished room.
+let roomGuide: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+function guideFurniture(group: THREE.Group, half: [number, number], blocked: boolean) {
+  if (!roomGuide) {
+    const points: number[] = [];
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      const strip = (w: number, d: number) => {
+        const a = x * (1 - w), b = z * (1 - d);
+        points.push(x,0,z, a,0,z, a,0,b, x,0,z, a,0,b, x,0,b);
+      };
+      strip(.36, .045);
+      strip(.045, .36);
+    }
+    points.push(-.15,0,1, .15,0,1, 0,0,1.14);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+    roomGuide = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({side:THREE.DoubleSide, toneMapped:false}));
+    roomGuide.userData.noAO = true;
+  }
+  if (!roomGuide.parent) scene.add(roomGuide);
+  roomGuide.position.copy(group.position);
+  roomGuide.position.y += .035;
+  roomGuide.rotation.copy(group.rotation);
+  roomGuide.scale.set(half[0] + .07, 1, half[1] + .07);
+  roomGuide.material.color.setHex(blocked ? 0xff7357 : 0xffd381);
+}
+watch(arrangingFurniture, active => { if (!active) roomGuide?.removeFromParent(); }, {flush:"sync"});
 function startPlacing(id: BlueprintId) {
   buildOpen.value = false;
   cancelPlace();
@@ -4080,6 +4197,7 @@ function startPlacing(id: BlueprintId) {
   roomEdit = blueprintById[id].furniture ? homeAt(player.x,player.z,-.2,true) : null;
   placeAt.turn = 0; placeTurnGoal = 0; placeDist = 0;
   placeStruct = buildStructure(id, buildMaterials());
+  if (id === "bed") dressBlanket(placeStruct);
   footprint(id, placeStruct);
   scene.add(placeStruct.group);
   placeWhy.value = "?";
@@ -4195,9 +4313,10 @@ function updatePlacing(dt = 0.016) {
   if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
+  if (bp.furniture && host) guideFurniture(placeStruct.group, footprint(bp.id), !!why);
   if (why !== placeWhy.value) {
     placeWhy.value = why;
-    showPieces(placeStruct, 0, why ? "invalid" : "valid");
+    showPieces(placeStruct, bp.furniture ? placeStruct.pieces.length : 0, why ? "invalid" : "valid");
   }
 }
 function confirmPlace() {
@@ -4320,12 +4439,15 @@ function updateGates(dt: number) {
 }
 function updateBuilding(dt: number) {
   if (selectedWork && (siteDone(selectedWork) || Math.hypot(player.x-selectedAt.x,player.z-selectedAt.y)>1.5)) selectedWork = null;
+  // Never reach through a wall to work on furniture. Share the player's
+  // room query across the unfinished and completed item searches.
+  const currentRoom = homeAt(player.x, player.z, 0);
   let best: Site | null = null, bd = 2.2;
   for (const st of sites) {
     if (!st.s || st.built >= st.s.pieces.length) continue;
-    const room = blueprintById[st.bp].furniture && homeAt(st.x,st.z);
-    const here = room && room===homeAt(player.x,player.z);
-    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (here ? 12 : 0);
+    const room = blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0);
+    if (room && room !== currentRoom) continue;
+    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (room ? 12 : 0);
     if (d >= (blueprintById[st.bp].furniture ? 1.2 : 2.2)) continue;
     if (st === selectedWork) { best = st; break; }
     if (d < bd) { bd = d; best = st; }
@@ -4336,9 +4458,15 @@ function updateBuilding(dt: number) {
   if (!best && !placing.value) for (const st of sites) {
     if (!st.s || st.owner || st.built < st.s.pieces.length) continue;
     const furniture = !!blueprintById[st.bp].furniture;
+    const gap = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
+    if (furniture) {
+      if (gap >= 1.2) continue;
+      const room = homeAt(st.x, st.z, 0, true);
+      if (room && room !== currentRoom) continue;
+    }
     // inside a home the furniture comes first: the home itself is always "near"
-    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (furniture ? 100 : 0);
-    if (d < (furniture ? -98.8 : dd) && d < dd) { dd = d; done = st; }
+    const d = gap - (furniture ? 100 : 0);
+    if (d < dd) { dd = d; done = st; }
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
   for (let i = fittingPieces.length - 1; i >= 0; i--) {
@@ -4886,6 +5014,11 @@ watch(dialogOpen, open => {
 function dialogKey(k: string) {
   const close = k === "escape";
   if (buildOpen.value) {
+    if (choosingFurniture.value) {
+      if (close) choosingFurniture.value = false;
+      else if (k === "b") buildOpen.value = false;
+      return;
+    }
     if (k === "e" && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
     else if (close || k === "b") buildOpen.value = false;
   } else if (friendsOpen.value) {
@@ -7065,13 +7198,8 @@ function loop(now: number, manual = false) {
     camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -1.32 : 0.94), player.z - offset * Math.sin(a));
     character.group.rotation.y = a - 0.14;
   }
-  if (roomEdit?.s && placing.value && !ride) {
-    const size = blueprintById[roomEdit.bp].home!;
-    const reach = Math.max(size.d + 2.4,(size.w+1.6)/camera.aspect) / (1.54*Math.tan(camera.fov*Math.PI/360));
-    const h = roomEdit.s.group.position.y;
-    camera.position.set(roomEdit.x+Math.sin(roomEdit.rot)*reach*.21,h+reach,roomEdit.z+Math.cos(roomEdit.rot)*reach*.21);
-    camera.lookAt(roomEdit.x,h,roomEdit.z);
-  }
+  const overhead = choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null;
+  if (overhead?.s && !ride) frameRoom(overhead, camera);
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
@@ -7287,6 +7415,7 @@ function onResize() {
   if (canvasSize.x !== w || canvasSize.y !== h) renderer.setSize(w, h, false);
   postProcess?.size(w, h);
   camera.aspect = w / h;
+  if (choosingFurniture.value) roomAspect.value = camera.aspect;
   camera.updateProjectionMatrix();
 }
 
@@ -7495,6 +7624,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", checkCalendar);
   fitting?.dispose();
   finds?.dispose();
+  roomGuide?.geometry.dispose();
+  roomGuide?.material.dispose();
   books?.geometry.dispose();
   network.leave();
   cancelAnimationFrame(raf);
@@ -7631,6 +7762,13 @@ onBeforeUnmount(() => {
 
 /* layer that covers the game behind a window */
 .game__overlay { position: absolute; inset: 0; z-index: 20; background: rgb(8 12 10 / 0.5); display: grid; place-items: center; padding: 1rem; }
+.game__move-room { margin-top: .75rem; width: 100%; justify-content: center; }
+.game__rearrange { touch-action: none; background: rgb(8 12 10 / .12); align-items: end; }
+.game__rearrange .game__window { padding: .6rem .9rem; max-width: 100%; width: auto; }
+.game__rearrange h2 { font-size: 1rem; }
+.game__move-target { position: absolute; transform: translate(-50%, -50%); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); background: #14251feb; border: 2px solid currentColor; box-shadow: 0 2px 6px #0007; cursor: grab; }
+.game__move-target svg { width: 22px; }
+.game__move-target:is(:hover, :focus-visible) { color: var(--accent-text); background: var(--accent); outline: 2px solid white; outline-offset: 2px; z-index: 1; }
 .game__overlay--side { place-items: stretch end; background: linear-gradient(to left, rgb(8 12 10 / 0.55), rgb(8 12 10 / 0.1) 60%); }
 
 /* friends */

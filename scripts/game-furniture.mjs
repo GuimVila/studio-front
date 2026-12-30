@@ -100,10 +100,57 @@ try {
     });
   assert.equal(await page.evaluate(() => window.__game.build.sites.find((st) => st.bp === "table").built), 0);
   const saved = await bed();
+  const furnished = await materials();
+  assert.deepEqual(furnished, { ...paid, b: paid.b - 3 });
   assert.ok(Math.abs(saved.rot - Math.PI / 2) < 0.01);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__game?.build.sites.some((b) => b.bp === "bed" && b.s), null, { timeout: 180000 });
   assert.deepEqual(await bed(), saved);
+  // Even with a table still queued, both finished beds can be picked
+  // independently. Furniture belonging to a visitor stays out of the list.
+  await page.waitForFunction(() => window.__game.pp() && !window.__game.loading.value);
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.devPut("bed", -100.94, 245.4);
+    delete g.build.sites.at(-1).owner;
+    g.devPut("shelf", -104.4, 248.5);
+  });
+  const arrange = async () => {
+    await page.keyboard.press("b");
+    await page.getByRole("button", {name: "Mou els mobles"}).click();
+    await page.waitForFunction(() => document.querySelectorAll(".game__move-target").length === 3);
+    assert.equal(await page.getByRole("button", { name: /Mou Prestatge/ }).count(), 0);
+    return page.getByRole("button", {name: "Mou Llit 2"});
+  };
+  const second = await arrange();
+  await second.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__game.place.at().x > -101);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await bed(), saved);
+  const target = await (await arrange()).boundingBox();
+  assert.ok(target);
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(851, 492, {steps: 8});
+  assert.equal(await page.evaluate(() => window.__game.place.at().why), "Hi ha un altre moble al mig.");
+  await page.mouse.move(854, 278, {steps: 8});
+  await page.mouse.up();
+  const moved = await page.evaluate(() => window.__game.place.at());
+  assert.equal(moved.why, "");
+  assert.ok(moved.x > -101 && moved.z < 245.3);
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => window.__game.build.sites.filter(b => b.bp === "bed").length === 2);
+  assert.deepEqual(await bed(), saved);
+  assert.deepEqual(await materials(), furnished);
+  // Walk up to the outside of the wall next to the unfinished table.
+  await page.evaluate(() => {
+    const g = window.__game, x = -98.55, z = 247.9;
+    Object.assign(g.player, {x, z, y:g.heightAt(x,z), grounded:true, vy:0});
+  });
+  await page.waitForFunction(() => !window.__game.build.siteNear.value);
+  assert.equal(await page.getByRole("button", { name: "Mou l’obra" }).count(), 0);
+  console.log("Picked the second bed by keyboard and drag without changing ownership or reaching through the wall.");
   console.log("Furniture unlocked on entry, adjusted, rotated, prioritised, moved part-built, completed and restored.");
 } finally {
   await browser.close();
