@@ -694,6 +694,7 @@ import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { clearTerrain, clearWalls } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
+import { footRest, soleHeight } from "~/lib/game/sole";
 import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
@@ -6401,6 +6402,7 @@ function loop(now: number, manual = false) {
       }
     }
   } else player.y = ground;
+  crouchKey = Math.max(0, crouchKey - dt);
   if (character) {
     if (mount) {
       // One physical root, including jumps, bridges and raised decks. The
@@ -6510,6 +6512,9 @@ function loop(now: number, manual = false) {
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
     const pose = character.flight;
     const onFoot = !ride && !mount && !roll && !surf && !swimming && !fainting && !sleeping.value;
+    if (crouchKey && onFoot && player.grounded && !player.crouching) {
+      character.group.scale.y = PLAYER_SCALE * (1 - .22 * Math.sin(crouchKey / .45 * Math.PI));
+    }
     pose.airborne = onFoot && !player.grounded;
     pose.vy = player.vy;
     pose.impact = reduced || !onFoot || !player.grounded ? 0 : airborne ? 1 : pose.impact * Math.exp(-dt * 13);
@@ -6529,10 +6534,14 @@ function loop(now: number, manual = false) {
         const forward=deck>height ? 0 : surfaceHeight(px+sn*.16,pz+cs*.16)-surfaceHeight(px-sn*.16,pz-cs*.16);
         const cross=deck>height ? 0 : surfaceHeight(px+cs*.13,pz-sn*.13)-surfaceHeight(px-cs*.13,pz+sn*.13);
         const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
-        const tilt=Math.min(.5,(forward/.32)**2+(cross/.26)**2);
-        foot.position.y+=(rise+.008+.064*tilt)/sy;
-        foot.rotation.x-=THREE.MathUtils.clamp(Math.atan2(forward,.32),-.7,.7);
-        foot.rotation.z+=THREE.MathUtils.clamp(Math.atan2(cross,.26),-.7,.7);
+        // Near a vertical ledge limit the gradient, so a cliff beside a
+        // foot cannot pull the whole leg up the wall.
+        const along=THREE.MathUtils.clamp(forward/.32,-1.25,1.25);
+        const across=THREE.MathUtils.clamp(cross/.26,-1.25,1.25);
+        foot.rotation.x-=THREE.MathUtils.clamp(Math.atan(along),-.7,.7);
+        foot.rotation.z+=THREE.MathUtils.clamp(Math.atan(across),-.7,.7);
+        const support=soleHeight(across,along,foot.rotation.x,foot.rotation.z,PLAYER_SCALE,sy);
+        foot.position.y+=(rise+support)/sy-footRest;
         raise=Math.max(raise,rise);
       }
       raise=Math.min(.25,raise*.78);
@@ -6656,7 +6665,7 @@ function loop(now: number, manual = false) {
   }
   // Replenish beyond the visible band as we travel, never on a timer.
   if (!inside.value && (pickups.length < 36 || Math.hypot(player.x-refillX, player.z-refillZ) > 4)) refillPickups();
-  if (crouchKey > 0) { crouchKey -= dt; if (character) character.group.scale.y = PLAYER_SCALE * (0.78 + (1 - Math.sin((crouchKey / 0.45) * Math.PI)) * 0.22); }
+
   if (canPick.value !== what) canPick.value = what;
   // tree to chop
   {

@@ -1,3 +1,4 @@
+import { footRadius, footHeight, footLength, footRest } from "./sole";
 import { snowWell, wellTree } from "./snowWell";
 import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
 import { camp, campTree } from "./charcoalCamp";
@@ -2304,8 +2305,8 @@ export function buildCharacter(a: Look): Character3D {
 
   // feet
   const feet = [-0.36, 0.36].map((x) => {
-    const p = furryMesh(new THREE.SphereGeometry(0.237, 24, 16).scale(1, 0.75, 1.39), a.color, 0.07, [36, 18]);
-    p.position.set(x, .20, .22);
+    const p = furryMesh(new THREE.SphereGeometry(footRadius, 24, 16).scale(1, footHeight, footLength), a.color, 0.07, [36, 18]);
+    p.position.set(x, footRest, .22);
     group.add(p);
     furs.push(p);
     return p;
@@ -2397,7 +2398,7 @@ export function buildCharacter(a: Look): Character3D {
       const paw=gait.paws[i]!;
       const reach=paw.forward*motion/group.scale.z;
       const lift=paw.lift*motion;
-      foot.position.set(i ? .36 : -.36, .20 + (run.on ? .32 : .22)*lift, .22 + reach);
+      foot.position.set(i ? .36 : -.36, footRest + (run.on ? .32 : .22)*lift, .22 + reach);
       foot.rotation.set(-1.32*reach*lift,0,0);
     });
     // curled into a ball for the double jump and the roll: limbs tucked away
