@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { suggestFurniture, entryBlocked, boxesOverlap, fitRoom } from "../app/lib/game/placement.ts";
+
+const size = {w:6.75,d:8.1};
+
+test("a bench fits a furnished cabin even when all eight initial positions are taken", () => {
+  for (const rot of [0,.82,-1.7]) {
+    const room = {x:-102.54,z:247.2,rot};
+    const c = Math.cos(rot), s = Math.sin(rot);
+    const item = (x,z,half) => ({x:room.x+c*x+s*z,z:room.z-s*x+c*z,rot,half});
+    const half = [.95,.22];
+    const objects = [item(0,0,[1.075,.653])];
+    for (const u of [-2,0,2]) objects.push(item(u,-3.3,[.805,.235]));
+    for (const x of [-2.05,2.05]) for (const z of [0,3.2]) objects.push(item(x,z,half));
+    for (const goal of [room,item(0,3.2,half)]) {
+      const spot = suggestFurniture(room,size,goal,half,objects);
+      assert.ok(spot);
+      const fit = fitRoom(room,size,spot,half,false);
+      assert.ok(Math.hypot(spot.x-fit.x,spot.z-fit.z)<.001);
+      assert.equal(entryBlocked(size.d,fit.lx,fit.lz,spot.rot-rot,half),false);
+      for (const o of objects)
+        assert.equal(boxesOverlap(spot.x,spot.z,spot.rot,half,o.x,o.z,o.rot,o.half,.016),false);
+    }
+  }
+});
+
+test("suggestions leave valid coordinates alone and never force a placement in a full room", () => {
+  const room = {x:0,z:0,rot:0};
+  const goal = {x:1.75,z:1.3,rot:Math.PI/4};
+  assert.deepEqual(suggestFurniture(room,size,goal,[.7,.3],[]),goal);
+  assert.equal(suggestFurniture(room,size,goal,[.7,.3],[{...room,half:[3.36,4]}]),null);
+  assert.equal(suggestFurniture(room,size,goal,[5,6],[]),null);
+});
+
+test("a quarter turn is suggested only when the current orientation will not fit", () => {
+  const room = {x:0,z:0,rot:0};
+  const objects = [-1.7,1.7].map(x=>({...room,x,half:[1.2,3.99]}));
+  const result = suggestFurniture(room,size,room,[.95,.22],objects);
+  assert.deepEqual(result,{...room,rot:Math.PI/2});
+});

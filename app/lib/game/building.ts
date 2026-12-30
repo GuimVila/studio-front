@@ -87,7 +87,7 @@ export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])
 
 export const MATERIAL_NAME: Record<Material, [string, string]> = { branch: ["branca", "branques"], stone: ["pedra", "pedres"], log: ["tronc", "troncs"] };
 
-export type BuildMaterials = { roof: THREE.Material; wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
+export type BuildMaterials = { roof: THREE.Material; wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; joinery?: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
 export function defaultBuildMaterials(): BuildMaterials {
   return {
     roof: new THREE.MeshStandardMaterial({color:"#a95c3f",roughness:.89}),
@@ -1048,6 +1048,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         } else frontL.add(log(m, W + 0.6, r, 0, y, D / 2)); // the top level runs over the door
       }
       const first = level === 0;
+      // In the room editor the entrance wall is cut down to its base.
+      if (!first) frontL.userData.frontWall = frontR.userData.frontWall = true;
       add(back, "log", 1, first ? [-W / 2, -D / 2, W / 2, -D / 2] : undefined);
       add(left, "log", 1, first ? [-W / 2, -D / 2, -W / 2, D / 2] : undefined);
       add(right, "log", 1, first ? [W / 2, -D / 2, W / 2, D / 2] : undefined);
@@ -1106,10 +1108,14 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         } else add(box(wall, t, ch, D, sx * W / 2, y, 0), "stone", 2, first ? [sx * W / 2, -D / 2, sx * W / 2, D / 2] : undefined);
       }
       if (c < 3) {
-        add(box(wall, sideW, ch, t, -(door / 2 + sideW / 2), y, D / 2), "stone", 2, first ? [-edge, D / 2, -door / 2 - 0.05, D / 2] : undefined);
-        add(box(wall, sideW, ch, t, door / 2 + sideW / 2, y, D / 2), "stone", 2, first ? [door / 2 + 0.05, D / 2, edge, D / 2] : undefined);
+        const left = box(wall, sideW, ch, t, -(door / 2 + sideW / 2), y, D / 2);
+        const right = box(wall, sideW, ch, t, door / 2 + sideW / 2, y, D / 2);
+        if (!first) left.userData.frontWall = right.userData.frontWall = true;
+        add(left, "stone", 2, first ? [-edge, D / 2, -door / 2 - 0.05, D / 2] : undefined);
+        add(right, "stone", 2, first ? [door / 2 + 0.05, D / 2, edge, D / 2] : undefined);
       } else {
         const over = new THREE.Group();
+        over.userData.frontWall = true;
         over.add(box(wall, W + t * 2, ch, t, 0, y, D / 2));
         over.add(log(m, door + 0.6, 0.14, 0, y - ch / 2 - 0.05, D / 2 + t / 2)); // timber lintel
         const trim=doorFrame(m,D/2,.17);

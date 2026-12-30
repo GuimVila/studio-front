@@ -5,6 +5,8 @@ import type { BuildMaterials } from "./building";
 // Keep one drawable per material and building stage. All the joinery, individual
 // stones and boards of a stage can then share its animation and ghost material.
 class Batch {
+  private grain: boolean;
+  constructor(grain = false) { this.grain = grain; }
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
@@ -56,6 +58,15 @@ class Batch {
         (Math.abs(normal.getX(i)) > 0.5 ? zz : xx) * 0.5 + x * 0.29 + seed,
         (Math.abs(normal.getY(i)) > 0.5 ? zz : yy) * 0.5 + z * 0.37 + seed * 0.57,
       );
+      if (this.grain) {
+        // Nine strips of wood in the source map. Keep each rail or board
+        // inside one strip, even after turning or moving the furniture.
+        const plank = Math.floor(Math.abs(13*x + 7*y + 23*z + seed*37)) % 9;
+        const across = w>=h && w>=d ? (Math.abs(normal.getY(i))>.5 ? zz : yy)
+          : h>=d ? (Math.abs(normal.getX(i))>.5 ? zz : xx) : (Math.abs(normal.getY(i))>.5 ? xx : yy);
+        const length = w>=h && w>=d ? xx : h>=d ? yy : zz;
+        uv.setXY(i, (plank+.5)/9 + across*.32, length*.43 + seed + .21*plank);
+      }
       p.setXYZ(i, xx, yy, zz);
       normal.setXYZ(i, a.x, a.y, a.z);
     }
@@ -470,7 +481,7 @@ export function roofPanel(
 }
 
 export function countryFurniture(m: BuildMaterials, kind: "table" | "shelf" | "bench") {
-  const b = new Batch();
+  const b = new Batch(true);
   function peg(x: number, y: number, z: number) {
     b.add(new T.CylinderGeometry(0.021, 0.021, 0.014, 9).rotateX(Math.PI / 2), x, y, z, 1.25, 0xe5b270);
   }
@@ -492,20 +503,29 @@ export function countryFurniture(m: BuildMaterials, kind: "table" | "shelf" | "b
       h = table ? 0.694 : 0.459;
     const nx = w / 2 - 0.19,
       nz = d / 2 - (table ? 0.153 : 0.086);
+    // Lighter oiled tops with end caps and recessed oak pegs. The grain
+    // must read across the floorboards even in the overhead room editor.
+    const cap = table ? .124 : .089;
     const boards = table ? 5 : 2;
     for (let i = 0; i < boards; i++)
       b.block(
-        w,
+        w - 2*cap - .006,
         0.085,
         d / boards - 0.006,
         0,
         h - 0.0425,
         ((i - (boards - 1) / 2) * d) / boards,
-        1.45 + 0.145 * Math.sin(17 * i),
-        0.01,
-        0xffe6c6,
+        (table ? 2.45 : 3.32) + .28 * Math.sin(17 * i),
+        0.014,
+        table ? 0xffe3b2 : 0xffd697,
+        .331 + i*.233,
       );
     for (const sx of [-1, 1]) {
+      const x = sx*(w-cap)/2;
+      b.block(cap,.085,d-.006,x,h-.0425,0,1.92,.012,0xfed2a4);
+      for (const sz of [-1, 1]) {
+        b.add(new T.CylinderGeometry(.019,.019,.009,8),x,h-.003,sz*(d/2-.078),.68,0x905637);
+      }
       for (const sz of [-1, 1]) {
         b.block(0.111, h - 0.08, 0.103, sx * nx, (h - 0.08) / 2, sz * nz, 1.1);
         b.block(0.129, 0.057, 0.12, sx * nx, 0.081, sz * nz, 1.37);
@@ -519,7 +539,30 @@ export function countryFurniture(m: BuildMaterials, kind: "table" | "shelf" | "b
     }
     b.block(nx * 2 + 0.21, 0.083, 0.073, 0, 0.166, 0, 1.15);
   }
-  return b.mesh(tinted(m.planks));
+  const frame = b.mesh(tinted(m.joinery || m.planks));
+  if (kind === "table") {
+    // A linen runner crosses the tabletop, curves around both edges and
+    // hangs loose at the ends. Stripes share the cloth's normals and draw.
+    const cloth = new Batch();
+    const rows = [0,.027,.039,.051,.088,.912,.949,.961,.973,1];
+    const colors = [0xc8ab82,0x933f29,0xf4deaf,0x9a3e27,0xdac7a1,0x9a3e27,0xf4deaf,0x933f29,0xc8ab82];
+    for (let i=0;i<colors.length;i++) {
+      const a = rows[i]!, b = rows[i+1]!;
+      const surface = fabric(i===4 ? 14 : 1, 32, (u,v) => {
+        const f = a+u*(b-a), drape = v*2-1;
+        const t = Math.max(0, Math.abs(drape)-.625)/.375;
+        const ripple = Math.sin(f*19+.23)*.008 + .004*Math.cos(f*34+v*5);
+        const y = .706 + ripple*.36 - t*(.215 + .025*t + .012*Math.sin(10*f));
+        const z = .584*Math.min(1, Math.abs(drape)/.625) + .045*Math.min(1,6*t) + t*(.012+ripple);
+        return [(f-.5)*.57, y, Math.sign(drape)*z];
+      });
+      cloth.add(surface,0,0,0,1,colors[i]);
+    }
+    const runner = cloth.mesh(linen);
+    runner.name = "Linen runner";
+    frame.add(runner);
+  }
+  return frame;
 }
 
 // Keepsakes use the same stitch charts as the scarves. The owner shares one

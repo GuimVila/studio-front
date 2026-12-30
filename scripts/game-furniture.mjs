@@ -130,8 +130,12 @@ try {
   assert.deepEqual(await bed(), saved);
   const target = await (await arrange()).boundingBox();
   assert.ok(target);
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+  await page.mouse.move(target.x + target.width / 2 + 9, target.y + target.height / 2);
   await page.mouse.down();
+  const grip = await page.evaluate(()=>window.__game.place.at());
+  await page.mouse.move(target.x + target.width / 2 + 10, target.y + target.height / 2);
+  const afterOnePixel = await page.evaluate(()=>window.__game.place.at());
+  assert.ok(Math.hypot(grip.x-afterOnePixel.x,grip.z-afterOnePixel.z)<.04);
   await page.mouse.move(851, 492, {steps: 8});
   assert.equal(await page.evaluate(() => window.__game.place.at().why), "Hi ha un altre moble al mig.");
   await page.mouse.move(854, 278, {steps: 8});
@@ -143,6 +147,21 @@ try {
   await page.waitForFunction(() => window.__game.build.sites.filter(b => b.bp === "bed").length === 2);
   assert.deepEqual(await bed(), saved);
   assert.deepEqual(await materials(), furnished);
+  // At a compact desktop size the old control tray covered the door.
+  await page.setViewportSize({width:860,height:540});
+  await open();
+  await button.click();
+  const tray = page.locator(".game__hud--furnish");
+  await tray.waitFor();
+  assert.ok((await tray.boundingBox()).x > 595);
+  await page.mouse.click(508,291);
+  await page.getByRole("button",{name:"Busca un lloc lliure"}).click({timeout:5000});
+  assert.equal(await page.evaluate(()=>window.__game.place.at().why),"");
+  assert.equal(await page.evaluate(()=>window.__game.build.sites.length),5);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await materials(),furnished);
+  assert.deepEqual(await bed(),saved);
+  await page.setViewportSize({width:1440,height:900});
   // Walk up to the outside of the wall next to the unfinished table.
   await page.evaluate(() => {
     const g = window.__game, x = -98.55, z = 247.9;

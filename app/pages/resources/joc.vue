@@ -1,5 +1,5 @@
 <template>
-  <div class="game" :class="{ 'game--calm': calm, 'game--touch': touch }">
+  <div class="game" :class="{ 'game--calm': calm, 'game--touch': touch, 'game--furnishing': arrangingFurniture || choosingFurniture }">
     <canvas
       ref="canvasEl"
       class="game__canvas"
@@ -469,7 +469,8 @@
       <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
       <template v-if="placing">
       <div class="game__row">
-        <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
+        <button v-if="arrangingFurniture && placeWhy" type="button" class="game__btn game__btn--primary" @click="findFurnitureSpace()">Busca un lloc lliure</button>
+        <button v-else type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
         <button type="button" class="game__btn" @click="turnPlacing">Gira 90°{{ hint(" (R)") }}</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
@@ -752,7 +753,7 @@ import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomVie
 import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
-import { fitRoom, boxesOverlap, roomArm } from "~/lib/game/placement";
+import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
@@ -2035,7 +2036,7 @@ async function prepareWorld(textures: Promise<Realistic>) {
     say("Fent créixer el bosc…");
     const { createRealForest } = await import("~/lib/game/realTrees");
     if (!renderer) return;
-    const forest = await createRealForest(world.forests, currentSeason(), renderer, missingTrees, realistic.materials.trunk as THREE.MeshStandardMaterial);
+    const forest = await createRealForest(world.forests, currentSeason(), renderer, hiddenForest, realistic.materials.trunk as THREE.MeshStandardMaterial);
     if (!renderer) { forest.dispose(); return; }
     realForest = forest;
     if (loading.value) loadProgress.value = 68;
@@ -2204,6 +2205,40 @@ type WorldTree = { key: string; speciesKey: keyof World["forests"]; i: number; x
 // Only chopped trees are saved. A visitor's house can temporarily cover a
 // living tree or a stump without awarding timber or resetting regrowth.
 const missingTrees = new Set<string>();
+// Keep overhanging crowns out of a roofless room. This never enters the collision
+// grid, the axe targets, or the user's saved list of cut trees.
+let overheadRoom: Site | null = null, lowWall: Site | null = null;
+const overheadTrees = new Set<string>();
+const hiddenForest = {
+  get size() { return missingTrees.size + overheadTrees.size; },
+  has(key:string) { return missingTrees.has(key) || (overheadTrees.size > 0 && overheadTrees.has(key)); },
+};
+function clearOverheadView(editorRoom: Site | null) {
+  if (editorRoom !== lowWall) {
+    for (const p of lowWall?.s?.pieces ?? []) if (p.obj.userData.frontWall) p.obj.visible = true;
+    for (const p of editorRoom?.s?.pieces ?? []) if (p.obj.userData.frontWall) p.obj.visible = false;
+    lowWall = editorRoom;
+  }
+  // The cutaway lasts until the roof comes back. No camera-triggered
+  // transparency or removal when the player walks through the woods.
+  const room = editorRoom || (roofOf && blueprintById[roofOf.bp].home ? roofOf : null);
+  if (room === overheadRoom) return;
+  overheadRoom = room;
+  const previous = overheadTrees.size;
+  overheadTrees.clear();
+  if (room) {
+    const {w,d} = blueprintById[room.bp].home!;
+    const area: Clearing[] = [[room.x,room.z,room.rot,w/2,d/2]];
+    treeIndex?.near(room.x,room.z,Math.hypot(w/2,d/2)+8, i => {
+      const t = worldTrees[i]!;
+      if (cleared(t.x,t.z,area,t.speciesKey === "fir" ? 3.5 : 5)) overheadTrees.add(t.key);
+    });
+  }
+  if (previous || overheadTrees.size) {
+    realForest?.refresh();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+}
 const missingTrunks = new Set<Solid>();
 let houseTrees = new Set<WorldTree>();
 let worldTrees: WorldTree[] = [];
@@ -3778,6 +3813,7 @@ function buildMaterials() {
     paving: m?.paving || new THREE.MeshStandardMaterial({ color: "#a39c90", roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
     earth: m?.earth || new THREE.MeshStandardMaterial({ color: "#9a7d5c", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     gravel: m?.gravel || new THREE.MeshStandardMaterial({ color: "#b9b2a6", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+    joinery: shadeLit("joinery", m?.movingWood),
     planks: shadeLit("wood", m?.wood) || new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.9 }),
   };
 }
@@ -4090,16 +4126,29 @@ const hit = new THREE.Vector3();
 let placePointer = -1;
 let fineAim = false;
 function toggleSnap() { fineAim=false; snapOn.value=!snapOn.value; }
-function aimAtFloor(e: PointerEvent) {
-  const el = canvasEl.value;
-  if (!el || !placing.value) return;
-  fineAim=false;
-  const b = el.getBoundingClientRect();
-  const uv = new THREE.Vector2((e.clientX-b.left)*2/b.width-1, 1-(e.clientY-b.top)*2/b.height);
+const grip = new THREE.Vector2();
+function aimAtPointer(e:PointerEvent) {
+  const rect = canvasEl.value!.getBoundingClientRect();
+  const uv = new THREE.Vector2((e.clientX-rect.left)*2/rect.width-1, 1-(e.clientY-rect.top)*2/rect.height);
   aimRay.setFromCamera(uv, camera);
+}
+function roomFloorHit() {
+  if (!roomEdit?.s) return false;
+  aimPlane.constant = -roomEdit.s.group.position.y - (FLOOR_Y[roomEdit.bp] || 0);
+  return !!aimRay.ray.intersectPlane(aimPlane, hit);
+}
+// Keep the point grabbed on the tabletop (or its marker) under the cursor.
+function holdFurniture(e: PointerEvent, x: number, z: number) {
+  grip.set(0,0);
+  aimAtPointer(e);
+  if (roomFloorHit()) grip.set(x-hit.x,z-hit.z);
+}
+function aimAtFloor(e: PointerEvent) {
+  if (!canvasEl.value || !placing.value) return;
+  fineAim=false;
+  aimAtPointer(e);
   if (roomEdit?.s) {
-    aimPlane.constant = -roomEdit.s.group.position.y - (FLOOR_Y[roomEdit.bp] || 0);
-    if (aimRay.ray.intersectPlane(aimPlane, hit)) aim.set(hit.x, hit.z);
+    if (roomFloorHit()) aim.set(hit.x+grip.x, hit.z+grip.y);
   } else {
     // March only while pointing at the landscape. Refine the first crossing on a slope.
     const ray = aimRay.ray;
@@ -4212,21 +4261,27 @@ function blocked(st: Site): string {
   return "";
 }
 // Use the very same overhead view for picking an existing item and placing it.
-function frameRoom(room: Site, view: THREE.PerspectiveCamera) {
+function frameRoom(room: Site, view: THREE.PerspectiveCamera, height = window.innerHeight) {
   const size = blueprintById[room.bp].home!;
-  const reach = Math.max(size.d + 2.4, (size.w + 1.6) / view.aspect) / (1.54 * Math.tan(view.fov * Math.PI / 360));
+  // The controls live beside a wide view, below a narrow one. Both
+  // picking and placement must project to exactly the same screen point.
+  const stacked = view.aspect < 4/3;
+  const inset = stacked ? Math.min(.38,190/Math.max(1,height)) : 0;
+  const reach = Math.max((size.d + 2.4) / (1-inset), (size.w + 1.6) / view.aspect) / (1.54 * Math.tan(view.fov * Math.PI / 360));
   const h = room.s!.group.position.y;
-  view.position.set(room.x + Math.sin(room.rot) * reach * .21, h + reach, room.z + Math.cos(room.rot) * reach * .21);
-  view.lookAt(room.x, h, room.z);
+  const shift = inset * reach * Math.tan(view.fov * Math.PI / 360);
+  const x = room.x + Math.sin(room.rot) * shift, z = room.z + Math.cos(room.rot) * shift;
+  view.position.set(x + Math.sin(room.rot) * reach * .21, h + reach, z + Math.cos(room.rot) * reach * .21);
+  view.lookAt(x, h, z);
 }
-const roomAspect = ref(1);
+const roomAspect = ref(1), roomHeight = ref(1);
 const moveTargets = computed(() => {
   const room = buildHome.value;
   if (!choosingFurniture.value || !room?.s) return [];
   const view = camera.clone();
   view.aspect = roomAspect.value;
   view.updateProjectionMatrix();
-  frameRoom(room, view);
+  frameRoom(room, view, roomHeight.value);
   view.updateMatrixWorld();
   const counts = new Map<BlueprintId, number>();
   return roomFurniture.value.map(site => {
@@ -4239,6 +4294,7 @@ const moveTargets = computed(() => {
 });
 function chooseFurniture() {
   roomAspect.value = camera.aspect;
+  roomHeight.value = window.innerHeight;
   choosingFurniture.value = true;
   nextTick(() => document.querySelector<HTMLButtonElement>(".game__move-target")?.focus({preventScroll:true}));
 }
@@ -4250,14 +4306,13 @@ function moveFurniture(st: Site, e?: PointerEvent) {
     // positions it, and only explicit confirmation commits the change.
     if (e && movingFrom?.id === st.id) {
       placePointer = e.pointerId;
+      holdFurniture(e,st.x,st.z);
       canvasEl.value?.setPointerCapture(e.pointerId);
     }
   }
 }
 function pickFurnitureAt(e: PointerEvent) {
-  const rect = canvasEl.value!.getBoundingClientRect();
-  const uv = new THREE.Vector2((e.clientX-rect.left)*2/rect.width-1, 1-(e.clientY-rect.top)*2/rect.height);
-  aimRay.setFromCamera(uv, camera);
+  aimAtPointer(e);
   let nearest: Site | null = null, distance = Infinity;
   for (const site of roomFurniture.value) {
     const first = aimRay.intersectObject(site.s!.group, true)[0];
@@ -4277,7 +4332,7 @@ function moveSite(st: Site) {
   const from: SiteLite = { id: st.id, bp: st.bp, x: st.x, z: st.z, rot: st.rot, built: st.built };
   dropSite(st);
   doneNear.value = null;
-  startPlacing(from.bp);
+  startPlacing(from.bp, true);
   movingFrom = from;
   if(roomEdit) {
     aim.set(from.x,from.z);
@@ -4311,13 +4366,14 @@ function guideFurniture(group: THREE.Group, half: [number, number], blocked: boo
         const a = x * (1 - w), b = z * (1 - d);
         points.push(x,0,z, a,0,z, a,0,b, x,0,z, a,0,b, x,0,b);
       };
-      strip(.36, .045);
-      strip(.045, .36);
+      strip(.30, .096);
+      strip(.055, .42);
     }
-    points.push(-.15,0,1, .15,0,1, 0,0,1.14);
+    points.push(-.16,0,1, .16,0,1, 0,0,1.27);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-    roomGuide = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({side:THREE.DoubleSide, toneMapped:false}));
+    roomGuide = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({side:THREE.DoubleSide, toneMapped:false, transparent:true, depthTest:false, depthWrite:false}));
+    roomGuide.renderOrder = 100;
     roomGuide.userData.noAO = true;
   }
   if (!roomGuide.parent) scene.add(roomGuide);
@@ -4328,7 +4384,23 @@ function guideFurniture(group: THREE.Group, half: [number, number], blocked: boo
   roomGuide.material.color.setHex(blocked ? 0xff7357 : 0xffd381);
 }
 watch(arrangingFurniture, active => { if (!active) roomGuide?.removeFromParent(); }, {flush:"sync"});
-function startPlacing(id: BlueprintId) {
+function findFurnitureSpace(silent = false) {
+  const room = roomEdit, id = placing.value;
+  if (!room || !id || !blueprintById[id].furniture) return;
+  const items = sites.filter(st => blueprintById[st.bp].furniture && Math.hypot(st.x-room.x,st.z-room.z) < 10)
+    .map(st => ({ x:st.x, z:st.z, rot:st.rot, half:footprint(st.bp) }));
+  const goal = { ...placeAt, rot:room.rot + placeTurnGoal };
+  const free = suggestFurniture(room,blueprintById[room.bp].home!,goal,footprint(id),items);
+  if (!free) {
+    if (!silent) say("Prova de girar el moble o moure’n un altre.");
+    return;
+  }
+  aim.set(free.x,free.z);
+  fineAim = true;
+  placeAt.turn = placeTurnGoal = free.rot-room.rot;
+  updatePlacing();
+}
+function startPlacing(id: BlueprintId, moving = false) {
   buildOpen.value = false;
   cancelPlace();
   placing.value = id;
@@ -4341,7 +4413,7 @@ function startPlacing(id: BlueprintId) {
   footprint(id, placeStruct);
   scene.add(placeStruct.group);
   placeWhy.value = "?";
-  if (roomEdit) {
+  if (roomEdit && !moving) {
     // Only search when the preview opens. Never move a piece away from the
     // player's pointer, even if a different location would be valid.
     const { x, z, rot, bp } = roomEdit;
@@ -4352,6 +4424,8 @@ function startPlacing(id: BlueprintId) {
       updatePlacing();
       if (!placeWhy.value) return;
     }
+    findFurnitureSpace(true);
+    return;
   }
   updatePlacing();
 }
@@ -4372,7 +4446,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
     const fit = fitRoom(home,blueprintById[home.bp].home!,placeAt,fp,false);
     if (!fit || Math.hypot(x-fit.x,z-fit.z) > .001) return "El moble toca la paret.";
     const room = blueprintById[home.bp].home!;
-    if (boxesOverlap(fit.lx,fit.lz,placeAt.rot-home.rot,fp,0,room.d/2-.65,0,[.92,.65],0)) return "Deixa lliure la porta.";
+    if (entryBlocked(room.d,fit.lx,fit.lz,placeAt.rot-home.rot,fp)) return "Deixa lliure la porta.";
     if (sites.some(o => blueprintById[o.bp].furniture && boxesOverlap(x,z,placeAt.rot,fp,o.x,o.z,o.rot,footprint(o.bp),.016))) return "Hi ha un altre moble al mig.";
     return "";
   }
@@ -5060,6 +5134,14 @@ function onPointerDown(e: PointerEvent) {
   if (placing.value && e.isPrimary && e.button === 0 && !e.shiftKey) {
     placePointer=e.pointerId;
     canvasEl.value?.setPointerCapture(e.pointerId);
+    grip.set(0,0);
+    if (roomEdit && placeStruct) {
+      aimAtPointer(e);
+      if (aimRay.intersectObject(placeStruct.group,true).length) {
+        holdFurniture(e,placeAt.x,placeAt.z);
+        return;
+      }
+    }
     aimAtFloor(e);
     return;
   }
@@ -6934,6 +7016,7 @@ function loop(now: number, manual = false) {
   updateSafety();
   if (!inside.value) {
     syncPlots();
+    clearOverheadView(choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null);
     if (realForest?.group.visible) realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) grass.update(player.x,player.z,time);
@@ -7386,7 +7469,10 @@ function loop(now: number, manual = false) {
     character.group.rotation.y = a - 0.14;
   }
   const overhead = choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null;
-  if (overhead?.s && !ride) frameRoom(overhead, camera);
+  if (overhead?.s && !ride) {
+    frameRoom(overhead, camera);
+    if (character) character.group.visible = false;
+  }
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
@@ -7602,7 +7688,7 @@ function onResize() {
   if (canvasSize.x !== w || canvasSize.y !== h) renderer.setSize(w, h, false);
   postProcess?.size(w, h);
   camera.aspect = w / h;
-  if (choosingFurniture.value) roomAspect.value = camera.aspect;
+  if (choosingFurniture.value) { roomAspect.value = camera.aspect; roomHeight.value = window.innerHeight; }
   camera.updateProjectionMatrix();
 }
 
@@ -8283,10 +8369,6 @@ onBeforeUnmount(() => {
 .game--touch .game__placeTab { position: static; max-width: calc(100vw - 8.5rem); }
 .game--touch .game__hud--actions { bottom: calc(12rem + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 1.5rem); }
 .game--touch .game__hud--actions.game__hud--furnish { bottom: calc(1rem + env(safe-area-inset-bottom)); }
-@media (orientation: landscape) and (max-height: 580px) {
-  .game--touch .game__hud--actions.game__hud--furnish { bottom: calc(.5rem + env(safe-area-inset-bottom)); left: auto; right: .6rem; width: min(24vw, 11rem); transform: none; }
-  .game--touch .game__hud--furnish .game__btn { width: 100%; padding-inline: .3rem; }
-}
 .game--touch .game__race { top: calc(11.5rem + env(safe-area-inset-top)); }
 .game--touch .game__fish { top: auto; bottom: calc(12rem + env(safe-area-inset-bottom)); width: min(19rem, calc(100vw - 1.5rem)); min-width: 0; }
 .game--touch .game__notice { top: calc(13.5rem + env(safe-area-inset-top)); width: max-content; }
@@ -8355,4 +8437,23 @@ onBeforeUnmount(() => {
   .game--touch :is(.game__letter,.game__guide) { position: absolute; top: 0; bottom: auto; left: calc(50vw - .9rem - env(safe-area-inset-left)); width: max-content; transform: translateX(-50%); max-width: 35vw; }
 }
 @media (max-height: 850px) { .game__editor .game__option { margin-top: .55rem; } .game__editor .game__field { margin-top: .55rem; } }
+
+/* The whole floor stays interactive, including the front wall and door. */
+.game--furnishing :is(.game__context,.game__minimap,.game__tools) { display:none; }
+.game.game--furnishing .game__hud--actions.game__hud--furnish {
+  width:max-content; max-width:calc(100vw - 1.5rem); bottom:calc(.75rem + env(safe-area-inset-bottom));
+}
+.game--furnishing .game__hud--furnish .game__btn { justify-content:center; padding-inline:.65rem; }
+.game--furnishing .game__hud--furnish .game__line--keys { margin:.6rem 0 0; }
+@media (min-aspect-ratio: 4/3) {
+  .game.game--furnishing .game__hud--actions.game__hud--furnish, .game--furnishing .game__rearrange .game__window {
+    position:absolute; left:auto; right:calc(.75rem + env(safe-area-inset-right)); top:50%; bottom:auto;
+    width:min(24vw,13.4rem); transform:translateY(-50%); max-height:calc(100dvh - 1.5rem); overflow:auto;
+  }
+  .game--furnishing .game__rearrange .game__window { display:grid; gap:.65rem; text-align:center; }
+  .game--furnishing .game__hud--furnish .game__btn { width:100%; padding-inline:.25rem; }
+}
+@media (max-height: 425px) {
+  .game--furnishing .game__hud--furnish .game__line--keys { display:none; }
+}
 </style>

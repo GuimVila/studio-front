@@ -65,3 +65,53 @@ export function fitRoom(room: Pose, size: { w: number; d: number }, target: Pose
     lz = edge(z, limitZ);
   return { x: room.x + c * lx + s * lz, z: room.z - s * lx + c * lz, held: lx !== x || lz !== z, lx, lz };
 }
+
+type Item = Pose & { half: Size };
+
+// Both previews and suggestions reserve the same passage at the door.
+export function entryBlocked(depth: number, x: number, z: number, angle: number, half: Size) {
+  return boxesOverlap(x,z,angle,half,0,depth/2-.65,0,[.92,.65],0);
+}
+
+// A one-off search for a preview, never run while dragging. The useful
+// candidates are against walls, at the cursor and alongside other items.
+// Check the actual rotated boxes before accepting any of them.
+export function suggestFurniture(
+  room: Pose, size: { w: number; d: number }, goal: Pose, half: Size, items: Item[],
+) {
+  const c = Math.cos(room.rot), s = Math.sin(room.rot);
+  function local(item: Pose) {
+    const dx = item.x-room.x, dz = item.z-room.z;
+    return { x:c*dx-s*dz, z:s*dx+c*dz, rot:item.rot-room.rot };
+  }
+  const pos = local(goal);
+  const obstacles = items.map(o => ({...local(o),half:o.half}))
+    .filter(o => Math.abs(o.x)<size.w/2+2 && Math.abs(o.z)<size.d/2+2);
+  function span(angle: number, [w,d]: Size) {
+    const u = Math.abs(Math.cos(angle)), v = Math.abs(Math.sin(angle));
+    return [w*u+d*v, w*v+d*u] as const;
+  }
+  for (const rot of [pos.rot, pos.rot+Math.PI/2]) {
+    const [w,d] = span(rot,half);
+    const xmax = size.w/2-.31-w, zmax = size.d/2-.31-d;
+    if (xmax < 0 || zmax < 0) continue;
+    const xs = new Set([pos.x,0,-xmax,xmax,-.96-w,.96+w]);
+    const zs = new Set([pos.z,0,-zmax,zmax,size.d/2-1.34-d]);
+    for (const o of obstacles) {
+      const [a,b] = span(o.rot,o.half);
+      xs.add(o.x-w-a-.04).add(o.x+w+a+.04);
+      zs.add(o.z-d-b-.04).add(o.z+d+b+.04);
+    }
+    let distance = Infinity, best: Pose | undefined;
+    for (const x of xs) for (const z of zs) {
+      if (Math.abs(x)>xmax || Math.abs(z)>zmax) continue;
+      const score = (pos.x-x)**2 + (pos.z-z)**2;
+      if (score >= distance || entryBlocked(size.d,x,z,rot,half)) continue;
+      if (obstacles.some(o=>boxesOverlap(x,z,rot,half,o.x,o.z,o.rot,o.half,.016))) continue;
+      distance = score;
+      best = { x:room.x+c*x+s*z, z:room.z-s*x+c*z, rot:room.rot+rot };
+    }
+    if (best) return best;
+  }
+  return null;
+}
