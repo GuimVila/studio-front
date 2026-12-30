@@ -117,7 +117,15 @@ test("supports follow the rendered riverbed when moving a bridge from a ravine t
   const { Vector3, Matrix4 } = await import("three");
   const floor = (x, z) => 0.4 * x - 0.17 * z;
   for (const bp of ["bridgeWood", "bridgeStone"]) {
-    const { group } = buildStructure(bp, defaultBuildMaterials());
+    const { group, pieces } = buildStructure(bp, defaultBuildMaterials());
+    assert.equal(pieces.length, bp === "bridgeWood" ? 6 : 5);
+    let meshes = 0;
+    for (const piece of pieces) {
+      const previous = meshes;
+      piece.obj.traverse(o => { if (o.isMesh) meshes++; });
+      assert.ok(meshes > previous, "each construction stage has a visible model");
+    }
+    assert.ok(meshes <= (bp === "bridgeWood" ? 16 : 7));
     group.matrixAutoUpdate = false;
     for (const height of [10, 1.8, 11]) {
       group.matrix

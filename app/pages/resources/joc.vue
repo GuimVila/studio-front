@@ -3895,6 +3895,7 @@ function buildMaterials() {
     earth: m?.earth || new THREE.MeshStandardMaterial({ color: "#9a7d5c", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     gravel: m?.gravel || new THREE.MeshStandardMaterial({ color: "#b9b2a6", roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
     joinery: shadeLit("joinery", m?.movingWood),
+    ashlar: m?.ashlar,
     planks: shadeLit("wood", m?.wood) || new THREE.MeshStandardMaterial({ color: "#8a6a4a", roughness: 0.9 }),
   };
 }

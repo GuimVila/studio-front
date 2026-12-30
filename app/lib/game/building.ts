@@ -3,6 +3,7 @@
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
 import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { mergeStatic } from "./performance";
 import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
 import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
@@ -85,7 +86,7 @@ export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])
 
 export const MATERIAL_NAME: Record<Material, [string, string]> = { branch: ["branca", "branques"], stone: ["pedra", "pedres"], log: ["tronc", "troncs"] };
 
-export type BuildMaterials = { roof: THREE.Material; wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; joinery?: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
+export type BuildMaterials = { roof: THREE.Material; wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; joinery?: THREE.Material; ashlar?: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
 export function defaultBuildMaterials(): BuildMaterials {
   return {
     roof: new THREE.MeshStandardMaterial({color:"#a95c3f",roughness:.89}),
@@ -734,12 +735,27 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         const x = -h + (k + 0.5) * (B.l / n), plank = box(m.planks, B.l / n - 0.02, 0.07, B.w - 0.06 + ((k * 7) % 3) * 0.03, x, y(x) - 0.035, 0);
         plank.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
         deck.add(plank);
+        for (const z of [-B.w/2+.2,B.w/2-.2]) {
+          const peg = new THREE.Mesh(new THREE.CircleGeometry(.029,7),m.wood);
+          peg.rotation.order="ZXY";
+          peg.rotation.x=-Math.PI/2;
+          peg.rotation.z=plank.rotation.z;
+          peg.position.set(x,y(x)+.003,z);
+          deck.add(peg);
+        }
       }
       add(deck, "log", 3);
     }
     for (const sz of [-1, 1]) {
       const rail = new THREE.Group(), z = sz * (B.w / 2 - B.railInset);
       for (let k = 0; k <= 10; k++) { const x = -h + 0.2 + (k / 10) * (B.l - 0.4); rail.add(box(m.planks, 0.1, 1.05, 0.1, x, y(x) + 0.5, z)); }
+      for (let k=0;k<10;k+=2) {
+        const a = -h + .2 + k*(B.l-.4)/10, b = a + (B.l-.4)/10;
+        const dy = y(b) - y(a) + .47;
+        const brace = box(m.planks,Math.hypot(b-a,dy),.067,.06,(a+b)/2,(y(a)+y(b))/2+.29,z);
+        brace.rotation.z=Math.atan2(dy,b-a);
+        rail.add(brace);
+      }
       rail.add(bowed(z, 1.0, 0.08, 0.1, m.planks), bowed(z, 0.55, 0.06, 0.06, m.planks));
       add(rail, "log", 2);
     }
@@ -761,18 +777,62 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(body, "stone", 30);
     // the ring of wedge stones round the arch, on both faces
     const ring = new THREE.Group();
-    for (const sz of [-1, 1]) for (let k = 0; k < 19; k++) {
-      const a = Math.PI * ((k + 0.5) / 19), st = box(m.rock, 0.62, 0.42, 0.12, Math.cos(a) * (ar + 0.2), base + 1.1 + Math.sin(a) * (ah + 0.2), sz * (B.w / 2 + 0.03));
-      st.rotation.z = Math.atan2(Math.cos(a) * ah, -Math.sin(a) * ar);
-      ring.add(st);
+    const cutStone = m.ashlar ?? m.rock;
+    // The voussoirs follow the ellipse on both edges. A wider keystone
+    // projects above the rest of the course.
+    for (let k=0; k<21; k++) {
+      const a=Math.PI*(k+.012)/21, b=Math.PI*(k+.988)/21;
+      const key = k === 10, width = key ? .42 : .335+.026*Math.sin(k*17);
+      const outline = new THREE.Shape();
+      for (const [t,r] of [[a,0],[a,width],[b,width],[b,0]] as const) {
+        const X=Math.cos(t)*(ar+r), Y=base+1.1+Math.sin(t)*(ah+r);
+        if(t===a && !r) outline.moveTo(X,Y); else outline.lineTo(X,Y);
+      }
+      outline.closePath();
+      const depth = key ? .17 : .104;
+      const block = new THREE.ExtrudeGeometry(outline,{depth,bevelEnabled:false});
+      for(const sz of [-1,1]) {
+        const st = new THREE.Mesh(block,cutStone);
+        st.position.z=sz*(B.w/2+depth/2-.02)-depth/2;
+        ring.add(st);
+      }
     }
     add(ring, "stone", 8);
     const paving = new THREE.Group();
-    for (let k = 0; k < n; k++) {
-      const x = -h + (k + 0.5) * (B.l / n), slab = box(m.paving, B.l / n - 0.015, 0.09, B.w - 0.6, x, y(x) - 0.045, 0);
-      slab.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
-      paving.add(slab);
+    // Stagger the joints, and catch the light on the worn edges. Each
+    // corner follows the curved walking surface even on a sloping span.
+    const points:number[]=[], uv:number[]=[];
+    const width=B.w-.6;
+    for (let row=0; row<5; row++) {
+      const z0=-width/2+row*width/5+.006, z1=z0+width/5-.012;
+      let start=-h;
+      for(let k=0; start<h; k++) {
+        const seed=row*37+k*13;
+        const end=start+.72+.17*Math.sin(seed)+(k===0 && row%2 ? -.28:0);
+        const stop=h-end<.33?h:end;
+        const x0=start+.008, x1=stop-.008;
+        const lift=.002+.005*Math.cos(seed*13);
+        const corners=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]] as const;
+        const vertex=(i:number,raised:boolean)=>{
+          const [a,b]=corners[i%4]!;
+          const bevel = raised ? .025+.012*Math.sin(seed+i%4) : 0;
+          const x=a+(a===x0?bevel:-bevel), z=b+(b===z0?bevel:-bevel);
+          points.push(x,y(x)+(raised?lift:-.041),z);
+          uv.push(x*.56,z*.56);
+        };
+        for(const i of [0,1,2,0,2,3]) vertex(i,true);
+        for(let i=0;i<4;i++){
+          vertex(i,false); vertex(i+1,false); vertex(i,true);
+          vertex(i,true); vertex(i+1,false); vertex(i+1,true);
+        }
+        start=stop;
+      }
     }
+    const path = new THREE.BufferGeometry();
+    path.setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+    path.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+    path.computeVertexNormals();
+    paving.add(new THREE.Mesh(path,cutStone));
     add(paving, "stone", 8);
     for (const sz of [-1, 1]) {
       const wall = new THREE.Shape();
@@ -785,7 +845,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       const parapet = new THREE.Group();
       parapet.add(new THREE.Mesh(geo, m.masonry));
       for (let k = 0; k < n; k++) {
-        const x = -h + (k + 0.5) * (B.l / n), cope = box(m.rock, B.l / n - 0.015, 0.08, B.thickness, x, y(x) + B.height - 0.04, sz * (B.w / 2 - B.railInset));
+        const x = -h + (k + 0.5) * (B.l / n), cope = box(cutStone, B.l / n - 0.015, 0.08, B.thickness, x, y(x) + B.height - 0.04, sz * (B.w / 2 - B.railInset));
         cope.rotation.z = Math.atan2(y(x + 0.1) - y(x - 0.1), 0.2);
         parapet.add(cope);
       }
@@ -1224,6 +1284,14 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(wood, "branch", 2);
   }
 
+  if (id === "bridgeWood" || id === "bridgeStone") {
+    // Each group remains a separate construction/animation step. Keep
+    // the adjustable trestles and the masonry foundations independent.
+    for (const {obj} of pieces) {
+      if (!(obj instanceof THREE.Group) || obj.children.some(o=>o.userData.pier)) continue;
+      mergeStatic(obj, Infinity);
+    }
+  }
   g.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.real = mesh.material; }
