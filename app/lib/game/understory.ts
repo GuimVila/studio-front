@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { fadePlantEdge } from "./plantLight";
-import { distantMeadow, SAGE, STRAW, HEATHER, BROOM, HERB } from "./meadowDistance";
+import { meadowClump } from "./meadowClump";
+import { distantMeadow, SAGE, STRAW, HEATHER, BROOM, HERB, GRASS, OATS, THICKET, STAND_CAPACITY, STAND_EDGE } from "./meadowDistance";
 import { boundScenery } from "./frameScenery";
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
 import { fixedDielectric } from "./surfacePbr";
@@ -23,7 +24,7 @@ import {
 const terrain = { builtNear: (x: number, z: number) => builtNear(x,z) || steepFace(x,z), pathDistance, riverDistance, surfaceHeight, waterSurfaceAt, woodedAt };
 const up = new THREE.Vector3(0, 1, 0);
 const capacity = 84;
-const DETAIL=24, MID=46;
+const DETAIL=STAND_EDGE, MID=46;
 
 // Keep the stems rooted. The canopy bends coherently in a gust, while
 // smaller blade movements and the amount of translucency vary by plant.
@@ -53,11 +54,17 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-      stem = clamp(position.y/plantHeight,0.,1.);
+      // Every vertex of the plant shares one root and therefore one
+      // coverage. Clip the entire instance before wind and lighting.
       vec2 p = instanceMatrix[3].xz;
+      float gap = uPlantBand.z - distance(p, uPlantBand.xy);
+      if (gap <= .85) {
+        gl_Position = vec4(2.,2.,2.,1.);
+        return;
+      }
+      stem = clamp(position.y/plantHeight,0.,1.);
       float gust = sin(dot(p,vec2(.52,.3))-windTime*1.73)+.5*sin(p.x*1.8+windTime*3.1);
       transformed.xz += plantHeight*stem*stem*(vec2(.082,.045)*gust+.019*sin(40.*position.xz+windTime*5.));
-      float gap = uPlantBand.z - distance(p, uPlantBand.xy);
       plantCoverage = smoothstep(.85, max(.86,min(8.,uPlantBand.z*.4)), gap);
     `,
       );
@@ -89,7 +96,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => "valley-herbs";
+  m.customProgramCacheKey = () => "valley-herbs-clip";
 }
 
 export function understory(parent: THREE.Group, season: Station) {
@@ -167,6 +174,18 @@ export function understory(parent: THREE.Group, season: Station) {
     broom: floralBatch(heathShrub("broom", season), "broom", .72, heathCapacity),
   };
   const floral = [...flowers, heath.heather, heath.broom];
+  // Far meadow stands use their own seed field. Give them the same roots
+  // at eye level, without displacing any naturally scattered flowers.
+  const dry = season === "winter" || season === "autumn";
+  const stands = new Map<number, THREE.InstancedMesh>();
+  function standBatch(kind: number, name: string, geo: THREE.BufferGeometry, height: number) {
+    stands.set(kind, floralBatch(geo, "stand " + name, height, STAND_CAPACITY));
+  }
+  standBatch(HEATHER, "heather", heath.heather.geometry, .54);
+  standBatch(BROOM, "broom", heath.broom.geometry, .72);
+  standBatch(GRASS, "grass", meadowClump("grass", dry), 1);
+  standBatch(OATS, "oats", meadowClump("oats", dry), 1);
+  standBatch(THICKET, "thicket", meadowClump("thicket", dry), 1);
   function addFlower(x: number, y: number, z: number, size: number, index: number) {
     const flower = flowers[index % 2]!;
     if (flower.count >= flower.instanceMatrix.count) {
@@ -234,7 +253,8 @@ export function understory(parent: THREE.Group, season: Station) {
       });
   }
   function clear(next: Clearing[]) {
-    if (boxes.length !== next.length || boxes.some((b, i) => b.some((v, j) => v !== next[i]![j]))) lastX = Infinity;
+    if (boxes.length === next.length && boxes.every((b, i) => b.every((v, j) => v === next[i]![j]))) return;
+    lastX = Infinity;
     boxes = next;
   }
   function update(x: number, z: number, t: number) {
@@ -244,7 +264,18 @@ export function understory(parent: THREE.Group, season: Station) {
     if (Math.hypot(x - lastX, z - lastZ) < .75) return;
     lastX = x;
     lastZ = z;
-    distant.begin(x,z,boxes);
+    const close = distant.begin(x,z,boxes);
+    if (close) {
+      for (const mesh of stands.values()) mesh.count = 0;
+      for (const p of close) {
+        const mesh = stands.get(p.kind)!;
+        const height = p.kind === HEATHER ? .54 : p.kind === BROOM ? .72 : 1;
+        const width = p.kind === HEATHER ? p.w * 1.18 : p.w;
+        mesh.setMatrixAt(mesh.count++, matrix.compose(position.set(p.x, p.y - .012, p.z),
+          rotation.setFromAxisAngle(up, -p.turn), scale.set(width, p.h / height, width)));
+      }
+      for (const mesh of stands.values()) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    }
     for (const view of bands.values()) view.z = radius;
     for (const meshes of batches.values()) for (const m of meshes) m.count = 0;
     for (const mesh of floral) mesh.count = 0;
@@ -344,15 +375,17 @@ export function understory(parent: THREE.Group, season: Station) {
   const axis = new THREE.Vector3(0, 0, 1);
   function free(meshes: THREE.InstancedMesh[]) {
     const maps = new Set<THREE.Texture>();
+    const geometries = new Set<THREE.BufferGeometry>();
     for (const m of meshes) {
       const mat = m.material as THREE.MeshStandardMaterial;
       for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.aoMap, mat.metalnessMap]) if (tex) maps.add(tex);
       m.removeFromParent();
       m.dispose();
       mat.dispose();
-      m.geometry.dispose();
+      geometries.add(m.geometry);
     }
     for (const tex of maps) tex.dispose();
+    for (const geo of geometries) geo.dispose();
   }
   return {
     update,
@@ -361,7 +394,7 @@ export function understory(parent: THREE.Group, season: Station) {
     dispose() {
       disposed = true;
       distant.dispose();
-      free(floral);
+      free([...floral, ...stands.values()]);
       for (const meshes of batches.values()) free(meshes);
       batches.clear();
     },

@@ -105,6 +105,13 @@ function stand(i: number, j: number, land: Habitat) {
   return roots;
 }
 
+// Ten stems per 10 m cell at most, scattered up to 5 m from their cell.
+// Cover four metres of movement between refills and one update of the local grid.
+const REFILL = 4;
+export const STAND_EDGE = 24;
+const GUARD = STAND_EDGE + REFILL + 1;
+export const STAND_CAPACITY = (2 * Math.ceil((GUARD + 5) / CELL) + 1) ** 2 * 10;
+
 export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
   const geom = new T.InstancedBufferGeometry();
   geom.setAttribute(
@@ -141,14 +148,21 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
         "#include <begin_vertex>",
         `
       float dist=distance(aRoot.xz,uCenter);
+      // Every distant clump has a close counterpart. The sign selects
+      // the outer range of the two kinds of distant vegetation.
+      float edge=abs(aStyle.w);
+      float nearCover=smoothstep(.85,max(.86,min(8.,edge*.4)),edge-dist);
+      float outer=aStyle.w<0. ? smoothstep(122.,160.,dist) : smoothstep(34.,45.,dist);
+      vCover=(1.-nearCover)*(1.-outer);
+      if (vCover<=0.) {
+        gl_Position=vec4(2.,2.,2.,1.);
+        return;
+      }
       float c=cos(aRoot.w),s=sin(aRoot.w);
       vec3 transformed=aRoot.xyz;
       transformed.xz+=mat2(c,s,-s,c)*position.xz*aStyle.x;
       transformed.y+=position.y*aStyle.y-.032;
-      vTip=position.y;
-      // Negative edge: a meadow stand. Positive edge: same root as a close plant.
-      vCover=aStyle.w<0. ? smoothstep(13.,29.,dist)*(1.-smoothstep(122.,160.,dist)) :
-       (1.-smoothstep(.85,max(.86,min(8.,aStyle.w*.4)),aStyle.w-dist))*(1.-smoothstep(34.,45.,dist));`,
+      vTip=position.y;`,
       );
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -165,7 +179,7 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.8,.86)*diffuse, uSnow*smoothstep(.15,.83,vTip));`,
       );
   };
-  mat.customProgramCacheKey = () => "valley-distant-meadow";
+  mat.customProgramCacheKey = () => "valley-distant-meadow-paired";
   const mesh = new T.Mesh(geom, mat);
   mesh.name = "Valley meadow stands";
   mesh.frustumCulled = false;
@@ -178,13 +192,17 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
     base = 0,
     count = 0;
   let previous: Clearing[] | undefined;
+  const close: Stem[] = [];
+  let refilled = false;
   function put(x: number, y: number, z: number, turn: number, w: number, h: number, kind: number, edge: number) {
     if (count === CAPACITY) return;
     root.setXYZW(count, x, y, z, turn);
     style.setXYZW(count++, w, h, kind, edge);
   }
   function begin(x: number, z: number, boxes: Clearing[]) {
-    if (previous !== boxes || Math.hypot(x - x0, z - z0) > 4) {
+    refilled = previous !== boxes || Math.hypot(x - x0, z - z0) > REFILL;
+    if (refilled) {
+      close.length = 0;
       previous = boxes;
       x0 = x;
       z0 = z;
@@ -198,19 +216,26 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
           let cell = cells[id];
           if (cell?.i !== i || cell.j !== j) cells[id] = cell = { i, j, roots: stand(i, j, land) };
           for (const p of cell.roots) {
-            if ((x - p.x) ** 2 + (z - p.z) ** 2 > FAR * FAR || cleared(p.x, p.z, boxes, p.w * 0.5)) continue;
-            put(p.x, p.y, p.z, p.turn, p.w, p.h, p.kind, -1);
+            const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
+            if (d2 > FAR * FAR || cleared(p.x, p.z, boxes, p.w * .52 + .08)) continue;
+            put(p.x, p.y, p.z, p.turn, p.w, p.h, p.kind, -STAND_EDGE);
+            if (d2 <= GUARD * GUARD) close.push(p);
           }
         }
       base = count;
     }
     count = base;
+    return refilled ? close : null;
   }
   function finish() {
     geom.instanceCount = count;
     for (const a of [root, style]) {
+      // The meadow prefix stays fixed between refills. Do not lose an
+      // earlier pending upload if the renderer skipped a hidden frame.
+      const offset = refilled || a.updateRanges.length ? 0 : base;
+      if (count === offset) continue;
       a.clearUpdateRanges();
-      a.addUpdateRange(0, count * 4);
+      a.addUpdateRange(offset * 4, (count - offset) * 4);
       a.needsUpdate = true;
     }
   }
