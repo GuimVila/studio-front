@@ -1206,6 +1206,7 @@ export function showPieces(s: Structure, built: number, look: "site" | "valid" |
     const isBuilt = i < Math.min(built, visibleBuilt);
     const mat = look === "invalid" ? ghostMats.bad : isBuilt ? null : i === built && look === "site" ? ghostMats.next : ghostMats.ok;
     p.obj.traverse((o) => {
+      if (o instanceof THREE.PointLight) o.visible = look === "site" && isBuilt;
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.material = mat || (mesh.userData.real as THREE.Material);
