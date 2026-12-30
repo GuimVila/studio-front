@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { surfaceHeight, pathDistance, woodedAt, yardDistance, riverDistance, type Station } from "./world3d";
+import { cleared, type Clearing } from "./plantPatches";
 import { cellWindow } from "./plantScatter";
 import { groundLook } from "./groundLook";
 
@@ -128,7 +129,10 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
   });
   let lastX = Infinity,
     lastZ = Infinity;
-  return (x: number, z: number) => {
+  const empty:Clearing[]=[];
+  let previous: Clearing[]|undefined;
+  return (x: number, z: number, boxes:Clearing[]=empty) => {
+    if(boxes!==previous){ lastX=Infinity; previous=boxes; }
     loose.visible = groundLook.snowCover.value < 0.42;
     stones.visible = groundLook.snowCover.value < 0.76;
     if (Math.hypot(lastX - x, lastZ - z) < 1.2) return;
@@ -142,7 +146,7 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
         if (!spot) continue;
         const { px, pz, q, leaf, rocks } = spot;
         const dist = Math.hypot(px - x, pz - z);
-        if (dist > 18) continue;
+        if (dist > 18 || cleared(px,pz,boxes,.74)) continue;
         const fade = THREE.MathUtils.smoothstep(18 - dist, 0, 5);
         if (leaf && leaves < loose.instanceMatrix.count) {
           matrix.compose(pos.set(px, leaf.height, pz), q, scale.setScalar(leaf.size * fade));

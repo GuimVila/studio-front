@@ -62,13 +62,13 @@ export function plantScatter(
   const candidates = new Array<Root>(side * side);
   const distances = new Float64Array(side * side);
   const ordered = new Float64Array(side * side);
-  return (x: number, z: number, put: Place) => {
+  return (x: number, z: number, put: Place, blocked?: (x:number,z:number)=>boolean, band?: {z:number}) => {
     const cx = Math.round(x / cell), cz = Math.round(z / cell);
     let nFound = 0;
     for (let gx = cx - n; gx <= cx + n; gx++) {
       for (let gz = cz - n; gz <= cz + n; gz++) {
         const root = at(gx, gz, x, z);
-        if (!root) continue;
+        if (!root || blocked?.(root.x,root.z)) continue;
         const d = Math.hypot(root.x - x, root.z - z);
         if (d >= radius) continue;
         candidates[nFound] = root;
@@ -80,13 +80,15 @@ export function plantScatter(
       ordered.set(distances.subarray(0, nFound));
       extent = ordered.subarray(0, nFound).sort()[max]!;
     }
-    // Fade against the effective edge, not the nominal radius. A small
-    // nonsingular scale keeps transformed normals finite at the boundary.
+    // With a coverage shader only the edge changes, never the size. Other
+    // consumers can still sample the extent-weighted size on the CPU.
+    if(band) band.z=extent;
     let count = 0;
     for (let i = 0; i < nFound && count < max; i++) {
       const d = distances[i]!;
       if (d >= extent) continue;
       const root = candidates[i]!;
+      if(band) { put(count++,root,root.size); continue; }
       const t = Math.min(1, (extent - d) / Math.min(9, extent * .6));
       put(count++, root, root.size * Math.max(.001, t * t * (3 - 2 * t)));
     }

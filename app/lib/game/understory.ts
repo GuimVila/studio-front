@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { fadePlantEdge } from "./plantLight";
+import { distantMeadow, SAGE, STRAW, HEATHER, BROOM, HERB } from "./meadowDistance";
 import { boundScenery } from "./frameScenery";
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
 import { fixedDielectric } from "./surfacePbr";
@@ -21,7 +23,7 @@ import {
 const terrain = { builtNear: (x: number, z: number) => builtNear(x,z) || steepFace(x,z), pathDistance, riverDistance, surfaceHeight, waterSurfaceAt, woodedAt };
 const up = new THREE.Vector3(0, 1, 0);
 const capacity = 84;
-const essential: Plant[] = ["fern_02", "shrub_03", "periwinkle_plant", "weed_plant_02"];
+const DETAIL=24, MID=46;
 
 // Keep the stems rooted. The canopy bends coherently in a gust, while
 // smaller blade movements and the amount of translucency vary by plant.
@@ -44,7 +46,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       .replace(
         "#include <common>",
         `#include <common>
-      varying float stem;
+      varying float stem, plantCoverage;
       uniform float windTime,plantHeight;
       uniform vec3 uPlantBand;`,
       )
@@ -56,16 +58,18 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       float gust = sin(dot(p,vec2(.52,.3))-windTime*1.73)+.5*sin(p.x*1.8+windTime*3.1);
       transformed.xz += plantHeight*stem*stem*(vec2(.082,.045)*gust+.019*sin(40.*position.xz+windTime*5.));
       float gap = uPlantBand.z - distance(p, uPlantBand.xy);
-      transformed *= smoothstep(.8, min(8.5, uPlantBand.z*.42), gap);
+      plantCoverage = smoothstep(.85, max(.86,min(8.,uPlantBand.z*.4)), gap);
     `,
       );
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+       if (plantCoverage<1. && plantCoverage<=1.-fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))) discard;`)
       .replace("#include <lights_fragment_begin>", landscapeLights)
       .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
       .replace(
         "#include <common>",
         `#include <common>
-      varying float stem;
+      varying float stem, plantCoverage;
       uniform float snowField;`,
       )
       .replace(
@@ -89,6 +93,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
 }
 
 export function understory(parent: THREE.Group, season: Station) {
+  const distant=distantMeadow(parent,season,terrain);
   const nearbyPlants = plantWindow(terrain, season === "winter");
   const batches = new Map<Plant, THREE.InstancedMesh[]>(),
     loader = new GLTFLoader();
@@ -155,7 +160,7 @@ export function understory(parent: THREE.Group, season: Station) {
     return mesh;
   }
   const flowers = [true, false].map(tall => floralBatch(
-    herbs(tall, season === "winter" || season === "autumn"), tall ? "sage" : "herbs", tall ? .72 : .49, 80));
+    herbs(tall, season === "winter" || season === "autumn"), tall ? "sage" : "herbs", tall ? .72 : .49, 160));
   const heathCapacity = 208;
   const heath = {
     heather: floralBatch(heathShrub("heather", season), "heather", .54, heathCapacity),
@@ -193,7 +198,12 @@ export function understory(parent: THREE.Group, season: Station) {
       // shader variant as the empty batch prepared while the GLB loads.
       mesh.setColorAt(0, color);
       mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-      if (log) boundScenery(mesh);
+      if (log) {
+        boundScenery(mesh);
+        const band=new THREE.Vector3();
+        bands.set(mesh,band);
+        fadePlantEdge(mat,band);
+      }
       else bend(mesh, geo.boundingBox!.max.y);
       mesh.name = "Valley " + part.name;
       mesh.count = 0;
@@ -212,12 +222,13 @@ export function understory(parent: THREE.Group, season: Station) {
     parent.add(...meshes);
     lastX = Infinity;
   }
-  function density(quality: number) {
-    const next = quality >= 0.55 ? 24 : quality >= 0.35 ? 20 : 16;
-    if (next === radius) return;
-    radius = next;
-    lastX = Infinity;
-    for (const k of radius === 16 ? essential : plants)
+  function density(_quality: number) {
+    // Slider changes may thin individual blades, never remove whole plant
+    // species or shift the hand-off ring in front of a moving player.
+    if (radius) return;
+    radius=DETAIL;
+    lastX=Infinity;
+    for (const k of plants)
       void load(k).catch(() => {
         /* Procedural vegetation remains available. */
       });
@@ -228,10 +239,12 @@ export function understory(parent: THREE.Group, season: Station) {
   }
   function update(x: number, z: number, t: number) {
     clock.value = t;
+    distant.center.set(x,z);
     for (const view of bands.values()) { view.x = x; view.y = z; }
     if (Math.hypot(x - lastX, z - lastZ) < .75) return;
     lastX = x;
     lastZ = z;
+    distant.begin(x,z,boxes);
     for (const view of bands.values()) view.z = radius;
     for (const meshes of batches.values()) for (const m of meshes) m.count = 0;
     for (const mesh of floral) mesh.count = 0;
@@ -239,15 +252,16 @@ export function understory(parent: THREE.Group, season: Station) {
       const px = ox + a,
         pz = oz + b,
         dist = Math.hypot(px - x, pz - z);
-      if (dist > 23 || cleared(px, pz, boxes, 0.34)) continue;
-      addFlower(px, surfaceHeight(px, pz), pz, k, index);
+      if(dist>=MID || cleared(px,pz,boxes,.63)) continue;
+      const py=surfaceHeight(px,pz);
+      if(dist<=radius) addFlower(px,py,pz,k,index);
     }
-    const patch = nearbyPlants(x, z, radius, boxes);
+    const patch = nearbyPlants(x,z,MID,boxes);
     const edges = heathEdges(patch,radius,heathCapacity);
-    bands.get(heath.heather)!.z = edges.heather;
-    bands.get(heath.broom)!.z = edges.broom;
-    for (const m of flowers) bands.get(m)!.z = Math.min(23,radius);
+    bands.get(heath.heather)!.z = Math.min(edges.heather,radius);
+    bands.get(heath.broom)!.z = Math.min(edges.broom,radius);
     for (const p of patch) {
+      if(p.distance>=radius) break;
       if (p.heath) {
         const mesh = heath[p.heath];
         if (mesh.count === mesh.instanceMatrix.count) continue;
@@ -256,8 +270,14 @@ export function understory(parent: THREE.Group, season: Station) {
           rotation.setFromAxisAngle(up, p.turn), scale.set(s, s * (.73 + p.tint * .45), s * (.73 + p.variant * .43))));
         continue;
       }
+      const s=p.scale;
+      // Procedural flowers must be independent of the timing of the scanned shrub download.
+      if (p.kind==="shrub_03" && p.tint<.48 && woodedAt(p.x,p.z)<.33) {
+        addFlower(p.x,p.y,p.z,s*.71,Math.floor(p.variant*100));
+        continue;
+      }
       const set = batches.get(p.kind);
-      if (!set?.length || (radius === 16 && !essential.includes(p.kind))) continue;
+      if (!set?.length) continue;
       const mesh = set[Math.floor(p.variant * set.length)]!;
       if (mesh.count >= mesh.instanceMatrix.count) {
         const band = bands.get(mesh);
@@ -265,13 +285,6 @@ export function understory(parent: THREE.Group, season: Station) {
         continue;
       }
       const log = p.kind === "dead_tree_trunk";
-      const grow = log ? THREE.MathUtils.smoothstep(radius - p.distance, 0, 5) : 1,
-        s = p.scale * grow;
-      if (s < 0.024) continue;
-      if (p.kind === "shrub_03" && p.tint < 0.48 && woodedAt(p.x, p.z) < 0.33) {
-        addFlower(p.x, p.y, p.z, s * 0.71, Math.floor(p.variant * 100));
-        continue;
-      }
       position.set(p.x, p.y - 0.016, p.z);
       rotation.setFromAxisAngle(up, p.turn);
       if (log) {
@@ -293,6 +306,33 @@ export function understory(parent: THREE.Group, season: Station) {
       if (log) color.setScalar(0.93 + p.tint * 0.34);
       mesh.setColorAt(idx, color);
     }
+    // The true batch limit is known only after filling all near meshes.
+    // Hand off the very same roots in the transition band, even on dense hills.
+    function flowerProxy(px:number,py:number,pz:number,k:number,index:number,dist:number){
+      const edge=bands.get(flowers[index%2]!)!.z;
+      if(dist>edge-9) distant.put(px,py,pz,index*2.39,k*.67,k*(index%2 ? .54:.79),index%2?STRAW:SAGE,edge);
+    }
+    for(const [index,[a,b,k]] of border.entries()){
+      const px=ox+a,pz=oz+b,dist=Math.hypot(px-x,pz-z);
+      if(dist<MID && !cleared(px,pz,boxes,.63)) flowerProxy(px,surfaceHeight(px,pz),pz,k,index,dist);
+    }
+    for(const p of patch){
+      if(p.heath){
+        const edge=bands.get(heath[p.heath])!.z;
+        const h=p.heath==="heather";
+        if(p.distance>edge-9) distant.put(p.x,p.y,p.z,p.turn,p.scale*.92,p.scale*(.73+p.tint*.45)*(h ? .59:.79),h?HEATHER:BROOM,edge);
+      }else if(p.kind==="shrub_03" && p.tint<.48 && woodedAt(p.x,p.z)<.33){
+        flowerProxy(p.x,p.y,p.z,p.scale*.71,Math.floor(p.variant*100),p.distance);
+      }else if(p.kind!=="dead_tree_trunk"){
+        const meshes=batches.get(p.kind);
+        const mesh=meshes?.[Math.floor(p.variant*meshes.length)];
+        const edge=mesh?bands.get(mesh)!.z:0;
+        if(p.distance<=edge-9) continue;
+        const h=mesh?.geometry.boundingBox?.max.y ?? .26;
+        distant.put(p.x,p.y,p.z,p.turn,p.scale*.41,p.scale*h*(.91+.2*p.tint),HERB,edge);
+      }
+    }
+    distant.finish();
     for (const mesh of floral) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
     for (const meshes of batches.values())
       for (const m of meshes)
@@ -320,6 +360,7 @@ export function understory(parent: THREE.Group, season: Station) {
     density,
     dispose() {
       disposed = true;
+      distant.dispose();
       free(floral);
       for (const meshes of batches.values()) free(meshes);
       batches.clear();

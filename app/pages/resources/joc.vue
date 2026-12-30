@@ -703,6 +703,7 @@ import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/ga
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
+import { cleared, type Clearing } from "~/lib/game/plantPatches";
 import { CABIN_FLOOR, BED_TOP, STEP_COUNT, STEP_RISE, STEP_RUN } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
@@ -1103,7 +1104,32 @@ let spinBallGhosts: THREE.Object3D[] = [];
 let spinBall: { group: THREE.Group; ball: THREE.Group; streaks: THREE.Mesh; trail: THREE.Mesh[]; past: THREE.Vector3[] } | null = null;
 // riding a river on a board
 let surf: Surf | null = null;
-let grassCleared = -9;
+let plotRevision=-1;
+let plots:Clearing[]=[];
+function syncPlots() {
+  if(plotRevision===siteTick.value) return;
+  plotRevision=siteTick.value;
+  const next:Clearing[]=[];
+  for(const st of sites) {
+    const bp=blueprintById[st.bp];
+    if(bp.furniture || bp.inWater || !st.built) continue;
+    const size=bp.wallHalf || bp.clears || bp.half;
+    if(size) next.push([st.x,st.z,st.rot,...size]);
+    if(st.bp==="cabin")next.push([st.x+4.74*Math.sin(st.rot),st.z+4.74*Math.cos(st.rot),st.rot,1.53,.61]);
+  }
+  if(plots.length===next.length && next.every((b,i)=>b.every((v,k)=>plots[i]![k]===v)))return;
+  plots=next;
+  grass?.clear(plots);
+  forestFloor?.clear(plots);
+  // Berry bushes are collectible models, separate from the ground cover.
+  for(let i=pickups.length-1;i>=0;i--){
+    const item=pickups[i]!;
+    if(item.flies || item.kind==="trunk" || !cleared(item.x,item.z,plots,isFruitBush(item.kind)?1.05:.27)) continue;
+    scene.remove(item.m);
+    if(nearestPickup===item) nearestPickup=null;
+    pickups.splice(i,1);
+  }
+}
 let onCrest = false;
 let surfDeck = 0; // how high above the water the board is carried by a water ramp
 let board: ReturnType<typeof buildBoard> | null = null;
@@ -1906,11 +1932,13 @@ async function applyStyleNow() {
     postProcess = createPostProcess(renderer, scene, camera, canvasEl.value.clientWidth, canvasEl.value.clientHeight);
     const { createGrass } = await import("~/lib/game/grass");
     grass = createGrass(currentSeason());
+    grass.clear(plots);
     scene.add(grass.mesh);
   }
   if (!forestFloor && world) {
     const { createForestFloor } = await import("~/lib/game/forestFloor");
     forestFloor = await createForestFloor(currentSeason());
+    forestFloor.clear(plots);
     // Scanned understory arrives after scene compilation has started.
     // Prepare each new batch with the same environment, lighting and
     // render target as the main view, without delaying the loading screen.
@@ -2393,6 +2421,7 @@ function pickupWithCleanup(kind: PickupType) {
   return m;
 }
 function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
+  if(isFruitBush(kind) && cleared(x,z,plots,1.05)) return;
   const m = pickupWithCleanup(kind);
   // Replenishment runs after the visibility pass. Never show a full-size
   // model for that one frame beyond the outer edge.
@@ -2549,6 +2578,7 @@ function refillPickups(initial = false) {
     const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 62 + Math.random() * 21;
     const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
     if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10 || riverDistance(x, z) < 3 || surfaceHeight(x, z) > 86 || steepFace(x,z) || waterSurfaceAt(x,z) !== null) continue;
+    if(cleared(x,z,plots,1.05)) continue;
     // branches under trees, stones near rocks, rivers and paths
     const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
@@ -6330,16 +6360,8 @@ function loop(now: number, manual = false) {
   if (!inside.value) {
     if (realForest?.group.visible) realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
-    if (grass?.mesh.visible) {
-      grass.update(player.x, player.z, time);
-      // no grass through the floors near you: paths, decks, chutes, cabins (the sixteen nearest)
-      if (time - grassCleared > 1) {
-        grassCleared = time;
-        const clearings: [number, number, number, number, number][] = sites.filter((st) => blueprintById[st.bp].clears && st.built > 0 && Math.hypot(st.x - player.x, st.z - player.z) < 70).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z)).slice(0, 16).map((st) => [st.x, st.z, st.rot, ...blueprintById[st.bp].clears!]);
-        grass.clear(clearings);
-        forestFloor?.clear(clearings);
-      }
-    }
+    syncPlots();
+    if (grass?.mesh.visible) grass.update(player.x,player.z,time);
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
     if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
     if (finds) { const f = finds.update(player.x, player.z, time); if (f !== canFind.value) canFind.value = f; }

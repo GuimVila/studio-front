@@ -70,3 +70,24 @@ export function roundCrown(geometry: THREE.BufferGeometry) {
   }
   n.needsUpdate = true;
 }
+
+// Feather the sample coverage, not the plant's local vertex positions.
+// This also works for passes without multisampling and preserves opaque depth.
+export function fadePlantEdge(material:THREE.Material, band:THREE.Vector3) {
+  const prior=material.onBeforeCompile.bind(material);
+  const key=material.customProgramCacheKey();
+  material.onBeforeCompile=(sh,r)=>{
+    prior(sh,r);
+    sh.uniforms.uPlantEdge={value:band};
+    sh.vertexShader=sh.vertexShader.replace("#include <common>",`#include <common>
+      varying float vPlantFade; uniform vec3 uPlantEdge;`)
+      .replace(/void main\s*\(\s*\)\s*\{/, `void main() {
+        float gap=uPlantEdge.z-distance(instanceMatrix[3].xz,uPlantEdge.xy);
+        vPlantFade=smoothstep(1.7,max(1.71,min(10.,uPlantEdge.z*.55)),gap);`);
+    sh.fragmentShader=sh.fragmentShader.replace("#include <common>",`#include <common>
+      varying float vPlantFade;`)
+      .replace("#include <clipping_planes_fragment>",`#include <clipping_planes_fragment>
+        if (vPlantFade<1. && vPlantFade<=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))) discard;`);
+  };
+  material.customProgramCacheKey=()=>key+"-plant-edge";
+}

@@ -4,10 +4,11 @@
 import * as THREE from "three";
 import { boundScenery } from "./frameScenery";
 import { builtNear, surfaceHeight, steepFace, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { cleared, type Clearing } from "./plantPatches";
 import { hash, plantScatter } from "./plantScatter";
 import { understory } from "./understory";
 import { woodlandDebris } from "./woodlandDebris";
-import { lightPlant, roundCrown } from "./plantLight";
+import { fadePlantEdge, lightPlant, roundCrown } from "./plantLight";
 
 const FERNS = 1500, FERN_CELL = 1.7, FERN_R = 46;
 const BUSHES = 170, BUSH_CELL = 4.6, BUSH_R = 60;
@@ -183,8 +184,21 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   const placeReeds = plantScatter(terrain, REED_CELL, REED_R, REEDS, 0.8, 21, onBank);
   const placeShrubs = plantScatter(terrain, BUSH_CELL, BUSH_R, BUSHES, 0.5, 11, inWood);
 
+  const fernBand=new THREE.Vector3(), reedBand=new THREE.Vector3(), shrubBand=new THREE.Vector3();
+  fadePlantEdge(fernMat,fernBand);
+  fadePlantEdge(reeds.material,reedBand);
+  fadePlantEdge(leafMat,shrubBand);
+  fadePlantEdge(twigs.material,shrubBand);
+  let boxes: Clearing[]=[];
+  const excluded=(x:number,z:number)=>cleared(x,z,boxes,1.08);
+  function clear(next:Clearing[]){
+    boxes=next;
+    detail.clear(boxes);
+    lastX=Infinity;
+  }
   function update(x: number, z: number, time: number) {
-    scatter(x, z);
+    for(const band of [fernBand,reedBand,shrubBand]) { band.x=x; band.y=z; }
+    scatter(x, z, boxes);
     detail.update(x, z, time);
     shrub.update(time); // wind in the bush leaves
     if (Math.hypot(x - lastX, z - lastZ) < 1.6) return;
@@ -193,20 +207,20 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
     placeFerns(x, z, (_i, { x: px, y, z: pz, turn, pick }, size) => {
       const kind = pick < .52 ? 0 : pick < .7 ? 1 : 2, big = size * (.84 + pick * .78);
       ferns[kind]!.setMatrixAt(counts[kind]!++, m.compose(v.set(px, y, pz), q.setFromAxisAngle(up, turn), s.set(big, big * (.68 + pick * .26 + .22 * Math.sin(turn)), big * (.9 + .18 * Math.cos(turn)))));
-    });
+    }, excluded, fernBand);
     ferns.forEach((im, k) => { im.count = counts[k]!; im.instanceMatrix.needsUpdate = true; });
     reeds.count = placeReeds(x, z, (i, { x: px, y, z: pz, turn }, size) => {
       const k = size * 1.15;
       reeds.setMatrixAt(i, m.compose(v.set(px, y - 0.03, pz), q.setFromAxisAngle(up, turn), s.set(k, k * 1.15, k)));
-    });
+    }, excluded, reedBand);
     reeds.instanceMatrix.needsUpdate = true;
     const n = placeShrubs(x, z, (i, { x: px, y, z: pz, turn }, size) => {
       const k = size * 1.7 * shrubScale;
       m.compose(v.set(px, y - 0.1, pz), q.setFromAxisAngle(up, turn), s.set(k, k * (.7 + turn * .09), k * 1.13));
       twigs.setMatrixAt(i, m); leaves.setMatrixAt(i, m);
-    });
+    }, excluded, shrubBand);
     twigs.count = leaves.count = n;
     twigs.instanceMatrix.needsUpdate = leaves.instanceMatrix.needsUpdate = true;
   }
-  return { group, ...detail, update };
+  return { group, ...detail, update, clear };
 }

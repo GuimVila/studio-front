@@ -6,6 +6,7 @@ import { landscapeLights, landscapeShadows } from "./surfaceLight";
 // river or high rock) are read from a texture made once.
 import * as THREE from "three";
 import type { FarmOcclusion } from "./farmOcclusion";
+import { MASK_SIDE, MASK_SPAN, paintPlots } from "./plotMask";
 import { meadowMap } from "./meadowMap";
 import { meadowBatch, meadowView } from "./meadowView";
 import { railwayClearing } from "./railway";
@@ -24,9 +25,9 @@ uniform vec2 uCenter, uOrigin;
 uniform float uSpan;
 uniform float uTime;
 uniform sampler2D uMap;
-uniform int uBoxCount;
-uniform vec4 uBox[16]; // built floors lying on the ground (x, z, turn): no grass grows through them
-uniform vec2 uBoxHalf[16]; // their half sizes, across and along
+uniform sampler2D uPlots;
+uniform vec2 uPlotOrigin;
+uniform float uPlotScale;
 varying float vHeight;
 varying float vVar;
 varying float vDry;
@@ -93,14 +94,11 @@ float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 //
 // All three meshes collapse to a line or point at zero size. Reject
 // bare earth before eight lattice hashes, trigonometry and lighting.
 if (bare <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
-float size = m.g * bare * (1.0 - smoothstep(span * .32, span * .5, dist));
-for (int b = 0; b < 16; b++) {
-  if (b >= uBoxCount) break;
-  vec2 bd = wxz - uBox[b].xy; float bc = uBox[b].z, bs = uBox[b].w;
-  if (abs(bd.x * bc - bd.y * bs) < uBoxHalf[b].x && abs(bd.x * bs + bd.y * bc) < uBoxHalf[b].y) {
-    gl_Position = vec4(0.,0.,2.,1.);
-    return;
-  }
+// Only density changes with range. Never stretch a root as the camera moves.
+float size = m.g * bare;
+if (fract(aOff.w * 7.319) < smoothstep(span * .354,span * .48,dist) ||
+    (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5)) {
+  gl_Position = vec4(0.,0.,2.,1.); return;
 }
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;
 vDamp = smoothstep(0.45, 0.75, patchy);
@@ -122,7 +120,13 @@ export function createGrass(station: Station): Grass {
       * (1 - .63 * woodedAt(x, z, h, river, path));
   };
   const { data, texture: tex, origin, follow, size: N, span } = meadowMap(cell);
-  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: origin }, uSpan: { value: span }, uBoxCount: { value: 0 }, uBox: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) }, uBoxHalf: { value: Array.from({ length: 16 }, () => new THREE.Vector2(0, 0)) } };
+  const pixels=new Uint8Array(MASK_SIDE*MASK_SIDE);
+  const mask=new THREE.DataTexture(pixels,MASK_SIDE,MASK_SIDE,THREE.RedFormat);
+  mask.needsUpdate=true;
+  const plotOrigin=new THREE.Vector2(1e8,1e8);
+  let plots: Parameters<Grass["clear"]>[0]=[];
+  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: origin }, uSpan: { value: span },
+    uPlots:{value:mask},uPlotOrigin:{value:plotOrigin},uPlotScale:{value:0} };
   const winter = station === "winter", autumn = station === "autumn";
   const group = new THREE.Group();
 
@@ -214,19 +218,23 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     group.add(m);
   }
   const cull = meadowView(data, N, u.uOrigin.value, [blades, heads, flowers].map(m => meadowBatch(m.geometry)));
+  blades.geometry.addEventListener("dispose",()=>mask.dispose());
   let density = 1;
   return {
     mesh: group,
     frame: (camera, cover) => cull(camera, u.uCenter.value, density, cover, tex.version),
-    update: (x, z, time) => { follow(x, z); u.uCenter.value.set(x, z); u.uTime.value = time; },
-    // the blades are in random order: drawing only the first ones thins the meadow out evenly
-    clear: (boxes) => {
-      u.uBoxCount.value = Math.min(16, boxes.length);
-      for (let i = 0; i < u.uBoxCount.value; i++) {
-        const [x, z, turn, w, d] = boxes[i]!;
-        u.uBox.value[i]!.set(x, z, Math.cos(turn), Math.sin(turn));
-        u.uBoxHalf.value[i]!.set(w, d);
+    update: (x,z,time)=>{
+      follow(x,z); u.uCenter.value.set(x,z); u.uTime.value=time;
+      if(plots.length && (Math.abs(plotOrigin.x+MASK_SPAN/2-x)>12 || Math.abs(plotOrigin.y+MASK_SPAN/2-z)>12)) {
+        plotOrigin.set(Math.round(x)-MASK_SPAN/2,Math.round(z)-MASK_SPAN/2);
+        paintPlots(pixels,plotOrigin.x,plotOrigin.y,plots);
+        mask.needsUpdate=true;
       }
+    },
+    clear: (boxes)=>{
+      plots=boxes;
+      plotOrigin.set(1e8,1e8);
+      u.uPlotScale.value=boxes.length ? 1/MASK_SPAN : 0;
     },
     density: (k) => { density = k; },
   };

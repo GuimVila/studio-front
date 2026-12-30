@@ -52,8 +52,9 @@ const rand = (i: number, j: number, k: number) => {
 export function cleared(x: number, z: number, boxes: Clearing[], margin = 0.13) {
   return boxes.some(([bx, bz, turn, w, d]) => {
     const a = x - bx,
-      b = z - bz,
-      c = Math.cos(turn),
+      b = z - bz;
+    if(Math.abs(a)>w+d+margin*2 || Math.abs(b)>w+d+margin*2) return false;
+    const c = Math.cos(turn),
       s = Math.sin(turn);
     return Math.abs(a * c - b * s) < w + margin && Math.abs(a * s + b * c) < d + margin;
   });
@@ -153,7 +154,7 @@ export function plantWindow(h: Habitat, winter: boolean) {
         }
         for (const p of patch.plants) {
           const distance = Math.hypot(x - p.x, z - p.z);
-          if (distance >= radius || cleared(p.x, p.z, boxes, p.kind === "dead_tree_trunk" ? 1.52 : 0.2)) continue;
+          if (distance >= radius || cleared(p.x, p.z, boxes, p.kind === "dead_tree_trunk" ? 1.92 : Math.max(.56,p.scale*.42))) continue;
           p.distance = distance;
           found.push(p);
         }
