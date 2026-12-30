@@ -41,7 +41,7 @@ try {
       const finish = await page.evaluate((id) => {
         const g = window.__game,
           c = g.courses().find((c) => c.id === id);
-        g.armRace(c, true);
+        g.armRace(c);
         const gate = c.gates.at(-1);
         return g
           .scene()
@@ -55,6 +55,11 @@ try {
       await page
         .getByRole("button", { name: "Abandona la cursa" })
         .click({ timeout: 11000 });
+      assert.ok(
+        !(await page.locator(".game__notice").allTextContents()).some((text) =>
+          text.includes("el rellotge es posa en marxa"),
+        ),
+      );
       const sample = await page.evaluate((finish) => {
         const g = window.__game,
           r = g.gl();

@@ -3432,12 +3432,17 @@ type Racer = { name: string; next: number; time: number };
 let group: { id: string; startAt: number; racers: Map<number, Racer>; said: number } | null = null; // startAt: performance.now()
 const GROUP_COUNT = 6000;
 const myName = () => look.name || "Un amic";
+let raceNotice: typeof noticeTimer;
+function sayRace(text: string) {
+  say(text);
+  raceNotice = noticeTimer;
+}
 function callGroupRace(c: Course) {
   if (network.state.value !== "inside" || !playingFriends.value.length) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
   armRace(c, true);
   group = { id: c.id, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
   network.emit("raceCall", { id: c.id, from: network.me(), name: myName(), in: GROUP_COUNT });
-  say(`Cursa amb amics a «${c.name}»: sortida d'aquí a ${GROUP_COUNT / 1000} segons. Hi entra qui sigui a la porta de sortida.`);
+  sayRace(`Cursa amb amics a «${c.name}»: sortida d'aquí a ${GROUP_COUNT / 1000} segons. Hi entra qui sigui a la porta de sortida.`);
 }
 network.on("raceCall", (d) => {
   const { id, from, name, in: wait } = d as { id: string; from: number; name: string; in: number };
@@ -3448,7 +3453,7 @@ network.on("raceCall", (d) => {
   armRace(c, true);
   group = { id, startAt: performance.now() + wait, racers: new Map([[from, { name, next: 0, time: 0 }]]), said: 9 };
   network.emit("raceIn", { id, from: network.me(), name: myName() });
-  say(`${name} crida a cursa a «${c.name}»: sortida d'aquí a ${Math.round(wait / 1000)} segons.`);
+  sayRace(`${name} crida a cursa a «${c.name}»: sortida d'aquí a ${Math.round(wait / 1000)} segons.`);
 });
 network.on("raceIn", (d) => {
   const { id, from, name } = d as { id: string; from: number; name: string };
@@ -3496,11 +3501,18 @@ function armRace(c: Course, quiet = false) {
   canRace.value = null;
   const best = raceBest.value[c.id];
   if (quiet) return;
-  say(`${c.name}: el rellotge es posa en marxa quan passes la primera porta. ${c.hint}${best ? ` El teu rècord: ${clock(best)}.` : ""}`);
+  sayRace(`${c.name}: el rellotge es posa en marxa quan passes la primera porta. ${c.hint}${best ? ` El teu rècord: ${clock(best)}.` : ""}`);
   network.emit("raceStart", { name: look.name || "Un amic", id: c.id });
 }
 function endRace() {
   if (!race) return;
+  // An old countdown should not outlive the race. Keep a later message
+  // (especially the result or a new record) on screen.
+  if (raceNotice !== undefined && noticeTimer === raceNotice) {
+    clearTimeout(raceNotice);
+    notice.value = "";
+  }
+  raceNotice = undefined;
   const start = race.gates[0];
   if (start) {
     start.cloth.opacity = .95;
@@ -3527,11 +3539,11 @@ function updateRace() {
   const wait = group ? group.startAt - performance.now() : 0;
   if (group && wait > 0) {
     const s = Math.ceil(wait / 1000);
-    if (s < group.said && s <= 3) { group.said = s; say(`${s}`); }
+    if (s < group.said && s <= 3) { group.said = s; sayRace(`${s}`); }
     raceView.value = { name: c.name, time: `Sortida en ${s}`, gate: `${group.racers.size + 1} a la sortida`, best: "" };
     return;
   }
-  if (group && group.said > 0) { group.said = 0; say("Ja!"); }
+  if (group && group.said > 0) { group.said = 0; sayRace("Ja!"); }
   // a rolled course: the gates are narrow, and crossing a gate's line outside its posts counts as a miss
   let passed = false, missedIt = false;
   if (c.rolled && r.next > 0) {
@@ -3546,7 +3558,7 @@ function updateRace() {
   } else passed = through(g, player.x, player.z, player.y);
   if (passed) {
     if (r.next === 0) {
-      if (group) r.t0 = time + wait / 1000; else { r.t0 = time; say("Ja!"); }
+      if (group) r.t0 = time + wait / 1000; else { r.t0 = time; sayRace("Ja!"); }
       if (c.rolled) startRoll();
     } else if (c.rolled) {
       if (missedIt) { r.penalty += MISS_PENALTY; r.missed++; }
