@@ -472,13 +472,13 @@
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
       <div v-else class="game__row">
-        <button v-if="canFeed" type="button" class="game__btn game__btn--primary" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ hint(" (E)") }}</button>
-        <button v-else-if="canPick" type="button" class="game__btn game__btn--primary" @click="cull">Recull{{ hint(` (${pickKey})`) }}</button>
-        <button v-else-if="canFind" type="button" class="game__btn game__btn--primary" @click="takeFind">Agafa-ho{{ hint(" (E)") }}</button>
-        <button v-else-if="canStation" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
-        <button v-else-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
+        <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="enter(canEnter)">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="leaveHouse">Surt{{ hint(" (E)") }}</button>
-        <button v-else-if="canCook" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
+        <button v-if="canFeed" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ atDoor ? "" : hint(" (E)") }}</button>
+        <button v-else-if="canPick" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="cull">Recull{{ atDoor ? "" : hint(" (E)") }}</button>
+        <button v-else-if="canFind" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="takeFind">Agafa-ho{{ atDoor ? "" : hint(" (E)") }}</button>
+        <button v-else-if="canStation && !atDoor" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
+        <button v-else-if="canCook && !atDoor" type="button" class="game__btn game__btn--primary" :disabled="cooking" @click="cook">{{ hinted(cookLabel) }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
           v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
@@ -2085,7 +2085,6 @@ const SEASON_NOTE: Record<Dish, string> = {
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
 };
 const foodList = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0).map((k) => `${FOOD_NAME[k][pantry[k] === 1 ? 0 : 1]} ${pantry[k]}`).join(" · "));
-const pickKey = "E";
 // pickups: fallen branches and loose stones, lying on the ground
 // A squirrel's cache replenishes each Monday, on the same calendar as
 // the valley. Keep each slot separate so a save cannot duplicate food.
@@ -2600,7 +2599,15 @@ function refillPickups(initial = false) {
     const a = Math.random() * Math.PI * 2, r = initial ? 4 + Math.random() * 60 : 62 + Math.random() * 21;
     const x = player.x + Math.cos(a) * r, z = player.z + Math.sin(a) * r;
     if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10 || riverDistance(x, z) < 3 || surfaceHeight(x, z) > 86 || steepFace(x,z) || waterSurfaceAt(x,z) !== null) continue;
-    if(cleared(x,z,plots,1.05)) continue;
+    if(cleared(x,z,plots,1.05) || PLACES.some(l => {
+      const dx=x-l.pos[0], dz=z-l.pos[1];
+      if (Math.abs(dx)>15 || Math.abs(dz)>15) return false;
+      const farm = l.zone === "fonaments";
+      const front = farm ? MASIA.frontZ : PLACE_SIZE[l.zone]!.front;
+      if (Math.abs(dx)<3 && Math.abs(dz-front-1.3)<3) return true;
+      return (farm ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).some(([cx,cz,r]) =>
+        (dx-cx)**2+(dz-cz)**2 < (r+.9)**2);
+    })) continue;
     // branches under trees, stones near rocks, rivers and paths
     const prop = (ll: [number, number, number?][], rr: number) => ll.some(([px, pz]) => Math.abs(px - x) < rr && Math.abs(pz - z) < rr);
     const estimate = currentSeason();
@@ -4960,7 +4967,19 @@ function onKey(e: KeyboardEvent) {
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
-    if (k === "e" && !e.repeat) { if (placing.value) confirmPlace(); else if (siteNear.value) beginWork(); else if (canFeed.value) feedAnimal(); else if (nearestPickup) cull(); else if (canFind.value) takeFind(); else if (canStation.value) waitForTrain(); else if (canRace.value) armRace(canRace.value); else if (canEnter.value && !mount) enter(canEnter.value); else if (canExit.value) leaveHouse(); else if (canCook.value) cook(); else if (canSleep.value) sleep(); else if (nearestTree) chopping.value = true; }
+    if (k === "e" && !e.repeat) {
+      if (placing.value) confirmPlace();
+      else if (siteNear.value) beginWork();
+      else if (atDoor.value) useDoor();
+      else if (canFeed.value) feedAnimal();
+      else if (nearestPickup) cull();
+      else if (canFind.value) takeFind();
+      else if (canStation.value) waitForTrain();
+      else if (canRace.value) armRace(canRace.value);
+      else if (canCook.value) cook();
+      else if (canSleep.value) sleep();
+      else if (nearestTree) chopping.value = true;
+    }
     if (k === "q" && !e.repeat) focusOn(true);
     if (k === "r" && !e.repeat) mountOrDismount();
     if (k === "v" && !e.repeat) { if (surf) stopSurf(); else if (canSurf.value) startSurf(); }
@@ -5731,6 +5750,11 @@ function mountOrDismount() {
 }
 
 const canExit = shallowRef(false);
+const atDoor = computed(() => !!canEnter.value && !mounted.value || canExit.value);
+function useDoor() {
+  if (canEnter.value && !mount) enter(canEnter.value);
+  else if (canExit.value) leaveHouse();
+}
 const canCook = shallowRef(false);
 // torch: a branch lit at any fire, carried beside you; it lights the night for a few minutes
 const TORCH_TIME = 300;
@@ -6224,7 +6248,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       player.running = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
