@@ -707,7 +707,7 @@ import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
-import { travelCover, CABIN_FLOOR, BED_TOP, STEP_COUNT, STEP_RISE, STEP_RUN } from "~/lib/game/homestead";
+import { travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -1118,7 +1118,11 @@ function syncPlots() {
     if(bp.furniture || bp.inWater || !st.built) continue;
     const size=bp.wallHalf || bp.clears || bp.half;
     if(size) next.push([st.x,st.z,st.rot,...size]);
-    if(st.bp==="cabin")next.push([st.x+4.74*Math.sin(st.rot),st.z+4.74*Math.cos(st.rot),st.rot,1.53,.61]);
+    if (st.bp === "cabin") {
+      const end = stairEnd(st.s?.group.userData.treads ?? STEP_COUNT);
+      const centre = (4.2 + end) / 2;
+      next.push([st.x+centre*Math.sin(st.rot), st.z+centre*Math.cos(st.rot), st.rot, 1.53, centre-4.1]);
+    }
   }
   if(plots.length===next.length && next.every((b,i)=>b.every((v,k)=>plots[i]![k]===v)))return;
   plots=next;
@@ -3647,13 +3651,13 @@ function floorAt(x: number, z: number): number {
   let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : platform;
   // Walk the finished courses, including during construction and at the threshold.
   for(const st of sites){
-    if(st.bp!=="cabin" || !st.s || Math.abs(x-st.x)>7 || Math.abs(z-st.z)>7) continue;
+    if(st.bp!=="cabin" || !st.s || Math.abs(x-st.x)>10 || Math.abs(z-st.z)>10) continue;
     const c=Math.cos(st.rot),s=Math.sin(st.rot),dx=x-st.x,dz=z-st.z;
     const u=Math.abs(dx*c-dz*s),v=dx*s+dz*c;
     if(visibleBuilt(st)>=6 && u<3.51 && Math.abs(v)<=4.29) y=Math.max(y,st.s.group.position.y+CABIN_FLOOR);
-    if(visibleBuilt(st)>=2 && u<1.32 && v>4.24 && v<4.56+2*STEP_RUN){
-      const step=Math.min(STEP_COUNT,STEP_COUNT-Math.max(0,Math.ceil((v-4.56)/STEP_RUN)));
-      y=Math.max(y,st.s.group.position.y+step*STEP_RISE);
+    if (visibleBuilt(st) >= 2) {
+      const step = treadHeight(u, v, st.s.group.userData.treads ?? STEP_COUNT);
+      if (step !== null) y = Math.max(y, st.s.group.position.y + step);
     }
   }
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
@@ -3795,8 +3799,10 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.userData.slope = (a - b) / (2 * h); // a bridge's deck is walked on: where it is, between its two ends
     return;
   }
+  if (bp === "cabin" && g.userData.treads && g.position.x === x && g.position.z === z && g.rotation.y === rot) return;
   g.position.set(x, baseY(bp, x, z, rot), z);
   g.rotation.set(0, rot, 0);
+  if (bp === "cabin") fitEntrance(g, heightAt);
 }
 const SHEAR = new THREE.Matrix4();
 // pieces that stand in a river line up with it: the ramp faces downstream, a gate goes across

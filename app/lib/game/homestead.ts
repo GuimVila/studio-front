@@ -231,6 +231,55 @@ export const CABIN_FLOOR = 0.48;
 export const STEP_RUN = 0.365;
 export const STEP_COUNT = 3;
 export const STEP_RISE = CABIN_FLOOR / STEP_COUNT;
+export const TOP_EDGE = 4.56;
+const MAX_TREADS = 15;
+const stairGeometries = new Map<number, T.BufferGeometry>();
+
+export const stairEnd = (count: number) => TOP_EDGE + (count - 1) * STEP_RUN;
+export function treadHeight(u: number, v: number, count: number) {
+  if (v < 4.24 || v > stairEnd(count)) return null;
+  const i = Math.max(0, Math.ceil((v - TOP_EDGE) / STEP_RUN - 1e-8));
+  if (Math.abs(u) > 1.2675 + Math.min(i, 2) * 0.0675 + i * 0.002) return null;
+  return CABIN_FLOOR - i * STEP_RISE;
+}
+
+function stairs(count: number, m: T.Material) {
+  let g = stairGeometries.get(count);
+  if (!g) {
+    const stone = new Batch();
+    for (let i = 0; i < count; i++) {
+      const top = CABIN_FLOOR - i * STEP_RISE;
+      // The treads overlap at the nosing. A buried base supports the open side
+      // on a cross slope. Only the exposed stone faces are visible.
+      const depth = i === 0 ? 0.30 : STEP_RUN + 0.034;
+      stone.block(2.535 + Math.min(i,2) * 0.135 + i * 0.004, top + 2.6, depth, 0,
+        (top - 2.6) / 2, TOP_EDGE + i * STEP_RUN - depth / 2, 1.23 - (i%3)*0.043, 0.024);
+    }
+    g = stone.mesh(m).geometry;
+    stairGeometries.set(count, g);
+  }
+  return g;
+}
+
+// Sample across the entrance on its own axis. A fixed three-step staircase
+// can leave a ledge when the back of the house is uphill.
+export function fitEntrance(group: T.Group, height: (x: number, z: number) => number) {
+  const { x, y, z } = group.position;
+  const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
+  let count = STEP_COUNT;
+  for (; count < MAX_TREADS; count++) {
+    const v = stairEnd(count) + 0.025;
+    const px = x + s * v, pz = z + c * v;
+    const soil = Math.min(height(px,pz), height(px-c*0.86,pz+s*0.86), height(px+c*0.86,pz-s*0.86));
+    if (y + CABIN_FLOOR - (count-1)*STEP_RISE - soil <= 0.205) break;
+  }
+  if (count !== (group.userData.treads ?? STEP_COUNT)) {
+    const mesh = group.getObjectByName("Entrance treads") as T.Mesh<T.BufferGeometry,T.Material>;
+    mesh.geometry = stairs(count, mesh.material);
+  }
+  group.userData.treads = count;
+  return count;
+}
 
 // Six original stone stages, including the last two that close the ring and
 // support the floor. No extra cost or changes to the saved construction index.
@@ -284,19 +333,10 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
     // A dressed sill levels the half-log offset between adjoining walls.
     wood.block(side ? 0.324 : along, side ? 0.218 : 0.065, side ? along : 0.324, px, side ? 0.534 : 0.45, pz, 1.12);
     if (i === 1) {
-      for (let j = 1; j <= STEP_COUNT; j++) {
-        const depth = 0.27 + STEP_RUN * (STEP_COUNT - j);
-        stone.block(
-          2.94 - j * 0.135,
-          j * STEP_RISE + 0.6,
-          depth,
-          0,
-          (j * STEP_RISE - 0.6) / 2,
-          d / 2 + 0.24 + depth / 2,
-          1.23,
-          0.024,
-        );
-      }
+      const mat = tinted(m.rock);
+      const steps = new T.Mesh(stairs(STEP_COUNT,mat), mat);
+      steps.name = "Entrance treads";
+      piece.add(steps);
     }
     if (i === 5) {
       // Floorboards run the length of the room and rest on cross joists.

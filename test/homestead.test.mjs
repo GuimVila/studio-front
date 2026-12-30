@@ -86,3 +86,29 @@ test("roof panels remain one build stage with no individual shingle draws", asyn
     assert.ok(roof.userData.roof);
   }
 });
+
+test("the rotated cabin reaches downhill soil with matching visible and walkable steps", async () => {
+  const { fitEntrance, treadHeight, stairEnd, STEP_RISE } = await import("../app/lib/game/homestead.ts");
+  const home = new T.Group();
+  home.add(...cabinBase(materials, 6.75, 8.1));
+  const mesh = home.getObjectByName("Entrance treads");
+  const flat = mesh.geometry;
+  home.position.set(13, 2.02, 39);
+  home.rotation.y = Math.PI / 2;
+  const soil = (x) => 2 - (x - 13) * .1;
+  const n = fitEntrance(home, soil);
+  assert.ok(n > 3 && n < 15);
+  assert.notEqual(mesh.geometry, flat);
+  const end = stairEnd(n);
+  const last = treadHeight(0, end, n);
+  assert.ok(2.02 + last - soil(13 + end) <= .205);
+  assert.equal(treadHeight(0, end + .02, n), null);
+  assert.equal(treadHeight(1.6, end, n), null);
+  mesh.geometry.computeBoundingBox();
+  assert.ok(Math.abs(mesh.geometry.boundingBox.max.z - end) < .001);
+  for (let j = 1; j <= n; j++) {
+    assert.ok(Math.abs(treadHeight(0, stairEnd(j) - .01, n) - (CABIN_FLOOR - (j-1)*STEP_RISE)) < 1e-5);
+  }
+  assert.equal(fitEntrance(home, () => 2), 3);
+  assert.equal(mesh.geometry, flat);
+});
