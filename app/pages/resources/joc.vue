@@ -221,11 +221,11 @@
           <h3>A la partida</h3>
           <ul class="game__pets">
             <li><span>{{ look.name || "Tu" }}</span><span class="game__value">Tu</span></li>
-            <li v-for="a in friendList" :key="a.id"><span>{{ a.name }}</span><span class="game__value">{{ a.state ? "Jugant" : "Entrant" }}</span></li>
+            <li v-for="a in friendList" :key="a.id"><span>{{ a.name }}</span><span class="game__value">{{ a.away ? "Absent" : a.state ? "Jugant" : "Entrant" }}</span></li>
           </ul>
           <h3>Jocs amb amics</h3>
           <p class="game__note">Fet i amagar: qui el comença para. Compta {{ HIDE_COUNT }} segons amb la pantalla tapada i després té {{ HIDE_TIME / 60 }} minuts per trobar els altres, que s'amaguen a menys de {{ HIDE_AREA }} m. Cursa tots alhora: a la porta de sortida de qualsevol cursa.</p>
-          <div class="game__row"><button type="button" class="game__btn game__btn--primary" :disabled="!friendList.length" @click="startHide">Comença un fet i amagar</button></div>
+          <div class="game__row"><button type="button" class="game__btn game__btn--primary" :disabled="!playingFriends.length" @click="startHide">Comença un fet i amagar</button></div>
           <div class="game__row"><button type="button" class="game__btn" @click="network.forget()">Surt de la partida</button></div>
         </template>
 
@@ -519,7 +519,7 @@
           <span class="game__chop-text">Tala{{ hint(" (mantén E)") }}</span>
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
-        <button v-if="canRace && !canPick && !canStation && friendList.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
+        <button v-if="canRace && !canPick && !canStation && playingFriends.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
         <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
         <button v-if="doneNear?.bp === 'shelf' && !placing" type="button" class="game__btn game__btn--primary" @click="collectionOpen = true">Obre la col·lecció{{ hint(" (L)") }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
@@ -1477,9 +1477,34 @@ const helpOpen = ref(false);
 
 // ---------- friends (multiplayer) ----------
 const network = useGameNetwork();
+// Guests follow the creator's hour. A sleeping guest can advance the room,
+// but only the sleeper recovers health and energy. Keep an in-flight packet
+// from rolling dawn back to the previous night.
+let lastClockSample = -1, dawnUntil = 0;
+function advanceToDawn() {
+  gameHour = night.to + .4;
+  dawnUntil = performance.now() + 2000;
+  outsideLight = null;
+  updateSky(true);
+}
+network.on("dawn", data => {
+  const id = (data as {from?: number} | null)?.from;
+  const peer = typeof id === "number" ? network.friends.value.get(id) : null;
+  if (network.owner() !== null && peer?.state && !peer.away && canSkipNight()) advanceToDawn();
+});
+network.on("reset", () => { lastClockSample = -1; dawnUntil = 0; });
+function syncRoomHour(now: number) {
+  const packet = network.hostHour(now);
+  if (!packet || packet.seen <= lastClockSample) return;
+  lastClockSample = packet.seen;
+  if (now < dawnUntil || gameHour === null || Math.abs(packet.hour - gameHour) < .012) return;
+  if (Math.abs(packet.hour - gameHour) > .25) outsideLight = null;
+  gameHour = packet.hour;
+}
 const friendsOpen = ref(false);
 const typedCode = ref("");
 const friendList = computed(() => { void network.version.value; return [...network.friends.value.values()]; });
+const playingFriends = computed(() => friendList.value.filter(a => a.state && !a.away).map(a => a.id));
 const NETWORK_ERROR_TEXT: Record<string, string> = {
   login_required: "Per jugar amb amics has d'entrar amb el teu compte.",
   not_found: "No hi ha cap partida amb aquest codi. Revisa'l amb qui te l'ha passat.",
@@ -1516,14 +1541,19 @@ let playerBefore = [0, 0];
 function updateFriends(dt: number, time: number) {
   const isWalking = Math.hypot(player.x - playerBefore[0]!, player.z - playerBefore[1]!) > dt * 0.5;
   playerBefore = [player.x, player.z];
-  network.send({ x: player.x, y: player.y, z: player.z, dir: player.dir, walking: isWalking, running: player.running, inside: inside.value?.id ?? "", bed: sleeping.value ? bedKey : "", nest: character?.nest.on ? character.nest.side : 0, look: { ...look } as Look }, performance.now());
-  const tNow = performance.now();
+  const now = performance.now();
+  syncRoomHour(now);
+  network.send({ hour: network.owner() === network.me() ? gameHour ?? undefined : undefined, x: player.x, y: player.y, z: player.z, dir: player.dir, walking: isWalking, running: player.running, inside: inside.value?.id ?? "", bed: sleeping.value ? bedKey : "", nest: character?.nest.on ? character.nest.side : 0, look: { ...look } as Look }, now);
   for (const id of visibleFriends.keys()) if (!network.friends.value.has(id)) removeFriend(id);
   for (const a of network.friends.value.values()) {
     const s = a.state;
     if (!s) continue;
-    const key = JSON.stringify(s.look);
     let v = visibleFriends.get(a.id);
+    if (a.away) {
+      if (v) v.p.group.visible = v.label.visible = false;
+      continue;
+    }
+    const key = JSON.stringify(s.look);
     if (v && v.key !== key) { removeFriend(a.id); v = undefined; }
     if (!v) {
       const p = buildCharacter(s.look);
@@ -1534,8 +1564,8 @@ function updateFriends(dt: number, time: number) {
       visibleFriends.set(a.id, v);
       styleMeshes(p.group);
     }
-    // visible if both of us are outside (or both inside the house); if they haven't said anything for a while, hide them
-    const visible = (s.inside || "") === (inside.value?.id ?? "") && tNow - a.seen < 8000;
+    // Both outside or in the same room.
+    const visible = (s.inside || "") === (inside.value?.id ?? "");
     v.p.group.visible = visible;
     v.label.visible = visible && !s.nest && !(hide && amSeeker() && !hide.found.has(a.id)); // the seeker gets no name floating over a hiding place
     const k = Math.min(1, dt * 10);
@@ -1562,19 +1592,19 @@ const hideView = ref<null | { role: string; line: string; counting: number }>(nu
 const amSeeker = () => !!hide && hide.seeker === network.me();
 function startHide() {
   if (hide) return;
-  if (network.state.value !== "inside" || !network.friends.value.size) { say("Per jugar a fet i amagar hi ha d'haver algun amic a la partida."); return; }
+  if (network.state.value !== "inside" || !playingFriends.value.length) { say("Per jugar a fet i amagar hi ha d'haver algun amic a la partida."); return; }
   if (inside.value || race) { say("Surt a fora i acaba la cursa abans de començar."); return; }
   const now = performance.now();
-  hide = { seeker: network.me(), seekerName: myName(), x: player.x, z: player.z, seekAt: now + HIDE_COUNT * 1000, endAt: now + (HIDE_COUNT + HIDE_TIME) * 1000, found: new Set(), hiders: new Set(network.friends.value.keys()), over: false, outSince: 0 };
+  hide = { seeker: network.me(), seekerName: myName(), x: player.x, z: player.z, seekAt: now + HIDE_COUNT * 1000, endAt: now + (HIDE_COUNT + HIDE_TIME) * 1000, found: new Set(), hiders: new Set(playingFriends.value), over: false, outSince: 0 };
   network.emit("hide", { seeker: network.me(), name: myName(), x: player.x, z: player.z, count: HIDE_COUNT, time: HIDE_TIME });
   friendsOpen.value = false;
   say(`Pares tu. Compta fins a ${HIDE_COUNT} amb la pantalla tapada mentre s'amaguen.`);
 }
 network.on("hide", (d) => {
   const { seeker, name, x, z, count, time: secs } = d as { seeker: number; name: string; x: number; z: number; count: number; time: number };
-  if (hide) return;
+  if (hide || document.hidden) return;
   const now = performance.now();
-  hide = { seeker, seekerName: name, x, z, seekAt: now + count * 1000, endAt: now + (count + secs) * 1000, found: new Set(), hiders: new Set([network.me(), ...network.friends.value.keys()].filter(id => id !== seeker)), over: false, outSince: 0 };
+  hide = { seeker, seekerName: name, x, z, seekAt: now + count * 1000, endAt: now + (count + secs) * 1000, found: new Set(), hiders: new Set([network.me(), ...playingFriends.value].filter(id => id !== seeker)), over: false, outSince: 0 };
   say(`${name} para a fet i amagar. Tens ${count} segons per amagar-te a menys de ${HIDE_AREA} m d'on ha començat (el cercle del mapa).`);
 });
 network.on("hideFound", (d) => {
@@ -1585,7 +1615,7 @@ network.on("hideFound", (d) => {
   else say(why === "out" ? `${name} ha sortit de la zona: compta com si l'haguessin trobat.` : `${amSeeker() ? "Has trobat" : `${hide.seekerName} ha trobat`} ${name}.`);
 });
 network.on("hideEnd", (d) => { if (hide && !hide.over) finishHide((d as { why: string }).why, false); });
-network.on("left", (id) => {
+function leaveHide(id: unknown) {
   if (!hide || hide.over || typeof id !== "number") return;
   if (id === hide.seeker) { finishHide("gone", false); return; }
   // Visitors arriving after the count began are spectators. Don't count
@@ -1593,7 +1623,9 @@ network.on("left", (id) => {
   if (!hide.hiders.delete(id)) return;
   hide.found.delete(id);
   if (!hide.hiders.size) finishHide("stop", false);
-});
+}
+network.on("left", leaveHide);
+network.on("away", leaveHide);
 function finishHide(why: string, tell = true) {
   if (!hide || hide.over) return;
   hide.over = true;
@@ -3298,7 +3330,7 @@ let group: { id: string; startAt: number; racers: Map<number, Racer>; said: numb
 const GROUP_COUNT = 6000;
 const myName = () => look.name || "Un amic";
 function callGroupRace(c: Course) {
-  if (network.state.value !== "inside" || !network.friends.value.size) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
+  if (network.state.value !== "inside" || !playingFriends.value.length) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
   armRace(c, true);
   group = { id: c.id, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
   network.emit("raceCall", { id: c.id, from: network.me(), name: myName(), in: GROUP_COUNT });
@@ -3307,7 +3339,7 @@ function callGroupRace(c: Course) {
 network.on("raceCall", (d) => {
   const { id, from, name, in: wait } = d as { id: string; from: number; name: string; in: number };
   const c = anyCourse(id);
-  if (!c) return;
+  if (!c || document.hidden) return;
   const g0 = c.gates[0]!;
   if (race || inside.value || Math.hypot(player.x - g0.x, player.z - g0.z) > 30) { say(`${name} fa una cursa amb amics a «${c.name}». Per a la pròxima, ves a la porta de sortida.`); return; }
   armRace(c, true);
@@ -3333,10 +3365,12 @@ network.on("reset", () => {
   hide = null;
   hideView.value = null;
 });
-network.on("left", (id) => {
+function leaveRace(id: unknown) {
   if (!group || !group.racers.delete(id as number)) return;
   if (!group.racers.size && performance.now() < group.startAt) endRace();
-});
+}
+network.on("left", leaveRace);
+network.on("away", leaveRace);
 const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
 function armRace(c: Course, quiet = false) {
   if (race) endRace();
@@ -4481,7 +4515,7 @@ function updateGates(dt: number) {
   for (const st of sites) {
     if ((st.bp !== "gateWood" && st.bp !== "gateStone") || !st.s || Math.abs(st.x - player.x) > 60 || Math.abs(st.z - player.z) > 60) continue;
     let near = Math.hypot(st.x - player.x, st.z - player.z) < 3.4;
-    if (!near) for (const a of network.friends.value.values()) if (a.state && !a.state.inside && Math.hypot(st.x - a.state.x, st.z - a.state.z) < 3.4) { near = true; break; }
+    if (!near) for (const a of network.friends.value.values()) if (!a.away && a.state && !a.state.inside && Math.hypot(st.x - a.state.x, st.z - a.state.z) < 3.4) { near = true; break; }
     if (!near) near = fauna.some((f) => Math.hypot(st.x - f.x, st.z - f.z) < 2.6);
     for (const pc of st.s.pieces) {
       const leaf = pc.obj;
@@ -6378,7 +6412,10 @@ function wakeUp() {
   if (camBeforeBed) { [azimuth, tilt, camDistance] = camBeforeBed; camBeforeBed = null; }
   character!.nest.on = false;
   bedKey = "";
-  if (sleepTillDawn) { gameHour = night.to + 0.4; outsideLight = null; updateSky(true); }
+  if (sleepTillDawn && canSkipNight()) {
+    advanceToDawn();
+    if (network.owner() !== null) network.emit("dawn", {from: network.me()});
+  }
   // you get up beside the bed (two of you: one towards each end)
   if (sleepAt) {
     const {x,z,hx,hz,y} = sleepAt;

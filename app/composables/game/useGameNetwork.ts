@@ -10,9 +10,10 @@ export type FriendState = {
   inside: string; // id of the place whose house they are in, "" when outside
   bed?: string; // the bed they are asleep in, "" when awake
   nest?: number; // asleep next to someone: which way they lean (-1 or 1), 0 when alone
+  hour?: number; // only the creator sends the shared game clock
   look: Look;
 };
-export type Friend = { id: number; name: string; state: FriendState | null; seen: number };
+export type Friend = { id: number; name: string; state: FriendState | null; seen: number; away?: boolean };
 
 type Channel = {
   here: (f: (u: { id: number; name: string }[]) => void) => Channel;
@@ -39,6 +40,7 @@ export function useGameNetwork() {
   // A slow join, reconnect or module import can finish after the player
   // has moved to another room. Only the current session can publish events.
   let session = 0;
+  let owner: number | null = null;
   let closeLocal: (() => void) | null = null;
   let echo: EchoLite | null = null;
   let channel: Channel | null = null;
@@ -52,7 +54,7 @@ export function useGameNetwork() {
   const loggedIn = () => !!token.value;
 
   async function request(path: string) {
-    return await $fetch<{ data: { code: string } }>(path, {
+    return await $fetch<{ data: { code: string; owner_id?: number } }>(path, {
       baseURL: apiBase, method: "POST",
       headers: { Accept: "application/json", Authorization: `Bearer ${token.value}` },
     });
@@ -72,6 +74,8 @@ export function useGameNetwork() {
       const room = await request(path);
       if (current !== session) return;
       code.value = room.data.code;
+      const id = room.data.owner_id;
+      owner = typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
       await connect(current);
     } catch (e: unknown) {
       if (current !== session) return;
@@ -134,7 +138,7 @@ export function useGameNetwork() {
   }
   function listen(channel: Pick<Channel, "listenForWhisper">) {
     const current = session;
-    for (const ev of handlers.keys()) if (ev !== "joined" && ev !== "left" && ev !== "reset") channel.listenForWhisper(ev, (d) => {
+    for (const ev of handlers.keys()) if (ev !== "joined" && ev !== "left" && ev !== "reset" && ev !== "away") channel.listenForWhisper(ev, (d) => {
       if (current === session && state.value === "inside") fire(ev, d);
     });
     channel.listenForWhisper("pos", (d) => {
@@ -142,8 +146,8 @@ export function useGameNetwork() {
         const { id, s } = d as { id: number; s: FriendState };
         const a = friends.value.get(id);
         if (!a) { friends.value.set(id, { id, name: s.look?.name || "", state: s, seen: performance.now() }); touch(); return; }
-        const lookChanged = JSON.stringify(a.state?.look) !== JSON.stringify(s.look);
-        a.state = s; a.seen = performance.now();
+        const lookChanged = !a.state || a.away || JSON.stringify(a.state?.look) !== JSON.stringify(s.look);
+        a.state = s; a.seen = performance.now(); a.away = false;
         if (lookChanged) touch();
       });
   }
@@ -160,15 +164,38 @@ export function useGameNetwork() {
     } catch { /* no session */ }
   }
 
+  // Absence is local, not a room departure. Keep the name and buildings.
+  function checkPresence(now: number) {
+    let changed = false;
+    for (const a of friends.value.values()) {
+      if (!a.state || a.away || now - a.seen < 8000) continue;
+      a.away = true;
+      fire("away", a.id);
+      changed = true;
+    }
+    if (changed) touch();
+  }
+
+  function hostHour(now: number) {
+    if (owner === null || state.value !== "inside" || owner === myId) return null;
+    const host = friends.value.get(owner);
+    const hour = host?.state?.hour;
+    if (!host || host.away || now - host.seen >= 8000 || typeof hour !== "number" || !(hour >= 0 && hour < 24)) return null;
+    // Run locally between packets, including while the host's tab is paused.
+    return { hour, seen: host.seen };
+  }
+
   let last = 0;
   function send(s: FriendState, tNow: number) {
     if (!channel || state.value !== "inside" || tNow - last < 90) return;
+    checkPresence(tNow);
     last = tNow;
     channel.whisper("pos", { id: myId, s });
   }
 
   function leave() {
     session++;
+    owner = null;
     fire("reset", null);
     closeLocal?.();
     closeLocal = null;
@@ -191,8 +218,9 @@ export function useGameNetwork() {
 
   // Development only: a room between tabs of the same browser, with no server and no account, to try the games
   // between players. It carries the same events through the same handlers; it does not test the real server.
-  function connectLocal(room: string, id: number, name: string) {
+  function connectLocal(room: string, id: number, name: string, ownerId?: number) {
     leave();
+    owner = ownerId ?? null;
     myId = id; code.value = room;
     const bc = new BroadcastChannel(`game-room-${room}`);
     const current = session;
@@ -231,5 +259,5 @@ export function useGameNetwork() {
     bc.postMessage({ ev: "__hello", d: { name }, from: id });
   }
   if (import.meta.dev) { (globalThis as Record<string, unknown>).__networkEcho = () => echo; (globalThis as Record<string, unknown>).__localRoom = connectLocal; }
-  return { code, state, error, friends, version, loggedIn, create, enter, leave, forget, send, resumeLast, loadMe, on, emit, me: player };
+  return { code, state, error, friends, version, loggedIn, create, enter, leave, forget, send, checkPresence, hostHour, owner: () => owner, resumeLast, loadMe, on, emit, me: player };
 }

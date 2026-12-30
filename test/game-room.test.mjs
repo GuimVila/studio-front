@@ -103,3 +103,54 @@ test("room reset is local and happens before any peers are removed",async()=>{
   net.leave();
   assert.deepEqual(events,["reset","left"]);
 });
+
+test("a silent friend is absent once, keeps their slot and returns with the same look",async()=>{
+  globalThis.$fetch=ok;
+  const net=useGameNetwork(), events=[];
+  net.on("away", id=>events.push(id));
+  net.on("left", ()=>events.push("left"));
+  await net.enter("NEW");
+  const room=rooms.at(-1);
+  assert.equal(room.whispers.has("away"),false);
+  room.roster([user,{id:20,name:"Jan"}]);
+  const pos=room.whispers.get("pos");
+  pos({id:20,s:{look:{name:"Jan"}}});
+  const seen=net.friends.value.get(20).seen;
+  net.checkPresence(seen+7999);
+  assert.deepEqual(events,[]);
+  net.checkPresence(seen+8000);
+  net.checkPresence(seen+18000);
+  assert.deepEqual(events,[20]);
+  assert.equal(net.friends.value.get(20).away,true);
+  const old=net.version.value;
+  pos({id:20,s:{look:{name:"Jan"}}});
+  assert.equal(net.friends.value.get(20).away,false);
+  assert.ok(net.version.value>old);
+  assert.deepEqual(events,[20]);
+});
+
+test("clock follows the creator only and cannot leak across sessions",async()=>{
+  globalThis.$fetch=async()=>({data:{code:"NEW",owner_id:20}});
+  const net=useGameNetwork();
+  await net.enter("NEW");
+  const room=rooms.at(-1);
+  room.roster([user,{id:20,name:"Jan"}]);
+  const pos=room.whispers.get("pos");
+  pos({id:11,s:{hour:7}});
+  assert.equal(net.hostHour(performance.now()),null);
+  for (const hour of [24,-1,NaN,null,"4"]) {
+    pos({id:20,s:{hour}});
+    assert.equal(net.hostHour(performance.now()),null);
+  }
+  pos({id:20,s:{hour:0}});
+  const seen=net.friends.value.get(20).seen;
+  assert.equal(net.hostHour(seen).hour,0);
+  assert.equal(net.hostHour(seen+8000),null);
+  room.depart({id:20});
+  assert.equal(net.hostHour(seen),null);
+  globalThis.$fetch=ok;
+  await net.enter("OLD");
+  assert.equal(net.owner(),null);
+  pos({id:20,s:{hour:22}});
+  assert.equal(net.hostHour(performance.now()),null);
+});
