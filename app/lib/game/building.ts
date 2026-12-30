@@ -78,7 +78,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "bed", name: "Llit", what: "Per dormir a casa teva.", radius: 1.5, shelters: false, furniture: true },
   { id: "table", name: "Taula", what: "Una taula de fusta.", radius: 1.2, shelters: false, furniture: true },
   { id: "bench", name: "Banc", what: "Per seure.", radius: 1.05, shelters: false, furniture: true },
-  { id: "shelf", name: "Prestatge", what: "Per tenir-hi les coses a mà.", radius: 1.05, shelters: false, furniture: true },
+  { id: "shelf", name: "Prestatge", what: "S’omple amb els articles que trobes pel Montseny.", radius: 1.05, shelters: false, furniture: true },
   { id: "hearth", name: "Foc a terra", what: "Un rotlle de pedres amb foc per escalfar-te i torrar castanyes.", radius: 0.8, shelters: false, furniture: true },
 ];
 export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])) as Record<BlueprintId, Blueprint>;

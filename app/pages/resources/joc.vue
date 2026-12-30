@@ -496,6 +496,7 @@
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="canRace && !canPick && !canStation && friendList.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
         <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
+        <button v-if="doneNear?.bp === 'shelf' && !placing" type="button" class="game__btn game__btn--primary" @click="collectionOpen = true">Obre la col·lecció{{ hint(" (L)") }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="undoSite(doneNear)">{{ undoAsk === doneNear.id ? "Segur? Desfés i recupera el material" : "Desfés" }}</button>
         <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
@@ -707,7 +708,7 @@ import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
-import { travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
+import { libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -3715,6 +3716,7 @@ function updateRoofs() {
 function refreshSite(st: Site) {
   if (!st.s) return;
   const shown = visibleBuilt(st);
+  if (st.bp === "shelf") stockShelf(st);
   showPieces(st.s, st.built, "site", shown);
   // the walls that stand block your way
   const old = new Set(st.solids);
@@ -3841,6 +3843,31 @@ function riverSeat(bp: BlueprintId, x: number, z: number): { x: number; z: numbe
   }
   return { x: rv.x + rv.fz * rv.u, z: rv.z - rv.fx * rv.u, rot: Math.atan2(rv.fx, rv.fz) }; // a gate: in the middle of the river
 }
+// Read the existing collection, including old saves, in pickup order. No
+// additional quest state or per-frame scans. Visitors keep their own library.
+const shelfColors = computed(() => {
+  const hues = new Map(outNodes.value.map(node => [node.id, ZONES.find(zone => zone.slug === node.categorySlug)?.color]));
+  return [...found.value].map(id => hues.get(id)).filter((color): color is string => !!color);
+});
+let books: ReturnType<typeof libraryBooks> | undefined;
+function stockShelf(st: Site) {
+  if (st.owner || !st.s || st.bp !== "shelf") return;
+  const frame = st.s.pieces[0]!.obj;
+  const old = frame.getObjectByName("Collected volumes");
+  if (old) frame.remove(old);
+  if (!siteDone(st) || !shelfColors.value.length) return;
+  books ??= libraryBooks(shelfColors.value);
+  const copy = new THREE.Mesh(books.geometry, books.material);
+  copy.name = books.name;
+  copy.userData.real = copy.material;
+  copy.castShadow = copy.receiveShadow = true;
+  frame.add(copy);
+}
+watch(shelfColors, () => {
+  books?.geometry.dispose();
+  books = undefined;
+  for (const st of sites) if (st.bp === "shelf") stockShelf(st);
+});
 const keepsake=travelCover();
 function dressBed(st:Site) {
   if(st.bp!=="bed" || st.owner || !st.s) return;
@@ -7332,6 +7359,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", checkCalendar);
   fitting?.dispose();
   finds?.dispose();
+  books?.geometry.dispose();
   network.leave();
   cancelAnimationFrame(raf);
   gamepads?.dispose();

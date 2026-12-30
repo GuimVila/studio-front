@@ -558,3 +558,62 @@ export function travelCover() {
     return material;
   };
 }
+
+// The collection is already saved in discovery order. Bind older issues in
+// groups only as space runs out. Keep the latest find individually visible.
+export function shelfVolumes(colors: readonly string[]) {
+  const capacity = 36;
+  const perBinding = Math.max(8, Math.ceil((colors.length - 1) / (capacity - 1)));
+  const bound = Math.max(0, Math.ceil((colors.length - capacity) / (perBinding - 1)));
+  const volumes: { start: number; count: number; color: string }[] = [];
+  for (let i = 0; i < colors.length;) {
+    const count = volumes.length < bound ? Math.min(perBinding, colors.length - i - 1) : 1;
+    volumes.push({ start: i, count, color: colors[i]! });
+    i += count;
+  }
+  return volumes;
+}
+
+// One mesh for all rows, shared between the player's shelves. The boards
+// start at .152, .597 and 1.045 m. The fascia on the lowest one is higher.
+export function libraryBooks(colors: readonly string[]) {
+  const b = new Batch();
+  const levels = [.172, .597, 1.045];
+  const gilt = 0xe7bd70;
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, tint: number) =>
+    b.add(new T.BoxGeometry(w, h, d), x, y, z, 1, tint);
+  shelfVolumes(colors).forEach(({start, count, color}, i) => {
+    const row = Math.floor(i / 12);
+    const x = (i % 12 - 5.5) * .112, y = levels[row]!;
+    const bound = count > 1, seed = start * 7.41 + 1;
+    const h = bound ? .338 : .287 + .044 * Math.sin(seed);
+    const w = bound ? .105 : .091 + .009 * Math.cos(seed);
+    const front = .157 + .018 * Math.sin(seed * 1.74), depth = .256;
+    const hue = new T.Color(color);
+    const cover = hue.clone().multiplyScalar(.38 + .135 * Math.cos(seed * 1.31)).getHex();
+    // Ivory page block recessed from both boards. The curved leather
+    // spine and raised brass bands face the room, along local +Z.
+    box(w - .019, h - .018, depth - .025, x, y + h / 2, front - depth / 2, 0xdbc89f);
+    for (const sign of [-1, 1])
+      box(.009, h, depth, x + sign * (w - .009) / 2, y + h / 2, front - depth / 2, cover);
+    const arc = new T.CylinderGeometry(w / 2, w / 2, h, 8, 1, false, -Math.PI / 2, Math.PI);
+    b.add(arc.scale(1,1,.43), x,y + h / 2,front,1,cover);
+    const bands = bound ? [.08,.15,.68,.85,.92] : [.1,.74,.89];
+    for (const t of bands) {
+      const rim = new T.CylinderGeometry(w / 2 + .002, w / 2 + .002, .006, 8, 1, false, -Math.PI / 2, Math.PI);
+      b.add(rim.scale(1,1,.46),x,y + h * t,front,1,gilt);
+    }
+    const emblem = new T.BoxGeometry(.024, .024, .004).rotateZ(Math.PI / 4);
+    b.add(emblem,x,y + h * .54,front + .215*w,1,bound ? gilt : hue.getHex());
+    if (i === 0 || start === colors.length - 1 || start % 5 === 3) {
+      const ribbon = start === colors.length - 1 ? 0xf3b24d : 0x9c3830;
+      box(.016, .004, .105, x, y + h - .003, front - .022, ribbon);
+      box(.016, .066, .003, x, y + h - .034, front + .029, ribbon);
+    }
+  });
+  const mesh = b.mesh(linen);
+  mesh.name = "Collected volumes";
+  mesh.userData.real = mesh.material;
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
