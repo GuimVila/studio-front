@@ -169,6 +169,20 @@ try {
   });
   await page.waitForFunction(() => !window.__game.build.siteNear.value);
   assert.equal(await page.getByRole("button", { name: "Mou l’obra" }).count(), 0);
+  // Check that refreshing an unrelated site does not remove a wall,
+  // and that removing the wall clears all its old samples.
+  const walls = await page.evaluate(()=>{
+    const g=window.__game, cabin=g.sites.find(o=>o.bp==="cabin");
+    const table=g.sites.find(o=>o.bp==="table");
+    const phases = [0,8,9,35,0,35];
+    return phases.map(n=>{
+      cabin.built=n;
+      g.refreshSite(cabin);
+      g.refreshSite(table);
+      return g.hit(cabin.x+3.26,cabin.z);
+    });
+  });
+  assert.deepEqual(walls,[false,false,true,true,false,true]);
   console.log("Picked the second bed by keyboard and drag without changing ownership or reaching through the wall.");
   console.log("Furniture unlocked on entry, adjusted, rotated, prioritised, moved part-built, completed and restored.");
 } finally {

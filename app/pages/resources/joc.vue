@@ -1338,9 +1338,20 @@ function addSolid(o: Solid) {
   if (cell) cell.push(o);
   else grid.set(k, [o]);
 }
+function removeSolid(o: Solid) {
+  const key = solidCell(o);
+  const cell = grid.get(key);
+  if (!cell) return;
+  const i = cell.indexOf(o);
+  if (i !== -1) cell.splice(i,1);
+  if (cell.length === 0) grid.delete(key);
+}
 function indexSolids() {
   grid.clear();
   for (const o of world.solids) if (!missingTrunks.has(o)) addSolid(o);
+  // Structures keep their own collider list. Re-index those too when
+  // rebuilding the fixed landscape after the real rock meshes arrive.
+  for (const site of sites) for (const o of site.solids) addSolid(o);
 }
 const PLAYER_RADIUS = 0.55;
 // lift: how high above the ground you are (a jump clears the low obstacles)
@@ -2265,9 +2276,7 @@ function setTreeMissing(a: WorldTree, hidden: boolean) {
   if (hidden) {
     missingTrees.add(a.key);
     missingTrunks.add(a.trunk);
-    const cell = grid.get(solidCell(a.trunk));
-    const i = cell?.indexOf(a.trunk) ?? -1;
-    if (cell && i >= 0) cell.splice(i, 1);
+    removeSolid(a.trunk);
   } else {
     missingTrees.delete(a.key);
     if (missingTrunks.delete(a.trunk)) addSolid(a.trunk);
@@ -3929,9 +3938,8 @@ function refreshSite(st: Site) {
   if (st.bp === "shelf") stockShelf(st);
   showPieces(st.s, st.built, "site", shown);
   // the walls that stand block your way
-  const old = new Set(st.solids);
-  if (old.size) world.solids = world.solids.filter((o) => !old.has(o));
-  st.solids = [];
+  for (const o of st.solids) removeSolid(o);
+  st.solids.length = 0;
   const c = Math.cos(st.rot), sn = Math.sin(st.rot);
   st.s.pieces.forEach((p, i) => {
     if (!p.solid || i >= shown) return;
@@ -3956,8 +3964,7 @@ function refreshSite(st: Site) {
       if (high > 0.3) st.solids.push([wx, wz, 0.2, high]);
     }
   }
-  world.solids.push(...st.solids);
-  indexSolids();
+  for (const o of st.solids) addSolid(o);
   // a finished branch shelter lights its fire
   if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire" || st.bp === "torch") && siteDone(st) && !st.fire) {
     st.fire = createFire(st.bp === "campfire" ? 0.8 : st.bp === "torch" ? 0.75 : 0.55);
@@ -4573,7 +4580,7 @@ function dropSite(st: Site) {
   }
   if (st.fire) siteLights.remove(st.fire.light);
   if (st.s) scene.remove(st.s.group);
-  if (st.solids.length) { const old = new Set(st.solids); world.solids = world.solids.filter((o) => !old.has(o)); indexSolids(); }
+  for (const o of st.solids) removeSolid(o);
   if (st.fire) shelterFires.splice(shelterFires.indexOf(st.fire), 1);
   sites.splice(sites.indexOf(st), 1);
   siteTick.value++;
@@ -7013,6 +7020,7 @@ function loop(now: number, manual = false) {
     }
   }
   updateFriends(dt, time);
+  updateRoofs();
   updateSafety();
   if (!inside.value) {
     syncPlots();
@@ -7172,7 +7180,6 @@ function loop(now: number, manual = false) {
   updatePlacing(dt);
   updateGates(dt);
   updateBuilding(dt);
-  updateRoofs();
   updateRace();
   updateTorch(dt);
   if (fishing && fishing.phase !== "landed" && (keys.has("w") || keys.has("a") || keys.has("s") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") || Math.hypot(gx, gz) > 0.3)) stopFishing("Recull la canya.");
