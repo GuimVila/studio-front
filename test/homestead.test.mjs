@@ -52,3 +52,37 @@ test("six foundation stages support the floor and a three-draw bed with a sculpt
   for (let i = 0; i < linen.count; i++) if (linen.getY(i) > 0.77) heights.add(linen.getY(i).toFixed(3));
   assert.ok(heights.size > 40);
 });
+
+test("bringing a new local weave home changes the cover without changing the model or the guest blanket", async () => {
+  const { travelCover } = await import("../app/lib/game/homestead.ts");
+  const { textiles } = await import("../app/lib/game/weaves.ts");
+  const quilt = travelCover();
+  const original = quilt([]);
+  const first = quilt([textiles.fonaments]);
+  const data = first.map.image.data.slice();
+  assert.notEqual(first, original);
+  const second = quilt([textiles.fonaments, textiles.mescla]);
+  assert.equal(first, second);
+  assert.notDeepEqual(data, second.map.image.data);
+  const version = second.map.version;
+  assert.equal(quilt([textiles.fonaments, textiles.mescla]).map.version, version);
+  assert.equal(makeBed(materials).bedding.getObjectByName("Woven blanket").material, original);
+});
+
+test("roof panels remain one build stage with no individual shingle draws", async () => {
+  const { roofPanel, countryFurniture } = await import("../app/lib/game/homestead.ts");
+  for (const id of ["table", "bench", "shelf"]) {
+    const piece = countryFurniture(materials, id);
+    assert.ok(piece.isMesh);
+    assert.ok(Math.abs(new T.Box3().setFromObject(piece).min.y) < 0.001);
+  }
+  for (const tiled of [false, true]) {
+    const roof = roofPanel({ ...materials, roof: new T.MeshStandardMaterial() }, 1, 5, 4.7, 0.58, 1.1, 2.275, tiled);
+    let draws = 0;
+    roof.traverse((o) => {
+      if (o.isMesh) draws++;
+    });
+    assert.equal(draws, tiled ? 2 : 1);
+    assert.ok(roof.userData.roof);
+  }
+});

@@ -704,7 +704,7 @@ import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
-import { CABIN_FLOOR, BED_TOP, STEP_COUNT, STEP_RISE, STEP_RUN } from "~/lib/game/homestead";
+import { travelCover, CABIN_FLOOR, BED_TOP, STEP_COUNT, STEP_RISE, STEP_RUN } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -3562,6 +3562,7 @@ function buildMaterials() {
     leafMat = new THREE.MeshStandardMaterial({ map: litter?.map || null, normalMap: litter?.normalMap || null, color: litter ? "#9aa872" : "#5b7442", roughness: 1, side: THREE.DoubleSide });
   }
   return {
+    roof: m?.roof || new THREE.MeshStandardMaterial({color:"#a95c3f",roughness:.89}),
     wood: shadeLit("trunk", m?.trunk) || new THREE.MeshStandardMaterial({ color: "#7d5b3e", roughness: 0.95 }),
     rock: m?.rock || new THREE.MeshStandardMaterial({ color: "#8a847a", roughness: 0.95 }),
     leaf: leafMat,
@@ -3802,8 +3803,18 @@ function riverSeat(bp: BlueprintId, x: number, z: number): { x: number; z: numbe
   }
   return { x: rv.x + rv.fz * rv.u, z: rv.z - rv.fx * rv.u, rot: Math.atan2(rv.fx, rv.fz) }; // a gate: in the middle of the river
 }
+const keepsake=travelCover();
+function dressBed(st:Site) {
+  if(st.bp!=="bed" || st.owner || !st.s) return;
+  const cloth=st.s.group.getObjectByName("Woven blanket") as THREE.Mesh|undefined;
+  if(!cloth) return;
+  const mat=keepsake(excursions.filter(trip=>visited.value.has(trip.zone)).map(trip=>textiles[trip.zone]));
+  if(cloth.material===cloth.userData.real)cloth.material=mat;
+  cloth.userData.real=mat;
+}
 function addSite(st: Site, s?: Structure) {
   st.s = s || buildStructure(st.bp, buildMaterials());
+  dressBed(st);
   seat(st.s.group, st.bp, st.x, st.z, st.rot);
   if (!st.s.group.parent) scene.add(st.s.group);
   refreshSite(st);
@@ -6626,6 +6637,7 @@ function loop(now: number, manual = false) {
       const trip=arrive(visited.value,player.x,player.z);
       if (trip) {
         visited.value.add(trip.zone);
+        for(const site of sites) dressBed(site);
         branches.value+=trip.kit[0]; stones.value+=trip.kit[1]; logs.value+=trip.kit[2];
         if (guide.value?.id===trip.zone) guide.value=null;
         saveGame();

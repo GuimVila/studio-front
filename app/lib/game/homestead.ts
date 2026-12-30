@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Textile } from "./weaves";
 import type { BuildMaterials } from "./building";
 
 // Keep one drawable per material and building stage. All the joinery, individual
@@ -220,7 +221,9 @@ export function makeBed(m: BuildMaterials) {
     0xf6e3bc,
   );
   const bedding = new T.Group();
-  bedding.add(cloth.mesh(linen), cover.mesh(wool()));
+  const blanketMesh = cover.mesh(wool());
+  blanketMesh.name = "Woven blanket";
+  bedding.add(cloth.mesh(linen), blanketMesh);
   return { frame: frame.mesh(tinted(m.planks)), bedding };
 }
 
@@ -353,4 +356,165 @@ export function doorFrame(m: BuildMaterials, z: number, y: number) {
   const frame = b.mesh(tinted(m.planks));
   frame.position.set(0, y, z);
   return frame;
+}
+
+// A roof is still eight independently buildable panels. Batch the rafters,
+// fascia and overlapping shakes to avoid a draw per board or per rafter.
+export function roofPanel(
+  m: BuildMaterials,
+  side: number,
+  ridgeY: number,
+  slope: number,
+  ang: number,
+  z: number,
+  len: number,
+  clay: boolean,
+) {
+  const panel = new T.Group(),
+    beams = new Batch();
+  for (let k = 0; k < 4; k++) beams.block(slope + 0.22, 0.15, 0.117, (side * slope) / 2, -0.083, ((k - 1.5) * len) / 4, 1.05);
+  beams.block(0.115, 0.224, len, side * (slope + 0.084), -0.006, 0, 1.42);
+  if (Math.abs(z) > len)
+    beams.block(slope + 0.32, 0.227, 0.128, (side * slope) / 2, 0.016, Math.sign(z) * (len / 2 - 0.022), 1.5);
+  if (clay && m.roof) {
+    const tiles = new Batch();
+    tiles.block(slope + 0.38, 0.136, len, (side * slope) / 2, 0.075, 0, 1, 0.022);
+    // Curved terminal tiles along the ridge and rolled ends along the eaves.
+    const rolls = Math.ceil(len / 0.24);
+    for (let i = 0; i < rolls; i++) {
+      const end = new T.CylinderGeometry(0.065, 0.086, 0.36, 9, 1, true, 0, Math.PI);
+      end.rotateZ(Math.PI / 2);
+      tiles.add(end, side * slope, 0.129, ((i + 0.5) * len) / rolls - len / 2, 0.9 + 0.14 * Math.sin(i + z));
+    }
+    if (side === 1) tiles.add(new T.CylinderGeometry(0.182, 0.182, len, 16).rotateX(Math.PI / 2).rotateZ(ang), 0, 0.136, 0, 1.04);
+    panel.add(tiles.mesh(tinted(m.roof)));
+  } else {
+    beams.block(slope + 0.2, 0.078, len, (side * slope) / 2, 0.02, 0, 0.79);
+    const rows = Math.ceil(slope / 0.36),
+      run = (slope + 0.095) / rows;
+    for (let row = 0; row < rows; row++) {
+      const columns = 8 + (row % 2);
+      for (let j = 0; j < columns; j++) {
+        const seed = Math.sin(9.37 * j + row * 19.7 + z * 13 + side);
+        const length = run + 0.17 + 0.034 * seed;
+        const board = new T.BoxGeometry(length, 0.057, len / columns - 0.004);
+        const uv = board.getAttribute("uv");
+        for (let v = 0; v < uv.count; v++) uv.setXY(v, uv.getX(v) * 0.52 + seed, uv.getY(v) * 0.32 + row * 0.12);
+        board.rotateZ(side * 0.097);
+        const shade = 1.09 + 0.22 * seed - 0.13 * (row / rows);
+        beams.add(board, side * (row + 0.5) * run, 0.113, ((j + 0.5) * len) / columns - len / 2, shade, 0xd7d1bd);
+      }
+    }
+    if (side === 1) beams.block(0.27, 0.125, len, 0.026, 0.186, 0, 1.42, 0.022);
+  }
+  panel.add(beams.mesh(tinted(m.planks)));
+  panel.position.set(0, ridgeY, z);
+  panel.rotation.z = -side * ang;
+  const strip = new T.Group();
+  strip.add(panel);
+  strip.userData.roof = true;
+  return strip;
+}
+
+export function countryFurniture(m: BuildMaterials, kind: "table" | "shelf" | "bench") {
+  const b = new Batch();
+  function peg(x: number, y: number, z: number) {
+    b.add(new T.CylinderGeometry(0.021, 0.021, 0.014, 9).rotateX(Math.PI / 2), x, y, z, 1.25, 0xe5b270);
+  }
+  if (kind === "shelf") {
+    for (let i = 0; i < 7; i++) b.block(0.205, 1.48, 0.038, (i - 3) * 0.209, 0.806, -0.191, 0.85 + 0.089 * Math.cos(i));
+    for (const side of [-1, 1]) {
+      b.block(0.081, 1.59, 0.407, side * 0.742, 0.795, 0, 1.31);
+      b.block(0.069, 1.56, 0.055, side * 0.74, 0.805, 0.196, 1.12);
+      for (const y of [0.12, 0.565, 1.013, 1.48]) peg(side * 0.74, y, 0.225);
+    }
+    for (const y of [0.12, 0.565, 1.013, 1.48]) b.block(1.425, 0.064, 0.412, 0, y, 0.014, 1.34);
+    b.block(1.54, 0.094, 0.44, 0, 0.125, 0, 1.09);
+    b.block(1.61, 0.062, 0.47, 0, 1.589, 0, 1.53);
+    b.block(1.58, 0.055, 0.432, 0, 1.532, 0, 1.13);
+  } else {
+    const table = kind === "table";
+    const w = table ? 2.15 : 1.9,
+      d = table ? 1.2 : 0.446,
+      h = table ? 0.694 : 0.459;
+    const nx = w / 2 - 0.19,
+      nz = d / 2 - (table ? 0.153 : 0.086);
+    const boards = table ? 5 : 2;
+    for (let i = 0; i < boards; i++)
+      b.block(
+        w,
+        0.085,
+        d / boards - 0.006,
+        0,
+        h - 0.0425,
+        ((i - (boards - 1) / 2) * d) / boards,
+        1.45 + 0.145 * Math.sin(17 * i),
+        0.01,
+        0xffe6c6,
+      );
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        b.block(0.111, h - 0.08, 0.103, sx * nx, (h - 0.08) / 2, sz * nz, 1.1);
+        b.block(0.129, 0.057, 0.12, sx * nx, 0.081, sz * nz, 1.37);
+        b.block(0.131, 0.066, 0.123, sx * nx, h - 0.14, sz * nz, 1.47);
+      }
+      b.block(0.087, 0.071, 2 * nz, sx * nx, 0.167, 0, 1.26);
+      b.block(0.112, 0.13, 2 * nz, sx * nx, h - 0.16, 0, 1.18);
+      b.block(2 * nx, 0.103, 0.071, 0, h - 0.158, sx * nz, 1.16);
+      peg(sx * nx, h - 0.14, nz + 0.063);
+      peg(sx * nx, h - 0.14, -nz - 0.063);
+    }
+    b.block(nx * 2 + 0.21, 0.083, 0.073, 0, 0.166, 0, 1.15);
+  }
+  return b.mesh(tinted(m.planks));
+}
+
+// Keepsakes use the same stitch charts as the scarves. The owner shares one
+// texture between beds. Friends' beds and the construction catalogue keep
+// their original plaid, without needing a change to the multiplayer protocol.
+export function travelCover() {
+  let signature = "",
+    material: T.MeshStandardMaterial | undefined;
+  const n = 384;
+  let bytes: Uint8Array;
+  return (charts: readonly Textile[]) => {
+    if (!charts.length) return wool();
+    const key = charts.map((t) => t.id).join(",");
+    if (material && signature === key) return material;
+    signature = key;
+    if (!material) {
+      bytes = new Uint8Array(n * n * 4);
+      const texture = new T.DataTexture(bytes, n, n);
+      texture.generateMipmaps = true;
+      texture.magFilter = T.LinearFilter;
+      texture.minFilter = T.LinearMipmapLinearFilter;
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.repeat.set(1 / 3.1, 1 / 2.7);
+      material = wool().clone();
+      material.map = texture;
+    }
+    const base = (wool().map!.image as { data: Uint8Array }).data;
+    const patterns = charts.map((t) => ({ rows: t.rows, inks: t.palette.map((s) => parseInt(s.slice(1), 16)) }));
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const index = (j * n + i) * 4;
+        const src = ((Math.floor((j * 2.7 * 256) / n) % 256) * 256 + (Math.floor((i * 3.1 * 256) / n) % 256)) * 4;
+        bytes[index] = base[src]!;
+        bytes[index + 1] = base[src + 1]!;
+        bytes[index + 2] = base[src + 2]!;
+        bytes[index + 3] = 255;
+        // Four pairs of half-width bands at the foot of the blanket.
+        const row = Math.floor((j - 186) / 40);
+        if (row < 0 || row >= 4) continue;
+        const pattern = patterns[row * 2 + Math.floor(i / 192)];
+        if (!pattern) continue;
+        const v = Math.floor((((j - 186) % 40) * 12) / 40),
+          u = Math.floor(i / 4) % 24;
+        const ink = pattern.inks[Number(pattern.rows[v]![u])]!;
+        const stitch = 1 + (i % 4 === 0 ? -0.18 : 0.018) * (j % 3 === 0 ? 0.45 : 1);
+        for (let l = 0; l < 3; l++) bytes[index + l] = Math.min(255, ((ink >> (16 - 8 * l)) & 255) * stitch);
+      }
+    material.map!.needsUpdate = true;
+    return material;
+  };
 }

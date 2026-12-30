@@ -50,6 +50,14 @@ try {
         scl.add(m);
         m.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(m);
+        // Home foundations extend underground to meet a slope. Frame just
+        // the part visible on level ground, including the entrance steps.
+        const clipped=k==="house" || k==="cabin";
+        const planes=renderer.clippingPlanes;
+        if(clipped) {
+          box.min.y=0;
+          renderer.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,1,0),0)];
+        }
         const c = box.getCenter(new THREE.Vector3());
         const r = Math.max(0.05, box.getSize(new THREE.Vector3()).length() / 2);
         const d = (r / Math.sin(THREE.MathUtils.degToRad(15))) * view.fill;
@@ -59,6 +67,7 @@ try {
         renderer.setClearColor(0x000000, 0);
         renderer.clear();
         renderer.render(scl, cam);
+        renderer.clippingPlanes=planes;
         renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
         const img = cx.createImageData(w, h);
         for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);

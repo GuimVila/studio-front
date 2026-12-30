@@ -2,7 +2,7 @@
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
-import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame } from "./homestead";
+import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
 import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
@@ -85,9 +85,10 @@ export const blueprintById = Object.fromEntries(BLUEPRINTS.map((b) => [b.id, b])
 
 export const MATERIAL_NAME: Record<Material, [string, string]> = { branch: ["branca", "branques"], stone: ["pedra", "pedres"], log: ["tronc", "troncs"] };
 
-export type BuildMaterials = { wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
+export type BuildMaterials = { roof: THREE.Material; wood: THREE.Material; rock: THREE.Material; leaf: THREE.Material; masonry: THREE.Material; planks: THREE.Material; earth: THREE.Material; gravel: THREE.Material; paving: THREE.Material };
 export function defaultBuildMaterials(): BuildMaterials {
   return {
+    roof: new THREE.MeshStandardMaterial({color:"#a95c3f",roughness:.89}),
     wood: new THREE.MeshStandardMaterial({ color: "#7d5b3e", roughness: 0.95 }),
     rock: new THREE.MeshStandardMaterial({ color: "#8a847a", roughness: 0.95 }),
     leaf: new THREE.MeshStandardMaterial({ color: "#56703f", roughness: 1, side: THREE.DoubleSide }),
@@ -180,25 +181,6 @@ function box(mat: THREE.Material, w: number, h: number, d: number, x: number, y:
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   mesh.position.set(x, y, z);
   return mesh;
-}
-// a pitched roof strip of branches with leaves, hinged at the ridge; side −1 or 1
-function roofStrip(m: BuildMaterials, side: number, ridgeY: number, slope: number, ang: number, z: number, len: number) {
-  const pivot = new THREE.Group();
-  pivot.position.set(0, ridgeY, z);
-  pivot.rotation.z = side * -ang;
-  for (let k = 0; k < 6; k++) {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, slope + 0.2, 6), m.wood);
-    b.rotation.z = Math.PI / 2;
-    b.position.set(side * (slope / 2), -0.05, -len / 2 + (k + 0.5) * (len / 6));
-    pivot.add(b);
-  }
-  const thatch = new THREE.Mesh(new THREE.BoxGeometry(slope + 0.3, 0.12, len + 0.04), m.leaf);
-  thatch.position.set(side * (slope / 2), 0.05, 0);
-  pivot.add(thatch);
-  const strip = new THREE.Group();
-  strip.add(pivot);
-  strip.userData.roof = true;
-  return strip;
 }
 // a triangle prism closing a gable, in the plane z = zz
 function gableStone(mat: THREE.Material, half: number, h: number, base: number, zz: number, t: number) {
@@ -1013,7 +995,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   }
 
   if (id === "cabin") {
-    // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and a branch roof
+    // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and split shakes
     const W = 6.75, D = 8.1, r = 0.17, step = r * 2, door = 2.4;
     for (const segment of cabinBase(m,W,D)) add(segment,"stone");
     const side = (W + 0.6 - door) / 2, edge = door / 2 + side;
@@ -1069,7 +1051,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const slope = Math.hypot(half, ridge), ang = Math.atan2(ridge, half);
     for (const sd of [-1, 1]) for (let s = 0; s < 4; s++) {
       const len = (D + 1) / 4;
-      add(roofStrip(m, sd, top + ridge, slope, ang, -(D + 1) / 2 + len * (s + 0.5), len), "branch", 2);
+      add(roofPanel(m, sd, top + ridge, slope, ang, -(D + 1) / 2 + len * (s + 0.5), len, false), "branch", 2);
     }
   }
 
@@ -1097,6 +1079,11 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
           const seg = new THREE.Group();
           const a = (D - win * 2) / 3;
           for (const [z0, len] of [[-D / 2, a], [-D / 2 + a + win, a], [D / 2 - a, a]] as [number, number][]) seg.add(box(wall, t, ch, len, sx * W / 2, y, z0 + len / 2));
+          if (c === 2) for(const offset of [-1,1]){
+            const winFrame=windowFrame(m,sx*W/2,1.75,offset*(a+win)/2,true);
+            winFrame.scale.set(1.23,1.56,1.52);
+            seg.add(winFrame);
+          }
           add(seg, "stone", 2);
         } else add(box(wall, t, ch, D, sx * W / 2, y, 0), "stone", 2, first ? [sx * W / 2, -D / 2, sx * W / 2, D / 2] : undefined);
       }
@@ -1107,6 +1094,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
         const over = new THREE.Group();
         over.add(box(wall, W + t * 2, ch, t, 0, y, D / 2));
         over.add(log(m, door + 0.6, 0.14, 0, y - ch / 2 - 0.05, D / 2 + t / 2)); // timber lintel
+        const trim=doorFrame(m,D/2,.17);
+        trim.scale.set(1,1.15,1.44);
+        over.add(trim);
         add(over, "stone", 2);
       }
     }
@@ -1124,7 +1114,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const slope = Math.hypot(half, ridge), ang = Math.atan2(ridge, half);
     for (const sd of [-1, 1]) for (let s = 0; s < 4; s++) {
       const len = (D + 1.4) / 4;
-      add(roofStrip(m, sd, top + ridge, slope, ang, -(D + 1.4) / 2 + len * (s + 0.5), len), "branch", 3);
+      add(roofPanel(m, sd, top + ridge, slope, ang, -(D + 1.4) / 2 + len * (s + 0.5), len, true), "branch", 3);
     }
   }
 
@@ -1134,23 +1124,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(frame, "log", 2);
     add(bedding, "branch", 3);
   }
-  if (id === "table") {
-    const t = new THREE.Group();
-    t.add(box(m.planks, 2.15, 0.08, 1.2, 0, 0.62, 0));
-    for (const [x, z] of [[-0.95, -0.48], [0.95, -0.48], [-0.95, 0.48], [0.95, 0.48]] as [number, number][]) t.add(box(m.planks, 0.11, 0.6, 0.11, x, 0.3, z));
-    add(t, "log", 2);
-  }
-  if (id === "bench") {
-    const b = new THREE.Group();
-    b.add(log(m, 1.9, 0.18, 0, 0.36, 0));
-    for (const x of [-0.68, 0.68]) b.add(box(m.planks, 0.14, 0.27, 0.4, x, 0.135, 0));
-    add(b, "log");
-  }
-  if (id === "shelf") {
-    const s2 = new THREE.Group();
-    for (const x of [-0.75, 0.75]) s2.add(box(m.planks, 0.06, 1.6, 0.43, x, 0.8, 0));
-    for (const y of [0.3, 0.8, 1.3]) s2.add(box(m.planks, 1.56, 0.05, 0.43, 0, y, 0));
-    add(s2, "log", 2);
+  if (id === "table" || id === "bench" || id === "shelf") {
+    add(countryFurniture(m,id), "log", id==="bench" ? 1 : 2);
   }
   if (id === "campfire") {
     // a wide ring of field stones, a teepee of branches and two logs to sit on
