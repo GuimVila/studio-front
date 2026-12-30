@@ -17,6 +17,12 @@ try {
       z = 247.2;
     g.devPut("cabin", x, z);
     delete g.build.sites.at(-1).owner;
+    // A previous worksite is much closer to the door than the new bed.
+    g.devPut("table", x + 1.91, z + 0.7);
+    const table = g.build.sites.at(-1);
+    delete table.owner;
+    table.built = 0;
+    g.refreshSite(table);
     g.build.give(24, 18, 22);
     Object.assign(g.player, { x, z: z + 6.6, y: g.heightAt(x, z + 6.6), grounded: true, vy: 0 });
     g.cam(0, 0.4, 6);
@@ -46,6 +52,21 @@ try {
   await page.waitForFunction(() => window.__game.place.at().turn > 1.55);
   await page.keyboard.press("e");
   await page.waitForFunction(() => window.__game.build.siteNear.value?.bp === "bed");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => window.__game.build.sites.at(-1)?.built === 1);
+  const materials = () => page.evaluate(() => window.__game.place.mats());
+  const paid = await materials();
+  const move = page.getByRole("button", { name: "Mou l’obra" });
+  await move.click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await materials(), paid);
+  await move.click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("e");
+  await page.waitForFunction(() => window.__game.build.siteNear.value?.bp === "bed");
+  assert.deepEqual(await materials(), paid);
+  assert.equal(await page.evaluate(() => window.__game.build.siteNear.value.built), 1);
   await page.keyboard.down("e");
   await page.waitForFunction(() => window.__game.build.sites.at(-1)?.built === 2);
   await page.keyboard.up("e");
@@ -54,12 +75,13 @@ try {
       const { x, z, rot, built, s } = window.__game.build.sites.find((b) => b.bp === "bed");
       return { x, z, rot, built, y: s.group.position.y };
     });
+  assert.equal(await page.evaluate(() => window.__game.build.sites.find((st) => st.bp === "table").built), 0);
   const saved = await bed();
   assert.ok(Math.abs(saved.rot - Math.PI / 2) < 0.01);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__game?.build.sites.some((b) => b.bp === "bed" && b.s), null, { timeout: 180000 });
   assert.deepEqual(await bed(), saved);
-  console.log("Furniture unlocked on entry, adjusted, rotated, built and restored.");
+  console.log("Furniture unlocked on entry, adjusted, rotated, prioritised, moved part-built, completed and restored.");
 } finally {
   await browser.close();
 }

@@ -444,7 +444,8 @@
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
       <p v-else-if="canMount" class="game__line">{{ animalLabel(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
       <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
-      <div v-if="placing" class="game__row">
+      <template v-if="placing">
+      <div class="game__row">
         <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
         <button type="button" class="game__btn" @click="turnPlacing">Gira 90°{{ hint(" (R)") }}</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
@@ -452,7 +453,8 @@
         <button type="button" class="game__btn" :aria-pressed="snapOn" @click="toggleSnap">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
         <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
-      <p v-if="placing && !touch" class="game__line game__line--keys">Fletxes per ajustar · Roda per girar · Maj i arrossega per mirar {{ snapped ? " · Encaixat" : "" }}</p>
+      <p v-if="!touch" class="game__line game__line--keys">Fletxes per ajustar · Roda per girar {{ arrangingFurniture ? "" : "· Maj i arrossega per mirar" }} {{ snapped ? " · Encaixat" : "" }}</p>
+      </template>
       <div v-else-if="siteNear" class="game__row">
         <button
           type="button"
@@ -466,6 +468,7 @@
           <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
           <span class="game__chop-text">Construeix{{ hint(" (E)") }}</span>
         </button>
+        <button v-if="!siteNear.owner" type="button" class="game__btn" @click="moveSite(siteNear)">Mou l’obra</button>
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
       <div v-else class="game__row">
@@ -3477,7 +3480,10 @@ const buildOpen = ref(false);
 // including when no materials or building stages have changed since outside.
 const canFurnish = ref(false);
 watch(buildOpen, open => {
-  if(open) canFurnish.value=!!homeAt(player.x,player.z,0,true);
+  if (!open) return;
+  canFurnish.value = !!homeAt(player.x, player.z, 0, true);
+  if (canFurnish.value) pickTab("furniture");
+  else if (buildTab.value === "furniture") pickTab("works");
 }, {flush:"sync"});
 const buildTab = ref<"works" | "move" | "furniture">("works");
 const buildPick = ref<BlueprintId>("campfire");
@@ -3491,6 +3497,15 @@ let placeStruct: Structure | null = null;
 const placeAt = { x: 0, z: 0, rot: 0, turn: 0 }; // turn: extra rotation with the mouse wheel
 let placeTurnGoal = 0; // where the wheel wants the rotation; placeAt.turn follows it smoothly
 const siteNear = shallowRef<Site | null>(null);
+// Keep the last deliberate placement selected while standing there, even
+// when another worksite is closer. Walking away returns to proximity selection.
+let selectedWork: Site | null = null;
+const selectedAt = new THREE.Vector2();
+function selectWork(st: Site) {
+  if (siteDone(st)) return;
+  selectedWork = st;
+  selectedAt.set(player.x, player.z);
+}
 const working = ref(false);
 const workProgress = ref(0);
 const siteTick = ref(0); // bumps whenever a site changes, so the HUD text follows
@@ -3500,7 +3515,7 @@ const fittingPieces: { pose: (p: number) => void; phase: number }[] = [];
 let queuedPiece = false;
 let stroke: { site: Site; piece: BuildPiece; index: number; phase: number; pose: (p: number) => void } | null = null;
 function beginWork() {
-  if (!siteNear.value) return;
+  if (!siteNear.value || placing.value) return;
   queuedPiece = true;
   working.value = true;
 }
@@ -3947,12 +3962,11 @@ function snapPlacing(bp: (typeof BLUEPRINTS)[number]): boolean {
   return true;
 }
 // a finished piece, put in place at once (a moved piece, or one put back)
-function putBuilt(l: SiteLite) {
+function restoreSite(l: SiteLite) {
   const st: Site = { ...l, s: null, solids: [], fire: null };
-  st.s = buildStructure(st.bp, buildMaterials());
-  st.built = st.s.pieces.length;
   sites.push(st);
-  addSite(st, st.s);
+  addSite(st);
+  selectWork(st);
 }
 function blocked(st: Site): string {
   const bp = blueprintById[st.bp];
@@ -3964,6 +3978,7 @@ function blocked(st: Site): string {
 function moveSite(st: Site) {
   const why = blocked(st);
   if (why) { say(why); return; }
+  stopWork();
   const from: SiteLite = { id: st.id, bp: st.bp, x: st.x, z: st.z, rot: st.rot, built: st.built };
   dropSite(st);
   doneNear.value = null;
@@ -4003,8 +4018,16 @@ function startPlacing(id: BlueprintId) {
   scene.add(placeStruct.group);
   placeWhy.value = "?";
   if (roomEdit) {
-    // Start near the far wall, looking into the room, leaving the door clear.
-    aim.set(roomEdit.x - Math.sin(roomEdit.rot)*2.5,roomEdit.z - Math.cos(roomEdit.rot)*2.5);
+    // Only search when the preview opens. Never move a piece away from the
+    // player's pointer, even if a different location would be valid.
+    const { x, z, rot, bp } = roomEdit;
+    const { w, d } = blueprintById[bp].home!;
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    for (const [u, v] of [[0,-1],[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1],[0,0]] as const) {
+      aim.set(x + (u*w*c + v*d*sn)/2, z + (v*d*c - u*w*sn)/2);
+      updatePlacing();
+      if (!placeWhy.value) return;
+    }
   }
   updatePlacing();
 }
@@ -4013,7 +4036,7 @@ function cancelPlace() {
   placeStruct = null;
   placing.value = null; roomEdit = null; placePointer = -1;
   snapped.value = false;
-  if (movingFrom) { const from = movingFrom; movingFrom = null; putBuilt(from); saveGame(); shareSites(); }
+  if (movingFrom) { const from = movingFrom; movingFrom = null; restoreSite(from); saveGame(); shareSites(); }
 }
 function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): string {
   if (inside.value) return "Aquí dins no s'hi pot construir.";
@@ -4085,7 +4108,10 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
 }
 function updatePlacing(dt = 0.016) {
   if (!placing.value || !placeStruct) return;
-  if(roomEdit && homeAt(player.x,player.z,-.4,true)!==roomEdit) { roomEdit=null; aim.set(NaN,NaN); }
+  if (roomEdit && homeAt(player.x,player.z,-.4,true)!==roomEdit) {
+    cancelPlace();
+    return;
+  }
   placeAt.turn += reduced ? placeTurnGoal - placeAt.turn : (placeTurnGoal - placeAt.turn) * Math.min(1, dt * 12);
   const bp = blueprintById[placing.value];
   const d = bp.radius + (bp.furniture ? 0.7 : 1.4) + placeDist;
@@ -4112,16 +4138,17 @@ function confirmPlace() {
   if (!placing.value || !placeStruct) return;
   placeAt.turn=placeTurnGoal;
   updatePlacing();
+  if (!placing.value || !placeStruct) return;
   if (placeWhy.value) { say(placeWhy.value); return; }
   snapped.value = false;
   if (movingFrom) {
-    // a moved piece arrives finished: nothing to pay again
+    // Keep exactly the stages paid for before the move.
     const from = movingFrom;
     movingFrom = null;
     scene.remove(placeStruct.group);
     placeStruct = null;
     placing.value = null; roomEdit = null; placePointer = -1;
-    putBuilt({ ...from, x: placeAt.x, z: placeAt.z, rot: placeAt.rot });
+    restoreSite({ ...from, x: placeAt.x, z: placeAt.z, rot: placeAt.rot });
     say("Col·locada.");
     saveGame();
     shareSites();
@@ -4130,9 +4157,13 @@ function confirmPlace() {
   const st: Site = { id: Date.now().toString(36), bp: placing.value, x: placeAt.x, z: placeAt.z, rot: placeAt.rot, built: 0, s: null, solids: [], fire: null };
   sites.push(st);
   addSite(st, placeStruct);
+  selectWork(st);
   placeStruct = null;
   placing.value = null; roomEdit = null; placePointer = -1;
-  say(hinted("Prem E per posar una peça o mantén-la per continuar."));
+  const bp = blueprintById[st.bp];
+  if (!bp.furniture && Math.hypot(player.x-st.x,player.z-st.z) >= bp.radius + 2.2)
+    say("Acosta’t a l’obra per construir.");
+  else say(touch.value ? "Mantén premut «Construeix» per muntar les peces." : "Prem E per posar una peça o mantén-la per continuar.");
   saveGame();
   shareSites();
 }
@@ -4142,6 +4173,7 @@ function dropSite(st: Site) {
   if (st.fire) shelterFires.splice(shelterFires.indexOf(st.fire), 1);
   sites.splice(sites.indexOf(st), 1);
   siteTick.value++;
+  if (selectedWork === st) selectedWork = null;
   if (siteNear.value === st) siteNear.value = null;
   if (roofOf === st) roofOf = null;
 }
@@ -4153,7 +4185,12 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-const ownSites = (): SiteLite[] => sites.filter((st) => !st.owner).map(({ id, bp, x, z, rot, built }) => ({ id, bp, x, z, rot, built }));
+function ownSites(): SiteLite[] {
+  const saved = sites.filter((st) => !st.owner).map(({ id, bp, x, z, rot, built }) => ({ id, bp, x, z, rot, built }));
+  // A move is a preview until confirmed. Autosaves must keep the original.
+  if (movingFrom) saved.push({ ...movingFrom });
+  return saved;
+}
 let shareTimer = 0;
 function shareSites() {
   clearTimeout(shareTimer);
@@ -4168,7 +4205,11 @@ network.on("sites", (d) => {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
     if (!st) { const ns: Site = { ...l, s: null, solids: [], fire: null, owner: from }; sites.push(ns); addSite(ns); }
-    else if (st.built !== l.built) {
+    else if (st.x !== l.x || st.z !== l.z || st.rot !== l.rot) {
+      st.x = l.x; st.z = l.z; st.rot = l.rot; st.built = l.built;
+      if (st.s) seat(st.s.group, st.bp, st.x, st.z, st.rot);
+      refreshSite(st);
+    } else if (st.built !== l.built) {
       if (st.s && l.built > st.built) for (let i = st.built; i < l.built; i++) if (st.s.pieces[i]) fitRemote(st.s.pieces[i]!);
       st.built = l.built;
       refreshSite(st);
@@ -4181,6 +4222,12 @@ network.on("left", (id) => { for (const st of sites.filter((o) => o.owner === id
 network.on("work", (d) => {
   const { owner, id, at } = d as { owner: number; id: string; at: number };
   if (owner !== network.me()) return;
+  if (movingFrom?.id === id && movingFrom.built === at && placeStruct && at < placeStruct.pieces.length) {
+    movingFrom.built++;
+    saveGame();
+    shareSites();
+    return;
+  }
   const st = sites.find((o) => !o.owner && o.id === id);
   if (st && st.s && st.built === at && st.built < st.s.pieces.length) {
     fitRemote(st.s.pieces[st.built]!);
@@ -4206,14 +4253,16 @@ function updateGates(dt: number) {
   }
 }
 function updateBuilding(dt: number) {
-  // nearest unfinished site
+  if (selectedWork && (siteDone(selectedWork) || Math.hypot(player.x-selectedAt.x,player.z-selectedAt.y)>1.5)) selectedWork = null;
   let best: Site | null = null, bd = 2.2;
   for (const st of sites) {
     if (!st.s || st.built >= st.s.pieces.length) continue;
     const room = blueprintById[st.bp].furniture && homeAt(st.x,st.z);
     const here = room && room===homeAt(player.x,player.z);
     const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (here ? 12 : 0);
-    if (d < (blueprintById[st.bp].furniture ? 1.2 : bd) && d < bd) { bd = d; best = st; }
+    if (d >= (blueprintById[st.bp].furniture ? 1.2 : 2.2)) continue;
+    if (st === selectedWork) { best = st; break; }
+    if (d < bd) { bd = d; best = st; }
   }
   if (siteNear.value !== best) { siteNear.value = best; workProgress.value = 0; }
   // nearest finished piece of yours, to move or undo
@@ -4311,7 +4360,7 @@ const buildLine = computed(() => {
   const p = st.s.pieces[st.built];
   if (!p) return "";
   const have = haveOf(p.needs).value;
-  return `${blueprintById[st.bp].name}: ${visibleBuilt(st)} de ${st.s.pieces.length} peces. Ara ${p.qty === 1 ? "cal" : "calen"} ${matText(p.needs, p.qty)}${have < p.qty ? ` i en tens ${have}` : ""}.`;
+  return `${blueprintById[st.bp].name} · ${visibleBuilt(st)} de ${st.s.pieces.length} ${st.s.pieces.length===1 ? "peça" : "peces"}. Ara ${p.qty === 1 ? "cal" : "calen"} ${matText(p.needs, p.qty)}${have < p.qty ? ` i en tens ${have}` : ""}.`;
 });
 
 /* ---------- goats: flocks on the open meadows; walk up to them and they step away, so you can drive them
@@ -4807,7 +4856,7 @@ function onKey(e: KeyboardEvent) {
       if(roomEdit || Math.hypot(nx-player.x,nz-player.z)<=blueprintById[placing.value].radius+8) aim.set(nx,nz);
       updatePlacing(); e.preventDefault(); return;
     }
-    if (placing.value && ["w","a","s","d"].includes(k)) { aim.set(NaN,NaN); fineAim=false; roomEdit=null; }
+    if (placing.value && !roomEdit && ["w","a","s","d"].includes(k)) { aim.set(NaN,NaN); fineAim=false; }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c", "y"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
     if (k === " " || e.code === "Space") {
       if (!e.repeat) jumpRequested = true;
