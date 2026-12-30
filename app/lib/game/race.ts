@@ -164,5 +164,4 @@ export function buildFlags(c: Course, wood: THREE.Material) {
   return group;
 }
 
-export const signed = (s: number) => `${s < 0 ? "−" : "+"}${Math.abs(s).toFixed(1).replace(".", ",")} s`;
-export const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`.replace(".", ",");
+export { clock, signed } from "./raceClock";

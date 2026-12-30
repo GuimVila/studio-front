@@ -1232,7 +1232,9 @@ const canRace = shallowRef<Course | null>(null);
 const canPen = shallowRef<null | { st: Site; leave: boolean; goats?: boolean }>(null);
 const raceBest = ref<Record<string, number>>({});
 const roomBest = ref<Record<string, { name: string; time: number }>>({});
-const startGates: THREE.Group[] = [];
+// Only the permanent courses have generated scenery. A player's gates
+// already exist as buildings, and their IDs may change without bound.
+const courseScenery = new Map<string, Pick<Race, "gates" | "flags">>();
 // day and night from the player's own clock
 let sky: Daylight = daylight(new Date());
 let skyHour: number | undefined; // only to look at other hours while developing
@@ -3393,13 +3395,13 @@ function updateRoll(dt: number, forward: number, right: number) {
   if (r.slow > 0.5) stopRoll();
 }
 function setupRaces() {
-  if (startGates.length) return;
+  if (courseScenery.size) return;
   setObstacleTest((x, z) => { const [a, b] = staticCollision(x, z, 0); return Math.hypot(a - x, b - z) > 0.01; });
   const wood = buildMaterials().wood;
   for (const c of courses()) {
     const g = buildGate(c.gates[0]!, wood, false);
     g.cloth.opacity = 0.95;
-    startGates.push(g.group);
+    courseScenery.set(c.id, { gates: [g], flags: null });
     scene.add(g.group);
   }
 }
@@ -3475,11 +3477,20 @@ network.on("away", leaveRace);
 const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
 function armRace(c: Course, quiet = false) {
   if (race) endRace();
-  const wood = buildMaterials().wood;
-  const gates = c.gates.map((g, i) => buildGate(g, wood, i === c.gates.length - 1));
-  if (!(c as OwnCourse).own) for (const g of gates.slice(1)) scene.add(g.group); // in your own courses the gates are the ones you built
-  const flags = c.rolled ? buildFlags(c, wood) : null;
-  if (flags) scene.add(flags);
+  const display = courseScenery.get(c.id);
+  if (display) {
+    // Reuse the actual start cloth and lazily prepare the rest once.
+    if (display.gates.length === 1) {
+      const wood = buildMaterials().wood;
+      for (let i=1; i<c.gates.length; i++) {
+        display.gates.push(buildGate(c.gates[i]!, wood, i===c.gates.length-1));
+      }
+      if (c.rolled) display.flags = buildFlags(c, wood);
+    }
+    for (const gate of display.gates.slice(1)) scene.add(gate.group);
+    if (display.flags) scene.add(display.flags);
+  }
+  const gates = display?.gates ?? [], flags = display?.flags ?? null;
   race = { c, next: 0, t0: 0, gates, penalty: 0, missed: 0, along: null, splits: [], trace: [], note: "", flags };
   racing.value = true;
   canRace.value = null;
@@ -3490,6 +3501,11 @@ function armRace(c: Course, quiet = false) {
 }
 function endRace() {
   if (!race) return;
+  const start = race.gates[0];
+  if (start) {
+    start.cloth.opacity = .95;
+    start.cloth.emissiveIntensity = 0;
+  }
   for (const g of race.gates.slice(1)) scene.remove(g.group);
   if (race.flags) scene.remove(race.flags);
   if (ghost) ghost.visible = false;
@@ -7915,6 +7931,22 @@ onBeforeUnmount(() => {
   roomGuide?.material.dispose();
   books?.geometry.dispose();
   network.leave();
+  endRace();
+  for (const {gates, flags} of courseScenery.values()) {
+    for (const gate of gates) {
+      gate.group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      gate.cloth.map?.dispose();
+      gate.cloth.dispose();
+    }
+    flags?.traverse(o => {
+      if (!(o instanceof THREE.InstancedMesh)) return;
+      o.dispose();
+      o.geometry.dispose();
+      // The posts borrow their timber from the building catalogue.
+      if (o.material !== buildMaterials().wood) o.material.dispose();
+    });
+  }
+  courseScenery.clear();
   cancelAnimationFrame(raf);
   gamepads?.dispose();
   window.removeEventListener("resize", onResize);
