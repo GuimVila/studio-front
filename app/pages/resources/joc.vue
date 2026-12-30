@@ -754,7 +754,7 @@ import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomVie
 import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
-import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked, grabStructure } from "~/lib/game/placement";
+import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked, grabStructure, placementMarks } from "~/lib/game/placement";
 import { bridgeContact, bridgeDeck, bridgeFloor, fitBanks } from "~/lib/game/bridge";
 import { BLUEPRINTS, blueprintById, buildStructure, seatPiers, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -4466,7 +4466,6 @@ function moveSite(st: Site) {
   placeAt.turn = placeTurnGoal = from.rot - (roomEdit?.rot ?? (player.dir + Math.PI));
   updatePlacing();
   if (siteOverview.value) viewSite(true);
-  if (!roomEdit) say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
 }
 function undoSite(st: Site) {
   const why = blocked(st);
@@ -4483,33 +4482,27 @@ function undoSite(st: Site) {
 }
 // Four corners show the clearance and the triangle marks the front. Keep
 // the actual wood and upholstery visible while arranging a furnished room.
-let roomGuide: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
-function guideFurniture(group: THREE.Group, half: [number, number], blocked: boolean) {
-  if (!roomGuide) {
-    const points: number[] = [];
-    for (const x of [-1, 1]) for (const z of [-1, 1]) {
-      const strip = (w: number, d: number) => {
-        const a = x * (1 - w), b = z * (1 - d);
-        points.push(x,0,z, a,0,z, a,0,b, x,0,z, a,0,b, x,0,b);
-      };
-      strip(.30, .096);
-      strip(.055, .42);
-    }
-    points.push(-.16,0,1, .16,0,1, 0,0,1.27);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-    roomGuide = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({side:THREE.DoubleSide, toneMapped:false, transparent:true, depthTest:false, depthWrite:false}));
-    roomGuide.renderOrder = 100;
-    roomGuide.userData.noAO = true;
-  }
-  if (!roomGuide.parent) scene.add(roomGuide);
-  roomGuide.position.copy(group.position);
-  roomGuide.position.y += .035;
-  roomGuide.rotation.copy(group.rotation);
-  roomGuide.scale.set(half[0] + .07, 1, half[1] + .07);
-  roomGuide.material.color.setHex(blocked ? 0xff7357 : 0xffd381);
+function makeGuide(home: boolean) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(placementMarks(home), 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({side:THREE.DoubleSide, toneMapped:false, transparent:true, depthTest:false, depthWrite:false}));
+  mesh.renderOrder = 100;
+  mesh.userData.noAO = true;
+  return mesh;
+}
+let roomGuide: ReturnType<typeof makeGuide> | undefined;
+let plotGuide: ReturnType<typeof makeGuide> | undefined;
+function guidePlacement(group: THREE.Group, half: [number, number], blocked: boolean, home: boolean) {
+  const guide = home ? (plotGuide ??= makeGuide(true)) : (roomGuide ??= makeGuide(false));
+  if (!guide.parent) scene.add(guide);
+  guide.position.copy(group.position);
+  guide.position.y += .035;
+  guide.rotation.copy(group.rotation);
+  guide.scale.set(half[0] + .07, 1, half[1] + .07);
+  guide.material.color.setHex(blocked ? 0xff7357 : 0xffd381);
 }
 watch(arrangingFurniture, active => { if (!active) roomGuide?.removeFromParent(); }, {flush:"sync"});
+watch(siteOverview, active => { if (!active) plotGuide?.removeFromParent(); }, {flush:"sync"});
 function findFurnitureSpace(silent = false) {
   const room = roomEdit, id = placing.value;
   if (!room || !id || !blueprintById[id].furniture) return;
@@ -4526,7 +4519,14 @@ function findFurnitureSpace(silent = false) {
   placeAt.turn = placeTurnGoal = free.rot-room.rot;
   updatePlacing();
 }
+let workHintTimer: typeof noticeTimer;
 function startPlacing(id: BlueprintId, moving = false) {
+  // A hint for the previous site can point to controls that are now hidden.
+  if (workHintTimer !== undefined && noticeTimer === workHintTimer) {
+    clearTimeout(workHintTimer);
+    notice.value = "";
+  }
+  workHintTimer = undefined;
   buildOpen.value = false;
   cancelPlace();
   placing.value = id;
@@ -4681,7 +4681,8 @@ function updatePlacing(dt = 0.016) {
   if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
-  if (bp.furniture && host) guideFurniture(placeStruct.group, footprint(bp.id), !!why);
+  if (bp.furniture && host) guidePlacement(placeStruct.group, footprint(bp.id), !!why, false);
+  else if (siteOverview.value && bp.wallHalf) guidePlacement(placeStruct.group, bp.wallHalf, !!why, true);
   if (why !== placeWhy.value) {
     placeWhy.value = why;
     showPieces(placeStruct, bp.furniture ? placeStruct.pieces.length : 0, why ? "invalid" : "valid");
@@ -4718,6 +4719,7 @@ function confirmPlace() {
   if (!bp.furniture && Math.hypot(player.x-st.x,player.z-st.z) >= bp.radius + 2.2)
     say("Acosta’t a l’obra per construir.");
   else say(touch.value ? "Mantén premut «Construeix» per muntar les peces." : "Prem E per posar una peça o mantén-la per continuar.");
+  workHintTimer = noticeTimer;
   saveGame();
   shareSites();
 }
@@ -4923,6 +4925,7 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
+  if (placing.value && movingFrom) return placeWhy.value || "Arrossega la peça. Cancel·la per tornar-la al lloc inicial.";
   if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
   const st = siteNear.value;
   if (!st || !st.s) return "";
@@ -7764,7 +7767,7 @@ function prepareWaterMirror() {
 }
 function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
-  const hidden = [grass?.mesh, forestFloor?.group, board?.wake.mesh, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
+  const hidden = [grass?.mesh, forestFloor?.group, board?.wake.mesh, plotGuide, roomGuide, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
   for (const o of hidden) o.visible = false;
   try { waterMirror!.draw(renderer!, scene, camera, y, occlusion.terrain); }
   finally { for (const o of hidden) o.visible = true; }
@@ -8092,6 +8095,8 @@ onBeforeUnmount(() => {
   finds?.dispose();
   placeStruct?.dispose();
   for (const site of sites) site.s?.dispose();
+  plotGuide?.geometry.dispose();
+  plotGuide?.material.dispose();
   roomGuide?.geometry.dispose();
   roomGuide?.material.dispose();
   books?.geometry.dispose();
@@ -8644,6 +8649,7 @@ onBeforeUnmount(() => {
 
 /* The whole floor stays interactive, including the front wall and door. */
 .game--furnishing :is(.game__context,.game__minimap,.game__tools) { display:none; }
+.game.game--furnishing .game__notice { top:calc(.75rem + env(safe-area-inset-top)); }
 .game.game--furnishing .game__hud--actions.game__hud--furnish {
   width:max-content; max-width:calc(100vw - 1.5rem); bottom:calc(.75rem + env(safe-area-inset-bottom));
 }

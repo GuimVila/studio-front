@@ -48,6 +48,23 @@ export function grabStructure(centre: Point, ray: Direction, distance: number) {
   };
 }
 
+// Ground brackets follow the actual outer walls. Both home models have
+// their door on local +Z, so point into that opening from the approach.
+export function placementMarks(home: boolean) {
+  const points: number[] = [];
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    const strip = (w: number, d: number) => {
+      const a = x * (1 - w), b = z * (1 - d);
+      points.push(x,0,z, a,0,z, a,0,b, x,0,z, a,0,b, x,0,b);
+    };
+    strip(.30, home ? .025 : .096);
+    strip(home ? .031 : .055, home ? .25 : .42);
+  }
+  if (home) points.push(-.13,0,1.21, .13,0,1.21, 0,0,1.025);
+  else points.push(-.16,0,1, .16,0,1, 0,0,1.27);
+  return points;
+}
+
 // Shorten the horizontal camera arm only when the line of sight crosses
 // a nearby wall. The caller converts the lost reach to camera height.
 export function roomArm(room: Pose, size: { w: number; d: number }, x: number, z: number, azimuth: number) {

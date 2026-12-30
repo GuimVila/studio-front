@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { grabStructure, suggestFurniture, entryBlocked, boxesOverlap, fitRoom } from "../app/lib/game/placement.ts";
+import { placementMarks, grabStructure, suggestFurniture, entryBlocked, boxesOverlap, fitRoom } from "../app/lib/game/placement.ts";
 
 const size = {w:6.75,d:8.1};
 
@@ -65,4 +65,22 @@ test("roof drags remain continuous across the horizon and bounded by the placeme
     assert.ok(Math.abs(Math.hypot(far.x,far.z)-9)<1e-8);
     assert.deepEqual(drag({x:sign,y:0,z:0}, {x:0,z:0}, 9), {x:4,z:3});
   }
+});
+
+test("the ground marks enclose four wall corners and point into the actual door after rotating", () => {
+  const marks = placementMarks(true);
+  for (const x of [-1,1]) for (const z of [-1,1]) {
+    assert.ok(marks.some((v,i)=>i%3===0 && v===x && marks[i+2]===z));
+  }
+  const [a,,bottom,b,,other,tip,,front] = marks.slice(-9);
+  assert.equal(tip,0);
+  assert.equal(a,-b);
+  assert.equal(bottom,other);
+  assert.ok(front>1 && front<bottom);
+  for (const rot of [0,Math.PI/2,Math.PI,-Math.PI/2]) {
+    const towardDoor = [Math.sin(rot)*(front-bottom), Math.cos(rot)*(front-bottom)];
+    const outward = [Math.sin(rot),Math.cos(rot)];
+    assert.ok(towardDoor[0]*outward[0]+towardDoor[1]*outward[1]<0);
+  }
+  assert.deepEqual(placementMarks(false).slice(-9),[-.16,0,1, .16,0,1, 0,0,1.27]);
 });
