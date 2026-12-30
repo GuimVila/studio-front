@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { fruitBushWarmup } from "./fruitBushes";
 import { animalCoatWarmup } from "./world3d";
 import { shadowWarmup } from "./shadowWarmup";
 import { configureSceneBuffer } from "./sceneColor";
@@ -114,6 +115,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
+  let bushes: ReturnType<typeof fruitBushWarmup> | undefined;
   let coats: ReturnType<typeof animalCoatWarmup> | undefined;
   let shadows: ReturnType<typeof shadowWarmup> | undefined;
   let loading = true, disposed = false;
@@ -144,6 +146,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       disposed = true;
       shadows?.dispose();
       coats?.dispose();
+      bushes?.dispose();
       loading = false;
       // The scene target owns its depth attachment while detail is enabled.
       if (!sceneBuffer.depthTexture) depth.dispose();
@@ -166,9 +169,11 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         if (batch) ready = world;
         else {
           coats ??= animalCoatWarmup();
+          bushes ??= fruitBushWarmup();
+          const berries = renderer.compileAsync(bushes.stage, camera, scene);
           const fur = renderer.compileAsync(coats.stage, camera, scene);
           if (renderer.shadowMap.enabled) shadows ??= shadowWarmup();
-          ready = Promise.all([world, fur, shadows?.prepare(renderer, scene, camera)]);
+          ready = Promise.all([world, fur, berries, shadows?.prepare(renderer, scene, camera)]);
         }
       } finally {
         renderer.setRenderTarget(previous);
@@ -186,6 +191,12 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         if (performance.now() >= until) {
           await new Promise(resolve => setTimeout(resolve, 0));
           until = performance.now() + 5;
+        }
+      }
+      if (!batch && bushes) {
+        for (const map of bushes.maps) {
+          if (!canUpload()) return;
+          renderer.initTexture(map);
         }
       }
       if (batch && batch.material instanceof THREE.MeshStandardMaterial) {

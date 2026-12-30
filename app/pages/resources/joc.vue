@@ -780,7 +780,7 @@ import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/g
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { canopyView, crownCover, ForestCamera, UNDER_BRANCHES } from "~/lib/game/forestCamera";
+import { canopyView, crownCover, ForestCamera, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -799,7 +799,7 @@ import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -2729,7 +2729,7 @@ function pickupWithCleanup(kind: PickupType) {
   return m;
 }
 function newPickup(kind: PickupType, x: number, z: number, grove?: number) {
-  if(isFruitBush(kind) && cleared(x,z,plots,1.05)) return;
+  if (isFruitBush(kind) && (!fruitBushSite(x,z) || cleared(x,z,plots,1.05))) return;
   const m = pickupWithCleanup(kind);
   // Replenishment runs after the visibility pass. Never show a full-size
   // model for that one frame beyond the outer edge.
@@ -5812,17 +5812,19 @@ function takeCamera(allowClearance = true) {
   camDistance = THREE.MathUtils.lerp(camDistance, woods.distance(camDistance), low);
   tilt = THREE.MathUtils.lerp(tilt, .06, low);
 }
-function canopyInView() {
+function canopyInView(dx = 0, dz = 0, moving = false) {
+  const px = player.x + dx, pz = player.z + dz;
+  const py = dx || dz ? surfaceHeight(px,pz) : player.y;
   const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
   const reach = Math.min(UNDER_BRANCHES, camDistance);
-  forestFace.set(player.x, player.y + 1.18, player.z);
-  highEye.set(player.x + sx*camDistance, player.y + 1.5 + tilt*camDistance, player.z + sz*camDistance);
-  const midX = (player.x + highEye.x)*.5, midZ = (player.z + highEye.z)*.5;
+  forestFace.set(px, py + 1.18, pz);
+  highEye.set(px + sx*camDistance, py + 1.5 + tilt*camDistance, pz + sz*camDistance);
+  const midX = (px + highEye.x)*.5, midZ = (pz + highEye.z)*.5;
   const radius = camDistance*.5 + 8;
-  let high = 0;
+  let high = 0, limit = Infinity;
   function sample(distance: number) {
-    const x = player.x + sx*distance, z = player.z + sz*distance;
-    lowEye.set(x, Math.max(player.y + 1.5 + .06*distance, heightAt(x,z) + 1.2), z);
+    const x = px + sx*distance, z = pz + sz*distance;
+    lowEye.set(x, Math.max(py + 1.5 + .06*distance, heightAt(x,z) + 1.2), z);
     let low = 0;
     treeIndex?.near(midX, midZ, radius, i => {
       const tree = worldTrees[i]!;
@@ -5830,13 +5832,21 @@ function canopyInView() {
       const model = systemOf(tree);
       if (!model) return;
       const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
-      if (distance === reach) high += crownCover(leaves, transform, model.base, forestFace, highEye);
+      if (distance === reach) {
+        high += crownCover(leaves, transform, model.base, forestFace, highEye);
+        if (moving) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz));
+      }
       low += crownCover(leaves, transform, model.base, forestFace, lowEye);
     });
     return low;
   }
   const low = sample(reach);
-  return canopyView(high, low, reach, sample);
+  const view = canopyView(high, low, reach, sample);
+  if (limit < reach) {
+    view.score = Math.max(view.score, 8);
+    view.reach = Math.min(view.reach, limit);
+  }
+  return view;
 }
 // entering houses
 let house: ReturnType<typeof buildInterior> | null = null;
@@ -7860,7 +7870,8 @@ function loop(now: number, manual = false) {
   const underBranches = woods.update(player, dt, !!realForest?.group.visible &&
     !inside.value && !roofOf && !ride && !editor.value && !mount && !offering &&
     !surf && !roll && !raceV && !fainting && !sleeping.value && !focusHeld &&
-    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced);
+    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced,
+    walking ? player.x - walkX : 0, walking ? player.z - walkZ : 0);
   if (underBranches) dCam = THREE.MathUtils.lerp(dCam, woods.distance(dCam), underBranches);
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const arm = roofOf ? roomArm(roofOf, blueprintById[roofOf.bp].home!, player.x, player.z, azimuth) : 1;
@@ -7900,7 +7911,12 @@ function loop(now: number, manual = false) {
   if (planCamera) camera.position.copy(travelEye);
   // A fast-travel jump can put the old camera on the other side of a hill.
   if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
-  else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : castView ? .125 : 0.08));
+  else {
+    // When the boom is already easing in, a second long camera lag
+    // can still drag the lens through the trunk we just cleared.
+    const follow = walking ? .08 + .15 * underBranches : .08;
+    camera.position.lerp(camTarget, perFrame(surf ? 0.16 : castView ? .125 : follow));
+  }
   // a jolt: an axe blow, a tree hitting the ground
   if (camShake > 0.002 && !reduced) {
     camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;

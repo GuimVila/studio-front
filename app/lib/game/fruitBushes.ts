@@ -122,6 +122,32 @@ const crops = {
 };
 const clusters = new WeakMap<THREE.Object3D, THREE.InstancedMesh>();
 
+// Winter starts can have no arbutus in the initial patch. Prepare the real
+// leaf, stem and fruit materials without creating a collectible or consuming
+// the random choices used for its pose and crop. The stage is never drawn.
+export function fruitBushWarmup() {
+  prepareFruitBushes();
+  const stage = new THREE.Group();
+  const maps = new Set<THREE.Texture>();
+  const samples = (Object.keys(crops) as FruitKind[]).map(kind => {
+    const canes = models[kind]!.proto.clone();
+    canes.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material.map) maps.add(o.material.map);
+    });
+    const { shape, mat } = crops[kind];
+    const sample = new THREE.InstancedMesh(shape, mat, 1);
+    // USE_INSTANCING_COLOR changes the linked program.
+    sample.setColorAt(0, new THREE.Color(0xffffff));
+    stage.add(canes, sample);
+    return sample;
+  });
+  return { stage, maps, dispose() {
+    // All geometry and materials belong to the shared crop library.
+    for (const sample of samples) sample.dispose();
+    stage.clear();
+  } };
+}
+
 export function fruitBush(kind: FruitKind) {
   const model = (models[kind] ??= growCanes(kind));
   const g = new THREE.Group();

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createJiti } from "jiti";
 
-test("cloning a fruit bush shares its leaves and bark without creating empty meshes", async (t) => {
+function mockCanvas(t) {
   const document = globalThis.document;
   const stroke = () => {};
   const ctx = {
@@ -22,6 +22,37 @@ test("cloning a fruit bush shares its leaves and bark without creating empty mes
     if (document) globalThis.document = document;
     else delete globalThis.document;
   });
+}
+
+test("preparing berries before the first find uses the actual programs and keeps the shared assets alive", async t => {
+  mockCanvas(t);
+  const {fruitBushWarmup,fruitBush}=await createJiti(import.meta.url).import("../app/lib/game/fruitBushes.ts");
+  const warm=fruitBushWarmup(), materials=new Set(), released=[];
+  warm.stage.traverse(m=>{
+    if(!m.isMesh) return;
+    if(m.isInstancedMesh){
+      assert.ok(m.instanceColor);
+      m.addEventListener("dispose",()=>released.push(m));
+    }
+    if(m.material.map)assert.ok(warm.maps.has(m.material.map));
+    materials.add(m.material);
+    m.material.addEventListener("dispose",()=>assert.fail("released a shared material"));
+    m.geometry.addEventListener("dispose",()=>assert.fail("released shared geometry"));
+  });
+  assert.equal(warm.maps.size,3);
+  assert.equal(warm.stage.parent,null);
+  warm.dispose();
+  assert.equal(warm.stage.children.length,0);
+  assert.equal(released.length,3);
+  for(const kind of ["strawberryTree","blackberry","strawberry"]){
+    const root=fruitBush(kind);
+    root.traverse(m=>{if(m.isMesh)assert.ok(materials.has(m.material))});
+    root.dispatchEvent({type:"removed"});
+  }
+});
+
+test("cloning a fruit bush shares its leaves and bark without creating empty meshes", async (t) => {
+  mockCanvas(t);
   const loader = createJiti(import.meta.url);
   const { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } = await loader.import(
     "../app/lib/game/fruitBushes.ts",

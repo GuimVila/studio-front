@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as T from "three";
 
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
-const {lookoutRoutes,worldPaths,surfaceHeight,pathDistance,waterSurfaceAt,PLACE_SIZE,MARKERS,MARKER_SCALE}=
+const {lookoutRoutes,worldPaths,surfaceHeight,pathDistance,fruitBushSite,waterSurfaceAt,PLACE_SIZE,MARKERS,MARKER_SCALE}=
   await loader.import("../app/lib/game/world3d.ts");
 const {PLACES}=await loader.import("../app/composables/game/useWorldData.ts");
 const {traversable}=await loader.import("../app/lib/game/movement.ts");
@@ -129,4 +129,16 @@ test("lookout roofs fit below their markers, have distinct profiles and use the 
     assert.ok(!profiles.has(signature),id);
     profiles.add(signature);
   }
+});
+
+test("fruit bushes leave the stair treads, track and farm aprons clear",()=>{
+  assert.equal(fruitBushSite(-257.4,-53.1),false);
+  for(const path of routes.values()){
+    for(const pos of path)assert.equal(fruitBushSite(pos.x,pos.y),false);
+  }
+  for(const {pos:[x,z]} of PLACES.filter(l=>l.zone==="fonaments")){
+    assert.equal(fruitBushSite(x,z+6),false);
+  }
+  assert.equal(fruitBushSite(-257,-49),true);
+  assert.equal(fruitBushSite(-25,282),true);
 });

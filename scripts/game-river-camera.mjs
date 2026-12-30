@@ -108,6 +108,25 @@ try {
       await page.mouse.wheel(0,45);
       await waitView(1.5755,3.35);
     }
+    // Walk sideways without waiting at individual trees. A stationary turn
+    // test alone misses the camera lag during this short crossing.
+    await place(-17.1,330);
+    await page.evaluate(()=>window.__game.cam(1.5755,.12,10.1));
+    await page.waitForTimeout(2000);
+    await page.keyboard.down("a");
+    try {
+      const reaches = await page.evaluate(async () => {
+        const g = window.__game, p = g.player, c = g.camera().position;
+        const distances = [], start = performance.now();
+        while (p.z < 338 && performance.now()-start < 12000) {
+          if (p.z >= 333.5) distances.push(Math.hypot(c.x-p.x,c.z-p.z));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }
+        return { count:distances.length, max:Math.max(...distances), end:p.z };
+      });
+      console.log(width,"moving",reaches);
+      assert.ok(reaches.end >= 338 && reaches.count > 3 && reaches.max < 6.6);
+    } finally { await page.keyboard.up("a") }
     console.log(width,"turn, hold, clear, return OK");
     assert.deepEqual(errors,[]);
     await page.close();

@@ -454,6 +454,12 @@ export function pathDistance(x: number, z: number) {
 }
 
 
+// Keep an adult bush clear of the path, including the soft verge and
+// the apron in front of each farm. Small loose finds still belong there.
+export function fruitBushSite(x: number, z: number) {
+  return pathDistance(x, z) >= 3.2 && yardDistance(x, z) >= 3.2 && !steepFace(x, z, .85);
+}
+
 /* ---------- rocks and bushes: rounded, irregular shapes, not polygons ---------- */
 export function lumpyGeometry(r: number, amp = 0.28, detail = 3, flatten = 0.78, noiseSeed = Math.random() * 100): THREE.BufferGeometry {
   // the icosahedron comes with every triangle separate: join the shared corners so the normals are smooth

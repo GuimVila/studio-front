@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { canopyView, crownCover, ForestCamera } from "../app/lib/game/forestCamera.ts";
+import { canopyView, crownCover, ForestCamera, trunkLimit } from "../app/lib/game/forestCamera.ts";
 
 test("the canopy probe uses model and instance transforms, ignoring leaves on the far side of the player", () => {
   const geo = new THREE.BufferGeometry();
@@ -213,4 +213,52 @@ test("walking out of a turn checks the next branches without waiting for the zoo
   for(let i=0;i<60;i++)frame();
   assert.equal(probes,2);
   assert.equal(cam.distance(10.1),4.85);
+});
+
+test("crossing the riverbank sideways anticipates a screen of leaves and forgets it on stopping",()=>{
+  for(const fps of [30,60,120]){
+    const cam=new ForestCamera(), p={x:-17,z:330};
+    let checks=0, predictions=0;
+    const probe=(dx=0,dz=0,moving=false)=>{
+      checks++;
+      assert.equal(dx,0);
+      if(!dz)return 0;
+      assert.ok(moving && Math.abs(dz-3.6)<1e-6);
+      predictions++;
+      return {score:11,reach:3.4};
+    };
+    for(let i=0;i<fps*.55;i++){
+      p.z+=6/fps;
+      cam.update(p,1/fps,true,probe,false,0,6/fps);
+    }
+    assert.ok(predictions>=5 && predictions<=7);
+    assert.equal(cam.framing,1);
+    assert.equal(cam.distance(10),3.4);
+    const previous=checks;
+    for(let i=0;i<fps*1.5;i++)cam.update(p,1/fps,true,probe);
+    assert.equal(checks,previous+1);
+    assert.equal(cam.framing,0);
+  }
+});
+
+test("prediction ignores teleports, manual zoom and reduced motion",()=>{
+  for(const [step,reduced] of [[120,false],[.1,true],[0,false],[.001,false]]){
+    const cam=new ForestCamera(), p={x:1,z:1};
+    cam.update(p,1/60,true,(dx,dz,moving)=>{
+      assert.equal(moving,false);
+      assert.equal(dx,0);
+      assert.equal(dz,0);
+      return 0;
+    },reduced,step,0);
+    cam.steer(p);
+    p.x+=.12;
+    cam.update(p,1/60,true,()=>assert.fail(),false,.12,0);
+  }
+});
+
+test("the moving lens stays before nearby trunks without reacting to trees behind or beside it",()=>{
+  assert.equal(trunkLimit(4,.25,1,0),2.92);
+  assert.equal(trunkLimit(-3,0,-1,0),2.85);
+  assert.equal(trunkLimit(0,-4,0,-1),2.92);
+  for(const [x,z] of [[-4,.1],[2,0],[4,.86],[7,0]])assert.equal(trunkLimit(x,z,1,0),Infinity);
 });

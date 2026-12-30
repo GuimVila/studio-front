@@ -59,6 +59,15 @@ export function crownCover(geometry: THREE.BufferGeometry, tree: THREE.Matrix4, 
 type Point = { x: number; z: number };
 export const UNDER_BRANCHES = 4.85;
 type View = { score: number; reach: number; clear?: boolean };
+type Probe = (dx?: number, dz?: number, moving?: boolean) => View | number;
+
+// Only trunks large enough to fill the centre of a moving shot need
+// clearance. A tree beside the walker stays in the foreground naturally.
+export function trunkLimit(x: number, z: number, sx: number, sz: number) {
+  const depth = x*sx + z*sz;
+  return depth >= 2.85 && depth < UNDER_BRANCHES + .85 && Math.abs(x*sz-z*sx) < .85
+    ? Math.max(2.85,depth-1.08) : Infinity;
+}
 
 // Shorten the boom only if a second, lower branch is still in the way.
 // Keep the widest clear composition. The fallback views are probed only
@@ -87,6 +96,7 @@ export class ForestCamera {
   private z = Infinity;
   private delay = 0;
   private dirty = true;
+  private predicted = false;
   private blocked = false;
   private hold = 0;
   private manual = false;
@@ -99,8 +109,7 @@ export class ForestCamera {
 
   distance(chosen: number) { return Math.min(chosen, this.reach); }
 
-  private obstructed(probe: () => View | number, threshold: number) {
-    const view = probe();
+  private obstructed(view: View | number, threshold: number) {
     if (typeof view === "number") return view > threshold;
     // At a turn, a modest cluster can still hide the whole player.
     // Intervene earlier only if the alternate sightline is clear.
@@ -132,11 +141,12 @@ export class ForestCamera {
 
   invalidate() {
     this.dirty = true;
+    this.predicted = false;
     this.blocked = false;
     this.hold = this.clearFor = 0;
   }
 
-  update(p: Point, dt: number, enabled: boolean, probe: () => View | number, reduced = false) {
+  update(p: Point, dt: number, enabled: boolean, probe: Probe, reduced = false, stepX = 0, stepZ = 0) {
     const travel = (p.x-this.x)**2 + (p.z-this.z)**2;
     const leftSpot = this.manual && travel > (this.settle === null ? 1.8 ** 2 : .35 ** 2);
     if (leftSpot) {
@@ -159,23 +169,37 @@ export class ForestCamera {
       if (this.settle > 0) return this.amount;
       if (this.dirty) {
         this.dirty = false;
-        this.wanted = this.obstructed(probe, 11);
+        this.wanted = this.obstructed(probe(), 11);
       }
       return this.ease(dt, reduced);
     }
     // A stationary view can reuse the same result until the forest changes.
     this.delay -= dt;
-    if (this.dirty || (this.delay <= 0 && travel >= .03 ** 2)) {
+    const step = Math.hypot(stepX, stepZ);
+    const anticipate = !reduced && dt > 0 && step > .5*dt && step < 15*dt;
+    if (this.dirty || (this.delay <= 0 && (travel >= .03 ** 2 || this.predicted !== anticipate))) {
       this.dirty = false;
       this.delay = .09;
       this.x = p.x;
       this.z = p.z;
-      this.blocked = this.obstructed(probe, this.wanted ? 2 : 5);
+      const blocked = this.obstructed(probe(0,0,anticipate), this.wanted ? 2 : 5);
+      this.blocked = blocked;
+      this.predicted = anticipate;
+      if (anticipate) {
+        // Allow for the entry delay, the boom motion and the trailing eye.
+        // Look along actual travel so a sidestep or a collision works too.
+        const lead = Math.min(.60 / dt, 4 / step);
+        const here = this.target;
+        if (this.obstructed(probe(stepX * lead, stepZ * lead, true), 7)) {
+          if (blocked) this.target = Math.min(here, this.target);
+          this.blocked = true;
+        }
+      }
     }
     // Let isolated boughs pass. Hold the low view across narrow gaps.
     this.hold = this.blocked ? this.hold + dt : 0;
     this.clearFor = this.blocked ? 0 : this.clearFor + dt;
-    if (this.hold >= .14) this.wanted = true;
+    if (this.hold >= (this.predicted ? .10 : .14)) this.wanted = true;
     if (this.clearFor >= .45) this.wanted = false;
     return this.ease(dt, reduced);
   }
@@ -187,10 +211,10 @@ export class ForestCamera {
     // Do not jump the lens when changing branches or releasing assistance.
     if (this.wanted) {
       this.reach = reduced || !this.amount ? this.target :
-        THREE.MathUtils.clamp(this.target, this.reach - 3*dt, this.reach + 2*dt);
+        THREE.MathUtils.clamp(this.target, this.reach - 3*dt, this.reach + (this.predicted ? .85 : 2)*dt);
     }
     this.amount = reduced ? Number(this.wanted) : this.wanted
-      ? Math.min(1, this.amount + dt / .42)
+      ? Math.min(1, this.amount + dt / (this.predicted ? .34 : .42))
       : Math.max(0, this.amount - dt / .65);
     return this.amount;
   }
