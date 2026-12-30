@@ -3,7 +3,7 @@
     <canvas
       ref="canvasEl"
       class="game__canvas"
-      :class="{ 'game__canvas--preview': editor && created }"
+      :class="{ 'game__canvas--preview': editor && created, 'game__canvas--place': placing }"
       aria-hidden="true"
       @pointerdown="onPointerDown"
       @pointerup="onPointerUp"
@@ -446,13 +446,13 @@
       <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
       <div v-if="placing" class="game__row">
         <button type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
-        <button v-if="touch" type="button" class="game__btn" @click="turnPlacing">Gira</button>
-        <button v-if="touch" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
-        <button v-if="touch" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
+        <button type="button" class="game__btn" @click="turnPlacing">Gira 90°{{ hint(" (R)") }}</button>
+        <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
+        <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
         <button type="button" class="game__btn" :aria-pressed="snapOn" @click="snapOn = !snapOn">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
         <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
-      <p v-if="placing && !touch" class="game__line game__line--keys">Roda: gira · Maj + roda: gira fi · Alt + roda: més lluny o més a prop{{ snapped ? " · Encaixat" : "" }}</p>
+      <p v-if="placing && !touch" class="game__line game__line--keys">Fletxes per ajustar · Roda per girar · Maj i arrossega per mirar {{ snapped ? " · Encaixat" : "" }}</p>
       <div v-else-if="siteNear" class="game__row">
         <button
           type="button"
@@ -703,6 +703,8 @@ import { COLORS, currentSeason, useCharacter, type Look } from "~/composables/ga
 import { useGameNetwork } from "~/composables/game/useGameNetwork";
 import { migrateLegacySave } from "~/lib/game/legacySave";
 import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
+import { CABIN_FLOOR, BED_TOP, STEP_COUNT, STEP_RISE, STEP_RUN } from "~/lib/game/homestead";
+import { fitRoom, boxesOverlap } from "~/lib/game/placement";
 import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
@@ -1011,7 +1013,7 @@ function touchRoll() { if (roll) stopRoll(); else if (Math.hypot(stick.x, stick.
 function touchRollEnd() { chargeHeld = false; }
 const lampOn = ref(false);
 function touchLamp() { lampOn.value = !lampOn.value; lightOn = lampOn.value; }
-function turnPlacing() { placeTurnGoal += Math.PI / 12; }
+function turnPlacing() { placeTurnGoal += Math.PI / 2; }
 // ---------- loading ----------
 const loading = ref(true);
 const loadProgress = ref(5);
@@ -3558,8 +3560,19 @@ function homeAt(x: number, z: number, margin = 0.3, mineOnly = false): Site | nu
   }
   return null;
 }
-const FLOOR_Y: Partial<Record<BlueprintId, number>> = { house: 0.17 };
-function baseY(bp: BlueprintId, x: number, z: number) {
+const FLOOR_Y: Partial<Record<BlueprintId, number>> = { house: 0.17, cabin: CABIN_FLOOR };
+function baseY(bp: BlueprintId, x: number, z: number, rot=0) {
+  const size=blueprintById[bp].home;
+  if (size) {
+    // Support all four rotated corners, not a circle sampled on the world axes.
+    let top=heightAt(x,z);
+    const c=Math.cos(rot),s=Math.sin(rot);
+    for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
+      const u=i*size.w/4,v=j*size.d/4;
+      top=Math.max(top,heightAt(x+c*u+s*v,z-s*u+c*v));
+    }
+    return top+.02;
+  }
   if (blueprintById[bp].furniture) {
     const home = homeAt(x, z, 0);
     if (home && home.s) return home.s.group.position.y + (FLOOR_Y[home.bp] || 0);
@@ -3579,6 +3592,17 @@ function floorAt(x: number, z: number): number {
   const platform=Math.max(snowWell.floor(x,z),platformFloor(x,z,heightAt));
   const home = homeAt(x, z, -0.2);
   let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : platform;
+  // Walk the finished courses, including during construction and at the threshold.
+  for(const st of sites){
+    if(st.bp!=="cabin" || !st.s || Math.abs(x-st.x)>7 || Math.abs(z-st.z)>7) continue;
+    const c=Math.cos(st.rot),s=Math.sin(st.rot),dx=x-st.x,dz=z-st.z;
+    const u=Math.abs(dx*c-dz*s),v=dx*s+dz*c;
+    if(visibleBuilt(st)>=6 && u<3.51 && Math.abs(v)<=4.29) y=Math.max(y,st.s.group.position.y+CABIN_FLOOR);
+    if(visibleBuilt(st)>=2 && u<1.32 && v>4.24 && v<4.56+2*STEP_RUN){
+      const step=Math.min(STEP_COUNT,STEP_COUNT-Math.max(0,Math.ceil((v-4.56)/STEP_RUN)));
+      y=Math.max(y,st.s.group.position.y+step*STEP_RISE);
+    }
+  }
   // finished ramps and jetties: you stand on them only if you are already about that high (you came up the
   // slope or landed on top); from the ground beside a tall part, it is a wall
   for (const st of sites) {
@@ -3717,7 +3741,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.userData.slope = (a - b) / (2 * h); // a bridge's deck is walked on: where it is, between its two ends
     return;
   }
-  g.position.set(x, baseY(bp, x, z), z);
+  g.position.set(x, baseY(bp, x, z, rot), z);
   g.rotation.set(0, rot, 0);
 }
 const SHEAR = new THREE.Matrix4();
@@ -3758,7 +3782,44 @@ const snapped = ref(false); // right now the piece is held against another one
 const doneNear = shallowRef<Site | null>(null); // a finished piece of yours right beside you: it can be moved or undone
 const undoAsk = ref(""); // the site whose "undo" was pressed once: the second press does it
 let movingFrom: SiteLite | null = null; // the piece being moved: where it was, to put it back on cancel
-function pushPlacing(d: number) { placeDist = Math.min(8, Math.max(-1.2, placeDist + d)); }
+let roomEdit: Site | null = null;
+const aim = new THREE.Vector2();
+const aimRay = new THREE.Raycaster();
+const aimPlane = new THREE.Plane(new THREE.Vector3(0,1,0));
+const hit = new THREE.Vector3();
+let placePointer = -1;
+let fineAim = false;
+function aimAtFloor(e: PointerEvent) {
+  const el = canvasEl.value;
+  if (!el || !placing.value) return;
+  fineAim=false;
+  const b = el.getBoundingClientRect();
+  const uv = new THREE.Vector2((e.clientX-b.left)*2/b.width-1, 1-(e.clientY-b.top)*2/b.height);
+  aimRay.setFromCamera(uv, camera);
+  if (roomEdit?.s) {
+    aimPlane.constant = -roomEdit.s.group.position.y - (FLOOR_Y[roomEdit.bp] || 0);
+    if (aimRay.ray.intersectPlane(aimPlane, hit)) aim.set(hit.x, hit.z);
+  } else {
+    // March only while pointing at the landscape. Refine the first crossing on a slope.
+    const ray = aimRay.ray;
+    for (let t=.25; t<90; t+=.35) {
+      ray.at(t,hit);
+      if (hit.y > surfaceHeight(hit.x,hit.z)) continue;
+      let lo=t-.35, hi=t;
+      for(let k=0;k<8;k++){
+        const mid=(lo+hi)/2;
+        ray.at(mid,hit);
+        if(hit.y > surfaceHeight(hit.x,hit.z)) lo=mid; else hi=mid;
+      }
+      const dx=hit.x-player.x, dz=hit.z-player.z;
+      const scale=Math.min(1,(blueprintById[placing.value].radius+8)/Math.max(.001,Math.hypot(dx,dz)));
+      aim.set(player.x+dx*scale, player.z+dz*scale);
+      break;
+    }
+  }
+  updatePlacing();
+}
+function pushPlacing(d: number) { aim.set(NaN,NaN); placeDist = Math.min(8, Math.max(-1.2, placeDist + d)); }
 // half width and half depth of a piece as built, measured once per kind
 const halfOf = new Map<BlueprintId, [number, number]>();
 function footprint(id: BlueprintId, built?: Structure): [number, number] {
@@ -3773,17 +3834,6 @@ function footprint(id: BlueprintId, built?: Structure): [number, number] {
     halfOf.set(id, h);
   }
   return h;
-}
-// do two turned rectangles overlap (with a margin between them; negative lets them touch)?
-function boxesOverlap(ax: number, az: number, ar: number, ah: [number, number], bx: number, bz: number, br: number, bh: [number, number], margin: number) {
-  const axes = [[Math.cos(ar), -Math.sin(ar)], [Math.sin(ar), Math.cos(ar)], [Math.cos(br), -Math.sin(br)], [Math.sin(br), Math.cos(br)]] as const;
-  const dx = bx - ax, dz = bz - az;
-  for (const [ux, uz] of axes) {
-    const ra = ah[0] * Math.abs(ux * axes[0][0] + uz * axes[0][1]) + ah[1] * Math.abs(ux * axes[1][0] + uz * axes[1][1]);
-    const rb = bh[0] * Math.abs(ux * axes[2][0] + uz * axes[2][1]) + bh[1] * Math.abs(ux * axes[3][0] + uz * axes[3][1]);
-    if (Math.abs(dx * ux + dz * uz) > ra + rb + margin) return false;
-  }
-  return true;
 }
 // hold the piece against the nearest one: same direction (or a quarter turn), side by side, centred or flush at a corner
 // the home a porch at (x, z, rot) leans on: the one right behind it
@@ -3861,6 +3911,12 @@ function moveSite(st: Site) {
   doneNear.value = null;
   startPlacing(from.bp);
   movingFrom = from;
+  if(roomEdit) {
+    aim.set(from.x,from.z);
+    fineAim=true;
+    placeAt.turn=placeTurnGoal=from.rot-roomEdit.rot;
+    updatePlacing();
+  }
   say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
 }
 function undoSite(st: Site) {
@@ -3880,16 +3936,24 @@ function startPlacing(id: BlueprintId) {
   buildOpen.value = false;
   cancelPlace();
   placing.value = id;
+  fineAim=false;
+  aim.set(NaN,NaN);
+  roomEdit = blueprintById[id].furniture ? homeAt(player.x,player.z,-.2,true) : null;
   placeAt.turn = 0; placeTurnGoal = 0; placeDist = 0;
   placeStruct = buildStructure(id, buildMaterials());
   footprint(id, placeStruct);
   scene.add(placeStruct.group);
   placeWhy.value = "?";
+  if (roomEdit) {
+    // Start near the far wall, looking into the room, leaving the door clear.
+    aim.set(roomEdit.x - Math.sin(roomEdit.rot)*2.5,roomEdit.z - Math.cos(roomEdit.rot)*2.5);
+  }
+  updatePlacing();
 }
 function cancelPlace() {
   if (placeStruct) scene.remove(placeStruct.group);
   placeStruct = null;
-  placing.value = null;
+  placing.value = null; roomEdit = null; placePointer = -1;
   snapped.value = false;
   if (movingFrom) { const from = movingFrom; movingFrom = null; putBuilt(from); saveGame(); shareSites(); }
 }
@@ -3897,9 +3961,20 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
   if (inside.value) return "Aquí dins no s'hi pot construir.";
   if (mount) return "Baixa de la mascota per construir.";
   if (bp.furniture) {
-    if (!homeAt(x, z, bp.radius * 0.7, true)) return "Els mobles van dins d'una cabana o d'una casa teva acabada.";
-    if (sites.some((o) => blueprintById[o.bp].furniture && Math.hypot(x - o.x, z - o.z) < blueprintById[o.bp].radius + bp.radius - 0.2)) return "Hi ha un altre moble al mig.";
+    const home = homeAt(x,z,0,true);
+    if (!home || (roomEdit && home !== roomEdit)) return "Entra a una cabana o casa teva acabada.";
+    const fp = footprint(bp.id);
+    const fit = fitRoom(home,blueprintById[home.bp].home!,placeAt,fp,false);
+    if (!fit || Math.hypot(x-fit.x,z-fit.z) > .001) return "El moble toca la paret.";
+    const room = blueprintById[home.bp].home!;
+    if (boxesOverlap(fit.lx,fit.lz,placeAt.rot-home.rot,fp,0,room.d/2-.65,0,[.92,.65],0)) return "Deixa lliure la porta.";
+    if (sites.some(o => blueprintById[o.bp].furniture && boxesOverlap(x,z,placeAt.rot,fp,o.x,o.z,o.rot,footprint(o.bp),.016))) return "Hi ha un altre moble al mig.";
     return "";
+  }
+  if (Number.isFinite(aim.x) && !bp.flat && !bp.bridge && !bp.overWater && !bp.inWater && !bp.attaches) {
+    const [w,d]=bp.wallHalf || footprint(bp.id);
+    const dx=player.x-x,dz=player.z-z,c=Math.cos(placeAt.rot),s=Math.sin(placeAt.rot);
+    if(Math.abs(dx*c-dz*s)<w+.38 && Math.abs(dx*s+dz*c)<d+.38) return "Deixa una mica més d’espai al teu voltant.";
   }
   if (Math.abs(x) > WORLD.W / 2 - 10 || Math.abs(z) > WORLD.D / 2 - 10) return "Massa a la vora del mapa.";
   const host = bp.attaches ? (snapped.value ? hostOf(x, z, placeAt.rot) : null) : undefined;
@@ -3952,13 +4027,21 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number): st
 }
 function updatePlacing(dt = 0.016) {
   if (!placing.value || !placeStruct) return;
+  if(roomEdit && homeAt(player.x,player.z,-.4,true)!==roomEdit) { roomEdit=null; aim.set(NaN,NaN); }
   placeAt.turn += reduced ? placeTurnGoal - placeAt.turn : (placeTurnGoal - placeAt.turn) * Math.min(1, dt * 12);
   const bp = blueprintById[placing.value];
   const d = bp.radius + (bp.furniture ? 0.7 : 1.4) + placeDist;
-  const x = player.x + Math.sin(player.dir) * d, z = player.z + Math.cos(player.dir) * d;
+  const direct = Number.isFinite(aim.x);
+  const x = direct ? aim.x : player.x + Math.sin(player.dir) * d;
+  const z = direct ? aim.y : player.z + Math.cos(player.dir) * d;
   const river = riverSeat(placing.value, x, z);
-  Object.assign(placeAt, river || { x, z, rot: player.dir + Math.PI + placeAt.turn }); // the door looks at you, unless you turn it
-  const held = bp.attaches ? attachPlacing() : !river && !bp.furniture && snapOn.value && snapPlacing(bp);
+  const host = bp.furniture ? roomEdit || homeAt(x,z,0,true) : null;
+  Object.assign(placeAt, river || { x, z, rot: (host?.rot ?? (player.dir + Math.PI)) + placeAt.turn });
+  let held = false;
+  if (host) {
+    const fit = fitRoom(host,blueprintById[host.bp].home!,placeAt,footprint(bp.id),snapOn.value && !fineAim);
+    if(fit) { placeAt.x=fit.x; placeAt.z=fit.z; held=fit.held; }
+  } else held = bp.attaches ? attachPlacing() : !river && !bp.furniture && snapOn.value && snapPlacing(bp);
   if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
@@ -3969,6 +4052,8 @@ function updatePlacing(dt = 0.016) {
 }
 function confirmPlace() {
   if (!placing.value || !placeStruct) return;
+  placeAt.turn=placeTurnGoal;
+  updatePlacing();
   if (placeWhy.value) { say(placeWhy.value); return; }
   snapped.value = false;
   if (movingFrom) {
@@ -3977,7 +4062,7 @@ function confirmPlace() {
     movingFrom = null;
     scene.remove(placeStruct.group);
     placeStruct = null;
-    placing.value = null;
+    placing.value = null; roomEdit = null; placePointer = -1;
     putBuilt({ ...from, x: placeAt.x, z: placeAt.z, rot: placeAt.rot });
     say("Col·locada.");
     saveGame();
@@ -3988,7 +4073,7 @@ function confirmPlace() {
   sites.push(st);
   addSite(st, placeStruct);
   placeStruct = null;
-  placing.value = null;
+  placing.value = null; roomEdit = null; placePointer = -1;
   say(hinted("Prem E per posar una peça o mantén-la per continuar."));
   saveGame();
   shareSites();
@@ -4067,7 +4152,9 @@ function updateBuilding(dt: number) {
   let best: Site | null = null, bd = 2.2;
   for (const st of sites) {
     if (!st.s || st.built >= st.s.pieces.length) continue;
-    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
+    const room = blueprintById[st.bp].furniture && homeAt(st.x,st.z);
+    const here = room && room===homeAt(player.x,player.z);
+    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (here ? 12 : 0);
     if (d < (blueprintById[st.bp].furniture ? 1.2 : bd) && d < bd) { bd = d; best = st; }
   }
   if (siteNear.value !== best) { siteNear.value = best; workProgress.value = 0; }
@@ -4160,7 +4247,7 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
-  if (placing.value) return placeWhy.value || (touch.value ? `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho i col·loca-ho amb els botons.` : `${blueprintById[placing.value].name}: camina per triar el lloc, gira-ho amb la roda del ratolí i prem E per col·locar-ho.`);
+  if (placing.value) return placeWhy.value || "Toca o arrossega la peça fins on la vols i confirma la posició.";
   const st = siteNear.value;
   if (!st || !st.s) return "";
   const p = st.s.pieces[st.built];
@@ -4524,6 +4611,12 @@ function onPointerDown(e: PointerEvent) {
     }
     return;
   }
+  if (placing.value && e.isPrimary && e.button === 0 && !e.shiftKey) {
+    placePointer=e.pointerId;
+    canvasEl.value?.setPointerCapture(e.pointerId);
+    aimAtFloor(e);
+    return;
+  }
   if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
   if (e.button === 2) { lightOn = true; return; }
   if (e.button !== 0 || !e.isPrimary) return;
@@ -4536,6 +4629,10 @@ function onPointerMove(e: PointerEvent) {
       previewTurn+=(e.clientX-previewDrag.x)*.014;
       previewDrag.x=e.clientX;
     }
+    return;
+  }
+  if (placing.value && e.pointerId===placePointer) {
+    if(e.buttons & 1) aimAtFloor(e); else placePointer=-1;
     return;
   }
   const finger = fingers.get(e.pointerId);
@@ -4568,6 +4665,7 @@ function releaseMouse() {
   if (id !== undefined && canvasEl.value?.hasPointerCapture(id)) canvasEl.value.releasePointerCapture(id);
 }
 function onPointerUp(e: PointerEvent) {
+  if(e.pointerId === placePointer) { placePointer=-1; return; }
   if(previewDrag?.id===e.pointerId) {previewDrag=undefined;return;}
   if (e.pointerType === "touch") { fingers.delete(e.pointerId); return; }
   if (e.button === 2) { lightOn = false; return; }
@@ -4578,7 +4676,7 @@ function onWheel(e: WheelEvent) {
   e.preventDefault();
   if (placing.value) {
     // the wheel turns what you are placing (Shift: one degree at a time); with Alt it pushes it away or pulls it in
-    if (e.altKey) pushPlacing(-Math.sign(e.deltaY) * 0.5);
+    if (e.altKey && !roomEdit) pushPlacing(-Math.sign(e.deltaY) * 0.5);
     else placeTurnGoal += Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? Math.PI / 180 : Math.PI / 12);
     return;
   }
@@ -4603,7 +4701,7 @@ function holdClimb(e: PointerEvent) {
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   climbHeld = true;
 }
-function releaseKeys() { releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
+function releaseKeys() { placePointer=-1; releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
 function onKey(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement)?.tagName;
   if (storyOpen.value) return;
@@ -4641,11 +4739,21 @@ function onKey(e: KeyboardEvent) {
       else if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].some((m) => keys.has(m))) startRoll();
       else { chargeHeld = true; startCharge(); }
     }
+    if (placing.value && ["arrowup","arrowdown","arrowleft","arrowright"].includes(k)) {
+      const a = roomEdit?.rot ?? azimuth;
+      const dx=Number(k==="arrowright")-Number(k==="arrowleft"), dz=Number(k==="arrowdown")-Number(k==="arrowup");
+      const step=e.shiftKey ? .025:.12;
+      fineAim=true;
+      aim.set(placeAt.x+step*(dx*Math.cos(a)+dz*Math.sin(a)),placeAt.z+step*(dz*Math.cos(a)-dx*Math.sin(a)));
+      updatePlacing(); e.preventDefault(); return;
+    }
+    if (placing.value && ["w","a","s","d"].includes(k)) { aim.set(NaN,NaN); fineAim=false; roomEdit=null; }
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "shift", "c", "y"].includes(k)) { keys.add(k); e.preventDefault(); player.goal = null; }
     if (k === " " || e.code === "Space") {
       if (!e.repeat) jumpRequested = true;
       e.preventDefault();
     }
+    if (placing.value && k === "r") { if (!e.repeat) turnPlacing(); e.preventDefault(); return; }
     if (k === "n" && !e.repeat && placing.value) snapOn.value = !snapOn.value;
     if (k === "g") lightOn = true;
     if (k === "t" && !e.repeat) { if (canSkip.value) skipStart(); else throwStone(); }
@@ -5722,7 +5830,7 @@ function bedSpot(): BedSpot | null {
   } else {
     const st = sites.find((b) => b.bp === "bed" && siteDone(b) && Math.hypot(player.x - b.x, player.z - b.z) < 2.3);
     if (!st) return null;
-    cx = st.x; cz = st.z; y = (st.s?.group.position.y ?? heightAt(st.x, st.z)) + 0.66;
+    cx = st.x; cz = st.z; y = (st.s?.group.position.y ?? heightAt(st.x, st.z)) + BED_TOP;
     hx = -Math.sin(st.rot); hz = -Math.cos(st.rot);
   }
   // lying on its side, the character's head is on its left: turn it so the head points at the pillow,
@@ -6671,6 +6779,13 @@ function loop(now: number, manual = false) {
     camera.lookAt(player.x + offset * Math.cos(a), player.y + (portrait ? -1.32 : 0.94), player.z - offset * Math.sin(a));
     character.group.rotation.y = a - 0.14;
   }
+  if (roomEdit?.s && placing.value && !ride) {
+    const size = blueprintById[roomEdit.bp].home!;
+    const reach = Math.max(size.d + 2.4,(size.w+1.6)/camera.aspect) / (1.54*Math.tan(camera.fov*Math.PI/360));
+    const h = roomEdit.s.group.position.y;
+    camera.position.set(roomEdit.x+Math.sin(roomEdit.rot)*reach*.21,h+reach,roomEdit.z+Math.cos(roomEdit.rot)*reach*.21);
+    camera.lookAt(roomEdit.x,h,roomEdit.z);
+  }
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
   updateSky();
@@ -7138,6 +7253,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-sans, system-ui, sans-serif);
 }
 .game__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; transition: filter 0.6s; }
+.game__canvas--place { cursor: crosshair; }
 .game__canvas--preview { cursor: grab; }
 .game__canvas--preview:active { cursor: grabbing; }
 .game--calm .game__canvas { transition: none; }

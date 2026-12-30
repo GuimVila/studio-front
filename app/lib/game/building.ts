@@ -2,6 +2,7 @@
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
+import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame } from "./homestead";
 import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
@@ -64,7 +65,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "pathCobble", name: "Camí empedrat", what: "Un tram de 4,8 metres de pedres planes encaixades.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
   { id: "porchAttached", attaches: true, clears: [PORCH.w / 2, PORCH.d / 2], name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
-  { id: "cabin", wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Una cabana de 7 per 8 metres per viure-hi.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
+  { id: "cabin", plinth: true, wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Cabana amb sòcol de pedra, terra de fusta i porticons.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
   { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
@@ -1014,18 +1015,33 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   if (id === "cabin") {
     // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and a branch roof
     const W = 6.75, D = 8.1, r = 0.17, step = r * 2, door = 2.4;
-    for (const [x, z] of [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2], [-W / 2, 0], [W / 2, 0]] as [number, number][]) {
-      add(stone(m, 0.36, x, 0.12, z, x * 7 + z), "stone");
-    }
+    for (const segment of cabinBase(m,W,D)) add(segment,"stone");
     const side = (W + 0.6 - door) / 2, edge = door / 2 + side;
     for (let level = 0; level < 4; level++) {
       const back = new THREE.Group(), left = new THREE.Group(), right = new THREE.Group(), frontL = new THREE.Group(), frontR = new THREE.Group();
       // logs along Z sit half a log higher, so the corners interlock
       for (const k of [0, 1]) {
-        const y = 0.3 + (level * 2 + k) * step;
-        back.add(log(m, W + 0.6, r, 0, y, -D / 2));
-        left.add(log(m, D + 0.6, r, -W / 2, y + r, 0, true));
-        right.add(log(m, D + 0.6, r, W / 2, y + r, 0, true));
+        const row=level*2+k;
+        const y=CABIN_FLOOR+r+row*step;
+        // Leave real openings through three log courses, including the rear wall.
+        if (row>=2 && row<=4) {
+          const bw=(W+.6-1.42)/2, sw=(D+.6-1.42)/2;
+          for(const sign of [-1,1]){
+            back.add(log(m,bw,r,sign*(.71+bw/2),y,-D/2));
+            left.add(log(m,sw,r,-W/2,y+r,sign*(.71+sw/2),true));
+            right.add(log(m,sw,r,W/2,y+r,sign*(.71+sw/2),true));
+          }
+          if(row===4){
+            back.add(windowFrame(m,0,y-step,-D/2));
+            left.add(windowFrame(m,-W/2,y-step+r,0,true));
+            right.add(windowFrame(m,W/2,y-step+r,0,true));
+          }
+        } else {
+          back.add(log(m, W + .6, r, 0, y, -D / 2));
+          left.add(log(m, D + .6, r, -W / 2, y + r, 0, true));
+          right.add(log(m, D + .6, r, W / 2, y + r, 0, true));
+        }
+        if(row===6) frontL.add(doorFrame(m,D/2,CABIN_FLOOR));
         if (level < 3) {
           frontL.add(log(m, side, r, -(door / 2 + side / 2), y, D / 2));
           frontR.add(log(m, side, r, door / 2 + side / 2, y, D / 2));
@@ -1038,7 +1054,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       add(frontL, "log", 1, first ? [-edge, D / 2, -door / 2 - 0.05, D / 2] : undefined);
       if (level < 3) add(frontR, "log", 1, first ? [door / 2 + 0.05, D / 2, edge, D / 2] : undefined);
     }
-    const top = 0.3 + 8 * step, ridge = 2.5, half = W / 2 + 0.55;
+    const top = CABIN_FLOOR + r + 8 * step, ridge = 2.5, half = W / 2 + 0.55;
     for (const zz of [-D / 2, D / 2]) {
       const gable = new THREE.Group();
       for (let k = 0; ; k++) {
@@ -1114,17 +1130,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
 
   /* furniture: built in one or two pieces inside a finished home */
   if (id === "bed") {
-    const frame = new THREE.Group();
-    frame.add(box(m.planks, 1.75, 0.12, 2.6, 0, 0.42, 0));
-    for (const [x, z] of [[-0.82, -1.25], [0.82, -1.25], [-0.82, 1.25], [0.82, 1.25]] as [number, number][]) frame.add(box(m.planks, 0.12, 0.42, 0.12, x, 0.21, z));
-    frame.add(box(m.planks, 1.75, 0.5, 0.1, 0, 0.7, -1.3)); // headboard
+    const { frame, bedding } = makeBed(m);
     add(frame, "log", 2);
-    const mattress = new THREE.Group();
-    const straw = box(m.leaf, 1.63, 0.18, 2.4, 0, 0.57, 0.05);
-    mattress.add(straw);
-    const pillow = box(new THREE.MeshStandardMaterial({ color: "#e9e0cc", roughness: 1 }), 1.1, 0.14, 0.45, 0, 0.72, -0.9);
-    mattress.add(pillow);
-    add(mattress, "branch", 3);
+    add(bedding, "branch", 3);
   }
   if (id === "table") {
     const t = new THREE.Group();

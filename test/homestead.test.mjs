@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import { fitRoom, boxesOverlap } from "../app/lib/game/placement.ts";
+import { makeBed, cabinBase, CABIN_FLOOR } from "../app/lib/game/homestead.ts";
+
+const materials = {
+  planks: new T.MeshStandardMaterial(),
+  rock: new T.MeshStandardMaterial(),
+  masonry: new T.MeshStandardMaterial(),
+};
+test("rotated bed fits every corner without crossing a rotated wall", () => {
+  const size = { w: 6.75, d: 8.1 };
+  for (const rot of [0, 0.9, -1.7])
+    for (const turn of [0, Math.PI / 2, 0.27]) {
+      const room = { x: 22, z: -18, rot },
+        half = [0.898, 1.346];
+      for (const x of [-30, 70])
+        for (const z of [-55, 65]) {
+          const target = { x, z, rot: rot + turn };
+          const fit = fitRoom(room, size, target, half, true);
+          assert.ok(fit.held);
+          const again = fitRoom(room, size, { ...fit, rot: target.rot }, half, false);
+          assert.ok(Math.hypot(fit.x - again.x, fit.z - again.z) < 1e-8);
+          for (const a of [-half[0], half[0]])
+            for (const b of [-half[1], half[1]]) {
+              assert.ok(Math.abs(fit.lx + a * Math.cos(turn) + b * Math.sin(turn)) < size.w / 2 - 0.3);
+              assert.ok(Math.abs(fit.lz + b * Math.cos(turn) - a * Math.sin(turn)) < size.d / 2 - 0.3);
+            }
+        }
+    }
+});
+test("a bench fits next to the bed, but not through it", () => {
+  const overlap = (x) => boxesOverlap(0, 0, 0, [0.9, 1.35], x, 0, Math.PI / 2, [0.95, 0.2], 0.016);
+  assert.equal(overlap(1.13), false);
+  assert.equal(overlap(0.97), true);
+});
+test("six foundation stages support the floor and a three-draw bed with a sculpted pillow", () => {
+  const stages = cabinBase(materials, 6.75, 8.1);
+  assert.equal(stages.length, 6);
+  for (const s of stages) assert.ok(new T.Box3().setFromObject(s).min.y < -1);
+  const boards = stages.at(-1).children.at(-1);
+  const pos = boards.geometry.getAttribute("position");
+  let top = -Infinity;
+  for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getX(i)) < 2) top = Math.max(top, pos.getY(i));
+  assert.ok(Math.abs(top - CABIN_FLOOR) < 1e-5);
+  const { frame, bedding } = makeBed(materials);
+  assert.ok(Math.abs(new T.Box3().setFromObject(frame).min.y) < 0.001);
+  assert.equal(bedding.children.length, 2);
+  const linen = bedding.children[0].geometry.getAttribute("position");
+  const heights = new Set();
+  for (let i = 0; i < linen.count; i++) if (linen.getY(i) > 0.77) heights.add(linen.getY(i).toFixed(3));
+  assert.ok(heights.size > 40);
+});
