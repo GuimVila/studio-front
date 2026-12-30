@@ -525,7 +525,7 @@
         <button v-if="doneNear?.bp === 'shelf' && !placing" type="button" class="game__btn game__btn--primary" @click="collectionOpen = true">Obre la col·lecció{{ hint(" (L)") }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="undoSite(doneNear)">{{ undoAsk === doneNear.id ? "Segur? Desfés i recupera el material" : "Desfés" }}</button>
-        <button v-if="racing" type="button" class="game__btn" @click="endRace">Abandona la cursa</button>
+        <button v-if="racing" type="button" class="game__btn" @click="endRace()">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
@@ -3017,7 +3017,7 @@ function updateWater(dt: number, wSurf: number | null, swimming: boolean, wading
       if (time > nextRing) { nextRing = time + (walking ? 0.45 : 1.1); ring(player.x, wSurf, player.z); }
       if (walking && time > nextStep) { nextStep = time + 0.36; splash(player.x + Math.sin(player.dir) * 0.5, wSurf, player.z + Math.cos(player.dir) * 0.5, 5, 0.45); }
       // the river carries you downstream
-      const r = nearestRiver(player.x, player.z, 6);
+      const r = holdingRiverStart() ? null : nearestRiver(player.x, player.z, 6);
       if (r) {
         const drift = 1.8 * Math.max(0, 1 - Math.abs(r.u) / (r.halfW + 1)); // strongest in the middle
         const tx = player.x + r.fx * drift * dt, tz = player.z + r.fz * drift * dt;
@@ -3137,6 +3137,9 @@ function updateSurf(dt: number, forward: number, right: number) {
   if (sliding && crash) {
     skidAlong(surf, crash, dt);
     right = crash.side * Math.sin(Math.PI * crash.t / crash.duration);
+  } else if (holdingRiverStart()) {
+    surf.v = 0;
+    right = 0;
   } else if (!rideRiver(surf, dt, forward, right, riverObstacles, player.y - surf.y - .14)) { say("S'ha acabat el riu."); stopSurf(); return; }
   player.x = surf.x; player.z = surf.z;
   player.dir = Math.atan2(surf.fx, surf.fz);
@@ -3429,7 +3432,8 @@ const anyCourse = (id: string) => courses().find((o) => o.id === id) || ownCours
    Whoever calls it at a start gate sets a countdown; every friend standing by that gate is in. The clock starts
    for everybody when the countdown ends, each one says which gate they are at, and the order shows on screen. */
 type Racer = { name: string; next: number; time: number };
-let group: { id: string; startAt: number; racers: Map<number, Racer>; said: number } | null = null; // startAt: performance.now()
+type RacePacket = { id: string; run: string; from: number; name: string };
+let group: { id: string; run: string; startAt: number; racers: Map<number, Racer>; said: number } | null = null; // startAt: performance.now()
 const GROUP_COUNT = 6000;
 const myName = () => look.name || "Un amic";
 let raceNotice: typeof noticeTimer;
@@ -3437,46 +3441,59 @@ function sayRace(text: string) {
   say(text);
   raceNotice = noticeTimer;
 }
+// Do not let the current wash a swimmer or their board past the
+// starting line while the gates still ignore crossings.
+function holdingRiverStart() {
+  return !!group && group.said > 0 && race?.next === 0 && race.c.id === "river" &&
+    through(race.c.gates[0]!, player.x, player.z, player.y);
+}
 function callGroupRace(c: Course) {
   if (network.state.value !== "inside" || !playingFriends.value.length) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
   armRace(c, true);
-  group = { id: c.id, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
-  network.emit("raceCall", { id: c.id, from: network.me(), name: myName(), in: GROUP_COUNT });
+  const run = [network.me(), Date.now()].join("-");
+  group = { id: c.id, run, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
+  network.emit("raceCall", { id: c.id, run, from: network.me(), name: myName(), in: GROUP_COUNT });
   sayRace(`Cursa amb amics a «${c.name}»: sortida d'aquí a ${GROUP_COUNT / 1000} segons. Hi entra qui sigui a la porta de sortida.`);
 }
 network.on("raceCall", (d) => {
-  const { id, from, name, in: wait } = d as { id: string; from: number; name: string; in: number };
+  const { id, run, from, name, in: wait } = d as RacePacket & { in: number };
+  if (!run || !(wait > 0 && wait <= GROUP_COUNT)) return;
   const c = anyCourse(id);
   if (!c || document.hidden) return;
   const g0 = c.gates[0]!;
   if (race || inside.value || Math.hypot(player.x - g0.x, player.z - g0.z) > 30) { say(`${name} fa una cursa amb amics a «${c.name}». Per a la pròxima, ves a la porta de sortida.`); return; }
   armRace(c, true);
-  group = { id, startAt: performance.now() + wait, racers: new Map([[from, { name, next: 0, time: 0 }]]), said: 9 };
-  network.emit("raceIn", { id, from: network.me(), name: myName() });
+  group = { id, run, startAt: performance.now() + wait, racers: new Map([[from, { name, next: 0, time: 0 }]]), said: 9 };
+  network.emit("raceIn", { id, run, from: network.me(), name: myName() });
   sayRace(`${name} crida a cursa a «${c.name}»: sortida d'aquí a ${Math.round(wait / 1000)} segons.`);
 });
 network.on("raceIn", (d) => {
-  const { id, from, name } = d as { id: string; from: number; name: string };
-  if (!group || group.id !== id) return;
+  const { id, run, from, name } = d as RacePacket;
+  if (!group || group.id !== id || group.run !== run) return;
   if (!group.racers.has(from)) group.racers.set(from, { name, next: 0, time: 0 });
-  network.emit("raceAt", { id, from: network.me(), name: myName(), next: race?.next || 0 }); // so the newcomer knows me too
+  network.emit("raceAt", { id, run, from: network.me(), name: myName(), next: race?.next || 0 }); // so the newcomer knows me too
 });
 network.on("raceAt", (d) => {
-  const { id, from, name, next } = d as { id: string; from: number; name: string; next: number };
-  if (!group || group.id !== id) return;
+  const { id, run, from, name, next } = d as RacePacket & { next: number };
+  if (!group || group.id !== id || group.run !== run) return;
   const o = group.racers.get(from);
   if (o) o.next = Math.max(o.next, next); else group.racers.set(from, { name, next, time: 0 });
 });
 network.on("reset", () => {
-  if (group) endRace();
+  if (group) endRace(false);
   roomBest.value = {};
   hide = null;
   hideView.value = null;
 });
 function leaveRace(id: unknown) {
-  if (!group || !group.racers.delete(id as number)) return;
-  if (!group.racers.size && performance.now() < group.startAt) endRace();
+  // A finish still counts if the other player leaves the room afterwards.
+  if (!group || typeof id !== "number" || group.racers.get(id)?.time || !group.racers.delete(id)) return;
+  if (!group.racers.size && performance.now() < group.startAt) endRace(false);
 }
+network.on("raceOut", (d) => {
+  const { id, run, from } = d as Pick<RacePacket, "id" | "run" | "from">;
+  if (group && group.id === id && group.run === run) leaveRace(from);
+});
 network.on("left", leaveRace);
 network.on("away", leaveRace);
 const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
@@ -3504,8 +3521,9 @@ function armRace(c: Course, quiet = false) {
   sayRace(`${c.name}: el rellotge es posa en marxa quan passes la primera porta. ${c.hint}${best ? ` El teu rècord: ${clock(best)}.` : ""}`);
   network.emit("raceStart", { name: look.name || "Un amic", id: c.id });
 }
-function endRace() {
+function endRace(abandoned = true) {
   if (!race) return;
+  if (group && abandoned) network.emit("raceOut", { id: group.id, run: group.run, from: network.me() });
   // An old countdown should not outlive the race. Keep a later message
   // (especially the result or a new record) on screen.
   if (raceNotice !== undefined && noticeTimer === raceNotice) {
@@ -3543,7 +3561,15 @@ function updateRace() {
     raceView.value = { name: c.name, time: `Sortida en ${s}`, gate: `${group.racers.size + 1} a la sortida`, best: "" };
     return;
   }
-  if (group && group.said > 0) { group.said = 0; sayRace("Ja!"); }
+  if (group && group.said > 0) {
+    if (!group.racers.size) {
+      endRace(false);
+      say("No hi ha ningú més a la sortida.");
+      return;
+    }
+    group.said = 0;
+    sayRace("Ja!");
+  }
   // a rolled course: the gates are narrow, and crossing a gate's line outside its posts counts as a miss
   let passed = false, missedIt = false;
   if (c.rolled && r.next > 0) {
@@ -3567,7 +3593,7 @@ function updateRace() {
       r.note = [missedIt ? `Porta fallada: +${MISS_PENALTY} s` : "", before ? `${signed(now - before)} respecte del teu rècord` : ""].filter(Boolean).join(" · ");
     }
     r.next++;
-    if (group) network.emit("raceAt", { id: c.id, from: network.me(), name: myName(), next: r.next });
+    if (group) network.emit("raceAt", { id: c.id, run: group.run, from: network.me(), name: myName(), next: r.next });
     if (r.next >= c.gates.length) {
       const t = time - r.t0 + r.penalty;
       const before = raceBest.value[c.id];
@@ -3576,14 +3602,14 @@ function updateRace() {
       if (record && c.rolled) raceRuns.value = { ...raceRuns.value, [c.id]: { splits: r.splits, trace: r.trace } };
       const room = roomBest.value[c.id];
       if (!room || t < room.time) roomBest.value = { ...roomBest.value, [c.id]: { name: look.name || "Tu", time: t } };
-      const place = group ? 1 + [...group.racers.values()].filter((o) => o.time > 0).length : 0;
+      const place = group?.racers.size ? 1 + [...group.racers.values()].filter((o) => o.time > 0).length : 0;
       const mark = c.marks ? c.marks.findIndex((m) => t <= m) : -1;
       const marks = c.marks ? (mark >= 0 ? ` Has fet la ${mark + 1}a marca (${clock(c.marks[mark]!)}).` : ` Cap marca: la 3a és ${clock(c.marks[2])}.`) : "";
       const misses = r.missed ? ` ${r.missed} ${r.missed === 1 ? "porta fallada" : "portes fallades"} (+${r.missed * MISS_PENALTY} s).` : "";
       say(`Arribada! ${place ? `Has arribat ${placeOf(place, group!.racers.size + 1)}. ` : ""}${c.name}: ${clock(t)}.${misses}${marks}${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
-      network.emit("race", { name: look.name || "Un amic", id: c.id, time: t, from: network.me() });
+      network.emit("race", { name: look.name || "Un amic", id: c.id, run: group?.run, time: t, from: network.me() });
       saveGame();
-      endRace();
+      endRace(false);
       return;
     }
   } else if (!(c as OwnCourse).own && Math.hypot(player.x - g.x, player.z - g.z) > 160) {
@@ -3607,7 +3633,7 @@ function updateRace() {
   raceView.value = {
     name: c.name,
     time: r.next === 0 && !group ? "0:00,0" : clock(time - (r.next === 0 ? time + wait / 1000 : r.t0) + r.penalty),
-    gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (r.note ? ` · ${r.note}` : "") + (group ? ` · vas ${placeOf(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length, group.racers.size + 1)}` : ""),
+    gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (r.note ? ` · ${r.note}` : "") + (group?.racers.size ? ` · vas ${placeOf(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length, group.racers.size + 1)}` : ""),
     best: [best ? `Rècord ${clock(best)}` : "", c.marks ? `Marques ${c.marks.map(clock).join(" · ")}` : "", room && room.name !== (look.name || "Tu") ? `${room.name} ${clock(room.time)}` : ""].filter(Boolean).join(" · "),
   };
 }
@@ -3617,10 +3643,10 @@ network.on("raceStart", (d) => {
   if (c) say(`${name} ha sortit a la cursa «${c.name}». Si vols competir, ves a la sortida.`);
 });
 network.on("race", (d) => {
-  const { name, id, time: t, from } = d as { name: string; id: string; time: number; from?: number };
+  const { name, id, run, time: t, from } = d as { name: string; id: string; run?: string; time: number; from?: number };
   const c = anyCourse(id);
   if (!c || !(t > 0)) return;
-  if (group && group.id === id && from !== undefined) { const o = group.racers.get(from); if (o) o.time = t; }
+  if (group && group.id === id && group.run === run && from !== undefined) { const o = group.racers.get(from); if (o) o.time = t; }
   const room = roomBest.value[id];
   if (!room || t < room.time) roomBest.value = { ...roomBest.value, [id]: { name, time: t } };
   say(`${name} ha acabat «${c.name}» en ${clock(t)}.`);
