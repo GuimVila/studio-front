@@ -1,7 +1,8 @@
 // Riding a river on a wooden board: the current carries you downstream, faster where the river drops,
 // you steer across with left/right, paddle or brake with forward/back, and you can jump.
 import * as THREE from "three";
-import { riverCourses, lumpyGeometry } from "./world3d";
+import { riverCourses, lumpyGeometry, waterSurfaceAt } from "./world3d";
+import { createWake, wakeTexture } from "./surfWake";
 
 export type Surf = {
   r: number; // which river
@@ -324,23 +325,20 @@ export function buildBoard() {
     board.add(fin);
   }
   group.add(board);
-  // wake: two pale streaks spreading behind
-  const wakeMat = new THREE.MeshBasicMaterial({ map: foamTexture(), color: "#f4fbfc", transparent: true, opacity: 0.5, depthWrite: false });
-  const wake: THREE.Mesh[] = [];
-  for (const side of [-1, 1]) {
-    const geo = new THREE.PlaneGeometry(0.7, 2.4);
-    geo.translate(0, 1.2, 0); // once laid flat, this runs backwards from the tail of the board
-    const m = new THREE.Mesh(geo, wakeMat);
-    m.rotation.x = -Math.PI / 2;
-    m.rotation.z = -side * 0.38;
-    m.position.set(side * .31, .018, -1.02);
-    group.add(m); wake.push(m);
+  const wake = createWake(wakeTexture(), waterSurfaceAt);
+  const tail = new THREE.Vector3();
+  function contact(now: number, speed: number, night: number) {
+    board.localToWorld(tail.set(0,.06,-1.03));
+    const a = board.matrixWorld.elements;
+    const length = Math.hypot(a[8]!,a[10]!) || 1;
+    wake.mesh.material.color.setScalar(1 - night*.86);
+    wake.step(now,tail.x,tail.y,tail.z,a[8]!/length,a[10]!/length,speed);
   }
   group.visible = false;
-  return { group, board, wake, wakeMat };
+  return { group, board, wake, contact, foam: foamTexture() };
 }
 
-// broken foam: dense at the board, thinning out and fading behind
+// Foam against fixed river obstacles.
 function foamTexture() {
   const c = document.createElement("canvas");
   c.width = 64; c.height = 256;
@@ -354,7 +352,7 @@ function foamTexture() {
     g.beginPath(); g.arc(x, y, 1 + Math.random() * 2.5, 0, Math.PI * 2); g.fill();
   }
   const t = new THREE.CanvasTexture(c);
-  t.flipY = false; // the dense top of the canvas sits at the board
+  t.flipY = false; // the dense top of the canvas sits at the obstacle
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }

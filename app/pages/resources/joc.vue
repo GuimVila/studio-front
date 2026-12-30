@@ -2873,7 +2873,7 @@ function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 5);
   if (!r || !reachableBank(player,r,waterSurfaceAt,surfaceHeight)) return;
-  if (!board) { board = buildBoard(); fish = buildFish(); scene.add(board.group, fish); }
+  if (!board) { board = buildBoard(); fish = buildFish(); scene.add(board.group, board.wake.mesh, fish); }
   surf = r;
   surf.v = 3;
   surfing.value = true;
@@ -3126,7 +3126,7 @@ function updateObstacles() {
     if (!at) nextObstacle = time + 1.4;
     if (at && !riverObstacles.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 30) && !villageAt(at.x, at.z)) {
       const mats = { trunk: realistic?.materials.trunk || buildMaterials().planks, rock: realistic?.materials.rock || stoneMat };
-      const b = buildObstacle(kind, at.halfW, mats, board.wakeMat.map!);
+      const b = buildObstacle(kind, at.halfW, mats, board.foam);
       b.group.position.set(at.x, at.y, at.z);
       b.group.rotation.y = Math.atan2(at.fx, at.fz);
       scene.add(b.group);
@@ -3228,8 +3228,6 @@ function updateSurf(dt: number, forward: number, right: number) {
     crash.squash = Math.max(0, crash.squash - dt * 2.2);
     if (crash.landed && crash.squash <= 0 && crash.t >= crash.duration) crash = null;
   }
-  board.wakeMat.opacity = player.grounded && !deck ? Math.min(.85, surf.v / 16) : 0;
-  for (const w of board.wake) w.scale.y = 0.6 + surf.v / 12;
   // a fish, very rarely
   if (fish) {
     if (fishLeap.t < 0 && time > fishLeap.next) { fishLeap.t = 0; fishLeap.side = Math.random() < 0.5 ? -1 : 1; fishLeap.bit = false; }
@@ -6994,6 +6992,12 @@ function loop(now: number, manual = false) {
       }
     }
   } else player.y = ground;
+  // Emit only after resolving the jump. Previously deposited foam keeps
+  // drifting on the river while the rider is in the air or dismounting.
+  if (board) {
+    if (surf && player.grounded && !surfDeck && surf.v > .5) board.contact(time, surf.v, sky.night);
+    else board.wake.drift(time);
+  }
   crouchKey = Math.max(0, crouchKey - dt);
   if (character) {
     if (mount) {
@@ -7721,7 +7725,7 @@ function prepareWaterMirror() {
 }
 function drawWaterMirror(y: number) {
   // small plants and the water itself are left out of the picture
-  const hidden = [grass?.mesh, forestFloor?.group, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
+  const hidden = [grass?.mesh, forestFloor?.group, board?.wake.mesh, ...waterMeshes].filter((o): o is THREE.Group | THREE.Mesh => !!o && o.visible);
   for (const o of hidden) o.visible = false;
   try { waterMirror!.draw(renderer!, scene, camera, y, occlusion.terrain); }
   finally { for (const o of hidden) o.visible = true; }

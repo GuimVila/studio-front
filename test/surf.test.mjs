@@ -70,3 +70,31 @@ for (const kind of ["log","dam","rock"]) {
     }
   });
 }
+
+test("foam cannot bridge the dry tip at the southern confluence", async () => {
+  const { riverCourses, waterSurfaceAt } = await loader.import("../app/lib/game/world3d.ts");
+  const { createWake } = await import("../app/lib/game/surfWake.ts");
+  const points = riverCourses()[10].points;
+  const start = points.findLast(p => p.distanceTo(points.at(-1)) > 30);
+  const s = nearestRiver(start.x,start.y,3);
+  assert.equal(s.r,10);
+  s.v = 18;
+  const wake = createWake(foam, waterSurfaceAt);
+  for (let frame=0;frame<220;frame++) {
+    assert.ok(rideRiver(s,1/60,0,-1));
+    wake.step(frame/60,s.x-s.fx*1.03,s.y,s.z-s.fz*1.03,s.fx,s.fz,s.v);
+    if(frame < 165) continue;
+    const geo=wake.mesh.geometry, idx=geo.index.array, pos=geo.attributes.position;
+    assert.ok(geo.drawRange.count > 30);
+    for(let i=0;i<geo.drawRange.count;i+=3) {
+      const a=idx[i], b=idx[i+1], c=idx[i+2];
+      const x=(pos.getX(a)+pos.getX(b)+pos.getX(c))/3;
+      const z=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))/3;
+      const water=waterSurfaceAt(x,z);
+      assert.notEqual(water,null,[frame,x,z].join(", "));
+      const y=(pos.getY(a)+pos.getY(b)+pos.getY(c))/3;
+      assert.ok(y>water && y<water+.02);
+    }
+  }
+  assert.equal(s.r,4);
+});
