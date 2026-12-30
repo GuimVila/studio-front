@@ -93,3 +93,43 @@ test("reduced motion goes straight to the clear view and travel resets the previ
   p.x += 60;
   assert.equal(cam.update(p, 1/60, true, () => 0), 0);
 });
+
+test("a released turn under dense leaves settles once, then restores the selected view on return",()=>{
+  for (const fps of [30,60,120]) {
+    const { cam, p, frames, probes } = walk(fps);
+    assert.equal(cam.steer(p,true),0);
+    for(let i=0;i<fps;i++) assert.equal(cam.update(p,1/fps,true,()=>assert.fail(),false,true),0);
+    assert.equal(frames(.15,15,false),0);
+    assert.equal(probes(),0);
+    const easing=frames(.28,15,false);
+    assert.ok(easing>.2 && easing<.8);
+    assert.equal(frames(1,15,false),1);
+    assert.equal(probes(),1);
+    assert.equal(cam.steer(p,true),0);
+    assert.equal(frames(.1,0,false),1);
+    assert.equal(frames(1.2,0,false),0);
+    assert.equal(probes(),2);
+  }
+});
+
+test("normal foreground branches stay put and a deliberate zoom wins over the temporary view",()=>{
+  const { cam, p, frames, probes } = walk();
+  cam.steer(p,true);
+  assert.equal(frames(1,9,false),0);
+  assert.equal(probes(),1);
+  cam.steer(p,true);
+  assert.equal(frames(.3,16,false,true),1);
+  assert.equal(cam.steer(p),1);
+  assert.equal(cam.steer(p),0);
+  assert.equal(frames(2,16,false),0);
+  assert.equal(probes(),2);
+});
+
+test("felling a tree while stationary clears the view after a turn without another drag",()=>{
+  const {cam,p,frames,probes}=walk();
+  cam.steer(p,true);
+  assert.equal(frames(1,15,false),1);
+  cam.invalidate();
+  assert.equal(frames(1,0,false),0);
+  assert.equal(probes(),2);
+});

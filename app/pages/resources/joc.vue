@@ -5551,14 +5551,17 @@ function onPointerMove(e: PointerEvent) {
   const finger = fingers.get(e.pointerId);
   if (finger) {
     const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
-    if (dx || dy) takeCamera();
     if (fingers.size === 1) {
+      if (dx || dy) takeCamera();
       azimuth -= dx * 0.007;
       tilt = Math.min(1.2, Math.max(-0.9, tilt + dy * 0.005));
     } else {
       const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)![1];
       const before = Math.hypot(finger.x - other.x, finger.y - other.y), after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-      if (before > 10 && after > 10) camDistance = Math.min(60, Math.max(2.5, camDistance * (before / after)));
+      if (before > 10 && after > 10 && after !== before) {
+        takeCamera(after < before);
+        camDistance = Math.min(60, Math.max(2.5, camDistance * (before / after)));
+      }
     }
     finger.x = e.clientX; finger.y = e.clientY;
     return;
@@ -5596,7 +5599,9 @@ function onWheel(e: WheelEvent) {
     else placeTurnGoal += Math.sign(e.deltaY || e.deltaX) * (e.shiftKey ? Math.PI / 180 : Math.PI / 12);
     return;
   }
-  if (e.deltaY) takeCamera();
+  // Zoom in from the actual view. When zooming out, retain the longer
+  // requested distance until a turn clears the foreground branches.
+  if (e.deltaY) takeCamera(e.deltaY < 0);
   camDistance = Math.min(60, Math.max(2.5, camDistance - e.deltaY * 0.02)); // up zooms in, down zooms out
 }
 // focus (like ZL in Zelda: hold Q or the left trigger): you keep facing ahead, so
@@ -5768,8 +5773,8 @@ let planCamera = false;
 const woods = new ForestCamera();
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
 const UNDER_BRANCHES = 4.85;
-function takeCamera() {
-  const low = woods.steer(player);
+function takeCamera(allowClearance = true) {
+  const low = woods.steer(player, allowClearance);
   if (!low) return;
   camDistance = THREE.MathUtils.lerp(camDistance, Math.min(UNDER_BRANCHES, camDistance), low);
   tilt = THREE.MathUtils.lerp(tilt, .06, low);
@@ -7789,7 +7794,7 @@ function loop(now: number, manual = false) {
   const underBranches = woods.update(player, dt, !!realForest?.group.visible &&
     !inside.value && !roofOf && !ride && !editor.value && !mount && !offering &&
     !surf && !roll && !raceV && !fainting && !sleeping.value && !focusHeld &&
-    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced);
+    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced, (!!down && dragging) || fingers.size > 0);
   if (underBranches) dCam = THREE.MathUtils.lerp(dCam, Math.min(dCam, UNDER_BRANCHES), underBranches);
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
   const arm = roofOf ? roomArm(roofOf, blueprintById[roofOf.bp].home!, player.x, player.z, azimuth) : 1;

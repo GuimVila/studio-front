@@ -68,6 +68,9 @@ export class ForestCamera {
   private blocked = false;
   private hold = 0;
   private manual = false;
+  // Turns retain the selected distance in reserve. A closer zoom
+  // owns the framing until the player walks away.
+  private settle: number | null = null;
   private amount = 0;
   private wanted = false;
   private clearFor = 0;
@@ -78,8 +81,11 @@ export class ForestCamera {
 
   // Adopt the current visible framing on the first input. Subsequent
   // deltas in this gesture must never be rescaled.
-  steer(p: Point) {
-    const start = this.manual ? 0 : this.amount;
+  steer(p: Point, allowClearance = false) {
+    const temporary = this.settle !== null;
+    const turn = allowClearance && (temporary || (!this.manual && this.amount === 0));
+    const start = turn || (this.manual && !temporary) ? 0 : this.amount;
+    this.settle = turn ? .22 : null;
     this.x = p.x;
     this.z = p.z;
     this.manual = true;
@@ -94,16 +100,34 @@ export class ForestCamera {
     this.hold = this.clearFor = 0;
   }
 
-  update(p: Point, dt: number, enabled: boolean, probe: () => number, reduced = false) {
+  update(p: Point, dt: number, enabled: boolean, probe: () => number, reduced = false, dragging = false) {
     const travel = (p.x-this.x)**2 + (p.z-this.z)**2;
     const leftSpot = this.manual && travel > 1.8 ** 2;
-    if (leftSpot) this.manual = false;
-    if (!enabled || leftSpot || travel > 4 ** 2) {
+    if (leftSpot) {
+      this.manual = false;
+      this.invalidate();
+      if (this.settle === null) this.amount = 0;
+      this.settle = null;
+    }
+    if (!enabled || travel > 4 ** 2) {
       this.invalidate();
       this.wanted = false;
       this.amount = 0;
     }
-    if (!enabled || this.manual) return 0;
+    if (!enabled) return 0;
+    if (this.manual) {
+      if (this.settle === null) return 0;
+      // Never fight a drag. Once released, check once for a lens buried
+      // deep in a crown. Keep ordinary single branches in the foreground.
+      if (dragging) return this.amount;
+      this.settle = Math.max(0, this.settle - dt);
+      if (this.settle > 0) return this.amount;
+      if (this.dirty) {
+        this.dirty = false;
+        this.wanted = probe() > 11;
+      }
+      return this.ease(dt, reduced);
+    }
     // A stationary view can reuse the same result until the forest changes.
     this.delay -= dt;
     if (this.dirty || (this.delay <= 0 && travel >= .03 ** 2)) {
@@ -119,6 +143,10 @@ export class ForestCamera {
     this.clearFor = this.blocked ? 0 : this.clearFor + dt;
     if (this.hold >= .14) this.wanted = true;
     if (this.clearFor >= .45) this.wanted = false;
+    return this.ease(dt, reduced);
+  }
+
+  private ease(dt: number, reduced: boolean) {
     // Limit boom travel as well as rotation. The terrain guard clamps
     // the smoothed camera to the length of this arm on every frame.
     this.amount = reduced ? Number(this.wanted) : this.wanted
