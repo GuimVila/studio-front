@@ -3,6 +3,7 @@ import { footRadius, footHeight, footLength, footRest } from "./sole";
 import { snowWell, wellTree } from "./snowWell";
 import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
 import { camp, campTree } from "./charcoalCamp";
+import { bankTree } from "./fishingRack";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
@@ -1370,7 +1371,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       tree.setPosition(x,surfaceHeight(x,z),z);
       continue;
     }
-    const grove=groveTree(x,z) ?? campTree(x,z) ?? wellTree(x,z);
+    const grove=groveTree(x,z) ?? campTree(x,z) ?? wellTree(x,z) ?? bankTree(x,z);
     if(grove) {
       const [px,pz]=grove;
       shifted.set(x,[px,pz]);

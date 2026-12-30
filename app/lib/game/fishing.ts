@@ -20,8 +20,10 @@ export type FishingState = {
   wobble: THREE.Vector3; // how far the fish drags the float
 };
 
-export function startFishing(float: THREE.Vector3, bank: THREE.Vector3): FishingState {
-  const biteAt = 4 + Math.random() * 9;
+export function startFishing(float: THREE.Vector3, bank: THREE.Vector3, feeding = false): FishingState {
+  // Trout rise regularly in the feeding pool. Keep the same strike window
+  // and line physics as the rest of the river.
+  const biteAt = feeding ? 2.5 + Math.random() * 3 : 4 + Math.random() * 9;
   const nibbles = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => 1.5 + Math.random() * (biteAt - 2));
   return { phase: "wait", t: 0, biteAt, nibbles, tension: 0, distance: 0.75, pull: 0.4, nextPull: 0, float: float.clone(), bank: bank.clone(), wobble: new THREE.Vector3() };
 }
@@ -83,6 +85,23 @@ export function floatPosition(f: FishingState, out: THREE.Vector3) {
   return out;
 }
 
+// Haul the last stretch of line out of the stream, then let the catch
+// swing about the tip. Local -Z is the mouth. Rotating about it keeps
+// the line attached while the body kicks sideways.
+export const haulSeconds = 2.45;
+export function haulTrout(fish: THREE.Group, tip: THREE.Vector3, start: THREE.Vector3,
+  mouth: THREE.Vector3, heading: number, elapsed: number, reduced: boolean) {
+  const phase = reduced ? 0 : elapsed;
+  const raise = reduced ? 1 : THREE.MathUtils.smoothstep(elapsed, 0, .49);
+  const swing = .7 * Math.sin((phase-.49)*4.3) * Math.exp(-1.6*Math.max(0,phase-.49));
+  const sway = reduced ? 0 : .68 * Math.sin(swing);
+  mouth.set(tip.x + sway*Math.sin(heading),tip.y-Math.sqrt(.68**2-sway*sway),tip.z + sway*Math.cos(heading));
+  mouth.lerp(start,1-raise);
+  const flick = Math.sin(phase*17)*.41*Math.exp(-phase*.73);
+  fish.rotation.set(Math.PI/2 + flick + sway*.55, heading + .45*Math.sin(phase*8),0,"YXZ");
+  fish.position.set(0,0,.18*fish.scale.z).applyQuaternion(fish.quaternion).add(mouth);
+}
+
 // ---- models ---------------------------------------------------------------------------
 
 export function buildRod(wood: THREE.Material) {
@@ -99,7 +118,7 @@ export function buildRod(wood: THREE.Material) {
     v.fromBufferAttribute(p, i);
     const t = Math.min(1, Math.max(0, v.y / LEN));
     curve.getPoint(t, c);
-    v.sub(c).multiplyScalar(0.03 * (1 - t) + 0.006).add(c);
+    v.sub(c).multiplyScalar(0.03 * (1 - t) + 0.011).add(c);
     p.setXYZ(i, v.x, v.y, v.z);
   }
   tube.computeVertexNormals();
@@ -122,6 +141,7 @@ export function buildRod(wood: THREE.Material) {
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.08), top.material);
   stick.position.y = 0.07;
   float.add(top, bottom, stick);
+  float.scale.set(1.45,1.14,1.45);
   // rings on the water when the fish bites
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false }));
   function setLine(from: THREE.Vector3, to: THREE.Vector3, tight: number) {
@@ -143,10 +163,11 @@ function troutTexture() {
   const c = document.createElement("canvas"); c.width = 256; c.height = 128;
   const x = c.getContext("2d")!;
   const g = x.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, "#4b4a2a"); g.addColorStop(0.35, "#8c7a3e"); g.addColorStop(0.6, "#c9b26a"); g.addColorStop(0.8, "#e9dfbf"); g.addColorStop(1, "#f3eedc");
+  g.addColorStop(0, "#354339"); g.addColorStop(.28, "#78816a"); g.addColorStop(.51, "#e2cb87");
+  g.addColorStop(.67, "#f9eac9"); g.addColorStop(1, "#fffdf9");
   x.fillStyle = g; x.fillRect(0, 0, 256, 128);
   for (let k = 0; k < 70; k++) {
-    const px = Math.random() * 256, py = 10 + Math.random() * 70;
+    const px = 40 + Math.random() * 202, py = 10 + Math.random() * 70;
     x.fillStyle = Math.random() < 0.15 ? "#c0311e" : "#2a2418";
     x.beginPath(); x.arc(px, py, 1.5 + Math.random() * 2.5, 0, Math.PI * 2); x.fill();
   }
@@ -160,20 +181,30 @@ export function buildTrout() {
   const pts: THREE.Vector2[] = [];
   for (let k = 0; k <= 16; k++) {
     const t = k / 16;
-    const r = Math.sin(Math.pow(t, 0.8) * Math.PI) * 0.055 * (1 - 0.35 * t) + 0.004;
+    const r = Math.pow(Math.sin(Math.pow(t, .81) * Math.PI),.72) * .057 * (1 - .41 * t) + .008;
     pts.push(new THREE.Vector2(r, t * 0.36 - 0.18));
   }
-  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 18).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).scale(0.75, 1, 1), new THREE.MeshPhysicalMaterial({ map: troutTexture(), roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
+  const skin=new THREE.LatheGeometry(pts, 20).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).scale(.76, 1, 1);
+  // A lathe runs V along its axis. Keep the spots off the belly and the
+  // dark stripe on the back on both flanks, even while the fish rolls.
+  const uv=skin.getAttribute("uv");
+  for(let i=0;i<uv.count;i++) uv.setXY(i,uv.getY(i),.5+.499*Math.sin(2*Math.PI*uv.getX(i)));
+  const body = new THREE.Mesh(skin, new THREE.MeshPhysicalMaterial({ map: troutTexture(), roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
   group.add(body);
-  const fin = new THREE.MeshStandardMaterial({ color: "#6f6338", roughness: 0.6, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
-  const tail = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(0.07, 0.11), new THREE.Vector2(0.075, -0.11)])).rotateY(-Math.PI / 2), fin);
-  tail.position.z = 0.17;
-  const dorsal = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-0.04, 0), new THREE.Vector2(0.03, 0), new THREE.Vector2(0.0, 0.05)])).rotateY(Math.PI / 2), fin);
-  dorsal.position.set(0, 0.04, 0);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshStandardMaterial({ color: "#111", roughness: 0.1 }));
-  eye.position.set(0.028, 0.012, -0.15);
-  const eye2 = eye.clone(); eye2.position.x = -0.028;
-  group.add(tail, dorsal, eye, eye2);
+  const fin = new THREE.MeshStandardMaterial({color:"#bc6537",roughness:.48,side:THREE.DoubleSide});
+  function web(points:number[][]) {
+    const shape=new THREE.Shape(points.map(([z,y])=>new THREE.Vector2(z,y)));
+    const part=new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateY(-Math.PI/2),fin);
+    group.add(part);
+    return part;
+  }
+  web([[.151,.011],[.237,.071],[.252,.054],[.24,.004],[.254,-.051],[.24,-.066],[.15,-.011]]);
+  web([[-.055,.046],[-.015,.084],[.006,.078],[.047,.042],[.03,.026]]);
+  web([[.06,-.031],[.121,-.052],[.097,-.017]]);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(.0075,10,7),new THREE.MeshStandardMaterial({color:"#15120c",roughness:.1}));
+  eye.position.set(.022,.009,-.139);
+  const eye2=eye.clone(); eye2.position.x=-.022;
+  group.add(eye,eye2);
   group.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; });
   return group;
 }

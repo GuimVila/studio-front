@@ -503,6 +503,7 @@
           <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
           <span class="game__chop-text">Construeix{{ hint(" (E)") }}</span>
         </button>
+        <button v-if="canFish && !working && !workProgress" type="button" class="game__btn" @click="castLine">{{ fishLabel }}</button>
         <button v-if="!siteNear.owner" type="button" class="game__btn" @click="moveSite(siteNear)">Mou l’obra</button>
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
@@ -538,7 +539,7 @@
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
-        <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ hinted(hasRod ? "Pesca (P)" : "Fes-te una canya i pesca (P)") }}</button>
+        <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ fishLabel }}</button>
         <div v-if="skipCharge !== null" class="game__fish-bar game__skip-bar" role="progressbar" aria-label="Força del llançament" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força: deixa anar a dalt de tot</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
         <button v-if="canSkip" type="button" class="game__btn" @pointerdown.prevent="skipStart" @pointerup="skipRelease" @pointercancel="skipCharge = null" @keydown.enter.prevent="skipStart" @keyup.enter="skipRelease">Fes saltirons: mantén{{ hint(" T") }} i deixa anar</button>
         <button v-if="canClimb" type="button" class="game__btn game__btn--primary game__climb"
@@ -599,7 +600,7 @@
           <dt>Z</dt><dd>Dormir a prop d’un llit o en un refugi</dd>
           <dt>F</dt><dd>Menjar el que et recuperi més salut i energia</dd>
           <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts i la pluja forta l'apaga</dd>
-          <dt>P</dt><dd>A la vora d'un riu, pescar (la primera vegada et fas una canya amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
+          <dt>P</dt><dd>A la vora d'un riu, pescar (pots agafar la canya del cobert de la riba o fer-te’n una amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
           <dt>I</dt><dd>Motxilla</dd>
           <dt>U</dt><dd>Animals · desar, cridar o canviar de company</dd>
           <dt>Y</dt><dd>Mantén la tecla mentre avances a peu per grimpar. Gastes energia segons l’altura que guanyes.</dd>
@@ -773,7 +774,8 @@ import { gamepadInput } from "~/lib/game/gamepadInput";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
-import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, type FishingState, type Phase } from "~/lib/game/fishing";
+import { makeFishingRack, rackPlot, besideRack, bankView } from "~/lib/game/fishingRack";
+import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
@@ -1189,6 +1191,7 @@ function syncPlots() {
   if(plotRevision===siteTick.value) return;
   plotRevision=siteTick.value;
   const next:Clearing[]=coffer ? [coffer.clearing] : [], foundations:Clearing[]=[];
+  if (rack) next.push(rackPlot);
   for(const st of sites) {
     const bp=blueprintById[st.bp];
     if (bp.bridge && st.built) {
@@ -1278,6 +1281,7 @@ function advanceDay(dt: number) {
 }
 let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
+let rack: ReturnType<typeof makeFishingRack> | null = null;
 let coffer: ReturnType<typeof makeCoffer> | null = null;
 let keepOpened = false;
 let charcoalFire: Fire | undefined;
@@ -3886,7 +3890,7 @@ const fittingPieces: { pose: (p: number) => void; phase: number }[] = [];
 let queuedPiece = false;
 let stroke: { site: Site; piece: BuildPiece; index: number; phase: number; pose: (p: number) => void } | null = null;
 function beginWork() {
-  if (!siteNear.value || placing.value || cooking.value || sleeping.value) return;
+  if (!siteNear.value || placing.value || cooking.value || sleeping.value || fishing) return;
   queuedPiece = true;
   working.value = true;
 }
@@ -6573,8 +6577,18 @@ function lightTorch(anywhere = false) { // anywhere: only for tests in developme
 }
 /* ---------- fishing ---------- */
 const hasRod = ref(false);
-const canFish = ref(false);
-let fishing: (FishingState & { landedFor?: number }) | null = null;
+const canFish = ref(false), spareRod = ref(false);
+const fishLabel = computed(() => hinted(hasRod.value ? "Pesca (P)" : spareRod.value ? "Agafa la canya i pesca (P)" : "Fes-te una canya i pesca (P)"));
+function atRack() {
+  return !!rack && besideRack(player.x,player.y,player.z,rack.root.position.y);
+}
+function blockedCast(bank: {x:number; z:number}) {
+  if (!rack || Math.abs(player.x-rackPlot[0])>9 || Math.abs(player.z-rackPlot[1])>9) return false;
+  const dx=bank.x-player.x, dz=bank.z-player.z, dist=Math.hypot(dx,dz);
+  return dist>.01 && clearWalls(rack.solids,player.x,player.z,dx/dist,dz/dist,dist)<dist;
+}
+let fishing: FishingState | null = null;
+let castView: (NonNullable<ReturnType<typeof bankView>> & { angle:number; tilt:number; zoom:number; aspect:number }) | null = null;
 let fishHold = false;
 let rod: ReturnType<typeof buildRod> | null = null;
 let hooked: THREE.Group | null = null; // the trout hanging from the line once you land it
@@ -6582,20 +6596,25 @@ const fishView = ref<null | { phase: Phase; tension: number; distance: number }>
 function fishingSpot() {
   // the river in front of you: the float lands a couple of metres into the water
   const s = nearestRiver(player.x, player.z, 9);
-  if (!s || !reachableBank(player,s,waterSurfaceAt,surfaceHeight)) return null;
+  if (!s || !reachableBank(player,s,waterSurfaceAt,surfaceHeight) || blockedCast(s)) return null;
   const cx = s.x + s.fz * s.u, cz = s.z - s.fx * s.u; // centre of the river beside you
   const side = s.u >= 0 ? 1 : -1;
   const u2 = side * Math.max(0, Math.abs(s.u) - Math.min(2.5, s.halfW * 0.6));
   return { float: new THREE.Vector3(cx - s.fz * u2, s.y, cz + s.fx * u2), bank: new THREE.Vector3(s.x, s.y, s.z) };
 }
 function castLine() {
-  if (fishing || torch || surf || roll || mount || inside.value) return;
+  if (fishing || torch || surf || roll || mount || inside.value || stroke || working.value || queuedPiece || placing.value || cooking.value || sleeping.value) return;
   const spot = fishingSpot();
   if (!spot) { say("Per pescar, posa't a la vora d'un riu."); return; }
+  const feeding = atRack();
   if (!hasRod.value) {
-    if (branches.value < 1) { say("Per fer-te una canya et cal una branca."); return; }
-    branches.value--; hasRod.value = true;
-    say("T'has fet una canya amb una branca llarga i un fil.");
+    if (!feeding) {
+      if (branches.value < 1) { say("Per fer-te una canya et cal una branca."); return; }
+      branches.value--;
+      say("T'has fet una canya amb una branca llarga i un fil.");
+    }
+    hasRod.value = true;
+    if (rack) rack.rod.visible=false;
     saveGame();
   }
   if (!rod) { rod = buildRod(buildMaterials().wood); scene.add(rod.group, rod.line, rod.float, rod.ring); }
@@ -6603,15 +6622,18 @@ function castLine() {
   rod.ring.visible = false;
   skipCharge.value = null;
   chopping.value = false;
-  fishing = startFishing(spot.float, spot.bank);
+  fishing = startFishing(spot.float, spot.bank, feeding);
+  const view=rack && bankView(player,spot.float,camera.aspect);
+  castView=view && {...view,angle:azimuth,tilt,zoom:camDistance,aspect:camera.aspect};
   fishHold = false;
   player.dir = Math.atan2(spot.float.x - player.x, spot.float.z - player.z);
   player.goal = null;
 }
 function stopFishing(message = "") {
+  castView=null;
   fishing = null; fishHold = false; fishView.value = null;
   if (rod) rod.group.visible = rod.line.visible = rod.float.visible = rod.ring.visible = false;
-  if (hooked) { scene.remove(hooked); hooked = null; }
+  if (hooked) hooked.visible = false;
   if (character && !torch) character.holding.on = false;
   if (message) say(message);
 }
@@ -6620,45 +6642,53 @@ function fishKey(down: boolean) {
   if (!down) { fishHold = false; return; }
   if (!fishing) { castLine(); return; }
   if (fishing.phase === "wait") { stopFishing("Recull la canya."); return; }
-  if (fishing.phase === "bite") { strike(fishing); say(`L'has enganxada! Mantén ${touch.value ? "«Estira»" : "P"} per recollir, però deixa anar quan estiri fort.`); return; }
+  // The press that hooks the trout also reels while held, including
+  // on the touch pad, where there are no repeated keydown events.
+  if (fishing.phase === "bite") { fishHold = strike(fishing); return; }
   if (fishing.phase === "fight") fishHold = true;
 }
-const floatAt = new THREE.Vector3();
+const floatAt = new THREE.Vector3(), hookAt = new THREE.Vector3();
 function updateFishing(dt: number) {
   if (!fishing || !rod || !character) return;
   const before = fishing.phase;
   const result = fishing.phase === "landed" ? null : stepFishing(fishing, dt, fishHold);
   if (before === "wait" && fishing.phase === "bite") { rod.ring.visible = true; rod.ring.userData.t = 0; }
-  if (result === "missed") { stopFishing("Ha picat, però has estirat tard. Torna a llançar (P)."); return; }
+  if (result === "missed") { stopFishing("Ha picat, però has estirat tard. Torna a llançar la canya."); return; }
   if (result === "escaped") { stopFishing("La truita s'ha escapat."); return; }
-  if (result === "snapped") { stopFishing("El fil s'ha trencat: has estirat massa fort. Torna a llançar (P)."); return; }
+  if (result === "snapped") { stopFishing("Has estirat massa fort i s’ha trencat el fil. Torna a llançar la canya."); return; }
   if (result === "caught") {
     pantry.trout++;
     valley.caughtFish = true;
-    say(`Una truita! En portes ${pantry.trout}. Fes-la a la brasa al foc i t'alimentarà molt més.`);
     saveGame();
-    hooked = buildTrout(); scene.add(hooked);
-    fishing.landedFor = 1.6;
+    if (!hooked) {
+      hooked = buildTrout();
+      hooked.name = "Landed trout";
+      hooked.scale.setScalar(1.54);
+      scene.add(hooked);
+    }
+    hooked.visible = true;
+    if (!reduced) splash(floatAt.x, fishing.bank.y, floatAt.z, 12, .48);
   }
   // the rod in your right hand, raised over the water
   character.holding.on = true;
   character.group.updateMatrixWorld(true);
   const hand = character.grip.getWorldPosition(new THREE.Vector3());
-  const lift = fishing.phase === "fight" ? 0.55 + fishing.pull * 0.2 : fishing.phase === "landed" ? 0.35 : 0.85;
+  const pullAngle = .55 + fishing.pull * .2;
+  const lift = fishing.phase === "fight" ? pullAngle : fishing.phase === "landed"
+    ? THREE.MathUtils.lerp(pullAngle, .94, reduced ? 1 : THREE.MathUtils.smoothstep(fishing.t,0,.52)) : .85;
   rod.group.rotation.set(0, character.group.rotation.y, 0);
   rod.group.rotateX(lift);
   rod.group.position.copy(hand).sub(new THREE.Vector3(0, 0.25, 0).applyEuler(rod.group.rotation));
   rod.group.updateMatrixWorld(true);
   const tip = rod.tip.getWorldPosition(new THREE.Vector3());
   if (fishing.phase === "landed") {
-    // the trout wriggles at the end of the line, then goes into the backpack
-    fishing.landedFor! -= dt;
+    fishing.t += dt;
     rod.float.visible = false;
-    hooked!.position.set(tip.x, tip.y - 0.55, tip.z);
-    hooked!.rotation.set(Math.PI / 2, 0, Math.sin(time * 18) * 0.5);
-    rod.setLine(tip, hooked!.position.clone().add(new THREE.Vector3(0, 0.18, 0)), 1);
-    fishView.value = { phase: "landed", tension: 0, distance: 0 };
-    if (fishing.landedFor! <= 0) stopFishing();
+    haulTrout(hooked!,tip,floatAt,hookAt,character.group.rotation.y,fishing.t,reduced);
+    rod.setLine(tip,hookAt,1);
+    // Keep the notification area clear of the line and the catch.
+    if (fishView.value?.phase !== "landed") fishView.value = { phase: "landed", tension: 0, distance: 0 };
+    if (fishing.t >= haulSeconds) stopFishing("Ja tens la truita a la motxilla. La pots fer a la brasa.");
     return;
   }
   floatPosition(fishing, floatAt);
@@ -7684,7 +7714,8 @@ function loop(now: number, manual = false) {
     const bank = free && riverDistance(player.x,player.z) < 10 ? nearestRiver(player.x,player.z,9) : null;
     const nearWater = !!bank && reachableBank(player,bank,waterSurfaceAt,surfaceHeight);
     canSurf.value = nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
-    canFish.value = nearWater && !torch;
+    canFish.value = nearWater && !torch && !blockedCast(bank);
+    spareRod.value = canFish.value && !hasRod.value && atRack();
     canSkip.value = free && player.grounded && !swimming && stones.value > 0 && waterAhead();
     if (!canSkip.value) skipCharge.value = null;
     if (time > rewardUntil && tripReward.value) tripReward.value = null;
@@ -7722,6 +7753,7 @@ function loop(now: number, manual = false) {
   world.update(time);
   visitKeep();
   wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
+  rack?.update(camera.position.x,camera.position.z,sky.night);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
@@ -7764,7 +7796,7 @@ function loop(now: number, manual = false) {
   // In portrait, preview the gift before the tap. Keep both characters in
   // view until mounting, without panning towards animals as we walk past.
   const narrow = 1 - THREE.MathUtils.smoothstep(camera.aspect, .48, .85);
-  const preview = narrow && !walking && !mount && !inside.value && !editor.value && player.grounded
+  const preview = narrow && !fishing && !walking && !mount && !inside.value && !editor.value && player.grounded
     ? canFeed.value?.f ?? canMount.value : null;
   const offering = feeding.value ?? preview;
   portraitFocus += ((offering ? narrow : 0) - portraitFocus) * (reduced ? 1 : perFrame(.09));
@@ -7819,10 +7851,22 @@ function loop(now: number, manual = false) {
   // The overhead plan borrows the lens for rendering only. Continue
   // following the player from the previous travel pose, never from a
   // point above the canopy when closing a plan or switching views.
+  // An intentional orbit, zoom or resize gives control back immediately.
+  if (castView && (castView.angle!==azimuth || castView.tilt!==tilt ||
+      castView.zoom!==camDistance || castView.aspect!==camera.aspect)) castView=null;
+  if (castView) {
+    camTarget.copy(castView.eye);
+    if (!reduced && fishing?.phase === "landed") {
+      const t = fishing.t;
+      const zoom = THREE.MathUtils.smoothstep(t, .06, .82) * (1-THREE.MathUtils.smoothstep(t, haulSeconds-.55, haulSeconds));
+      camTarget.lerp(castView.nearEye,zoom);
+      castView.focus.lerpVectors(castView.target,castView.nearTarget,zoom);
+    }
+  }
   if (planCamera) camera.position.copy(travelEye);
   // A fast-travel jump can put the old camera on the other side of a hill.
   if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
-  else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : 0.08));
+  else camera.position.lerp(camTarget, perFrame(surf ? 0.16 : castView ? .125 : 0.08));
   // a jolt: an axe blow, a tree hitting the ground
   if (camShake > 0.002 && !reduced) {
     camera.position.x += (Math.random() - 0.5) * camShake; camera.position.y += (Math.random() - 0.5) * camShake;
@@ -7863,15 +7907,18 @@ function loop(now: number, manual = false) {
   let closeView = false;
   const byKeep = Math.abs(player.x-keep.x)<18 && Math.abs(player.z-keep.z)<18 &&
     wonders && player.y<wonders.hillfort.root.position.y+5;
+  const byRack = rack && Math.abs(player.x-rackPlot[0])<22 && Math.abs(player.z-rackPlot[1])<22 &&
+    player.y<rack.root.position.y+3.9;
   const byHut = Math.abs(player.x-camp.x)<32 && Math.abs(player.z-camp.z)<32 && player.y<camp.y+2.7;
   if (wonders && grove && !inside.value && !ride && !editor.value &&
-    (byKeep || byHut || (Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32))) {
+    (byKeep || byHut || byRack || (Math.abs(player.x-chestnut.x)<32 && Math.abs(player.z-chestnut.z)<32))) {
     const dx = camera.position.x-player.x, dz = camera.position.z-player.z;
     const dist = Math.hypot(dx,dz);
     if (dist > .001) {
       const free = byKeep
         ? wonders.hillfort.armLength(player.x,player.z,dx/dist,dz/dist,dist)
         : byHut ? clearWalls(wonders.camp.colliders,player.x,player.z,dx/dist,dz/dist,dist)
+        : byRack && rack ? clearWalls(rack.solids,player.x,player.z,dx/dist,dz/dist,dist)
         : grove.armLength(player.x,player.z,dx/dist,dz/dist,dist);
       if (free < dist) {
         const ratio = free/dist;
@@ -7880,7 +7927,7 @@ function loop(now: number, manual = false) {
         camera.position.y = frameY + 1.65 + Math.min(.95,inc*free);
       }
       const underRoof = byHut && camp.indoors(player.x,player.z);
-      closeView = free < (underRoof || byKeep ? 2.55 : 1.28);
+      closeView = free < (underRoof || byKeep || (byRack && free<dist) ? 2.55 : 1.28);
       if (underRoof) {
         // Keep the eye below the lintel when looking in from the yard.
         // Against the back wall look through the door at standing height.
@@ -7890,18 +7937,19 @@ function loop(now: number, manual = false) {
     }
   }
   if (!inside.value && !ride && !editor.value && !closeView && !cameraRock) {
-    clearTerrain(camera.position,player,surfaceHeight,Math.hypot(camDist,alt+1.6)+2);
+    clearTerrain(camera.position,player,surfaceHeight,castView ? Infinity : Math.hypot(camDist,alt+1.6)+2);
   }
   const pan = reduced ? 1 : perFrame(.1);
   offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;
   offerFrame.y += ((offering ? (offering.z-player.z)*.46 : 0) - offerFrame.y)*pan;
   const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
-  if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
+  if (castView) camera.lookAt(castView.focus);
+  else if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
   else camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
   // Keep the face and the hearth above the touch actions at short
   // distances, both under a roof and below low branches.
   const roomOffset = touch.value && roofOf && !ride && !closeView && !mount ? narrow * (cooking.value ? .06 : .125) : 0;
-  const framing = roomOffset || (.07 + narrow * .105) * woods.framing;
+  const framing = castView ? 0 : roomOffset || (.07 + narrow * .105) * woods.framing;
   roomPitch += (framing - roomPitch) * (reduced ? 1 : perFrame(.12));
   if (roomPitch > .0001) camera.rotateX(-roomPitch);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
@@ -8249,6 +8297,15 @@ onMounted(() => {
   grove=makeChestnut(surfaceHeight,currentSeason());
   wonders.group.add(grove.group);
   wonders.solids.push(...grove.solids);
+  const [rx,rz,ra,rw,rd]=rackPlot;
+  // A pre-existing build or legacy shelter takes priority over new scenery.
+  if (!sites.some(st=>Math.abs(st.x-rx)<24 && Math.abs(st.z-rz)<24 &&
+      boxesOverlap(rx,rz,ra,[rw,rd],st.x,st.z,st.rot,footprint(st.bp),.6)) &&
+      !shelters.value.some(([sx,sz])=>Math.hypot(sx-rx,sz-rz)<6)) {
+    rack=makeFishingRack(surfaceHeight,hasRod.value,wonders.puff);
+    wonders.group.add(rack.root);
+    siteLights.add(rack.light);
+  }
   const cacheSite=cacheLocation(({x,z,rot}) => sites.some(st =>
     Math.abs(st.x-x)<16 && Math.abs(st.z-z)<16 &&
     boxesOverlap(x,z,rot,[.94,.83],st.x,st.z,st.rot,footprint(st.bp),.08)));
@@ -8258,6 +8315,7 @@ onMounted(() => {
   scene.add(wonders.group);
   world.solids.push(...wonders.solids);
   fixedSolids = world.solids.map((o) => ({ x: o[0], z: o[1], r: o[2] })); // articles must also clear the old stone walls
+  if (rack) world.solids.push(...rack.solids);
   world.setStates(placeState.value);
   indexSolids();
   prepareMapBackdrop();
