@@ -1510,6 +1510,26 @@ test("losing a GL context releases instance buffers without detaching live shado
   depth.dispose();
 });
 
+test("a doorway colour view cannot consume a plant edit before the next sun pass", () => {
+  const { depth, draw, light } = forestLight();
+  const camera = new THREE.PerspectiveCamera(), floor = new THREE.Group();
+  const fern = new THREE.InstancedMesh(new THREE.SphereGeometry(.2), new THREE.MeshStandardMaterial(), 1);
+  fern.castShadow = fern.userData.fixedShadow = true;
+  floor.add(fern);
+  const frame = () => frameScenery(camera, light, { depth }, floor);
+  frame(); frame(); draw();
+  assert.ok(depth.reusable);
+  frameScenery(camera, undefined, undefined, floor);
+  assert.ok(depth.reusable);
+  fern.setMatrixAt(0, new THREE.Matrix4().makeTranslation(1, 0, 0));
+  fern.instanceMatrix.needsUpdate = true;
+  frameScenery(camera, undefined, undefined, floor);
+  frame();
+  assert.ok(!depth.reusable);
+  assert.equal(depth.trees.children[0].instanceMatrix.array[12], 1);
+  depth.dispose();
+});
+
 test("the sun keeps only shrubs crossing the exposed strip even when all their spheres overlap it", () => {
   const { depth, draw, light } = forestLight();
   const camera = new THREE.PerspectiveCamera();

@@ -2549,6 +2549,12 @@ function updateFallings(dt: number) {
     const f = fallings[i]!;
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
     const ground = f.limit;
+    // The moving crown outruns its shadow on alternate frames. Follow the
+    // fall, bounce and split on the high profiles, then resume normal updates.
+    // Lighter profiles retain their frame budget.
+    if (renderer && !inside.value && quality.shadowEvery === 2 && (f.rest < .35 || f.gone > 0)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     if (f.gone > 0) {
       f.gone += dt;
       // Leaves fold down first, then the felled stem settles into the
@@ -7141,7 +7147,6 @@ function loop(now: number, manual = false) {
   if (!inside.value) {
     syncPlots();
     clearOverheadView(choosingFurniture.value ? buildHome.value : placing.value ? roomEdit : null);
-    if (realForest?.group.visible) realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
     if (grass?.mesh.visible) grass.update(player.x,player.z,time);
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
@@ -7306,6 +7311,12 @@ function loop(now: number, manual = false) {
   updateFeeding(dt);
   // falling trees
   updateShiver(dt);
+  // The last strike replaces the standing instance with a hinged tree.
+  // Refresh after the axe and shiver have changed the source, before either
+  // the sun or the camera can draw both trunks in the same frame.
+  if (!inside.value && realForest?.group.visible) {
+    realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
+  }
   updateFallings(dt);
   updateDebris(dt);
   for (let i = fallen.length - 1; i >= 0; i--) {

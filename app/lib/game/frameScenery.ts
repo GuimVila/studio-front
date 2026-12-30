@@ -39,6 +39,7 @@ type View = {
   reflected?: Reflection;
   total: number;
   caster?: THREE.InstancedMesh;
+  depth?: ForestDepth;
   revision?: number;
   transforms?: THREE.InstancedBufferAttribute;
   version?: number;
@@ -294,8 +295,13 @@ function compact(mesh: THREE.InstancedMesh, camera: THREE.Camera, shadow?: THREE
   batch.camera = camera;
   batch.height = cover?.height;
   batch.terrain = cover?.terrain;
-  const cache = fixedShadow(mesh) ? cover?.depth : undefined;
-  if (shadow && mesh.castShadow && !batch.caster) batch.caster = sunCaster(mesh, cache);
+  // Door and window views have no cover, but still repack the same
+  // instances. Keep their source edits visible to the owning sun cache.
+  const cache = fixedShadow(mesh) ? cover?.depth ?? batch.depth : undefined;
+  if (shadow && mesh.castShadow && !batch.caster) {
+    batch.caster = sunCaster(mesh, cache);
+    batch.depth = cache;
+  }
 
   const unchanged = sameInstances(mesh, batch);
   // Reordering for the colour pass does not move a single tree. A new
