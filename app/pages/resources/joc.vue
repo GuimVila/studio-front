@@ -1,5 +1,5 @@
 <template>
-  <div class="game" :class="{ 'game--calm': calm, 'game--touch': touch, 'game--furnishing': arrangingFurniture || choosingFurniture }">
+  <div class="game" :class="{ 'game--calm': calm, 'game--touch': touch, 'game--furnishing': arrangingFurniture || choosingFurniture || siteOverview }">
     <canvas
       ref="canvasEl"
       class="game__canvas"
@@ -177,7 +177,7 @@
     </nav>
 
     <!-- touch controls: a stick for the left thumb, the moves for the right one; dragging the landscape turns the camera -->
-    <template v-if="touch && !editor && !loading && !arrangingFurniture && !choosingFurniture">
+    <template v-if="touch && !editor && !loading && !arrangingFurniture && !choosingFurniture && !siteOverview">
       <div
         class="game__stick"
         :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
@@ -461,7 +461,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
@@ -474,6 +474,7 @@
         <button type="button" class="game__btn" @click="turnPlacing">Gira 90°{{ hint(" (R)") }}</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(0.5)">Més lluny</button>
         <button v-if="touch && !blueprintById[placing].furniture" type="button" class="game__btn" @click="pushPlacing(-0.5)">Més a prop</button>
+        <button v-if="!arrangingFurniture" type="button" class="game__btn" @click="viewSite(!siteOverview)">{{ siteOverview ? "Vista de prop" : "Vista aèria" }}</button>
         <button type="button" class="game__btn" :aria-pressed="snapOn" @click="toggleSnap">Encaix: {{ snapOn ? "sí" : "no" }}{{ hint(" (N)") }}</button>
         <button type="button" class="game__btn" @click="cancelPlace">Cancel·la{{ hint(" (B)") }}</button>
       </div>
@@ -753,7 +754,7 @@ import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomVie
 import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
-import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked } from "~/lib/game/placement";
+import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked, grabStructure } from "~/lib/game/placement";
 import { bridgeContact, bridgeDeck, bridgeFloor, fitBanks } from "~/lib/game/bridge";
 import { BLUEPRINTS, blueprintById, buildStructure, seatPiers, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
@@ -3819,6 +3820,9 @@ const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPi
 function pickTab(t: "works" | "move" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
 const placing = ref<BlueprintId | null>(null);
 const arrangingFurniture=computed(()=>!!placing.value && !!blueprintById[placing.value].furniture);
+const overheadSite = ref(false);
+const siteOverview = computed(() => !!placing.value && !arrangingFurniture.value && overheadSite.value);
+const siteOffset = new THREE.Vector2();
 const placeWhy = ref("");
 let placeStruct: Structure | null = null;
 const placeAt = { x: 0, z: 0, rot: 0, turn: 0 }; // turn: extra rotation with the mouse wheel
@@ -4240,6 +4244,7 @@ const aimRay = new THREE.Raycaster();
 const aimPlane = new THREE.Plane(new THREE.Vector3(0,1,0));
 const hit = new THREE.Vector3();
 let placePointer = -1;
+let outdoorGrip: ReturnType<typeof grabStructure> | undefined;
 let fineAim = false;
 function toggleSnap() { fineAim=false; snapOn.value=!snapOn.value; }
 const grip = new THREE.Vector2();
@@ -4265,6 +4270,9 @@ function aimAtFloor(e: PointerEvent) {
   aimAtPointer(e);
   if (roomEdit?.s) {
     if (roomFloorHit()) aim.set(hit.x+grip.x, hit.z+grip.y);
+  } else if (outdoorGrip) {
+    const next = outdoorGrip(aimRay.ray.direction, player, blueprintById[placing.value].radius + 8);
+    aim.set(next.x, next.z);
   } else {
     // March only while pointing at the landscape. Refine the first crossing on a slope.
     const ray = aimRay.ray;
@@ -4452,12 +4460,12 @@ function moveSite(st: Site) {
   doneNear.value = null;
   startPlacing(from.bp, true);
   movingFrom = from;
-  if(roomEdit) {
-    aim.set(from.x,from.z);
-    fineAim=true;
-    placeAt.turn=placeTurnGoal=from.rot-roomEdit.rot;
-    updatePlacing();
-  }
+  // Moving an existing site starts at its saved pose, including outdoors.
+  aim.set(from.x, from.z);
+  fineAim = true;
+  placeAt.turn = placeTurnGoal = from.rot - (roomEdit?.rot ?? (player.dir + Math.PI));
+  updatePlacing();
+  if (siteOverview.value) viewSite(true);
   if (!roomEdit) say("Porta-la on vulguis i col·loca-la. Si cancel·les, torna on era.");
 }
 function undoSite(st: Site) {
@@ -4546,9 +4554,29 @@ function startPlacing(id: BlueprintId, moving = false) {
     return;
   }
   updatePlacing();
+  viewSite(!!blueprintById[id].home);
+}
+function viewSite(active: boolean) {
+  overheadSite.value = active;
+  if (active) siteOffset.set(placeAt.x - player.x, placeAt.z - player.z);
+}
+// Frame the plot once. Tracking the dragged preview would move the ground
+// under the pointer. The camera can still orbit the plot with Shift.
+function frameSite(view: THREE.PerspectiveCamera, radius: number) {
+  const size = Math.max(4, radius + 1.4);
+  const inset = view.aspect < 4/3 ? Math.min(.38, 210 / Math.max(1, window.innerHeight)) : 0;
+  const half = Math.tan(view.fov * Math.PI / 360);
+  const distance = size / (half * Math.min(.82 * view.aspect, .82 * (1 - inset))) + size * .5;
+  const x = player.x + siteOffset.x, z = player.z + siteOffset.y;
+  const y = surfaceHeight(x, z) + .25 * radius;
+  const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
+  const shift = inset * distance * half;
+  const back = distance * .6 + shift * .8;
+  view.position.set(x + sx * back, y + distance * .8 - shift * .6, z + sz * back);
+  view.lookAt(x + sx * shift * .8, y - shift * .6, z + sz * shift * .8);
 }
 function cancelPlace() {
-  if (placeStruct) scene.remove(placeStruct.group);
+  if (placeStruct) { scene.remove(placeStruct.group); placeStruct.dispose(); }
   placeStruct = null;
   placing.value = null; roomEdit = null; placePointer = -1;
   snapped.value = false;
@@ -4649,7 +4677,7 @@ function updatePlacing(dt = 0.016) {
   if (host) {
     const fit = fitRoom(host,blueprintById[host.bp].home!,placeAt,footprint(bp.id),snapOn.value && !fineAim);
     if(fit) { placeAt.x=fit.x; placeAt.z=fit.z; held=fit.held; }
-  } else held = bp.attaches ? attachPlacing() : !river && !bp.furniture && snapOn.value && snapPlacing(bp);
+  } else held = bp.attaches ? attachPlacing() : !river && !bp.furniture && !fineAim && snapOn.value && snapPlacing(bp);
   if (held !== snapped.value) { snapped.value = held; placeWhy.value = "?"; }
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   const why = placeProblem(bp, placeAt.x, placeAt.z);
@@ -4671,6 +4699,7 @@ function confirmPlace() {
     const from = movingFrom;
     movingFrom = null;
     scene.remove(placeStruct.group);
+    placeStruct.dispose();
     placeStruct = null;
     placing.value = null; roomEdit = null; placePointer = -1;
     restoreSite({ ...from, x: placeAt.x, z: placeAt.z, rot: placeAt.rot });
@@ -4699,7 +4728,7 @@ function dropSite(st: Site) {
     if (lamp instanceof THREE.PointLight) siteLights.remove(lamp);
   }
   if (st.fire) siteLights.remove(st.fire.light);
-  if (st.s) scene.remove(st.s.group);
+  if (st.s) { scene.remove(st.s.group); st.s.dispose(); }
   for (const o of st.solids) removeSolid(o);
   if (st.fire) shelterFires.splice(shelterFires.indexOf(st.fire), 1);
   sites.splice(sites.indexOf(st), 1);
@@ -5262,10 +5291,18 @@ function onPointerDown(e: PointerEvent) {
     placePointer=e.pointerId;
     canvasEl.value?.setPointerCapture(e.pointerId);
     grip.set(0,0);
-    if (roomEdit && placeStruct) {
+    outdoorGrip = undefined;
+    if (placeStruct) {
       aimAtPointer(e);
-      if (aimRay.intersectObject(placeStruct.group,true).length) {
-        holdFurniture(e,placeAt.x,placeAt.z);
+      const group = placeStruct.group;
+      group.updateWorldMatrix(true, true);
+      const contact = aimRay.intersectObject(group, true).find(({object}) => {
+        for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false;
+        return true;
+      });
+      if (contact) {
+        if (roomEdit) holdFurniture(e,placeAt.x,placeAt.z);
+        else outdoorGrip = grabStructure(placeAt, aimRay.ray.direction, contact.distance);
         return;
       }
     }
@@ -7610,6 +7647,8 @@ function loop(now: number, manual = false) {
   if (overhead?.s && !ride) {
     frameRoom(overhead, camera);
     if (character) character.group.visible = false;
+  } else if (siteOverview.value && placing.value && !ride) {
+    frameSite(camera, blueprintById[placing.value].radius);
   }
   groundLook.contact.value.set(player.x, player.y, player.z, inside.value || mount || surf ? 0 : 1);
   advanceDay(dt);
@@ -8051,6 +8090,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", checkCalendar);
   fitting?.dispose();
   finds?.dispose();
+  placeStruct?.dispose();
+  for (const site of sites) site.s?.dispose();
   roomGuide?.geometry.dispose();
   roomGuide?.material.dispose();
   books?.geometry.dispose();

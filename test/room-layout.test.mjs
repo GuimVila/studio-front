@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { suggestFurniture, entryBlocked, boxesOverlap, fitRoom } from "../app/lib/game/placement.ts";
+import { grabStructure, suggestFurniture, entryBlocked, boxesOverlap, fitRoom } from "../app/lib/game/placement.ts";
 
 const size = {w:6.75,d:8.1};
 
@@ -38,4 +38,31 @@ test("a quarter turn is suggested only when the current orientation will not fit
   const objects = [-1.7,1.7].map(x=>({...room,x,half:[1.2,3.99]}));
   const result = suggestFurniture(room,size,room,[.95,.22],objects);
   assert.deepEqual(result,{...room,rot:Math.PI/2});
+});
+
+test("an exterior grab keeps the original off-centre contact and comes back without drift", () => {
+  const centre = {x:-106, z:239.1};
+  const source = {x:0, y:-.6, z:-.8};
+  const drag = grabStructure(centre, source, 10);
+  // A reused ray and a moving preview should not change the original grip.
+  source.y = -.8;
+  centre.z = 230;
+  const start = {x:0, y:-.6, z:-.8};
+  const player = {x:-106, z:246};
+  assert.deepEqual(drag(start, player, 14), {x:-106, z:239.1});
+  assert.deepEqual(drag({x:.6, y:-.8, z:0}, player, 14), {x:-101.5, z:247.1});
+  assert.deepEqual(drag(start, player, 14), {x:-106, z:239.1});
+});
+
+test("roof drags remain continuous across the horizon and bounded by the placement radius", () => {
+  for (const sign of [-1,1]) {
+    const drag = grabStructure({x:4,z:3}, {x:sign,y:0,z:0}, 12);
+    const down = drag({x:sign, y:-.001, z:0}, {x:0,z:0}, 9);
+    const up = drag({x:sign, y:.001, z:0}, {x:0,z:0}, 9);
+    assert.ok(sign*(up.x-down.x)>0);
+    assert.ok(Math.abs(up.x-down.x)<.1);
+    const far = drag({x:sign*.8,y:.6,z:0}, {x:0,z:0}, 9);
+    assert.ok(Math.abs(Math.hypot(far.x,far.z)-9)<1e-8);
+    assert.deepEqual(drag({x:sign,y:0,z:0}, {x:0,z:0}, 9), {x:4,z:3});
+  }
 });

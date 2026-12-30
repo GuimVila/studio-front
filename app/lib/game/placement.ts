@@ -29,6 +29,25 @@ export function boxesOverlap(
 type Pose = { x: number; z: number; rot: number };
 type Size = [number, number];
 
+type Direction = { x: number; y: number; z: number };
+type Point = { x: number; z: number };
+
+// Keep the grabbed point on its horizontal plane. Solving for the ray
+// distance as a delta also works for a roof level with the camera: cap
+// the slope near the horizon instead of jumping to the far bank.
+export function grabStructure(centre: Point, ray: Direction, distance: number) {
+  const { x, z } = centre, { x: rx, y: ry, z: rz } = ray;
+  return (next: Direction, player: Point, reach: number) => {
+    const advance = distance * (ry - next.y) / Math.min(-.32, next.y);
+    const px = x + distance * (next.x - rx) + advance * next.x;
+    const pz = z + distance * (next.z - rz) + advance * next.z;
+    const dx = px - player.x, dz = pz - player.z;
+    const length = Math.hypot(dx, dz);
+    if (length <= reach) return { x: px, z: pz };
+    return { x: player.x + dx * reach / length, z: player.z + dz * reach / length };
+  };
+}
+
 // Shorten the horizontal camera arm only when the line of sight crosses
 // a nearby wall. The caller converts the lost reach to camera height.
 export function roomArm(room: Pose, size: { w: number; d: number }, x: number, z: number, azimuth: number) {

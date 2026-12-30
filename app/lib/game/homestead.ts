@@ -360,6 +360,7 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
       const mat = tinted(m.rock);
       const steps = new T.Mesh(stairs(STEP_COUNT,mat), mat);
       steps.name = "Entrance treads";
+      steps.userData.sharedGeometry = true; // shared by all cabins with this many steps
       piece.add(steps);
     }
     if (i === 5) {

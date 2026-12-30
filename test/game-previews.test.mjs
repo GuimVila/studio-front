@@ -126,3 +126,35 @@ test("the dry wall keeps its footing and an opaque core through all four courses
     }
   }
 });
+
+test("discarded placement previews release their own buffers once and keep shared stairs and books", async () => {
+  const { createJiti } = await import("jiti");
+  const { fileURLToPath } = await import("node:url");
+  const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
+  const { buildStructure, defaultBuildMaterials, showPieces } = await loader.import("../app/lib/game/building.ts");
+  const T = await import("three");
+  const materials = defaultBuildMaterials();
+  for (const id of ["cabin", "wall", "house", "pot", "bed", "shelf", "bridgeWood"]) {
+    const preview = buildStructure(id, materials);
+    const neighbour = buildStructure(id, materials);
+    const shared = new Set(), owned = new Set(), released = [];
+    neighbour.group.traverse(o => {
+      if (o.isMesh) { shared.add(o.geometry); shared.add(o.material); }
+    });
+    preview.group.traverse(o => {
+      if (o.isMesh && !shared.has(o.geometry)) owned.add(o.geometry);
+    });
+    const extra = new T.Mesh(new T.BoxGeometry(), materials.wood);
+    preview.pieces[0].obj.add(extra);
+    shared.add(extra.geometry);
+    showPieces(preview, 0, "valid");
+    const note = e => released.push(e.target);
+    for (const res of [...shared, ...owned]) res.addEventListener("dispose", note);
+    preview.dispose();
+    preview.dispose();
+    assert.ok(owned.size > 0);
+    assert.equal(released.length, owned.size, id);
+    assert.ok(released.every(g => owned.has(g)) && new Set(released).size === owned.size, id);
+    for (const res of [...shared, ...owned]) res.removeEventListener("dispose", note);
+  }
+});

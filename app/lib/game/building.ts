@@ -156,7 +156,7 @@ function plant(radius: number, x: number, y: number, z: number, seed: number, fl
 // solid: a wall segment in local coordinates [x1, z1, x2, z2] (or several, for a curved wall) that blocks walking once this piece is built
 export type Segment = [number, number, number, number];
 export type Piece = { obj: THREE.Object3D; needs: Material; qty: number; solid?: Segment | Segment[] };
-export type Structure = { group: THREE.Group; pieces: Piece[] };
+export type Structure = { group: THREE.Group; pieces: Piece[]; dispose: () => void };
 
 // Fit the supports when placing or moving a bridge. Its group matrix
 // already includes the shear and span. The deck and the arch stay intact.
@@ -351,6 +351,7 @@ function postFootprints(): Segment[] {
 export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
+  const owned = new Set<{ dispose(): void }>();
   const add = (obj: THREE.Object3D, needs: Material, qty = 1, solid?: Piece["solid"]) => { g.add(obj); pieces.push({ obj, needs, qty, solid }); };
 
   if (id === "ramp") {
@@ -440,6 +441,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       add(p, "log", 1, [s * GATE_HALF, 0, s * GATE_HALF, 0]);
     }
     const band = new THREE.Mesh(new THREE.PlaneGeometry(GATE_HALF * 2, 0.4), new THREE.MeshStandardMaterial({ color: "#dcb84c", roughness: 0.9, side: THREE.DoubleSide }));
+    owned.add(band.material);
+    if (band.material.map) owned.add(band.material.map);
     band.position.y = 2.75;
     add(band, "branch", 2);
   }
@@ -451,6 +454,8 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     }
     const finish = id === "finishGate";
     const band = new THREE.Mesh(new THREE.PlaneGeometry(GATE_HALF * 2, 0.5), new THREE.MeshStandardMaterial({ color: finish ? "#ffffff" : "#b8322c", map: finish ? chequer() : null, roughness: 0.9, side: THREE.DoubleSide }));
+    owned.add(band.material);
+    if (band.material.map) owned.add(band.material.map);
     band.position.y = 2.75;
     add(band, "branch", 2);
   }
@@ -709,6 +714,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const turned = new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),48);
     const body = new THREE.Mesh(turned, CLAY);
     const band = new THREE.Mesh(new THREE.TorusGeometry(.221,.005,6,48),new THREE.MeshStandardMaterial({color:"#e5b684", roughness:.84}));
+    owned.add(band.material);
     band.rotation.x = Math.PI / 2; band.position.y = .28;
     const soil = new THREE.Mesh(new THREE.CircleGeometry(0.21, 14), m.earth);
     soil.rotation.x = -Math.PI / 2; soil.position.y = 0.325;
@@ -1351,11 +1357,19 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       mergeStatic(obj, Infinity);
     }
   }
+  // Snapshot ownership before the site receives shared books, fire or a
+  // different staircase. Several pieces may also use the same local buffer.
   g.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) { mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.real = mesh.material; }
+    if (!mesh.isMesh) return;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.real = mesh.material;
+    if (!mesh.userData.sharedGeometry) owned.add(mesh.geometry);
   });
-  return { group: g, pieces };
+  return { group: g, pieces, dispose() {
+    for (const resource of owned) resource.dispose();
+    owned.clear();
+  } };
 }
 
 export function costOf(id: BlueprintId): Record<Material, number> {
