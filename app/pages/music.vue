@@ -4,14 +4,14 @@
 
     <!-- the latest song -->
     <section class="latest" aria-labelledby="latest-title">
-      <figure class="latest__cover" :class="{ 'is-pending': !latest }">
-        <img v-if="latest" :src="latest.cover" alt="" />
+      <figure class="latest__cover" :class="{ 'is-pending': !latest?.cover }">
+        <img v-if="latest?.cover" :src="latest.cover" alt="" />
         <span v-else>{{ t("musicPage.pending.cover") }}</span>
       </figure>
       <div>
         <p class="latest__label">{{ t("musicPage.latestLabel") }}</p>
         <h2 id="latest-title" class="latest__title">{{ latest ? latest.title : t("musicPage.pending.title") }}</h2>
-        <p class="latest__meta">{{ latest ? latest.meta : t("musicPage.pending.meta") }}</p>
+        <p class="latest__meta">{{ latest ? (latest.meta[locale] ?? latest.meta.ca) : t("musicPage.pending.meta") }}</p>
         <div class="latest__player">
           <button
             type="button"
@@ -84,7 +84,7 @@
 import { computed, onBeforeUnmount, ref } from "vue";
 import { latest, releases, videos, type Release } from "../../data/music";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 useSeoMeta({
   title: () => t("musicPage.title"),

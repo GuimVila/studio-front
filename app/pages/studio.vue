@@ -27,6 +27,8 @@
       </figure>
     </section>
 
+    <HomeListen class="studio__listen" />
+
     <p class="end">
       <span>{{ t("studioPage.pending.end") }}</span>
       <LocaleLink to="/services" class="link link--standalone">{{ t("nav.services") }}</LocaleLink>
@@ -177,5 +179,9 @@ const gear = computed(() => [
   .gear__photo {
     aspect-ratio: 4 / 3;
   }
+}
+
+.studio__listen {
+  margin-top: var(--space-600);
 }
 </style>
