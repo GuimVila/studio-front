@@ -8,6 +8,7 @@ const { chromium }=createRequire(import.meta.url)("playwright");
 const loader=createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}});
 const {worldPaths,pathDistance}=await loader.import("../app/lib/game/world3d.ts");
 const tag=process.argv[3];
+const mounted=process.argv.includes("--mounted");
 const browser=await chromium.launch({channel:"chrome",headless:true});
 try {
   const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -39,6 +40,11 @@ try {
     if (x>=-348 && x< -199 && z>=-110 && z<17) assert.ok(pathDistance(x,z)>=1.65);
   }
   console.log("initial stones",stones.length);
+  if(mounted){
+    await page.waitForFunction(()=>window.__game.canMount.value);
+    await page.keyboard.press("r");
+    await page.waitForFunction(()=>window.__game.pets.value[0].a.ride.on);
+  }
   const failed=[];
   const crossing=worldPaths().find(path=>path.track && path.points[0].x===-280 &&
     path.points[0].y===-40 && path.points[1].x>-280);
@@ -65,7 +71,8 @@ try {
           const g=window.__game,q=g.player;
           const deer=g.pets.value[0];
           let i=1,best=Infinity,count=0,wet=0,closest=Infinity,farthest=0,maxStep=0;
-          let lastX=deer.x,lastZ=deer.z;
+          let lastX=deer.x,lastZ=deer.z,low=0,high=0,strikes=0;
+          const rider=deer.a.ride.on;
           for(let t=0;t<1800;t++){
             const [u,v]=path[i];
             const d=Math.hypot(u-q.x,v-q.z);
@@ -76,6 +83,13 @@ try {
             }
             if(d<best-.03){best=d;count=0}
             else if(++count>90)break;
+            if(rider){
+              const {ride}=deer.a;
+              if(!ride.on || !ride.seat || ride.airborne)throw Error("lost saddle contact");
+              low=Math.min(low,ride.pitch);
+              high=Math.max(high,ride.pitch);
+              strikes+=ride.strikes.length;
+            }
             // Check the whole torso, including the two rounded ends.
             const yaw=deer.a.group.rotation.y, sx=Math.sin(yaw), sz=Math.cos(yaw);
             const dx=q.x-deer.x, dz=q.z-deer.z, dPet=Math.hypot(dx,dz);
@@ -88,14 +102,19 @@ try {
             g.cam(Math.atan2(q.x-u,q.z-v),.13,6);
             await new Promise(requestAnimationFrame);
           }
-          return {i,closest,farthest,maxStep,x:q.x,y:q.y,z:q.z,total:path.length,wet,error:g.gl().getContext().getError()};
+          return {i,rider,low,high,strikes,closest,farthest,maxStep,x:q.x,y:q.y,z:q.z,total:path.length,wet,error:g.gl().getContext().getError()};
         },points);
       } finally {await page.keyboard.up("w")}
       console.log(label,JSON.stringify(result));
       assert.equal(result.error,0);
       await shot(label);
       assert.equal(result.wet,0);
-      if(result.i!==points.length || result.maxStep>=2 || result.farthest>20 || result.closest < .63+.43-1e-6){
+      assert.equal(result.rider,mounted);
+      if(mounted){
+        assert.ok(result.strikes>15 && result.farthest<.001);
+        assert.ok(back ? result.high>.32 : result.low<-.32);
+      }
+      if(result.i!==points.length || result.maxStep>=2 || result.farthest>20 || (!mounted && result.closest < .63+.43-1e-6)){
         failed.push(label);
         break;
       }

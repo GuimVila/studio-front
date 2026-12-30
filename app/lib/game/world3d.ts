@@ -572,12 +572,16 @@ const towerSpokes = new Set<Path>();
 // Only replace the village spokes. The older lines are still needed
 // for seeded props, the original relief and stable saves.
 const ridgePaving = new RidgePaving();
-export function footSurface(x:number,z:number) {
+export function footSurface(x:number,z:number,hoof=false) {
   const h=surfaceHeight(x,z);
-  return village.inside(x,z) ? ridgePaving.support(x,z,h) : h;
+  return village.inside(x,z) ? ridgePaving.support(x,z,h,hoof) : h;
 }
 
 const village = ridgeTrails(PLACES, WORLD_PATHS.filter(path => !towerSpokes.has(path)));
+
+export function buildRidgePaving() {
+  return trailSteps(village.routes,surfaceHeight,ridgePaving);
+}
 
 /* ---------- caves: on the slopes, facing downhill ---------- */
 export type Cave = Alcove;
@@ -1217,7 +1221,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // paths: the terrain draws them (dug in, earthen); here we only add stones along the edges and signposts
-  group.add(trailSteps(village.routes,surfaceHeight,ridgePaving));
+  group.add(buildRidgePaving());
   const paths: Record<string, THREE.Vector3[]> = {};
   worldPaths().forEach((c, i) => (paths[String(i)] = c.points.map((p) => new THREE.Vector3(p.x, 0, p.y))));
   const edgeStone = new THREE.MeshStandardMaterial({ color: "#a39d94", roughness: 0.92 });
@@ -2949,12 +2953,13 @@ function rigAnimal(a: Animal): Animal["animate"] {
     if (fur > 0) { const f = furryBody(geo, color, fur, dens, 0, 0, 0, parent); return f; }
     return add(geo, new THREE.MeshStandardMaterial({ color: paint ? "#ffffff" : color, roughness: 0.85, vertexColors: !!paint }), 0, 0, 0, parent);
   };
-  type Leg = { planted: boolean; parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
+  type Leg = { maxDrop:number; planted: boolean; parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
   const legs: Leg[] = [];
-  let reach = 0.5; // how high the hips are: sets the length of a stride
+  let reach = 0.5, hooved = false; // hip height determines stride length
   type LegSpec = { y: number; z: number; x: number; len: [number, number, number]; r: [number, number, number, number]; rest?: [number, number, number] };
   const placeLegs = (front: LegSpec, rear: LegSpec, look: { upper: string; lower: string; foot: string; hoof: boolean; fur: number; paint?: Painter }) => {
     reach = (front.y + rear.y) / 2;
+    hooved = look.hoof;
     const mLower = mat(look.lower, 0.9), mFoot = mat(look.foot, look.hoof ? 0.45 : 0.9);
     ([[front, -1, false, 0.25, 0], [front, 1, false, 0.75, 0.5], [rear, -1, true, 0, 0.5], [rear, 1, true, 0.5, 0]] as [LegSpec, number, boolean, number, number][]).forEach(([sp, side, isRear, walk, run]) => {
       const rest = sp.rest || (isRear ? [-0.3, 0.82, -0.56] : [0.2, -0.3, 0.13]);
@@ -2983,11 +2988,15 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // the foot stays level whatever the leg does: it turns back by the leg's own lean
       const foot = new THREE.Group();
       foot.position.y = -l3; foot.rotation.x = -cum;
-      if (look.hoof) add(new THREE.CylinderGeometry(r3 * 1.05, r3 * 1.35, footH, 8).translate(0, -footH / 2 + r3 * 0.2, r3 * 0.25), mFoot, 0, 0, 0, foot);
+      // The centre of the sole is the contact and snow-print sample.
+      if (look.hoof) add(new THREE.CylinderGeometry(r3 * 1.05, r3 * 1.35, footH, 8).translate(0, -footH / 2 + r3 * 0.2, 0), mFoot, 0, 0, 0, foot);
       else add(new THREE.SphereGeometry(r3 * 1.25, 10, 8).scale(1, 0.72, 1.5).translate(0, -footH * 0.45, r3 * 0.6), mFoot, 0, 0, 0, foot);
       g3.add(foot); g2.add(g3); g1.add(g2); g.add(g1);
       foot.name = isRear ? "Hind foot" : "Forefoot";
-      legs.push({ planted:false, parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
+      // Keep the shoulder inside the coat even at full extension. The
+      // wider haunches of the boar allow more travel than the deer's.
+      const maxDrop=hooved ? Math.max(reach*.17,r0*1.14) : Infinity;
+      legs.push({ maxDrop, planted:false, parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
     });
   };
   // everything that rides on the legs: trunk, neck, head and tail
@@ -3218,6 +3227,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
   let tack: ReturnType<typeof fitSaddle> | undefined;
   const advance = advanceGait();
   if (bigger !== 1) { g.scale.setScalar(bigger); reach *= bigger; }
+  let slopePitch=0, lastPose=-Infinity;
   let gaze = 0;
   function animate(t: number, moving: boolean, fast: boolean, nearby = true) {
     for (const p of furs) {
@@ -3240,32 +3250,60 @@ function rigAnimal(a: Animal): Animal["animate"] {
       const yVelocity=THREE.MathUtils.clamp(ride.vy/9.2,-1,1);
       const bounce = -Math.cos(cycle*4*Math.PI);
       const bob = moving ? h*(-.043+bounce*(.019+.077*run)) : Math.sin(t*1.5)*.004;
-      ride.pitch = air ? -yVelocity*.29 : moving ? Math.sin(cycle*2*Math.PI)*.088*run : 0;
-      torso.rotation.x=ride.pitch;
-      torso.position.y = air ? 0 : bob - h*gait.impact*.14;
       const followsGround=nearby && !air && !a.aquatic && Math.abs(surfaceHeight(g.position.x,g.position.z)-g.position.y)<.06;
+      const s=followsGround ? Math.sin(g.rotation.y) : 0, c=followsGround ? Math.cos(g.rotation.y) : 1;
+      // Read the grade between the fore and hind legs, independently of
+      // the swinging hooves. Pitch about the hips so the saddle and legs
+      // stay together. The physical root stays on its own track.
+      let incline=0;
+      if(hooved && followsGround) {
+        const front=legs[0]!.z*bigger, back=legs[2]!.z*bigger;
+        const dy=surfaceHeight(g.position.x+front*s,g.position.z+front*c)
+          - surfaceHeight(g.position.x+back*s,g.position.z+back*c);
+        incline=THREE.MathUtils.clamp(-Math.atan2(dy,front-back),-.62,.62);
+      }
+      const dt=t-lastPose;
+      lastPose=t;
+      const target=air ? -yVelocity*.29 : incline;
+      slopePitch=hooved && dt>0 && dt<.25 ? THREE.MathUtils.damp(slopePitch,target,16,dt) : target;
+      const grade=air ? 0 : Math.sin(slopePitch);
+      const steepness=Math.abs(grade);
+      ride.pitch=slopePitch+(!air && moving ? Math.sin(cycle*2*Math.PI)*.088*run : 0);
+      const sin=Math.sin(ride.pitch),cos=Math.cos(ride.pitch);
+      const pivot=hooved ? h : 0;
+      torso.rotation.x=ride.pitch;
+      torso.position.y = pivot*(1-cos) + (air ? 0 : bob - h*(gait.impact*.14+steepness*.16));
+      torso.position.z = -pivot*sin;
+      const gallop = THREE.MathUtils.smoothstep(gait.speed/reach,6.7,10);
+      // Shorten the planted part of a stride on steep ground without
+      // slowing the backward motion of the hoof during contact.
+      const duty=gait.duty*(1-steepness*.56);
       for(const leg of legs) {
         const hip=leg.parts[0]!,rear=leg.rear;
         const lead = (rear ? .46 : 0) + (hip.position.x>0 ? .137 : 0);
-        const gallop = THREE.MathUtils.smoothstep(gait.speed/reach,6.7,10);
         const phase = cycle + THREE.MathUtils.lerp(THREE.MathUtils.lerp(leg.walk,leg.run,run),lead,gallop);
-        const path=hoofPath(phase,gait.duty,gait.length/bigger,h,run);
+        const path=hoofPath(phase,duty,gait.length/bigger,h,run);
         const planted=ride.on && moving && !air && path.swing===0;
         if(planted && !leg.planted) ride.strikes.push(leg.foot);
         leg.planted=planted;
         const fold = air ? .49+.51*(1-Math.abs(yVelocity)) : moving ? path.swing : 0;
-        const rest = rear ? -.051 : -.049;
+        const rest = (rear ? -.051 : -.049) - grade*(moving ? .31 : .12);
         const z=air ? h*(rear ? -.52-.25*yVelocity : .17-.37*yVelocity) : (moving ? path.forward : 0) + rest*h;
         const lift = air ? h*(.15+.28*fold) : moving ? path.lift : 0;
-        const rise = torso.position.y - Math.sin(ride.pitch)*leg.z;
+        const rise = torso.position.y - sin*leg.z - (pivot ? (1-cos)*leg.y : 0);
+        hip.position.z=pivot ? cos*leg.z + sin*(leg.y-pivot) : leg.z;
         let terrain=0;
         if(followsGround) {
-          const s=Math.sin(g.rotation.y), c=Math.cos(g.rotation.y);
-          const ground=surfaceHeight(g.position.x+bigger*(c*hip.position.x+s*(leg.z+z)),g.position.z+bigger*(c*(leg.z+z)-s*hip.position.x));
-          terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,-h*.19,h*.19);
+          const px=g.position.x+bigger*(c*hip.position.x+s*(hip.position.z+z));
+          const pz=g.position.z+bigger*(c*(hip.position.z+z)-s*hip.position.x);
+          const ground=hooved ? footSurface(px,pz,true) : surfaceHeight(px,pz);
+          const offset=-grade*leg.z;
+          // A ledge must never pull a limb all the way down a cliff.
+          const limit=h*(hooved ? .55 : .19);
+          terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,offset-limit,offset+limit);
         }
         const pose=solveLeg(leg.len,leg.y+rise-leg.sole-lift-terrain,z,rear,fold);
-        hip.position.y=leg.y+rise-pose.drop;
+        hip.position.y=leg.y+rise-Math.min(leg.maxDrop,pose.drop);
         hip.rotation.x=pose.top;
         leg.parts[1]!.rotation.x=pose.knee;
         leg.parts[2]!.rotation.x=pose.ankle;
@@ -3280,7 +3318,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
       headY.rotation.y = moving || eat.on ? 0 : Math.sin(t * 0.5 + g.id) * 0.5 * (1 - gaze);
       if (neck) {
         // the neck comes down from the shoulders and the head stays in line with it
-        neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) + gaze * (species === "roeDeer" ? 2.19 : 1.48) + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
+        neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) - .56*slopePitch + gaze * (species === "roeDeer" ? 2.19 : 1.48) + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
         headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) - gaze * (species === "roeDeer" ? 1.34 : .55) + chew;
       } else headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) + gaze * 0.55 + chew;
     }

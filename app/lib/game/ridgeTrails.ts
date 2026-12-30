@@ -126,6 +126,7 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
 type Tread = {
   x:number; z:number; dx:number; dz:number;
   across:number; along:number; width:number; depth:number; y:number;
+  outline: readonly (readonly [number,number])[]; rim:number;
 };
 
 // Keep locomotion on the continuous grade. Only the soles follow the small
@@ -147,16 +148,30 @@ export class RidgePaving {
     }
   }
 
-  support(x:number,z:number,ground:number) {
+  support(x:number,z:number,ground:number,hoof=false) {
     const cell = this.cells.get(Math.floor(x)*4096+Math.floor(z));
     let y = ground;
     if(cell) for(const t of cell){
       const u=(x-t.x)*t.dz-(z-t.z)*t.dx, v=(x-t.x)*t.dx+(z-t.z)*t.dz;
       const gap=Math.max(Math.abs(u)-t.width,Math.abs(v)-t.depth);
-      // The sole spans the narrow joint between successive stones.
-      if (gap>=.13) continue;
-      const lift=t.y+t.across*u+t.along*v-ground;
-      y=Math.max(y,ground+Math.min(.16,lift)*(1-THREE.MathUtils.smoothstep(gap,0,.13)));
+      if (gap>(hoof ? 0 : .13)) continue;
+      const level=t.y+t.across*u+t.along*v;
+      if (hoof) {
+        // A narrow hoof can land between the stones. Use the actual
+        // clockwise outline here, including the chipped corners.
+        let margin=Infinity;
+        for(let i=0;i<t.outline.length;i++){
+          const a=t.outline[i]!,b=t.outline[(i+1)%t.outline.length]!;
+          const x=b[0]-a[0],z=b[1]-a[1];
+          const side=(u-a[0])*z-(v-a[1])*x;
+          if(side<0){margin=-1;break}
+          margin=Math.min(margin,side/Math.sqrt(x*x+z*z));
+        }
+        if(margin>=0)y=Math.max(y,level-Math.max(0,t.rim-margin));
+      } else {
+        // The player's much wider sole spans narrow joints.
+        y=Math.max(y,ground+Math.min(.16,level-ground)*(1-THREE.MathUtils.smoothstep(gap,0,.13)));
+      }
     }
     return y;
   }
@@ -216,7 +231,7 @@ export function trailSteps(routes: Map<string,THREE.Vector2[]>, ground:(x:number
           return {u,v,px,pz,h,offset};
         });
         if (level<lowest || level<bed-.055) continue;
-        paving?.add({x:cx,z:cz,dx:x,dz:z,width,depth:half,y:level,across,along});
+        paving?.add({x:cx,z:cz,dx:x,dz:z,width,depth:half,y:level,across,along,outline,rim});
         const top=edge.map(({u,v})=>{
           const a=u*(1-rim/width), b=v*(1-rim/half);
           return [cx+a*z+b*x,level+across*a+along*b,cz-a*x+b*z];

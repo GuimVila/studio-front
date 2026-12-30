@@ -130,3 +130,81 @@ test("leaving the yard does not change the shader inputs of empty woodland batch
     assert.ok(mesh.instanceColor.getX(0) < 1);
   }
 });
+
+// The crossroad is steep enough that testing a flat plane misses most
+// failures. Measure the mesh in world space, independently of the rig.
+test("companions and riders plant individual hooves on the visible stone or soil",async()=>{
+  const {worldPaths,buildRidgePaving}=await loader.import("../app/lib/game/world3d.ts");
+  const mesh=buildRidgePaving();
+  const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+  const path=worldPaths().find(p=>p.track && p.points[0].x===-280 &&
+    p.points[0].y===-40 && p.points[1].x>-280).points;
+  const line=new THREE.CurvePath();
+  for(let i=1;i<44;i++)line.add(new THREE.LineCurve(path[i-1],path[i]));
+  const length=line.getLength();
+  for(const species of ["roeDeer","boar","goat"]){
+    const a=buildAnimal(species), soles=new Map();
+    a.group.traverse(g=>{
+      if(!["Forefoot","Hind foot"].includes(g.name))return;
+      const shape=g.children[0].geometry;
+      shape.computeBoundingBox();
+      const p=shape.boundingBox.getCenter(new THREE.Vector3());
+      p.y=shape.boundingBox.min.y;
+      soles.set(g,p);
+    });
+    assert.equal(soles.size,4);
+    for(const speed of (species==="goat"?[0]:[0,5,10]))for(const dir of [1,-1]){
+      const root=a.group;
+      a.ride.on=speed!==0;
+      let tick=0,stones=0,dirt=0;
+      const step=speed ? speed/60 : .39;
+      for(let d=.3;d<length-.3;d+=step){
+        const u=dir>0 ? d/length : 1-d/length;
+        const {x,y:z}=line.getPoint(u), f=line.getTangent(u);
+        root.position.set(x,height(x,z),z);
+        root.rotation.y=Math.atan2(dir*f.x,dir*f.y)+(speed ? 0 : .41);
+        a.animate(++tick/60,speed>0,speed>=10,true);
+        root.updateMatrixWorld();
+        for(const g of speed ? a.ride.strikes : soles.keys()){
+          const p=soles.get(g).clone().applyMatrix4(g.matrixWorld);
+          const y=height(p.x,p.z);
+          ray.ray.origin.set(p.x,y+2,p.z);
+          const top=Math.max(y,ray.intersectObject(mesh,false)[0]?.point.y??-Infinity);
+          if(top>y+.001)stones++;else dirt++;
+          assert.ok(Math.abs(p.y-top)<.05,[species,speed,dir,p.x,p.z,p.y-top].join(" "));
+        }
+      }
+      assert.ok(stones>=4 && dirt>=20,"sample both stone and soil in each direction");
+    }
+  }
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});
+
+test("the saddle follows the incline without pulling the root, jumping or following the ground through a deck",()=>{
+  const a=buildAnimal("roeDeer");
+  a.ride.on=true;
+  const x=-256.36943,z=-53.4869,y=height(x,z);
+  const saddle=new THREE.Vector3();
+  for(const dir of [1,-1]){
+    a.group.position.set(x,y,z);
+    a.group.rotation.y=2.47386+(dir<0 ? Math.PI : 0);
+    a.animate(1,false,false,true);
+    assert.ok(a.ride.pitch*dir<-.35);
+    assert.deepEqual(a.group.position.toArray(),[x,y,z]);
+    a.ride.seat.getWorldPosition(saddle);
+    assert.ok(saddle.y>y+1 && saddle.y<y+2);
+    const pitch=a.ride.pitch;
+    a.ride.airborne=true;
+    a.ride.vy=7;
+    a.group.position.y+=.1;
+    a.animate(1+1/60,true,true,true);
+    assert.ok(Math.abs(a.ride.pitch-pitch)<.24);
+    assert.equal(a.ride.strikes.length,0);
+    a.ride.airborne=false;
+    a.group.position.y=y+2;
+    a.animate(2,false,false,true);
+    assert.equal(a.ride.pitch,0);
+    assert.equal(a.ride.strikes.length,0);
+  }
+});
