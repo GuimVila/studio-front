@@ -230,6 +230,7 @@ export class RiverCrop {
       this.original.copy(eye.projectionMatrix);
       this.inverse.copy(eye.projectionMatrixInverse);
       this.projecting = true;
+      this.ready = false;
       eye.projectionMatrix.premultiply(this.crop);
       eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
     };
@@ -239,6 +240,7 @@ export class RiverCrop {
         eye.projectionMatrix.copy(this.original);
         eye.projectionMatrixInverse.copy(this.inverse);
         this.projecting = false;
+        this.ready = false;
       }
       scene.onBeforeRender = previous;
       target.viewport = viewport;
@@ -246,17 +248,23 @@ export class RiverCrop {
   }
 
   apply(view: THREE.Frustum) {
-    if (!this.camera || this.projecting) return view;
+    return this.projecting ? view : this.viewFor(view) ?? view;
+  }
+
+  // Identity alone cannot distinguish the active cropped camera from a
+  // shadow pass. Only return a view when the camera planes actually match.
+  viewFor(view: THREE.Frustum): THREE.Frustum | undefined {
+    if (!this.camera) return;
     if (!this.ready) {
       this.projection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       this.full.setFromProjectionMatrix(this.projection);
-      this.clipped.setFromProjectionMatrix(this.projection.premultiply(this.crop));
+      if (!this.projecting) this.clipped.setFromProjectionMatrix(this.projection.premultiply(this.crop));
       this.ready = true;
     }
     // A shadow or a nested camera must never inherit the river's crop.
     for (let i = 0; i < 6; i++) {
-      if (!view.planes[i]!.equals(this.full.planes[i]!)) return view;
+      if (!view.planes[i]!.equals(this.full.planes[i]!)) return;
     }
-    return this.clipped;
+    return this.projecting ? view : this.clipped;
   }
 }

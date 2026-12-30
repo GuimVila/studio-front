@@ -2019,6 +2019,28 @@ test("static scenery trims a colour draw only, even when shadow traversal interv
   assert.deepEqual(geo.drawRange,{start:768,count:384});
   mesh.onAfterRender();
   assert.deepEqual(geo.drawRange,full);
+  // The actual reflector narrows its camera in the scene hook. The
+  // resulting view is already cropped but still belongs to the mirror.
+  const scene = new THREE.Scene(), target = new THREE.WebGLRenderTarget(640,640);
+  target.scissorTest=true;
+  const clip = cover.river;
+  clip.prepare(mirror,new THREE.Vector4(100,33,420,460),640);
+  const clipped = clip.apply(reflected);
+  assert.notEqual(clipped,reflected);
+  clip.render(scene,target,()=>{
+    scene.onBeforeRender({getRenderTarget:()=>target},scene,mirror,target);
+    const partial=view(mirror);
+    assert.equal(clip.apply(partial),partial);
+    assert.ok(mesh.intersectsFrustum(partial));
+    assert.ok(mesh.intersectsFrustum(shadow));
+    assert.deepEqual(geo.drawRange,full);
+    mesh.onBeforeRender(null,null,mirror);
+    assert.deepEqual(geo.drawRange,{start:768,count:384});
+    mesh.onAfterRender();
+    assert.deepEqual(geo.drawRange,full);
+  });
+  assert.equal(clip.apply(reflected),clipped);
+  target.dispose();
   mesh.position.x=-10;
   mesh.updateMatrixWorld(true);
   assert.ok(mesh.intersectsFrustum(eye));

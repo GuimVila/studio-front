@@ -264,10 +264,10 @@ export function landscapeRanges(meshes: THREE.Mesh[], scene: { terrain?: Terrain
       const cover = scene.terrain;
       if (!cover || !(view instanceof THREE.Frustum) || !mesh.matrixWorld.equals(identity)) return true;
       const main = cover.matches(view);
-      const visible = cover.river?.apply(view) ?? view;
+      const visible = main ? view : cover.river?.viewFor(view);
       // Three also asks the source mesh about shadow cameras. Leave the
       // colour range pending and let the sun use the complete geometry.
-      if (!main && visible === view) return true;
+      if (!visible) return true;
       let first = 0, last = boxes.length - 1;
       while (first <= last && (!visible.intersectsBox(boxes[first]!) || (main && cover.hides(boxes[first]!, water)))) first++;
       if (first > last) return false;
