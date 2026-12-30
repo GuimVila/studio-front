@@ -7,6 +7,8 @@ import buildCosts from "./buildCosts.json";
 import { lumpyGeometry } from "~/lib/game/world3d";
 
 export type Material = "branch" | "stone" | "log";
+export const SHELTER_R = 3.4;
+export const SHELTER_FIRE = SHELTER_R + 1.6;
 export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
@@ -38,8 +40,8 @@ export const bridgeRise = (b: { l: number; rise: number }, lx: number) => b.rise
 const GATE_WOOD = 2.5, GATE_STONE = 3.42, GATE_OPEN = 2.1; // length of each gateway piece, and the opening you walk through
 const FENCE_L = 4.8; // every fence and wall run has this length, so they line up with each other
 export const BLUEPRINTS: Blueprint[] = [
-  { id: "campfire", name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
-  { id: "shelter", name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 3.7, shelters: true },
+  { id: "campfire", clears: [1.32, 1.32], name: "Foguera", what: "Un foc a l'aire lliure, on vulguis, per escalfar-te i torrar castanyes. La pluja forta l'apaga.", radius: 1.8, shelters: false },
+  { id: "shelter", clears: [SHELTER_R, SHELTER_R], name: "Refugi de branques", what: "Un recer amb foc on hi caps dret.", radius: 3.7, shelters: true },
   { id: "wall", name: "Mur de pedra seca", what: "Un tram de marge de pedra, com els dels camps.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.3] },
   { id: "fenceBranch", name: "Tanca de branques", what: "Un tram de 4,8 metres de pals amb branques teixides.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
   { id: "fencePlank", name: "Tanca de taulons", what: "Un tram de 4,8 metres de taulons drets entre pals.", radius: 2.5, shelters: false, half: [FENCE_L / 2, 0.2] },
@@ -228,7 +230,20 @@ function chequer() {
 
 // what you build is sized to the body (a ball 1.22 m wide), as a person's house and furniture are to a person:
 // floor plans and doors are 1.35 times those of a person, tables and seats 0.8 times as high
-export const SHELTER_R = 3.4;
+
+// The ring is outside the tent. Its elevation can differ considerably
+// from that of the centre, especially when the entrance faces downhill.
+export function seatShelterFire(group: THREE.Group, height: (x: number, z: number) => number) {
+  const { x, y, z } = group.position;
+  const c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y);
+  const localHeight = (u: number, v: number) => height(x + c*u + s*v, z - s*u + c*v) - y;
+  for (const ring of group.children) {
+    if (!ring.userData.hearthStones) continue;
+    for (const rock of ring.children) rock.position.y = localHeight(rock.position.x, rock.position.z) + .075;
+  }
+  group.userData.fireY = localHeight(0, SHELTER_FIRE) + .08;
+}
+
 export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
@@ -364,9 +379,10 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const R = SHELTER_R, H = 4.2, gap = 0.82; // the opening faces +Z
     for (let k = 0; k < 3; k++) {
       const ring = new THREE.Group();
+      ring.userData.hearthStones = true;
       for (let j = 0; j < 3; j++) {
         const a = ((k * 3 + j) / 9) * Math.PI * 2;
-        ring.add(stone(m, 0.17, Math.cos(a) * 0.5, 0.09, R + 1.6 + Math.sin(a) * 0.5, k * 3 + j));
+        ring.add(stone(m, 0.17, Math.cos(a) * 0.5, 0.09, SHELTER_FIRE + Math.sin(a) * 0.5, k * 3 + j));
       }
       add(ring, "stone");
     }
@@ -391,7 +407,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     // cover in three parts, leaving the door open (the cone's seam is turned to the front)
     for (let k = 0; k < 3; k++) {
       const span = (Math.PI * 2 - gap * 1.3) / 3;
-      const from = Math.PI + gap * 0.65 + k * span;
+      // ConeGeometry starts on +Z, on the same side as the fire and
+      // the missing poles. Use that exact gap for the collision chords.
+      const from = gap * 0.65 + k * span;
       const cover = new THREE.Mesh(new THREE.ConeGeometry(R + 0.1, H, 36, 4, true, from, span), m.leaf);
       cover.position.y = H / 2;
       // once covered, that stretch of the base is a wall: you go in and out only through the door

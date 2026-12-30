@@ -710,7 +710,7 @@ import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
 import { libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, fitEntrance, treadHeight, stairEnd, STEP_COUNT } from "~/lib/game/homestead";
 import { fitRoom, boxesOverlap } from "~/lib/game/placement";
-import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, SHELTER_R, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, bridgeRise, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { supportsCompactHDR } from "~/lib/game/sceneColor";
@@ -1119,6 +1119,10 @@ function syncPlots() {
     if(bp.furniture || bp.inWater || !st.built) continue;
     const size=bp.wallHalf || bp.clears || bp.half;
     if(size) next.push([st.x,st.z,st.rot,...size]);
+    if (st.bp === "shelter") {
+      // The entrance and outdoor hearth extend beyond the circular walls.
+      next.push([st.x + Math.sin(st.rot)*SHELTER_FIRE, st.z + Math.cos(st.rot)*SHELTER_FIRE, st.rot, .91, 1.61]);
+    }
     if (st.bp === "cabin") {
       const end = stairEnd(st.s?.group.userData.treads ?? STEP_COUNT);
       const centre = (4.2 + end) / 2;
@@ -3752,7 +3756,8 @@ function refreshSite(st: Site) {
   if ((st.bp === "shelter" || st.bp === "hearth" || st.bp === "campfire" || st.bp === "torch") && siteDone(st) && !st.fire) {
     st.fire = createFire(st.bp === "campfire" ? 0.8 : st.bp === "torch" ? 0.75 : 0.55);
     st.fire.group.userData.open = st.bp === "campfire" || st.bp === "torch"; // out in the open: heavy rain puts it out
-    st.fire.group.position.set(0, st.bp === "torch" ? 1.9 : 0.1, st.bp === "shelter" ? SHELTER_R + 1.6 : 0);
+    st.fire.group.userData.cookRange = st.bp === "torch" ? 0 : st.bp === "hearth" ? 2.2 : 2.6;
+    st.fire.group.position.set(0, st.bp === "torch" ? 1.9 : 0.1, 0);
     st.s.group.add(st.fire.group);
     shelterFires.push(st.fire);
   } else if (st.fire && !siteDone(st)) {
@@ -3760,6 +3765,7 @@ function refreshSite(st: Site) {
     shelterFires.splice(shelterFires.indexOf(st.fire), 1);
     st.fire = null;
   }
+  if (st.bp === "shelter" && st.fire) st.fire.group.position.set(0, st.s.group.userData.fireY, SHELTER_FIRE);
   siteTick.value++;
   if (st.owner === undefined && st.built > 0) chart.visit(st.x, st.z);
 }
@@ -3822,6 +3828,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
   g.position.set(x, baseY(bp, x, z, rot), z);
   g.rotation.set(0, rot, 0);
   if (bp === "cabin") fitEntrance(g, heightAt);
+  if (bp === "shelter") seatShelterFire(g, heightAt);
 }
 const SHEAR = new THREE.Matrix4();
 // pieces that stand in a river line up with it: the ramp faces downstream, a gate goes across
@@ -5849,21 +5856,34 @@ const cooking = ref(false);
 // and when it is done it flies into the backpack
 type CookMat = { m: THREE.MeshStandardMaterial; from: THREE.Color; to: THREE.Color };
 let cookAnim: { stick: THREE.Group; food: THREE.Object3D; mats: CookMat[]; t: number; fx: number; fz: number; chestnuts: number; trout: number } | null = null;
-function fireSpot(): [number, number] {
-  if (inside.value) return [HEARTH_FIRE.x, HEARTH_FIRE.z];
-  if (byCampFire()) return camp.hearth;
-  let best: [number, number] = [player.x + Math.sin(player.dir) * 2, player.z + Math.cos(player.dir) * 2], bd = 1e9;
-  const v = new THREE.Vector3();
-  for (const st of sites) {
-    if (!st.fire?.group.visible || st.bp === "torch") continue;
-    st.fire.group.getWorldPosition(v);
-    const d = Math.hypot(v.x - player.x, v.z - player.z);
-    if (d < bd) { bd = d; best = [v.x, v.z]; }
+// The action prompt, the torch and the skewer all use the same visible
+// flame. Legacy shelters have a different offset and no explicit range.
+const flamePosition = new THREE.Vector3();
+const nearestFlame = new THREE.Vector2();
+function fireSpot() {
+  const { x, z } = player;
+  if (inside.value) return Math.hypot(x - HEARTH_FIRE.x, z - HEARTH_FIRE.z) < 3.2
+    ? nearestFlame.set(HEARTH_FIRE.x, HEARTH_FIRE.z) : null;
+  let best = Infinity;
+  if (charcoalFire?.group.visible) {
+    const d = (camp.hearth[0]-x)**2 + (camp.hearth[1]-z)**2;
+    if (d < 2.48**2) { best = d; nearestFlame.set(...camp.hearth); }
   }
-  if (bd > 4) for (const [rx, rz] of shelterSpots()) { const d = Math.hypot(rx - player.x, rz - player.z); if (d < bd) { bd = d; best = [rx, rz]; } }
-  return best;
+  for (const {group} of shelterFires) {
+    const base = group.parent;
+    const reach = group.userData.cookRange ?? 3;
+    if (!reach || !group.visible || !base || !base.visible ||
+        Math.abs(base.position.x-x) > 9 || Math.abs(base.position.z-z) > 9) continue;
+    group.getWorldPosition(flamePosition);
+    const d = (flamePosition.x-x)**2 + (flamePosition.z-z)**2;
+    if (d < reach * reach && d < best) {
+      nearestFlame.set(flamePosition.x, flamePosition.z);
+      best = d;
+    }
+  }
+  return best === Infinity ? null : nearestFlame;
 }
-function startCookAnim(kind: "trout" | "chestnut") {
+function startCookAnim(kind: "trout" | "chestnut", fx: number, fz: number) {
   if (!character || cookAnim) return;
   const stick = new THREE.Group();
   const wood = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 1.7, 6).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: "#7d6a45", roughness: 0.9 }));
@@ -5894,7 +5914,6 @@ function startCookAnim(kind: "trout" | "chestnut") {
     if (m.color) mats.push({ m, from: m.color.clone(), to: m.color.clone().multiplyScalar(0.42).lerp(new THREE.Color("#3a2414"), 0.35) });
   });
   scene.add(stick);
-  const [fx, fz] = fireSpot();
   cookAnim = { stick, food, mats, t: 0, fx, fz, chestnuts: pantry.chestnut, trout: pantry.trout };
 }
 function endCookAnim(cooked?: "grilledTrout" | "roastedChestnuts") {
@@ -5922,7 +5941,8 @@ function updateCooking(dt: number) {
   const a = cookAnim;
   // A paused game cannot finish cooking. Stepping away or losing the
   // flame cancels this batch while its ingredients are still in the bag.
-  if (fainting || ride || surf || mount || !fireNearby() || Math.hypot(a.fx-player.x,a.fz-player.z)>3.5) {
+  const flame = fireSpot();
+  if (fainting || ride || surf || mount || !flame || Math.hypot(a.fx-flame.x,a.fz-flame.y) > .05) {
     endCookAnim();
     return;
   }
@@ -5947,19 +5967,13 @@ function updateCooking(dt: number) {
   for (const c of a.mats) c.m.color.copy(c.from).lerp(c.to, k);
   if (a.t >= 3) finishCooking(a.chestnuts, a.trout);
 }
-function byCampFire() {
-  return charcoalFire?.group.visible && (camp.hearth[0]-player.x)**2+(camp.hearth[1]-player.z)**2 < 2.48**2;
-}
-function fireNearby(): boolean {
-  if (inside.value) return Math.hypot(player.x - HEARTH_FIRE.x, player.z - HEARTH_FIRE.z) < 3.2;
-  return byCampFire() || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 3)
-    || sites.some((st) => st.bp === "hearth" && siteDone(st) && Math.hypot(player.x - st.x, player.z - st.z) < 2.2)
-    || sites.some((st) => st.bp === "campfire" && st.fire?.group.visible && Math.hypot(player.x - st.x, player.z - st.z) < 2.6);
-}
+function fireNearby() { return fireSpot() !== null; }
 function cook() {
-  if (!character || sleeping.value || fainting || surf || roll || mount || fishing || cooking.value || !fireNearby() || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
+  if (!character || sleeping.value || fainting || surf || roll || mount || fishing || cooking.value || (pantry.chestnut <= 0 && pantry.trout <= 0)) return;
+  const fire = fireSpot();
+  if (!fire) return;
   cooking.value = true;
-  startCookAnim(pantry.trout > 0 ? "trout" : "chestnut");
+  startCookAnim(pantry.trout > 0 ? "trout" : "chestnut", fire.x, fire.y);
   const chestnuts = pantry.chestnut, trout = pantry.trout;
   const both = chestnuts > 0 && trout > 0;
   say(both ? "Les castanyes es torren i les truites es fan a la brasa…" : pantry.trout > 0 ? "Les truites es fan a la brasa…" : "Les castanyes es torren al foc…");

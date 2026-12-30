@@ -53,3 +53,33 @@ test("every advertised cost and building kit matches the real pieces", async (t)
     assert.deepEqual(costOf(id), total, id);
   }
 });
+
+test("the shelter opens toward its fire and seats every hearth stone on rotated slopes", async () => {
+  const { createJiti } = await import("jiti");
+  const { fileURLToPath } = await import("node:url");
+  const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
+  const { buildStructure, defaultBuildMaterials, SHELTER_FIRE, seatShelterFire, blueprintById } =
+    await loader.import("../app/lib/game/building.ts");
+  const {group,pieces}=buildStructure("shelter",defaultBuildMaterials());
+  const walls=pieces.flatMap(piece=>piece.solid || []);
+  assert.ok(walls.length>6);
+  assert.ok(walls.some(([x,z,u,v])=>x*u<=0 && z<0 && v<0));
+  for (const [x,z,u,v] of walls) {
+    if (z>0 && v>0) assert.ok(x*u>0 && Math.min(Math.abs(x),Math.abs(u))>1.3);
+  }
+  assert.ok(blueprintById.shelter.clears);
+  const height=(x,z)=>3+.12*x-.18*z+.008*x*z;
+  const stones=group.children.filter(o=>o.userData.hearthStones).flatMap(o=>o.children);
+  assert.equal(stones.length,9);
+  group.position.set(6,4,8);
+  for(const angle of [0,.73,Math.PI,Math.PI/2,0]){
+    group.rotation.y=angle;
+    seatShelterFire(group,height);
+    for(const stone of stones){
+      const p=stone.getWorldPosition(stone.position.clone());
+      assert.ok(Math.abs(p.y-height(p.x,p.z)-.075)<1e-6);
+    }
+    const fire=group.localToWorld(group.position.clone().set(0,group.userData.fireY,SHELTER_FIRE));
+    assert.ok(Math.abs(fire.y-height(fire.x,fire.z)-.08)<1e-6);
+  }
+});
