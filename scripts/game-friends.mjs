@@ -26,11 +26,21 @@ try {
     const g=window.__game;
     g.devPut("bed",2,290.8,0);
     delete g.sites[0].owner;
+    // The host built on a site where a tree still exists in the guest's save.
+    g.devPut("cabin",-117.54,247.2,0);
+    delete g.sites[1].owner;
     window.__localRoom("roomA",11,"Pau",11);
     g.network.loggedIn=()=>true;
   });
   await guest.evaluate(()=>window.__localRoom("roomA",22,"Núria",11));
-  await guest.waitForFunction(()=>window.__game.hour()>22 && window.__game.sites.length===1);
+  await guest.waitForFunction(()=>window.__game.hour()>22 && window.__game.sites.length===2);
+  await guest.waitForFunction(()=>window.__game.houseTrees().length>0);
+  const covered=await guest.evaluate(()=>{
+    const g=window.__game;
+    return g.houseTrees().map(t=>({key:t.key,missing:g.missingTrees.has(t.key)}));
+  });
+  assert.ok(covered.length && covered.every(t=>t.missing));
+  console.log("Guest plot",covered);
   const state=p=>p.evaluate(()=>{
     const g=window.__game;
     return {hour:g.hour(),health:g.state().health,gl:g.gl().getContext().getError()};
@@ -67,6 +77,8 @@ try {
   await guest.waitForTimeout(750);
   assert.ok((await state(guest)).hour>=19);
   assert.equal(await guest.evaluate(()=>window.__game.sites.length),0);
+  await guest.waitForFunction(keys=>keys.every(k=>!window.__game.missingTrees.has(k)),covered.map(t=>t.key));
+  console.log("Guest trees restored on exit");
   assert.deepEqual(errors,[]);
   console.log("The guest returned, then changed rooms without carrying over the bed or clock.");
 } finally {

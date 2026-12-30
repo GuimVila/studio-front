@@ -859,6 +859,7 @@ export type World = {
     coarse: () => THREE.Mesh[];
     frame: (camera: THREE.PerspectiveCamera, farm: FarmOcclusion) => TerrainCover;
   };
+  trunks: Record<"beech" | "holmOak" | "fir", Solid[]>;
   forests: { beech: THREE.Matrix4[]; holmOak: THREE.Matrix4[]; fir: THREE.Matrix4[] };
   setStates: (e: Record<string, PlaceState>) => void;
   sun: THREE.DirectionalLight;
@@ -1472,9 +1473,13 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
 
   // solid obstacles: trunks, rocks and buildings
+  // Use the same species and index as the rendered tree and save file.
+  // Some lower firs also supply branches. They used to get two colliders.
+  const trunkSolids = (list: THREE.Matrix4[], fir = false) => list.map(({elements: e}): Solid =>
+    [e[12]!, e[14]!, fir && e[13]! > 78 ? .3 : .35]);
+  const trunks = { beech: trunkSolids(beeches), holmOak: trunkSolids(holmOaks), fir: trunkSolids(firs, true) };
   const solids: Solid[] = [
-    ...treePositions.map(([x, z]) => [x, z, 0.35] as [number, number, number]),
-    ...firs.map((mm) => { const v = new THREE.Vector3().setFromMatrixPosition(mm); return [v.x, v.z, 0.3] as [number, number, number]; }),
+    ...trunks.beech, ...trunks.holmOak, ...trunks.fir,
     ...rockPositions.map(([x, z, r]) => [x, z, r * .85, r * 1.38] as Solid),
     ...PLACES.flatMap((l) => (l.zone === "fonaments" ? MASIA_SOLIDS : PLACE_SIZE[l.zone]!.solids).map(([x, z, r]) => [l.pos[0] + x, l.pos[1] + z, r] as [number, number, number])),
     ...MARKERS.flatMap((f) => PLACE_SIZE[f.zone]!.solids.map(([x, z, r]) => [f.x + x * MARKER_SCALE, f.z + z * MARKER_SCALE, r * MARKER_SCALE] as [number, number, number])),
@@ -1500,7 +1505,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cover.update(camera, tile?.fine?.geometry, farm);
     return cover;
   }
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks: rockPositions, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */

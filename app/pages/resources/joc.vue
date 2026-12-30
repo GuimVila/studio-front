@@ -1170,12 +1170,16 @@ let plots:Clearing[]=[];
 function syncPlots() {
   if(plotRevision===siteTick.value) return;
   plotRevision=siteTick.value;
-  const next:Clearing[]=[];
+  const next:Clearing[]=[], foundations:Clearing[]=[];
   for(const st of sites) {
     const bp=blueprintById[st.bp];
     if(bp.furniture || bp.inWater || !st.built) continue;
     const size=bp.wallHalf || bp.clears || bp.half;
-    if(size) next.push([st.x,st.z,st.rot,...size]);
+    if(size) {
+      const area: Clearing = [st.x,st.z,st.rot,...size];
+      next.push(area);
+      if (bp.home || st.bp === "shelter") foundations.push(area);
+    }
     if (st.bp === "shelter") {
       // The entrance and outdoor hearth extend beyond the circular walls.
       next.push([st.x + Math.sin(st.rot)*SHELTER_FIRE, st.z + Math.cos(st.rot)*SHELTER_FIRE, st.rot, .91, 1.61]);
@@ -1183,11 +1187,14 @@ function syncPlots() {
     if (st.bp === "cabin") {
       const end = stairEnd(st.s?.group.userData.treads ?? STEP_COUNT);
       const centre = (4.2 + end) / 2;
-      next.push([st.x+centre*Math.sin(st.rot), st.z+centre*Math.cos(st.rot), st.rot, 1.53, centre-4.1]);
+      const stairs: Clearing = [st.x+centre*Math.sin(st.rot), st.z+centre*Math.cos(st.rot), st.rot, 1.53, centre-4.1];
+      next.push(stairs);
+      foundations.push(stairs);
     }
   }
   if(plots.length===next.length && next.every((b,i)=>b.every((v,k)=>plots[i]![k]===v)))return;
   plots=next;
+  syncHouseTrees(foundations);
   grass?.clear(plots);
   forestFloor?.clear(plots);
   // Berry bushes are collectible models, separate from the ground cover.
@@ -1321,12 +1328,18 @@ function buildSpinBall(color: string) {
 // obstacle grid to quickly find the ones near you
 const CELL = 4;
 const grid = new Map<string, Solid[]>();
+function solidCell(o: Solid) {
+  return `${Math.floor(o[0] / CELL)},${Math.floor(o[1] / CELL)}`;
+}
+function addSolid(o: Solid) {
+  const k = solidCell(o);
+  const cell = grid.get(k);
+  if (cell) cell.push(o);
+  else grid.set(k, [o]);
+}
 function indexSolids() {
   grid.clear();
-  for (const o of world.solids) {
-    const k = `${Math.floor(o[0] / CELL)},${Math.floor(o[1] / CELL)}`;
-    (grid.get(k) || grid.set(k, []).get(k)!).push(o);
-  }
+  for (const o of world.solids) if (!missingTrunks.has(o)) addSolid(o);
 }
 const PLAYER_RADIUS = 0.55;
 // lift: how high above the ground you are (a jump clears the low obstacles)
@@ -2022,7 +2035,7 @@ async function prepareWorld(textures: Promise<Realistic>) {
     say("Fent créixer el bosc…");
     const { createRealForest } = await import("~/lib/game/realTrees");
     if (!renderer) return;
-    const forest = await createRealForest(world.forests, currentSeason(), renderer, chopped, realistic.materials.trunk as THREE.MeshStandardMaterial);
+    const forest = await createRealForest(world.forests, currentSeason(), renderer, missingTrees, realistic.materials.trunk as THREE.MeshStandardMaterial);
     if (!renderer) { forest.dispose(); return; }
     realForest = forest;
     if (loading.value) loadProgress.value = 68;
@@ -2187,7 +2200,12 @@ const chopping = ref(false);
 const chopProgress = ref(0);
 let axeRecovery = 0;
 let chopPhase = 0; // where the axe is in its stroke (whole numbers count the strokes)
-type WorldTree = { key: string; speciesKey: string; i: number; x: number; z: number };
+type WorldTree = { key: string; speciesKey: keyof World["forests"]; i: number; x: number; z: number; trunk: Solid; stump?: THREE.Object3D };
+// Only chopped trees are saved. A visitor's house can temporarily cover a
+// living tree or a stump without awarding timber or resetting regrowth.
+const missingTrees = new Set<string>();
+const missingTrunks = new Set<Solid>();
+let houseTrees = new Set<WorldTree>();
 let worldTrees: WorldTree[] = [];
 let nearestTree: WorldTree | null = null;
 const fallen: { m: THREE.Object3D; t: number; dir: number }[] = [];
@@ -2198,7 +2216,7 @@ function prepareTrees() {
   for (const speciesKey of ["beech", "holmOak", "fir"] as const) {
     world.forests[speciesKey].forEach((m, i) => {
       const v = new THREE.Vector3().setFromMatrixPosition(m);
-      worldTrees.push({ key: `${speciesKey}:${i}`, speciesKey, i, x: v.x, z: v.z });
+      worldTrees.push({ key: `${speciesKey}:${i}`, speciesKey, i, x: v.x, z: v.z, trunk: world.trunks[speciesKey][i]! });
     });
   }
   treeIndex = spatialIndex(worldTrees.length, (i) => worldTrees[i]!.x, (i) => worldTrees[i]!.z, 16);
@@ -2208,21 +2226,60 @@ function prepareTrees() {
 }
 let treeIndex: SpatialIndex | null = null, branchIndex: SpatialIndex | null = null, rockIndex: SpatialIndex | null = null;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function setTreeMissing(a: WorldTree, hidden: boolean) {
+  if (hidden) {
+    missingTrees.add(a.key);
+    missingTrunks.add(a.trunk);
+    const cell = grid.get(solidCell(a.trunk));
+    const i = cell?.indexOf(a.trunk) ?? -1;
+    if (cell && i >= 0) cell.splice(i, 1);
+  } else {
+    missingTrees.delete(a.key);
+    if (missingTrunks.delete(a.trunk)) addSolid(a.trunk);
+  }
+  for (const o of world.group.children) {
+    if (!(o instanceof THREE.InstancedMesh) || o.userData.speciesKey !== a.speciesKey) continue;
+    o.setMatrixAt(a.i, hidden ? ZERO : world.forests[a.speciesKey][a.i]!);
+    o.instanceMatrix.needsUpdate = true;
+  }
+}
+function syncHouseTrees(foundations: Clearing[]) {
+  const next = new Set<WorldTree>();
+  for (const area of foundations) {
+    const [x,z,,w,d] = area, boxes = [area];
+    treeIndex?.near(x,z,Math.hypot(w,d)+1, i => {
+      const a = worldTrees[i]!;
+      if (cleared(a.x, a.z, boxes, a.trunk[2]+.25)) next.add(a);
+    });
+  }
+  let changed = false;
+  for (const a of houseTrees) if (!next.has(a)) {
+    if (a.stump) a.stump.visible = true;
+    if (!chopped.has(a.key)) { setTreeMissing(a, false); changed = true; }
+  }
+  for (const a of next) if (!houseTrees.has(a)) {
+    if (a.stump) a.stump.visible = false;
+    if (!missingTrees.has(a.key)) { setTreeMissing(a, true); changed = true; }
+  }
+  houseTrees = next;
+  if (changed) {
+    realForest?.refresh();
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+}
 function hideTree(key: string, animated: boolean) {
-  const [speciesKey, iS] = key.split(":");
-  const i = Number(iS);
-  world.group.traverse((o) => {
-    const im = o as THREE.InstancedMesh;
-    if (im.isInstancedMesh && o.userData.speciesKey === speciesKey) { im.setMatrixAt(i, ZERO); im.instanceMatrix.needsUpdate = true; }
-  });
-  realForest?.refresh();
   const a = worldTrees.find((x) => x.key === key);
   if (!a) return;
+  const {speciesKey} = a;
+  setTreeMissing(a, true);
+  realForest?.refresh();
   const h = surfaceHeight(a.x, a.z);
   // stump
   const treeStump: THREE.Object3D = realRocks?.treeStump() ?? new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.45, 9), stumpMat);
   treeStump.position.set(a.x, h + (treeStump instanceof THREE.Mesh ? 0.2 : 0) + treeStump.position.y, a.z);
   treeStump.castShadow = true;
+  a.stump = treeStump;
+  treeStump.visible = !houseTrees.has(a);
   scene.add(treeStump);
   if (animated && startFall(a)) return;
   if (animated) {
@@ -2337,7 +2394,7 @@ function updateShiver(dt: number) {
   if (!s) { shiver = null; return; }
   shiver.t += dt;
   const k = 1 - shiver.t / 0.5;
-  if (k <= 0 || chopped.has(shiver.a.key)) {
+  if (k <= 0 || missingTrees.has(shiver.a.key)) {
     s.items[shiver.a.i]!.copy(shiver.orig);
     realForest?.refresh(shiver.a);
     shiver = null;
@@ -6876,9 +6933,9 @@ function loop(now: number, manual = false) {
   updateFriends(dt, time);
   updateSafety();
   if (!inside.value) {
+    syncPlots();
     if (realForest?.group.visible) realForest.update(player.x, player.z, time, scene.fog instanceof THREE.Fog ? scene.fog.far : undefined);
     if (realRocks?.group.visible) realRocks.update(player.x, player.z);
-    syncPlots();
     if (grass?.mesh.visible) grass.update(player.x,player.z,time);
     world.ground.update(player.x, player.z); // fine land under you as you go, made a little each frame
     if (forestFloor?.group.visible) forestFloor.update(player.x, player.z, time);
@@ -6999,7 +7056,7 @@ function loop(now: number, manual = false) {
       const a = worldTrees[i]!;
       const dx = a.x - player.x; if (dx > 3 || dx < -3) return;
       const dz = a.z - player.z; if (dz > 3 || dz < -3) return;
-      if (chopped.has(a.key)) return;
+      if (missingTrees.has(a.key)) return;
       const d = Math.hypot(dx, dz);
       if (d < bd) { bd = d; nearestIndex = i; }
     });
@@ -7706,7 +7763,7 @@ onMounted(() => {
   if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = {
     // scripts/game-previews.mjs runs these factories in an isolated dev session.
     previews: { THREE, pickup: pickupMesh, items: ["branch", "stone", "trunk", ...ALL_FOODS], plans: BLUEPRINTS.map(b => b.id) },
-    siteLights, shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders.size }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
+    siteLights, houseTrees: () => [...houseTrees], missingTrees, shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders.size }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
   raf = requestAnimationFrame(loop);
   void openGame();
 });
