@@ -405,3 +405,45 @@ test("the spring above the falls is cut into a hillside on both sides", () => {
   // A low meadow must not start immediately behind the bank.
   for (const z of [252,254,262,264]) assert.ok(height(-604,z)>50.98);
 });
+
+test("neighbouring terraces meet continuously around buildings and landmarks", async () => {
+  const { heightAt, MARKERS, PLACE_SIZE, MASIA } = await loader.import("../app/lib/game/world3d.ts");
+  const { PLACES } = await loader.import("../app/composables/game/useWorldData.ts");
+  const sites = PLACES.map(({ id, pos: [x,z], zone }) => {
+    const front = PLACE_SIZE[zone]?.front ?? MASIA.frontZ;
+    const floor = heightAt(x,z);
+    for (const offset of [-1,0,1]) {
+      assert.ok(Math.abs(height(x+offset,z+front+.45)-floor) < .18, id);
+    }
+    return { id,x,z };
+  });
+  for (const {x,z,zone} of MARKERS) sites.push({id:zone,x,z});
+  for (const {x,z,id} of sites) {
+    for (let a=0; a<360; a+=3) {
+      // The old foundation ended at 9.5 m, cutting up to 19.77 m off the slope.
+      const dx = Math.sin(a*Math.PI/180), dz = Math.cos(a*Math.PI/180);
+      const inner = heightAt(x+9.49*dx,z+9.49*dz);
+      const outer = heightAt(x+9.51*dx,z+9.51*dz);
+      assert.ok(Math.abs(inner-outer) < .1, [id,a,inner,outer].join(", "));
+    }
+  }
+});
+
+test("each hillside lookout has a dry approach across walkable terrain triangles", async () => {
+  const { MARKERS, riverDistance } = await loader.import("../app/lib/game/world3d.ts");
+  const { PLACES } = await loader.import("../app/composables/game/useWorldData.ts");
+  const lookouts = PLACES.filter(p => p.zone === "disseny-de-so");
+  assert.ok(lookouts.length);
+  for (const {pos:[x,z],id} of lookouts) {
+    let ways = 0;
+    for (let a = 0; a < 360; a += 3) {
+      const dx = Math.sin(a*Math.PI/180), dz = Math.cos(a*Math.PI/180);
+      const from = [x+18*dx, z+18*dz], to = [x+6*dx, z+6*dz];
+      if (waterSurfaceAt(...from) !== null || riverDistance(...from) < 6) continue;
+      if (PLACES.some(p => p.id !== id && Math.hypot(p.pos[0]-from[0],p.pos[1]-from[1]) < 10)) continue;
+      if (MARKERS.some(p => Math.hypot(p.x-from[0],p.z-from[1]) < 11)) continue;
+      if (traversable(...from,...to,height(...from),height) && traversable(...to,...from,height(...to),height)) ways++;
+    }
+    assert.ok(ways >= 8, [id,ways].join(", "));
+  }
+});

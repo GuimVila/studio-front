@@ -646,11 +646,20 @@ function baseRelief(x: number, z: number) {
   }
   return h + 0.7 * Math.sin(x * 0.11) * Math.cos(z * 0.09) + 0.35 * Math.sin(x * 0.27 + z * 0.21);
 }
-let _flats: { x: number; z: number; h: number }[] | null = null;
+// Only level the actual footprint and room for the entrance. Leave space
+// for an uphill approach between adjacent sites (some centres are 21 m apart).
+const villageClearing = 18;
+function foundationRadius(zone: string) {
+  const size = PLACE_SIZE[zone];
+  if (!size) return 9.5; // farmhouse and shed
+  const extent = Math.max(...size.solids.map(([x,z,r]) => Math.hypot(x,z) + r));
+  return Math.min(9.5, Math.max(6.6, extent + 1.8));
+}
+let _flats: { x: number; z: number; h: number; radius: number }[] | null = null;
 const flats = () => (_flats ||= [
-  ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]) })),
+  ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]), radius: foundationRadius(l.zone) })),
   // Markers may have moved away from a river. Level their actual footprint.
-  ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z)})),
+  ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z),radius:9.5})),
 ]);
 
 // Keep the site survey on uncut terrain, independent of the order in
@@ -719,18 +728,28 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
     const w = 1 - smooth(approach ? 2.85 : 1.4, 5.5, dc);
     h = THREE.MathUtils.lerp(h, sampleGrid(gPathH!, x, z) - 0.25, w);
   }
-  // places sit on a shelf
+  // The old sharp switch to a flat foundation cut a cliff wherever a
+  // neighbour's slope crossed its edge. Fade in all nearby floors together.
+  // Stop at the existing forest clearing, preserving the outer hillside,
+  // the random stream and the identities of trees in saved games.
+  let weight = 0, floors = 0;
   for (const p of flats()) {
     const dx = x - p.x, dz = z - p.z;
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const d = Math.hypot(dx, dz);
     if (d > 60) continue;
-    // The foundation takes precedence over a neighbouring terrace's apron.
-    if (d < 9.5) { h = p.h; break; }
-    // on a slope, the shelf blends into the mountain gradually (otherwise you get a wall)
+    if (d <= p.radius) { weight = 0; h = p.h; break; }
+    if (d < villageClearing) {
+      // Squared odds give a horizontal tangent at both ends.
+      const ratio = (villageClearing - d) / (d - p.radius);
+      const w = ratio * ratio;
+      weight += w;
+      floors += w * p.h;
+    }
     const r2 = 15 + Math.min(45, Math.abs(h - p.h) * 1.4);
     if (d < r2) h = THREE.MathUtils.lerp(p.h, h, smooth(9.5, r2, d));
   }
+  if (weight) h = (h + floors) / (1 + weight);
   // river bed and pools
   const dr = sampleGrid(gRiver!, x, z);
   const plateau = !forestSeed && x > -635 && x < -532 && z > 226 && z < 281;
@@ -1254,7 +1273,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   const far = (x: number, z: number, fromRiver = 7) => {
     if (riverDistance(x, z) < fromRiver) return false;
     if (pathDistance(x, z) < 4.5) return false;
-    for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < 18) return false; // room for a masia and the open ground in front of it
+    for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < villageClearing) return false; // room for a masia and the open ground in front of it
     for (const f of MARKERS) if (Math.hypot(x - f.x, z - f.z) < 16) return false;
     for (const c of caves()) if (Math.hypot(x - c.x, z - c.z) < 13) return false;
     for (const zz of ZONES) if (Math.hypot(x - zz.centre[0] - 4, z - zz.centre[1] - 4) < 12) return false; // clearing around the signpost
