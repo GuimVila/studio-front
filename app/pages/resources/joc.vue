@@ -470,7 +470,10 @@
         <div class="game__fish-bar" :class="{ 'game__fish-bar--danger': fishView.tension > 0.75 }"><span>Tensió del fil</span><i :style="{ width: Math.min(100, fishView.tension * 100) + '%' }" /></div>
         <div class="game__fish-bar game__fish-bar--near"><span>{{ fishKind }}</span><i :style="{ width: Math.max(0, 100 - fishView.distance * 100) + '%' }" /></div>
       </template>
-      <p v-else class="game__fish-bite">{{ fishKind==='Barb'?'Un barb!':fishKind==='Bagra'?'Una bagra!':'Una truita!' }}</p>
+      <p v-else class="game__fish-bite" aria-live="polite">
+        {{ fishKind==='Barb'?'Un barb!':fishKind==='Bagra'?'Una bagra!':'Una truita!' }} · {{ fishCm }} cm
+        <small v-if="fishRecord">Nou rècord!</small>
+      </p>
     </section>
     <section v-if="raceView" class="game__hud game__race" aria-label="Cursa" aria-live="off">
       <p class="game__race-name">{{ raceView.name }}</p>
@@ -776,7 +779,9 @@ import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
 import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, walkStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
-import { catches, catchAt, chapter, crossing, journalFrom, lineBonus, newJournal, roundMs, roundScore, trailScore, type Catch } from "~/lib/game/challenges";
+import { dressStand, riverFish } from "~/lib/game/fishModel";
+import { feedingPools, feedingSpecies } from "~/lib/game/feedingPools";
+import { catches, catchAt, specimen, recordCatch, chapter, crossing, journalFrom, lineBonus, newJournal, roundMs, roundScore, trailScore, type Catch } from "~/lib/game/challenges";
 import { lights, lightRoute, streamers } from "~/lib/game/trailLights";
 import RoomChat from "~/components/game/RoomChat.vue";
 import ValleyBell from "~/components/game/ValleyBell.vue";
@@ -808,8 +813,8 @@ import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
 import { feedingRun, riverPennant } from "~/lib/game/riverSigns";
-import { makeFishingRack, rackPlot, besideRack, bankView } from "~/lib/game/fishingRack";
-import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
+import { makeFishingRack, rackPlot, besideRack, bankView, poolView } from "~/lib/game/fishingRack";
+import { startFishing, stepFishing, strike, floatPosition, buildRod, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
@@ -1322,6 +1327,7 @@ function advanceDay(dt: number) {
 let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
 let pennant: ReturnType<typeof riverPennant> | undefined;
+let schools: ReturnType<typeof feedingPools> | undefined;
 let troutPool: ReturnType<typeof feedingRun> | undefined;
 let rack: ReturnType<typeof makeFishingRack> | null = null;
 let coffer: ReturnType<typeof makeCoffer> | null = null;
@@ -2827,7 +2833,7 @@ function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | 
   let m: THREE.Object3D;
   if (kind === "trunk" || kind === "branch") return looseWood.make(kind);
   if (kind === "trout" || kind === "grilledTrout") {
-    const f = buildTrout();
+    const f = riverFish("Truita");
     if (kind === "grilledTrout") f.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.color) { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.multiplyScalar(0.55).lerp(new THREE.Color("#6b3a1a"), 0.35); } });
     f.rotation.z = Math.PI / 2; // lying on its side
     return f;
@@ -4419,9 +4425,16 @@ function dressLoom(st:Site){
   });
 }
 watch(()=>visited.value.size,()=>{for(const st of sites)if(st.bp==="loom")dressLoom(st);});
+function dressFishStand(st: Site) {
+  if (st.bp!=="fishStand" || !st.s) return;
+  const reliefs=st.s.pieces[1]!.obj;
+  if (reliefs instanceof THREE.Group) dressStand(reliefs,st.owner !== undefined ? [] : journal.specimens);
+}
+watch(()=>journal.specimens.length,()=>{for(const st of sites)dressFishStand(st);});
 function addSite(st: Site, s?: Structure) {
   st.s = s || buildStructure(st.bp, buildMaterials());
   if(st.bp==="loom") dressLoom(st);
+  dressFishStand(st);
   if (st.bp === "lanternPost") {
     const lamp = st.s.group.getObjectByProperty("isPointLight", true);
     if (lamp instanceof THREE.PointLight) siteLights.add(lamp);
@@ -5708,7 +5721,8 @@ const strides=computed(()=>[
   ["Camí de nit",journal.flames+" rutes"],
   ["Pastor",Math.min(journal.herd,3)+" / 3 cabres"],
   ["Pesca · 3 min",journal.angling+" captures"],
-  ["Espècies",journal.specimens.join(" · ") || "0 / "+catches.length],
+  ["Espècies",journal.specimens.length+" / "+catches.length],
+  ...catches.filter(kind=>journal.specimens.includes(kind)).map(kind=>[kind,journal.longest[kind]?journal.longest[kind]+" cm":"Capturat"]),
 ]);
 let mast:ReturnType<typeof streamers>|undefined, homePennants:ReturnType<typeof streamers>|undefined;
 function markIssue(){
@@ -6943,6 +6957,7 @@ function lightTorch(anywhere = false) { // anywhere: only for tests in developme
 }
 /* ---------- fishing ---------- */
 const hasRod = ref(false);
+const fishCm=ref(0), fishRecord=ref(false);
 const fishKind=ref<Catch>("Truita");
 const competition=shallowRef<{id:string;end:number;counts:Map<number,number>}>();
 const roundLabel=ref("");
@@ -7010,7 +7025,8 @@ let fishing: FishingState | null = null;
 let castView: (NonNullable<ReturnType<typeof bankView>> & { angle:number; tilt:number; zoom:number; aspect:number }) | null = null;
 let fishHold = false;
 let rod: ReturnType<typeof buildRod> | null = null;
-let hooked: THREE.Group | null = null; // the trout hanging from the line once you land it
+const landed=new Map<Catch,THREE.Group>();
+let hooked: THREE.Group | null = null;
 const fishView = ref<null | { phase: Phase; tension: number; distance: number }>(null);
 function fishingSpot() {
   // the river in front of you: the float lands a couple of metres into the water
@@ -7041,11 +7057,18 @@ function castLine() {
   rod.ring.visible = false;
   skipCharge.value = null;
   chopping.value = false;
-  fishKind.value=feeding && !competition.value && !valley.caughtFish ? "Truita" : catchAt(spot.float.y,sky.night>.5,Math.random());
-  fishing = startFishing(spot.float, spot.bank, feeding || !!competition.value);
-  if(fishKind.value==="Barb")fishing.distance=.84;
-  if(fishKind.value==="Bagra")fishing.distance=.62;
-  const view=rack && bankView(player,spot.float,camera.aspect);
+  const first=feeding && !competition.value && !valley.caughtFish;
+  const school=competition.value || first ? undefined : feedingSpecies(spot.float.x,spot.float.z);
+  fishKind.value=first ? "Truita" : school ?? catchAt(spot.float.y,sky.night>.5,Math.random());
+  fishing = startFishing(spot.float, spot.bank, feeding || !!competition.value || !!school);
+  const size=specimen(fishKind.value,Math.random(),!!school);
+  fishCm.value=size.cm;
+  fishRecord.value=false;
+  // Keep the introductory lesson and the timed contest at their original difficulty.
+  fishing.distance=first || competition.value ? specimen(fishKind.value,.5,false).distance : size.distance;
+  const view=school && !reduced && !calm.value
+    ? poolView(player,spot.float,camera.aspect,camera.position)
+    : rack && bankView(player,spot.float,camera.aspect);
   castView=view && {...view,angle:azimuth,tilt,zoom:camDistance,aspect:camera.aspect};
   fishHold = false;
   player.dir = Math.atan2(spot.float.x - player.x, spot.float.z - player.z);
@@ -7081,7 +7104,7 @@ function updateFishing(dt: number) {
   if (result === "caught") {
     // Trout are kept for cooking. The other catches are recorded and released.
     if(fishKind.value==="Truita")pantry.trout++;
-    if(!journal.specimens.includes(fishKind.value))journal.specimens.push(fishKind.value);
+    fishRecord.value=recordCatch(journal,fishKind.value,fishCm.value);
     const round=competition.value;
     if(round && performance.now()<round.end){
       const n=(round.counts.get(network.me())??0)+1;
@@ -7090,15 +7113,14 @@ function updateFishing(dt: number) {
     }
     valley.caughtFish = true;
     saveGame();
+    hooked=landed.get(fishKind.value) ?? null;
     if (!hooked) {
-      hooked = buildTrout();
-      hooked.name = "Landed trout";
-      hooked.scale.setScalar(1.54);
+      hooked = riverFish(fishKind.value);
+      hooked.name = fishKind.value==="Truita" ? "Landed trout" : "Landed "+fishKind.value;
+      landed.set(fishKind.value,hooked);
       scene.add(hooked);
     }
-    const skin=hooked.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshPhysicalMaterial>;
-    skin.material.color.set(fishKind.value==="Barb"?0xc6a25f:fishKind.value==="Bagra"?0x9ebdba:0xffffff);
-    skin.scale.y=fishKind.value==="Barb"?.82:fishKind.value==="Bagra"?1.22:1;
+    hooked.scale.setScalar(1.46+fishCm.value*.004);
     hooked.visible = true;
     if (!reduced) splash(floatAt.x, fishing.bank.y, floatAt.z, 12, .48);
   }
@@ -8196,6 +8218,7 @@ function loop(now: number, manual = false) {
     const near=(player.x-rackPlot[0])**2+(player.z-rackPlot[1])**2<40**2;
     pennant.wave(reduced || calm.value ? 0 : near ? time : Math.floor(time*15)/15);
   }
+  schools?.update(dt,player.x,player.z,reduced || calm.value,!!fishing || !!inside.value);
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
@@ -8794,6 +8817,8 @@ onMounted(() => {
   grove=makeChestnut(surfaceHeight,currentSeason());
   wonders.group.add(grove.group);
   wonders.solids.push(...grove.solids);
+  schools=feedingPools(waterSurfaceAt,nearestRiver);
+  wonders.group.add(schools.group);
   const [rx,rz,ra,rw,rd]=rackPlot;
   // A pre-existing build or legacy shelter takes priority over new scenery.
   if (!sites.some(st=>Math.abs(st.x-rx)<24 && Math.abs(st.z-rz)<24 &&
@@ -8802,7 +8827,7 @@ onMounted(() => {
     rack=makeFishingRack(surfaceHeight,hasRod.value,wonders.puff);
     pennant=riverPennant();
     rack.root.add(pennant.cloth);
-    troutPool=feedingRun(buildTrout(),waterSurfaceAt);
+    troutPool=feedingRun(riverFish("Truita"),waterSurfaceAt);
     wonders.group.add(rack.root,troutPool.group);
     siteLights.add(rack.light);
   }
@@ -8965,6 +8990,7 @@ onBeforeUnmount(() => {
   }
   courseScenery.clear();
   cancelAnimationFrame(raf);
+  schools?.dispose();
   gamepads?.dispose();
   window.removeEventListener("resize", onResize);
   window.removeEventListener("keydown", onKey);
@@ -9230,6 +9256,7 @@ onBeforeUnmount(() => {
 }
 .game__race p { margin: 0; }
 .game__fish { top: auto; bottom: 7.5rem; min-width: 17rem; }
+.game__fish-bite small { display: block; font-size: 1rem; }
 .game__fish-bite { font-size: 1.6rem; font-weight: 800; color: var(--accent); }
 .game__fish-bar { position: relative; margin-top: 0.45rem; height: 1.35rem; border-radius: 0.5rem; background: rgb(255 255 255 / 0.1); overflow: hidden; text-align: left; }
 .game__fish-bar i { position: absolute; inset: 0 auto 0 0; background: #8fbf6a; transition: width 0.1s linear; }

@@ -25,7 +25,7 @@ try {
     const status=async()=>page.evaluate(()=>{
       const g=window.__game, rack=g.scene().getObjectByName("Fishing rack");
       const data=JSON.parse(localStorage.getItem("game-survival-v1")||"{}");
-      return {x:g.player.x,z:g.player.z,rod:data.rod,branches:data.branches,trout:data.pantry?.trout,
+      return {x:g.player.x,z:g.player.z,rod:data.rod,branches:data.branches,trout:data.pantry?.trout,cm:data.journal?.longest?.Truita,
         gear:rack?.getObjectByName("Spare rod")?.visible,gl:g.gl().getContext().getError()};
     });
     await page.evaluate(()=>{
@@ -100,6 +100,9 @@ try {
         height:Math.abs(head.y-tail.y)*innerHeight*.5,
         side:Math.max(Math.abs(head.x),Math.abs(tail.x)),top:Math.max(head.y,tail.y)};
     });
+    const cm=(await status()).cm;
+    assert.ok(cm>=18&&cm<=46);
+    assert.match(await f.innerText(),new RegExp(cm+" cm"));
     await shot("trout");
     console.log("catch",width,catchView);
     assert.ok(catchView && catchView.side<.92 && catchView.top<.83 && catchView.margin>10,
@@ -111,6 +114,7 @@ try {
     await page.reload({waitUntil:"domcontentloaded"});
     await ready();
     const back=await status();
+    assert.equal(back.cm,cm);
     console.log("reload",width,back);
     assert.ok(back.rod && back.gear===false && back.branches===0 && back.trout===1 && back.gl===0);
     if(!touch) {

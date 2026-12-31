@@ -41,12 +41,25 @@ export function besideRack(px:number,py:number,pz:number,base:number) {
 export function bankView(p:{x:number;y:number;z:number}, float:T.Vector3, aspect:number) {
   const u=c*(p.x-x)-s*(p.z-z), v=s*(p.x-x)+c*(p.z-z);
   if(u < -8 || u>4 || v<.4 || v>4.4 || float.z<p.z+1) return null;
+  return frameCast(p,float,aspect,s,c,1);
+}
+
+// At a feeding reach, use the side of the line the camera is already on.
+// The player can still orbit or zoom to release the framing immediately.
+export function poolView(p:{x:number;y:number;z:number}, float:T.Vector3, aspect:number, eye:T.Vector3) {
+  const dx=float.x-p.x, dz=float.z-p.z, reach=Math.hypot(dx,dz);
+  if(reach<1)return null;
+  const side=(eye.z-p.z)*dx-(eye.x-p.x)*dz;
+  return frameCast(p,float,aspect,dx/reach,dz/reach,side>=0?1:-1);
+}
+
+function frameCast(p:{x:number;y:number;z:number}, float:T.Vector3, aspect:number, dx:number,dz:number,side:number) {
   const narrow=1-T.MathUtils.smoothstep(aspect,.47,1.05);
   const target=new T.Vector3(p.x,p.y+1.35,p.z).lerp(float,.48+.065*narrow);
   target.y-=.3+.64*narrow;
   const reach=Math.hypot(float.x-p.x,float.z-p.z);
-  const across=7.6, out=5.6+narrow*Math.max(5,reach+.75);
-  const eye=target.clone().add(new T.Vector3(-c*across+s*out,4.24+2.6*narrow,s*across+c*out));
+  const across=7.6*side, out=5.6+narrow*Math.max(5,reach+.75);
+  const eye=target.clone().add(new T.Vector3(-dz*across+dx*out,4.24+2.6*narrow,dx*across+dz*out));
   // Close in along the same sight line as the float leaves the water.
   // Aim at the middle of the action, not the swinging hook itself.
   const nearTarget=new T.Vector3(p.x,p.y+.83,p.z);

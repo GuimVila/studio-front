@@ -2,6 +2,8 @@
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
+import { catches } from "./challenges";
+import { riverFish } from "./fishModel";
 import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
 import { mergeStatic } from "./performance";
 import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
@@ -11,7 +13,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "tileCabin" | "woodshed" | "barrel" | "stool" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -72,6 +74,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id:"standard",name:"Pal de festa",what:"Una senyera de roba teixida que marca el lloc de trobada.",radius:.56,shelters:false },
   { id:"barrel",name:"Bóta de roure",what:"Bóta amb dogues i cèrcols de ferro per al rebost.",radius:.54,shelters:false,furniture:true },
   { id:"stool",name:"Tamboret",what:"Seient de tres potes per descansar a casa.",radius:.55,shelters:false,furniture:true },
+  { id:"fishStand",name:"Mostrari de peixos",what:"Les talles de fusta agafen color quan pesques cada espècie.",radius:1,shelters:false,furniture:true },
   { id:"loom",name:"Teler",what:"Hi pots veure els colors de les excursions en una peça de llana.",radius:1,shelters:false,furniture:true },
   { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: STONE_HOME },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
@@ -402,6 +405,37 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     }
     const seat=new THREE.LatheGeometry([[0,.47],[.35,.47],[.383,.49],[.383,.55],[.35,.57],[0,.557]].map(([x,y])=>new THREE.Vector2(x,y)),32);
     frame.add(new THREE.Mesh(seat,m.planks));mergeStatic(frame,Infinity);add(frame,"log");
+  }
+  if (id === "fishStand") {
+    const frame=new THREE.Group(), reliefs=new THREE.Group();
+    for(const side of [-1,1]){
+      const x=side*.685;
+      frame.add(box(m.planks,.092,1.67,.105,x,.84,0), box(m.planks,.132,.11,.62,x,.056,0));
+      for(const end of [-1,1]){
+        const brace=box(m.wood,.078,.37,.067,x,.22,end*.12);
+        brace.rotation.x=-end*.63;
+        frame.add(brace);
+      }
+    }
+    for(const h of [.304,1.62])frame.add(box(m.wood,1.57,.097,.14,0,h,0));
+    for(let i=0;i<10;i++)frame.add(box(m.planks,.126,1.25,.04,(i-4.5)*.128,.96,-.042));
+    for(let i=0;i<3;i++){
+      const y=1.38-i*.42;
+      frame.add(box(IRON,1.29,.018,.036,0,y-.205,.006));
+      for(const side of [-1,1]){
+        const pin=new THREE.Mesh(new THREE.CylinderGeometry(.026,.026,.03,12).rotateX(Math.PI/2),IRON);
+        pin.position.set(side*.682,y,.058);
+        frame.add(pin);
+      }
+      const kind=catches[i]!, replica=riverFish(kind);
+      replica.rotation.y=i===1?-Math.PI/2:Math.PI/2;
+      replica.scale.set(1,2.1,2.15);
+      replica.position.set(i===1?.074:-.074,y,.043);
+      reliefs.add(replica);
+    }
+    mergeStatic(frame,Infinity);
+    add(frame,"log",2,[[-.68,0,.68,0]]);
+    add(reliefs,"branch",3);
   }
   if(id==="loom"){
     const frame=new THREE.Group(), wool=new THREE.Group();

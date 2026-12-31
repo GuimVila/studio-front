@@ -164,6 +164,11 @@
     "stone": 0,
     "log": 1
   },
+  "fishStand": {
+    "branch": 3,
+    "stone": 0,
+    "log": 2
+  },
   "loom": {
     "branch": 4,
     "stone": 0,
