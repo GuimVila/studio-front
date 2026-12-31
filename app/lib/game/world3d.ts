@@ -45,6 +45,10 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+// Shared by the ground colour, the footprints and the blueprint above it.
+export const snowElevation = (x: number, h: number) => h + Math.sin(x * .13) * 3.5;
+export const winterSnow = (x: number, h: number) => smooth(87, 96, snowElevation(x, h));
+
 /* ---------- world size ---------- */
 // 2.6 × 2 km. It was 900 × 700, then 1300 × 1000 (owner, 17-12-2026); the free-world proposal asked for about 5 km²
 // (owner, 22-12-2026). Everything that existed stays where it was, in the middle: the new land is all around it.
@@ -1049,7 +1053,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
       const soil = heathCover(x,z,h) * (1 - smooth(.28,.78,slope));
       const rocky = Math.max(smooth(24,40,h) * (1 - Math.max(beech*.92,soil)), smooth(.8,1.4,slope));
       const path = pathDistance(x, z), dc = Math.min(path, yardDistance(x, z)), dr = riverDistance(x, z);
-      const snow = P.snow ? smooth(87, 96, h + Math.sin(x * 0.13) * 3.5) : 0; // only the peaks (above 1,450 m)
+      const snow = P.snow ? winterSnow(x, h) : 0; // only the peaks (above 1,450 m)
       if (cols) {
         tmp.copy(cMeadow).lerp(cMeadow2, meadows * 0.7);
         tmp.lerp(cRock, rocky * 0.85);

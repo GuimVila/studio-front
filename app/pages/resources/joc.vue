@@ -766,7 +766,7 @@ import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
 import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked, grabStructure, placementMarks, plotCandidates } from "~/lib/game/placement";
 import { bridgeMarks, bridgeContact, bridgeDeck, bridgeFloor, fitBanks } from "~/lib/game/bridge";
-import { BLUEPRINTS, blueprintById, buildStructure, seatPiers, costOf, showPieces, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, seatPiers, costOf, showPieces, shadePlan, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { supportsCompactHDR } from "~/lib/game/sceneColor";
@@ -799,7 +799,7 @@ import { launchSpeed, release, skippable, reachableBank } from "~/lib/game/shore
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { snowElevation, winterSnow, atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -3365,7 +3365,7 @@ function trackHeight(x:number,z:number) {
   return Math.max(surfaceHeight(x,z), snowWell.floor(x,z));
 }
 function snowUnderfoot() {
-  return snowWell.packed(player.x,player.z) || groundLook.snowCover.value>.46 || (currentSeason()==="winter" && player.y+Math.sin(player.x*.13)*3.5>91);
+  return snowWell.packed(player.x,player.z) || groundLook.snowCover.value>.46 || (currentSeason()==="winter" && snowElevation(player.x,player.y)>91);
 }
 const SNOW_BITS = ["#fefefe","#c6d9e8","#d2e4f1"];
 const GRASS_BITS = ["#716043", "#9d834e", "#596331", "#7a6a48"];
@@ -3816,6 +3816,9 @@ function updateSky(force = false) {
   const overcast = w ? Math.min(1, w.storm ? 1 : w.cloud * 0.75 + Math.max(w.rain, w.snow) * 0.4 + (w.fog ? 0.5 : 0)) : 0;
   cloudCover = overcast;
   groundLook.rain.value = w?.rain ?? 0;
+  for (const st of sites) {
+    if (st.s?.plan && !siteDone(st) && !blueprintById[st.bp].furniture) shadeOutdoorPlan(st.s);
+  }
   const hemi = world.group.children.find((o): o is THREE.HemisphereLight => !!(o as THREE.HemisphereLight).isHemisphereLight);
   outdoorLight(scene, world.sun, hemi, sky, overcast, skyInside);
   if (skyInside) lightRoom?.(sky.sun, sky.dusk, overcast, quality.bloom);
@@ -4103,6 +4106,13 @@ function updateRoofs() {
   }
   roofOf = home;
 }
+function shadeOutdoorPlan(s: Structure) {
+  if (!s.plan) return;
+  const { x, y, z } = s.group.position;
+  const snow = snowWell.packed(x,z) ? 1 : Math.max(groundLook.snowCover.value, currentSeason() === "winter" ? winterSnow(x,y) : 0);
+  shadePlan(s, snow, sky.sun);
+}
+
 function refreshSite(st: Site) {
   if (!st.s) return;
   const shown = visibleBuilt(st);
@@ -4117,6 +4127,7 @@ function refreshSite(st: Site) {
   }
   if (st.bp === "shelf") stockShelf(st);
   showPieces(st.s, st.built, "site", shown);
+  if (!blueprintById[st.bp].furniture) shadeOutdoorPlan(st.s);
   // the walls that stand block your way
   for (const o of st.solids) removeSolid(o);
   st.solids.length = 0;
@@ -4976,6 +4987,7 @@ function updatePlacing(dt = 0.016) {
     placeWhy.value = why;
     showPieces(placeStruct, bp.furniture ? placeStruct.pieces.length : 0, why ? "invalid" : "valid");
   }
+  if (!why && !bp.furniture) shadeOutdoorPlan(placeStruct);
 }
 function confirmPlace() {
   if (!placing.value || !placeStruct) return;

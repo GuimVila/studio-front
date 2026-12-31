@@ -156,7 +156,7 @@ function plant(radius: number, x: number, y: number, z: number, seed: number, fl
 // solid: a wall segment in local coordinates [x1, z1, x2, z2] (or several, for a curved wall) that blocks walking once this piece is built
 export type Segment = [number, number, number, number];
 export type Piece = { obj: THREE.Object3D; needs: Material; qty: number; solid?: Segment | Segment[] };
-export type Structure = { group: THREE.Group; pieces: Piece[]; dispose: () => void };
+export type Structure = { group: THREE.Group; pieces: Piece[]; plan?: THREE.MeshStandardMaterial; dispose: () => void };
 
 // Fit the supports when placing or moving a bridge. Its group matrix
 // already includes the shear and span. The deck and the arch stay intact.
@@ -1368,10 +1368,13 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     mesh.userData.real = mesh.material;
     if (!mesh.userData.sharedGeometry) owned.add(mesh.geometry);
   });
-  return { group: g, pieces, dispose() {
+  const structure: Structure = { group: g, pieces, dispose() {
+    structure.plan?.dispose();
+    delete structure.plan;
     for (const resource of owned) resource.dispose();
     owned.clear();
   } };
+  return structure;
 }
 
 export function costOf(id: BlueprintId): Record<Material, number> {
@@ -1386,10 +1389,23 @@ const ghostMats = {
   next: new THREE.MeshStandardMaterial({ color: "#ffe3a3", emissive: "#5a4210", transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 }),
   bad: new THREE.MeshStandardMaterial({ color: "#ff8f7f", transparent: true, opacity: 0.3, depthWrite: false, roughness: 1 }),
 };
+// Only the unbuilt translucent shell changes colour. Two simultaneous sites
+// can stand on very different ground, including when a friend is building.
+const snowInk = new THREE.Color("#24638a");
+export function shadePlan(s: Structure, snow: number, sun: number) {
+  if (!s.plan) return;
+  const white = THREE.MathUtils.smoothstep(snow, .25, .84);
+  const contrast = white * THREE.MathUtils.smoothstep(sun, .05, .6);
+  s.plan.color.lerpColors(ghostMats.ok.color, snowInk, contrast);
+  s.plan.opacity = ghostMats.ok.opacity + .11 * contrast;
+  // At dusk the snow and the unlit ghost otherwise share the same blue.
+  s.plan.emissive.copy(ghostMats.ok.color).multiplyScalar(.20 * (white - contrast));
+}
+
 export function showPieces(s: Structure, built: number, look: "site" | "valid" | "invalid", visibleBuilt = built) {
   s.pieces.forEach((p, i) => {
     const isBuilt = i < Math.min(built, visibleBuilt);
-    const mat = look === "invalid" ? ghostMats.bad : isBuilt ? null : i === built && look === "site" ? ghostMats.next : ghostMats.ok;
+    const mat = look === "invalid" ? ghostMats.bad : isBuilt ? null : i === built && look === "site" ? ghostMats.next : (s.plan ??= ghostMats.ok.clone());
     p.obj.traverse((o) => {
       if (o instanceof THREE.PointLight) o.visible = look === "site" && isBuilt;
       const mesh = o as THREE.Mesh;

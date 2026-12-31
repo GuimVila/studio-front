@@ -28,21 +28,30 @@ float viewZ(vec2 uv) {
 }
 float obscurance(vec2 uv, float z) {
   vec2 dir = vec2(.92388,.38268);
-  float sum = 0.;
+  float sum = 0., edge = 0.;
   float screenScale = uFocal / z;
   for (int i=0; i<6; i++) {
     float px = clamp((.05+.060*float(i))*screenScale, 1.5, 33.);
     vec2 stepUV = dir * uPixel * px;
-    float a = z - viewZ(uv + stepUV);
-    float b = z - viewZ(uv - stepUV);
-    float r = px / screenScale;
-    float slopeA = a*inversesqrt(a*a+r*r);
-    float slopeB = b*inversesqrt(b*b+r*r);
-    float weight = 1.-smoothstep(.42,1.30,max(abs(a),abs(b)));
-    sum += max(0.,slopeA+slopeB-.055)*weight;
+    vec2 delta = z - vec2(viewZ(uv + stepUV), viewZ(uv - stepUV));
+    // Both samples share one projected radius. Work in radius units for
+    // both the slope and the break test, keeping the falloff in metres.
+    vec2 rise = delta * (screenScale / px);
+    vec2 slopes = rise * inversesqrt(1. + rise*rise);
+    float weight = 1.-smoothstep(.42,1.30,max(abs(delta.x),abs(delta.y)));
+    // A continuous fold in a 2 m terrain cell bends the horizon too.
+    // Require one pair with both a depth break relative to its footprint
+    // and an angular break (grazing slopes can have large depth deltas).
+    // A silhouette falling away on another axis is also evidence of a
+    // separate object. It never adds shade by itself.
+    float bend = slopes.x + slopes.y;
+    float stepUp = min(rise.x + rise.y, 3.8*bend);
+    edge = max(edge, max(stepUp, -12.*bend));
+    sum += max(0.,bend-.055)*weight;
     dir = mat2(.5,.866025,-.866025,.5)*dir;
   }
-  return min(.49, sum*.126);
+  // Keep the full set of directions at a contact and the original cap.
+  return min(.49, sum*.145*smoothstep(2.15,3.8,edge));
 }`;
 
 // Keep the fine grain of wood and leaves even after the bright parts bloom.
