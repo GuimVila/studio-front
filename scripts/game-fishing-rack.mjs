@@ -71,6 +71,14 @@ try {
     await pull(true);
     let held=true, high=0, releases=0;
     try {
+      // Exercise the same resistance with both controls. The real tension,
+      // line distance, landing and save still depend on pressing and releasing.
+      await page.evaluate(() => {
+        const fish = window.__game.fish.state();
+        if (fish?.phase !== "fight") throw Error("The strike missed the bite");
+        fish.pull = .46;
+        fish.nextPull = Infinity;
+      });
       for(let i=0;i<320;i++) {
         await page.waitForTimeout(70);
         const t=await f.evaluate(el=>el.textContent.includes("Una truita!")?-1:

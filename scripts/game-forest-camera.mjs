@@ -18,7 +18,8 @@ try {
     await page.waitForFunction(() => window.__game?.pp() && !window.__game.loading.value);
     await page.locator(".game__editor .game__btn--primary").click();
     await page.waitForFunction(() => window.__game.forest()?.group.visible);
-    for (const spot of [[-85.771,144.994], [-384.864,211.303]]) {
+    // An overhanging crown at the first plot, open sky at the second.
+    for (const [spot, arm, height] of [[[-85.771,144.994],4.85,1.79], [[-384.864,211.303],7,5.28]]) {
       await page.evaluate(([x,z]) => {
         const g = window.__game;
         g.hour(14);
@@ -26,10 +27,10 @@ try {
         Object.assign(g.player, { x, z, y: g.heightAt(x,z), vy: 0, grounded: true, dir: Math.PI });
         g.cam(0,.54,7);
       }, spot);
-      await page.waitForFunction(() => {
+      await page.waitForFunction(([arm, height]) => {
         const g = window.__game, c = g.camera().position, p = g.player;
-        return Math.abs(c.z-p.z-4.85) < .02 && Math.abs(c.x-p.x) < .02 && c.y-p.y < 1.82;
-      }, null, {timeout: 12000});
+        return Math.abs(c.z-p.z-arm) < .02 && Math.abs(c.x-p.x) < .02 && Math.abs(c.y-p.y-height) < .03;
+      }, [arm, height], {timeout: 12000});
       const result = await page.evaluate(async () => {
         const g = window.__game, c = g.camera(), frame = () => new Promise(requestAnimationFrame);
         const eye = c.position.clone(), rotation = c.quaternion.clone();

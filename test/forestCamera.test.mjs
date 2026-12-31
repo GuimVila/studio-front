@@ -198,6 +198,16 @@ test("turning one step past the ford still clears a dense screen with an empty l
   assert.equal(close.reach,2.85);
 });
 
+test("sparse riverbank crowns trigger an assist only when the lower sightline is clear", () => {
+  for (const [upper, lower, expected] of [[3.61, 0, 1], [7.43, .01, 1], [3.61, .8, 0], [2.5, 0, 0]]) {
+    const cam = new ForestCamera(), p = { x: -16, z: 333.072 };
+    cam.steer(p, true);
+    const probe = () => canopyView(upper, lower, 4.85, () => assert.fail());
+    for (let i = 0; i < 60; i++) cam.update(p, 1/60, true, probe);
+    assert.equal(cam.framing, expected);
+  }
+});
+
 test("walking out of a turn checks the next branches without waiting for the zoom override",()=>{
   const cam=new ForestCamera(), p={x:-16.32,z:333.71};
   cam.steer(p,true);
@@ -239,6 +249,24 @@ test("crossing the riverbank sideways anticipates a screen of leaves and forgets
     assert.equal(checks,previous+1);
     assert.equal(cam.framing,0);
   }
+});
+
+test("accelerating past a narrow screen checks the gap between successive predictions", () => {
+  const cam = new ForestCamera(), p = {x: 0, z: 0};
+  let hits = 0;
+  const probe = (dx = 0, dz = 0) => {
+    if (Math.abs(p.z + dz - 3.1) > .21) return 0;
+    hits++;
+    return {score: 6, clear: true, reach: 4.85};
+  };
+  // The prediction advances from 2.2 m to 4 m as the walker speeds up.
+  for (let i = 0; i < 12; i++) {
+    const step = (i < 6 ? 3.6 : 6) / 60;
+    p.z += step;
+    cam.update(p, 1/60, true, probe, false, 0, step);
+  }
+  assert.equal(hits, 1);
+  assert.ok(cam.framing > 0);
 });
 
 test("prediction ignores teleports, manual zoom and reduced motion",()=>{
