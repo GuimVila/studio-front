@@ -15,7 +15,8 @@
     "login": "Log in",
     "logout": "Log out",
     "music": "Music",
-    "studio": "Studio"
+    "studio": "Studio",
+    "poetry": "Poetry"
   },
   "hero": {
     "imageAlt": "Music production studio",
@@ -1401,5 +1402,10 @@
       "why": "[One line: why it’s here]",
       "end": "[One line: if you want to work here]"
     }
+  },
+  "poetryPage": {
+    "title": "Poetry",
+    "poem": "Poem",
+    "othersTitle": "Other poems"
   }
 }

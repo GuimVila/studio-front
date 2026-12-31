@@ -15,7 +15,8 @@
     "login": "Entrar",
     "logout": "Sortir",
     "music": "Música",
-    "studio": "Estudi"
+    "studio": "Estudi",
+    "poetry": "Poesia"
   },
   "hero": {
     "imageAlt": "Estudi de producció musical",
@@ -1399,5 +1400,10 @@
       "why": "[Una línia: per què hi és]",
       "end": "[Una línia: si vols treballar aquí]"
     }
+  },
+  "poetryPage": {
+    "title": "Poesia",
+    "poem": "Poema",
+    "othersTitle": "Altres poemes"
   }
 }

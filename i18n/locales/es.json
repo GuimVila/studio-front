@@ -15,7 +15,8 @@
     "login": "Entrar",
     "logout": "Salir",
     "music": "Música",
-    "studio": "Estudio"
+    "studio": "Estudio",
+    "poetry": "Poesía"
   },
   "hero": {
     "imageAlt": "Estudio de producción musical",
@@ -1401,5 +1402,10 @@
       "why": "[Una línea: por qué está]",
       "end": "[Una línea: si quieres trabajar aquí]"
     }
+  },
+  "poetryPage": {
+    "title": "Poesía",
+    "poem": "Poema",
+    "othersTitle": "Otros poemas"
   }
 }
