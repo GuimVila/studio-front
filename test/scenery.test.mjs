@@ -2213,7 +2213,12 @@ test("blades, seed heads and flowers reject distant roots before the first map s
     const density=sh.vertexShader.indexOf("smoothstep(span * .354,span * .48,dist)");
     const exit=sh.vertexShader.indexOf("return;",density);
     const tuft=sh.vertexShader.indexOf("placeIn(wxz0");
-    assert.ok(sh.vertexShader.indexOf("dot(raw,raw)")>0 && tuft>sh.vertexShader.indexOf("dot(raw,raw)"));
+    assert.ok(tuft>0);
+    const field = sh.uniforms.uField.value;
+    assert.equal(field.image.width, 1024);
+    assert.equal(field.magFilter, THREE.LinearFilter);
+    assert.equal(field.wrapS, THREE.RepeatWrapping);
+    assert.ok(sh.vertexShader.includes("texture2D(uField"));
     assert.ok(density>tuft && density>0);
     assert.ok(sh.vertexShader.indexOf("vec3 objectNormal")>exit);
     assert.ok(exit>density && exit<sh.vertexShader.indexOf("texture2D(uMap"));
