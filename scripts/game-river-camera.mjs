@@ -83,7 +83,10 @@ try {
       await waitView(angle,distance);
       if (touch && forward && reach < 4) {
         // Keep the character between the screen edges on a narrow phone.
-        await page.waitForFunction(()=>window.__game.camera().fov>74,null,{timeout:3500});
+        await page.waitForFunction((reach) => {
+          const c = window.__game.camera();
+          return 2 * reach * c.aspect * Math.tan(c.fov * Math.PI / 360) >= 2.1;
+        },reach,{timeout:3500});
       }
       if (forward && process.argv[3]) await page.screenshot({
         path: process.argv[3]+"-"+width+"-"+name+".jpg", quality:90,
@@ -94,8 +97,8 @@ try {
       await waitView(angle,distance);
     }
     for (const [x,z,reach,name] of [
-      [-16,333.072,2.85,"near"],[-17.1,335.272,4.85,"far"],
-      [-16.255314754,333.586739,4.25,"bank"],[-16.3185,333.7091,4.25,"ford"],
+      [-16,333.072,4.85,"near"],[-17.1,335.272,3.4,"far"],
+      [-16.255314754,333.586739,4.85,"bank"],[-16.3185,333.7091,4.85,"ford"],
     ]) {
       await place(x,z);
       await waitView(2.6955,10.1);
@@ -104,9 +107,9 @@ try {
       await turn(false,reach,name);
     }
     if (!touch) {
-      await turn(true,4.25,"before-wheel");
+      await turn(true,4.85,"before-wheel");
       await page.mouse.wheel(0,45);
-      await waitView(1.5755,3.35);
+      await waitView(1.5755,3.95);
     }
     // Walk sideways without waiting at individual trees. A stationary turn
     // test alone misses the camera lag during this short crossing.

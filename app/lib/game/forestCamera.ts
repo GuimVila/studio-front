@@ -163,6 +163,8 @@ export class ForestCamera {
   private delay = 0;
   private dirty = true;
   private predicted = false;
+  private aheadX = 0;
+  private aheadZ = 0;
   private blocked = false;
   private hold = 0;
   private manual = false;
@@ -180,9 +182,9 @@ export class ForestCamera {
 
   private obstructed(view: View | number, threshold: number) {
     if (typeof view === "number") return view > threshold;
-    // At a turn, a modest cluster can still hide the whole player.
-    // Intervene earlier only if the alternate sightline is clear.
-    if (view.score <= (view.clear ? Math.min(8, threshold) : threshold)) return false;
+    // Several overlapping sprays can hide the face even in a thin crown.
+    // Only use the lower threshold for a verified clear alternative.
+    if (view.score <= (view.clear ? Math.min(3, threshold) : threshold)) return false;
     this.target = view.reach;
     this.bearing = view.yaw ?? 0;
     return true;
@@ -255,13 +257,25 @@ export class ForestCamera {
       this.z = p.z;
       const blocked = this.obstructed(probe(0,0,anticipate), this.wanted ? 2 : 5);
       this.blocked = blocked;
-      this.predicted = anticipate;
       if (anticipate) {
         // Allow for the entry delay, the boom motion and the trailing eye.
         // Look along actual travel so a sidestep or a collision works too.
         const lead = Math.min(.60 / dt, 4 / step);
         const here = this.target, bearing=this.bearing;
-        if (this.obstructed(probe(stepX * lead, stepZ * lead, true), 7)) {
+        const dx = stepX * lead, dz = stepZ * lead;
+        const x = p.x + dx, z = p.z + dz;
+        // Acceleration can sweep the predicted endpoint across an entire
+        // bough between probes. Check the gap only on a miss, while both
+        // predictions still lie ahead. A steady walk needs no extra probes.
+        let screen = this.obstructed(probe(dx, dz, true), 7);
+        if (!screen && !blocked && this.predicted &&
+            (x-this.aheadX)**2 + (z-this.aheadZ)**2 > 1 &&
+            (this.aheadX-p.x)*dx + (this.aheadZ-p.z)*dz > 0) {
+          screen = this.obstructed(probe((dx+this.aheadX-p.x)*.5, (dz+this.aheadZ-p.z)*.5, true), 7);
+        }
+        this.aheadX = x;
+        this.aheadZ = z;
+        if (screen) {
           if (blocked) {
             this.target = Math.min(here, this.target);
             this.bearing = bearing;
@@ -269,11 +283,13 @@ export class ForestCamera {
           this.blocked = true;
         }
       }
+      this.predicted = anticipate;
     }
     // Let isolated boughs pass. Hold the low view across narrow gaps.
     this.hold = this.blocked ? this.hold + dt : 0;
     this.clearFor = this.blocked ? 0 : this.clearFor + dt;
-    if (this.hold >= (this.predicted ? .10 : .14)) this.wanted = true;
+    // Let a verified screen engage before the next 90 ms probe.
+    if (this.hold >= (this.predicted ? .07 : .14)) this.wanted = true;
     if (this.clearFor >= .45) this.wanted = false;
     return this.ease(dt, reduced);
   }

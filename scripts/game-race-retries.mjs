@@ -8,6 +8,9 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(155000);
+  await page.addInitScript(() => localStorage.setItem(
+    "game-survival-v1", JSON.stringify({ pets: ["roeDeer"], following: 0 }),
+  ));
   await page.goto(
     "http://127.0.0.1:" + Number(process.argv[2] || 3100) + "/resources/joc",
     { waitUntil: "domcontentloaded" },
@@ -19,7 +22,7 @@ try {
   const ids = await page.evaluate(() =>
     window.__game.courses().map((c) => c.id),
   );
-  assert.ok(ids.length >= 3);
+  assert.ok(ids.includes("mounted") && ids.length >= 4);
   for (const id of ids) {
     await page.evaluate((id) => {
       const g = window.__game;
@@ -36,6 +39,15 @@ try {
       g.cam(gate.dir + Math.PI, 0.19, 7);
     }, id);
     await page.waitForTimeout(1700);
+    await page.evaluate((id) => {
+      const g = window.__game;
+      if (!g.courses().find((c) => c.id === id).mounted) return;
+      const animal = g.pets.value[0];
+      animal.x = g.player.x;
+      animal.z = g.player.z;
+      g.canMount.value = animal;
+      g.mountOrDismount();
+    }, id);
     const samples = [];
     for (let i = 0; i < 5; i++) {
       const finish = await page.evaluate((id) => {
