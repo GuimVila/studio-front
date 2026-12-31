@@ -13,6 +13,33 @@ export function catchAt(
     ? "Barb"
     : "Bagra";
 }
+// Centimetres are rolled at the cast. Larger fish start farther out,
+// so a record has to be played back to the bank, not rolled on landing.
+export const lengths = {
+  Truita: [18, 46],
+  Barb: [12, 31],
+  Bagra: [15, 42],
+} as const;
+
+export function specimen(kind: Catch, draw: number, feeding: boolean) {
+  const [min,max]=lengths[kind];
+  const size=Math.max(0,Math.min(1,draw));
+  const strength=feeding ? .38+.62*size : size;
+  return {
+    cm:Math.round(min+(max-min)*strength),
+    distance:({Truita:.75, Barb:.84, Bagra:.62})[kind]+(strength-.5)*.16,
+  };
+}
+
+export function recordCatch(journal: Journal, kind: Catch, cm: number) {
+  const [min,max]=lengths[kind];
+  if (!Number.isInteger(cm) || cm<min || cm>max) return false;
+  if (!journal.specimens.includes(kind)) journal.specimens.push(kind);
+  if (cm<=journal.longest[kind]) return false;
+  journal.longest[kind]=cm;
+  return true;
+}
+
 export const roundMs = 180000;
 export function roundScore(n: number) {
   return Number.isSafeInteger(n) && n >= 0 && n <= 90;
@@ -53,6 +80,7 @@ export function newJournal() {
     spin: 0,
     pinball: 0,
     specimens: [] as Catch[],
+    longest: { Truita: 0, Barb: 0, Bagra: 0 },
     issues: [] as string[],
     restored: 0,
   };
@@ -75,6 +103,10 @@ export function journalFrom(data: Partial<Journal> | undefined) {
   j.specimens = catches.filter(
     (c) => Array.isArray(data.specimens) && data.specimens.includes(c),
   );
+  for (const kind of j.specimens) {
+    const cm=data.longest?.[kind];
+    if (typeof cm==="number") recordCatch(j,kind,cm);
+  }
   j.issues = Array.isArray(data.issues)
     ? [...new Set(data.issues.filter((k) => typeof k === "string"))]
     : [];

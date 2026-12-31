@@ -20,12 +20,43 @@ type Course = ReturnType<typeof riverCourses>[number];
 let courses: Course[] | null = null;
 const all = () => (courses ||= riverCourses());
 
+// A cast or a surf prompt looks up one cell, even at a confluence. Expand
+// by the broad-phase margin so boundary points use exactly the same ordered
+// segments (including equal-distance ties) as a full scan.
+type Run = { r: number; start: number; end: number };
+const cell = 24, indexedReach = 9;
+function indexCourses() {
+  const regions = new Map<number, Run[]>(), full: Run[] = [];
+  const pad = indexedReach + 3;
+  all().forEach(({points}, r) => {
+    full.push({r,start:0,end:points.length-1});
+    for (let i=0;i<points.length-1;i++) {
+      const {x,y}=points[i]!;
+      for(let cx=Math.floor((x-pad)/cell);cx<=Math.floor((x+pad)/cell);cx++){
+        for(let cz=Math.floor((y-pad)/cell);cz<=Math.floor((y+pad)/cell);cz++){
+          const key=cx*65536+cz;
+          let runs=regions.get(key);
+          if(!runs) regions.set(key,runs=[]);
+          const last=runs[runs.length-1];
+          if(last && last.r===r && last.end===i) last.end++;
+          else runs.push({r,start:i,end:i+1});
+        }
+      }
+    }
+  });
+  return {regions,full};
+}
+let index: ReturnType<typeof indexCourses> | undefined;
+
 // the nearest point of any river, if it is closer than `reach`
 export function nearestRiver(x: number, z: number, reach: number): Surf | null {
+  index ??= indexCourses();
+  const runs=reach>indexedReach ? index.full : index.regions.get(Math.floor(x/cell)*65536+Math.floor(z/cell));
+  if(!runs) return null;
   let best: Surf | null = null, bestD = reach;
-  all().forEach((c, r) => {
-    const P = c.points;
-    for (let i = 0; i < P.length - 1; i += 1) {
+  for (const {r,start,end} of runs) {
+    const c=all()[r]!, P=c.points;
+    for (let i = start; i < end; i += 1) {
       const a = P[i]!, b = P[i + 1]!;
       if (Math.abs(a.x - x) > reach + 3 || Math.abs(a.y - z) > reach + 3) continue;
       const dx = b.x - a.x, dz = b.y - a.y, len2 = dx * dx + dz * dz || 1;
@@ -41,7 +72,7 @@ export function nearestRiver(x: number, z: number, reach: number): Surf | null {
         best = { r, i, t, u: Math.max(-halfW + 0.6, Math.min(halfW - 0.6, u)), v: 0, fx, fz, x: px, z: pz, y: 0, halfW, bump: 0 };
       }
     }
-  });
+  }
   if (best) place(best);
   return best;
 }

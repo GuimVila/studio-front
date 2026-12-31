@@ -28,6 +28,18 @@ Les publicacions entren pel camp `publishedAt` de la capçalera dels articles am
 | Curses compartides | [Fortnite Creative, circuit de control](https://dev.epicgames.com/documentation/en-us/fortnite/designing-a-speedway-race-in-fortnite-creative) | Els participants comparteixen sortida i portes. El resultat personal es desa al navegador. |
 | Xat | [Minecraft, controls de comunicació](https://www.minecraft.net/en-us/article/parental-controls) | L’accés requereix pertànyer a la sala. Hi ha opció de silenciar. El servidor aporta el remitent i no desa l’historial. |
 
+## Pesca de riba
+
+A quinze trams del riu, els salts i les anelles d’aigua delaten un banc de peixos. Si la boia cau a menys de 4,5 m del centre del banc, pica l’espècie que hi veus. El temps d’espera baixa a 2,5–5,5 segons. A la resta del riu, l’hora i l’altitud continuen determinant quines espècies hi ha. La primera truita del suport de canyes i el concurs de tres minuts mantenen la dificultat inicial.
+
+La mida queda fixada en llançar. Els exemplars grossos comencen més lluny i demanen més control del fil. El joc desa la millor llargada de cada espècie al diari només quan el peix arriba a la riba. Si ja havies trobat una espècie, la conserves sense que el joc li inventi cap mida.
+
+A casa, obre **Construeix → Mobles → Mostrari de peixos**. Dos troncs fan el bastidor i tres branques, les talles. Cada talla agafa color amb la primera captura d’aquella espècie, encara que la pesquessis abans de construir el moble. Les talles reflecteixen la col·lecció local del propietari. Les cases d’altres jugadors mostren la fusta sense pintar.
+
+Les [bombolles i els rècords de pesca de Stardew Valley](https://stardewvalleywiki.com/Bubbles) inspiren el senyal a l’aigua. La [col·lecció del museu d’Animal Crossing](https://animalcrossing.nintendo.com/new-horizons/explore/) inspira la idea de veure el progrés en un objecte del poblat. Els tres models són originals, amb el [catàleg de peixos del Museu del Ter](https://coneixelriu.museudelter.cat/peixos.php) com a referència visual. Les mides i els emplaçaments són decisions de joc.
+
+Amb el servidor local de Nuxt i Playwright, `node scripts/game-fishing-rack.mjs 3101` prova la primera captura amb teclat i pantalla tàctil simulada. `node scripts/game-river-schools.mjs 3101` comprova els tres trams de prova, les captures i el mostrari després de recarregar. Substitueix 3101 pel port local.
+
 ## Què acredita la prova
 
 Les proves de Node cobreixen les regles, les quatre curses, els costos, les miniatures, els pendents i el calendari. La prova local de dues sessions de Chromium a `scripts/game-network-live.mjs` utilitza dos usuaris temporals independents de Sanctum, Laravel i Reverb. Comprova l’accés, el xat, sortir i tornar, el descans, el concurs, l’absència i la cursa. S’automatitza el pas per les portes per provar la sincronització. Els temps obtinguts no serveixen per equilibrar el circuit.
