@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { fadePlantEdge } from "./plantLight";
 import { meadowClump } from "./meadowClump";
-import { distantMeadow, SAGE, STRAW, HEATHER, BROOM, HERB, GRASS, OATS, THICKET, STAND_CAPACITY, STAND_EDGE } from "./meadowDistance";
+import { distantMeadow, PLANT_BLEND, plantCoverageGLSL, SAGE, STRAW, HEATHER, BROOM, HERB, GRASS, OATS, THICKET, STAND_CAPACITY, STAND_EDGE } from "./meadowDistance";
 import { boundScenery } from "./frameScenery";
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
 import { fixedDielectric } from "./surfacePbr";
@@ -49,6 +49,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
         `#include <common>
       varying float stem, plantCoverage;
       uniform float windTime,plantHeight;
+      ${plantCoverageGLSL}
       uniform vec3 uPlantBand;`,
       )
       .replace(
@@ -65,7 +66,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       stem = clamp(position.y/plantHeight,0.,1.);
       float gust = sin(dot(p,vec2(.52,.3))-windTime*1.73)+.5*sin(p.x*1.8+windTime*3.1);
       transformed.xz += plantHeight*stem*stem*(vec2(.082,.045)*gust+.019*sin(40.*position.xz+windTime*5.));
-      plantCoverage = smoothstep(.85, max(.86,min(8.,uPlantBand.z*.4)), gap);
+      plantCoverage = nearPlant(uPlantBand.z, gap);
     `,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -82,7 +83,7 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-      diffuseColor.rgb *= mix(.5,1.18,smoothstep(.02,.85,stem));
+      diffuseColor.rgb *= mix(.42,1.14,smoothstep(.01,.78,stem));
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.78,.83,.88),snowField*smoothstep(.28,.92,stem));
     `,
       )
@@ -100,17 +101,24 @@ function foliage(m: THREE.MeshStandardMaterial, height: number, clock: THREE.IUn
 }
 
 export function understory(parent: THREE.Group, season: Station) {
-  const distant=distantMeadow(parent,season,terrain);
   const nearbyPlants = plantWindow(terrain, season === "winter");
   const batches = new Map<Plant, THREE.InstancedMesh[]>(),
     loader = new GLTFLoader();
   // Positions stay anchored to the terrain. The draw band is evaluated
   // every frame even while reusing the same set of instance matrices.
   const bands = new Map<THREE.InstancedMesh, THREE.Vector3>();
+  const profiles = new Map<THREE.InstancedMesh, THREE.Vector3>();
   function bend(mesh: THREE.InstancedMesh, height: number) {
     const view = new THREE.Vector3();
     bands.set(mesh,view);
+    // Keep the model's dimensions, including individual GLB variants.
+    // The ink spans about 85% of the crossed card, measured from its root.
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const box=mesh.geometry.boundingBox!;
+    const size=box.getSize(new THREE.Vector3());
+    profiles.set(mesh, size.set(size.x/.85,box.max.y/.9,size.z/.85));
     foliage(mesh.material as THREE.MeshStandardMaterial,height,clock,view);
+    fixedDielectric(mesh.material as THREE.MeshStandardMaterial);
     boundFoliage(mesh,height);
   }
   const clock = { value: 0 },
@@ -186,6 +194,11 @@ export function understory(parent: THREE.Group, season: Station) {
   standBatch(GRASS, "grass", meadowClump("grass", dry), 1);
   standBatch(OATS, "oats", meadowClump("oats", dry), 1);
   standBatch(THICKET, "thicket", meadowClump("thicket", dry), 1);
+  const distant = distantMeadow(parent, [
+    flowers[0]!.geometry, flowers[1]!.geometry, heath.heather.geometry, heath.broom.geometry,
+    stands.get(THICKET)!.geometry, stands.get(GRASS)!.geometry,
+    stands.get(OATS)!.geometry, stands.get(THICKET)!.geometry,
+  ], terrain);
   function addFlower(x: number, y: number, z: number, size: number, index: number) {
     const flower = flowers[index % 2]!;
     if (flower.count >= flower.instanceMatrix.count) {
@@ -210,7 +223,7 @@ export function understory(parent: THREE.Group, season: Station) {
       const mat = part.material.clone(),
         geo = part.geometry;
       geo.computeBoundingBox();
-      fixedDielectric(mat);
+      if (log) fixedDielectric(mat);
       if (mat.map) mat.map.anisotropy = 4;
       const mesh = new THREE.InstancedMesh(geo, mat, log ? 8 : capacity);
       // Three allocates this lazily. The first sprout must use the same
@@ -340,8 +353,10 @@ export function understory(parent: THREE.Group, season: Station) {
     // The true batch limit is known only after filling all near meshes.
     // Hand off the very same roots in the transition band, even on dense hills.
     function flowerProxy(px:number,py:number,pz:number,k:number,index:number,dist:number){
-      const edge=bands.get(flowers[index%2]!)!.z;
-      if(dist>edge-9) distant.put(px,py,pz,index*2.39,k*.67,k*(index%2 ? .54:.79),index%2?STRAW:SAGE,edge);
+      const mesh=flowers[index%2]!, edge=bands.get(mesh)!.z;
+      if(dist<=edge-PLANT_BLEND-1) return;
+      const size=profiles.get(mesh)!;
+      distant.put(px,py,pz,-index*2.39,k*Math.max(size.x,size.z),k*size.y,index%2?STRAW:SAGE,edge);
     }
     for(const [index,[a,b,k]] of border.entries()){
       const px=ox+a,pz=oz+b,dist=Math.hypot(px-x,pz-z);
@@ -349,18 +364,21 @@ export function understory(parent: THREE.Group, season: Station) {
     }
     for(const p of patch){
       if(p.heath){
-        const edge=bands.get(heath[p.heath])!.z;
-        const h=p.heath==="heather";
-        if(p.distance>edge-9) distant.put(p.x,p.y,p.z,p.turn,p.scale*.92,p.scale*(.73+p.tint*.45)*(h ? .59:.79),h?HEATHER:BROOM,edge);
+        const mesh=heath[p.heath], edge=bands.get(mesh)!.z;
+        if(p.distance<=edge-PLANT_BLEND-1) continue;
+        const size=profiles.get(mesh)!;
+        const width=Math.max(size.x,size.z*(.73+p.variant*.43));
+        distant.put(p.x,p.y-.024,p.z,-p.turn,p.scale*width,p.scale*(.73+p.tint*.45)*size.y,p.heath==="heather"?HEATHER:BROOM,edge);
       }else if(p.kind==="shrub_03" && p.tint<.48 && woodedAt(p.x,p.z)<.33){
         flowerProxy(p.x,p.y,p.z,p.scale*.71,Math.floor(p.variant*100),p.distance);
       }else if(p.kind!=="dead_tree_trunk"){
         const meshes=batches.get(p.kind);
         const mesh=meshes?.[Math.floor(p.variant*meshes.length)];
         const edge=mesh?bands.get(mesh)!.z:0;
-        if(p.distance<=edge-9) continue;
-        const h=mesh?.geometry.boundingBox?.max.y ?? .26;
-        distant.put(p.x,p.y,p.z,p.turn,p.scale*.41,p.scale*h*(.91+.2*p.tint),HERB,edge);
+        if(p.distance<=edge-PLANT_BLEND-1) continue;
+        const size=mesh && profiles.get(mesh);
+        const width=size ? Math.max(size.x,size.z) : .41;
+        distant.put(p.x,p.y-.016,p.z,-p.turn,p.scale*width,p.scale*(size?.y??.26)*(.91+.2*p.tint),HERB,edge);
       }
     }
     distant.finish();

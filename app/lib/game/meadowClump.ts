@@ -41,9 +41,12 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
     const first = pos.length / 3,
       u = Math.cos(a),
       v = Math.sin(a);
-    const mx = x + u * reach * 0.4,
-      my = y + rise * 0.57,
-      mz = z + v * reach * 0.4;
+    // A curved blade catches light along its keel. Long outer blades
+    // arch away from the crown and curl slightly across the wind.
+    const bow = Math.min(reach, rise) * (bush ? .07 : .24);
+    const mx = x + u * reach * .35 - v * bow,
+      my = y + rise * .57 + bow,
+      mz = z + v * reach * .35 + u * bow;
     point(x, y, z, color, light * 0.52);
     point(mx - width * v, my, mz + width * u, color, light * 0.8);
     point(mx, my + bend, mz, color, light);
@@ -70,7 +73,7 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
       a = i * 2.4 + random() * 0.4;
     const u = Math.cos(a),
       v = Math.sin(a);
-    const reach = r * (0.29 + 0.1 * random()),
+    const reach = r * (.31 + .15 * random()),
       h = (0.7 + 0.31 * random()) * (1 - 0.5 * r * r);
     const start = reach * (bush ? 0.14 : 0.55);
     const tone = 0.64 + 0.48 * random();
@@ -81,8 +84,8 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
       a,
       reach - start,
       h,
-      bush ? 0.017 : 0.009,
-      0.045,
+      bush ? .017 : .006 + .007 * random(),
+      bush ? .025 : .015,
       bush ? wood : random() < 0.32 ? straw : green,
       tone,
     );
@@ -104,6 +107,12 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
         );
       }
     } else if (kind === "oats" && i % 4 === 1) {
+      // Paired grainlets hang from opposite sides of the fine panicle.
+      for (let j = 0; j < 4; j++) {
+        const f = j / 4;
+        blade((reach + f * .038) * u, h - .085 + f * .16, (reach + f * .038) * v,
+          a + (j % 2 ? 1.27 : -1.27), .038 - .018 * f, .024, .012, .008, gold, tone);
+      }
       blade(
         reach * u,
         h - 0.1,
@@ -111,8 +120,8 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
         a,
         0.038,
         0.16,
-        0.017,
-        0.007,
+        0.006,
+        0.004,
         gold,
         tone,
       );

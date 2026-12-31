@@ -3,13 +3,15 @@ import { farTreeColor } from "./plantLight";
 import { groundLook } from "./groundLook";
 import { cleared, type Clearing, type Habitat } from "./plantPatches";
 import { railwayClearing } from "./railway";
-import type { Station } from "./world3d";
 
 const SIDE = 4,
   TILE = 128,
-  FAR = 165,
+  FAR = 195,
   CELL = 10,
-  RING = 37;
+  // Scatter reaches 5 m beyond a cell, the observer may be anywhere
+  // inside the centre cell. Include diagonal neighbours at the refill.
+  RANGE = Math.ceil((FAR + 5) / CELL + Math.SQRT2),
+  RING = 2 * RANGE + 1;
 const CAPACITY = RING * RING * 10 + 6000;
 export const SAGE = 0,
   STRAW = 1,
@@ -20,55 +22,47 @@ export const SAGE = 0,
   OATS = 6,
   THICKET = 7;
 
-// The far surface is two crossed sprays, never a camera-facing rectangle.
-// Generate a single mipmapped cutout sheet from seed. No network or GPU readback.
-function sheet(season: Station) {
+// Build the crossed cards from the same seed heads, flowers and leaves
+// as the near mesh. The GLB understory uses a shared leafy silhouette
+// until its scans are resident. No readback from the game renderer.
+function sheet(models: T.BufferGeometry[]) {
   const canvas = document.createElement("canvas");
   canvas.width = SIDE * TILE;
   canvas.height = 2 * TILE;
   const g = canvas.getContext("2d")!;
-  let seed = 95011;
-  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const dry = season === "winter" || season === "autumn";
-  const tip = ["#c894e0", "#e6d797", dry ? "#b55d49" : "#cb809f", "#dbc16d", "#a5aa57", "#cbba6f", "#e1cc88", "#879346"];
-  for (let n = 0; n < 8; n++) {
+  const color = new T.Color();
+  for (const [kind, model] of models.entries()) {
+    const pos = model.getAttribute("position"), rgb = model.getAttribute("color");
+    const indices = model.getIndex()!;
+    if (!model.boundingBox) model.computeBoundingBox();
+    const size = model.boundingBox!.getSize(new T.Vector3());
+    const sx = TILE * .81 / Math.max(size.x, size.z);
+    const sy = TILE * .86 / model.boundingBox!.max.y;
     g.save();
-    g.translate((n % 4) * TILE, n < 4 ? TILE : 0);
-    const grass = n === GRASS || n === OATS;
-    const brush = n === THICKET || n === BROOM || n === HEATHER;
-    for (let i = 0; i < (brush ? 112 : grass ? 98 : 62); i++) {
-      const s = rand() * 2 - 1,
-        base = 64 + s * (grass ? 49 : 25),
-        x = 64 + s * 53;
-      const h = (0.44 + 0.56 * rand()) * 111 * (1 - (brush ? 0.52 : 0.32) * s * s);
-      const bend = (rand() - 0.5) * 16;
-      const k = rand();
-      g.fillStyle = k < 0.25 ? "#364128" : k < 0.52 ? "#65703b" : dry ? "#948350" : "#829046";
+    g.translate(((kind % SIDE) + .5) * TILE, (kind < SIDE ? 2 : 1) * TILE - 4);
+    g.beginPath();
+    g.rect(-TILE/2 + 3, 5-TILE, TILE-6, TILE-5);
+    g.clip();
+    // Painter's order across the clump, then a subpixel fringe for
+    // filtering tiny stalks that would otherwise vanish on the first mip.
+    const faces = Array.from({length: indices.count / 3}, (_,i) => i*3);
+    faces.sort((a,b) => pos.getZ(indices.getX(a))-pos.getZ(indices.getX(b)));
+    g.lineJoin = "round";
+    g.lineWidth = kind === GRASS || kind === OATS ? 1.65 : .89;
+    for (const f of faces) {
+      const first = indices.getX(f);
+      const h = Math.max(0, pos.getY(first) / model.boundingBox!.max.y);
+      color.fromBufferAttribute(rgb, first).multiplyScalar(.42 + .65*h);
+      g.fillStyle = g.strokeStyle = color.getStyle();
       g.beginPath();
-      g.moveTo(base - 2.7, 126);
-      g.quadraticCurveTo(base + bend - 2, 126 - h * 0.6, x, 126 - h);
-      g.quadraticCurveTo(base + bend + 2, 126 - h * 0.6, base + 2.7, 126);
-      g.fill();
-      if (!grass)
-        for (let f = 0; f < 4; f++) {
-          const t = 0.28 + f * 0.17;
-          g.beginPath();
-          g.ellipse(base + (x - base) * t, 126 - h * t, brush ? 5.4 : 3.5, brush ? 11 : 7, s + rand() - 0.5, 0, Math.PI * 2);
-          g.fill();
-        }
-      if (k > (grass ? 0.83 : 0.44)) {
-        g.fillStyle = tip[n]!;
-        g.beginPath();
-        g.ellipse(x, 126 - h, grass ? 1.35 : 2.6, n === SAGE || n === OATS ? 8 : 4, s * 0.4, 0, 2 * Math.PI);
-        g.fill();
+      for (let j = 0; j < 3; j++) {
+        const i = indices.getX(f+j);
+        g.lineTo(sx*pos.getX(i), -sy*pos.getY(i));
       }
+      g.closePath();
+      g.fill();
+      g.stroke();
     }
-    const shade = g.createLinearGradient(0, 40, 0, 126);
-    shade.addColorStop(0, "rgba(35,33,12,0)");
-    shade.addColorStop(1, "rgba(24,27,13,.64)");
-    g.globalCompositeOperation = "source-atop";
-    g.fillStyle = shade;
-    g.fillRect(0, 0, TILE, TILE);
     g.restore();
   }
   const tex = new T.CanvasTexture(canvas);
@@ -76,6 +70,14 @@ function sheet(season: Station) {
   tex.anisotropy = 2;
   return tex;
 }
+
+// Both shaders must cover opposite samples across exactly the same band.
+// Keep one placement step of overlap beyond its inner limit.
+export const PLANT_BLEND = 11;
+export const plantCoverageGLSL = `
+  float nearPlant(float edge, float gap) {
+    return smoothstep(.85, max(.86, min(${PLANT_BLEND.toFixed(1)}, edge*.52)), gap);
+  }`;
 
 type Stem = { x: number; y: number; z: number; turn: number; w: number; h: number; kind: number };
 function stand(i: number, j: number, land: Habitat) {
@@ -86,21 +88,26 @@ function stand(i: number, j: number, land: Habitat) {
   const roots: Stem[] = [];
   if (land.woodedAt(x, z) > 0.46 || land.riverDistance(x, z) < 4) return roots;
   const thick = Math.sin(x * 0.087 + Math.cos(z * 0.13)) * Math.sin(z * 0.068 + x * 0.037);
-  const species = rand(),
-    type = species < 0.13 ? THICKET : species < 0.51 ? OATS : GRASS;
+  // Loose swathes extend across neighbouring cells. Local windbreaks
+  // favour taller shrubs, without putting a shrub on every grid point.
+  const exposure = Math.sin(.042*x + .098*z + Math.cos(x*.17));
+  const species = .74 * rand() + .26 * (exposure * .5 + .5);
+  const type = species < .22 ? THICKET : species < .55 ? OATS : GRASS;
   const count = 3 + Math.floor(4 * rand() + thick * 3);
+  const wind = .7 + .67 * Math.sin(z * .04) + .32 * Math.cos(x * .053);
+  const c = Math.cos(wind), s = Math.sin(wind);
   for (let n = 0; n < count; n++) {
-    const a = rand() * 6.28,
-      spread = rand() * 5;
-    const px = x + Math.sin(a) * spread,
-      pz = z + Math.cos(a) * spread * 0.64;
+    const a = rand() * 6.28, spread = Math.sqrt(rand()) * 4.85;
+    const dx = Math.sin(a)*spread, dz = Math.cos(a)*spread*(.59 + thick*.22);
+    const px = x + dx*c - dz*s, pz = z + dx*s + dz*c;
     if (land.pathDistance(px, pz) < 3.35 || land.builtNear(px, pz) || railwayClearing(px, pz)) continue;
     const y = land.surfaceHeight(px, pz);
     if (y > 67 || land.waterSurfaceAt(px, pz) !== null) continue;
     const kind = y > 36 ? (species < 0.65 ? HEATHER : BROOM) : type;
+    const stature = .96 + .11 * thick - .09 * exposure + .07 * Math.cos(px * .42 + pz * .19);
     const w = kind === THICKET ? 1.24 + rand() * 1.08 : 0.88 + rand() * 1.1;
     const h = (kind === THICKET ? 0.69 : 0.33) + rand() * (kind === THICKET ? 0.78 : 0.4);
-    roots.push({ x: px, y, z: pz, turn: a, w, h, kind });
+    roots.push({ x: px, y, z: pz, turn: a, w, h: h * stature, kind });
   }
   return roots;
 }
@@ -112,7 +119,7 @@ export const STAND_EDGE = 24;
 const GUARD = STAND_EDGE + REFILL + 1;
 export const STAND_CAPACITY = (2 * Math.ceil((GUARD + 5) / CELL) + 1) ** 2 * 10;
 
-export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
+export function distantMeadow(parent: T.Group, models: T.BufferGeometry[], land: Habitat) {
   const geom = new T.InstancedBufferGeometry();
   geom.setAttribute(
     "position",
@@ -124,9 +131,9 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
   const style = new T.InstancedBufferAttribute(new Float32Array(CAPACITY * 4), 4).setUsage(T.DynamicDrawUsage);
   geom.setAttribute("aRoot", root);
   geom.setAttribute("aStyle", style);
-  const tex = sheet(season),
+  const tex = sheet(models),
     center = new T.Vector2();
-  const mat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, alphaTest: 0.32, alphaToCoverage: true });
+  const mat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, alphaTest: 0.22, alphaToCoverage: true });
   mat.color = farTreeColor;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCenter = { value: center };
@@ -135,6 +142,7 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
       .replace(
         "#include <common>",
         `#include <common>
+      ${plantCoverageGLSL}
       attribute vec4 aRoot, aStyle;
       uniform vec2 uCenter;
       varying float vCover, vTip;`,
@@ -151,8 +159,8 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
       // Every distant clump has a close counterpart. The sign selects
       // the outer range of the two kinds of distant vegetation.
       float edge=abs(aStyle.w);
-      float nearCover=smoothstep(.85,max(.86,min(8.,edge*.4)),edge-dist);
-      float outer=aStyle.w<0. ? smoothstep(122.,160.,dist) : smoothstep(34.,45.,dist);
+      float nearCover=nearPlant(edge,edge-dist);
+      float outer=aStyle.w<0. ? smoothstep(137.,190.,dist) : smoothstep(29.,45.,dist);
       vCover=(1.-nearCover)*(1.-outer);
       if (vCover<=0.) {
         gl_Position=vec4(2.,2.,2.,1.);
@@ -161,7 +169,7 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
       float c=cos(aRoot.w),s=sin(aRoot.w);
       vec3 transformed=aRoot.xyz;
       transformed.xz+=mat2(c,s,-s,c)*position.xz*aStyle.x;
-      transformed.y+=position.y*aStyle.y-.032;
+      transformed.y+=position.y*aStyle.y-(aStyle.w<0. ? .012 : 0.);
       vTip=position.y;`,
       );
     sh.fragmentShader = sh.fragmentShader
@@ -209,9 +217,9 @@ export function distantMeadow(parent: T.Group, season: Station, land: Habitat) {
       count = 0;
       const cx = Math.floor(x / CELL),
         cz = Math.floor(z / CELL);
-      for (let i = cx - 17; i <= cx + 17; i++)
-        for (let j = cz - 17; j <= cz + 17; j++) {
-          if ((i - cx) ** 2 + (j - cz) ** 2 > 18 * 18) continue;
+      for (let i = cx - RANGE; i <= cx + RANGE; i++)
+        for (let j = cz - RANGE; j <= cz + RANGE; j++) {
+          if ((i - cx) ** 2 + (j - cz) ** 2 > RANGE * RANGE) continue;
           const id = (((i % RING) + RING) % RING) * RING + (((j % RING) + RING) % RING);
           let cell = cells[id];
           if (cell?.i !== i || cell.j !== j) cells[id] = cell = { i, j, roots: stand(i, j, land) };

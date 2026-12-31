@@ -32,6 +32,7 @@ varying float vHeight;
 varying float vVar;
 varying float vDry;
 varying float vDamp;
+varying float vMeadowCover;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -59,7 +60,9 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <lights_fragment_begin>", landscapeLights)
       .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
-      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
+      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;\nvarying float vMeadowCover;")
+      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+        if (vMeadowCover<1. && vMeadowCover<=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))) discard;`)
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
       .replace("#include <color_fragment>", `#include <color_fragment>\n${fragmentBody}`);
   };
@@ -89,7 +92,12 @@ vec2 wxz = placeIn(wxz0, ${pull});
 // At .48 of the span smoothstep is one, so even the last strand is
 // rejected here. Skip the height/cover texture and noise for these vertices.
 float dist = distance(wxz, uCenter);
-if (fract(aOff.w * 7.319) < smoothstep(span * .354,span * .48,dist)) {
+// Keep the root and its silhouette fixed as the grass thins out.
+// Spread each old binary threshold over a band of partial coverage.
+float thinning = smoothstep(span * .354,span * .48,dist);
+float phase = .2+.6*fract(aOff.w * 7.319);
+vMeadowCover = 1.-smoothstep(phase-.2,phase+.2,thinning);
+if (vMeadowCover<=0.) {
   gl_Position = vec4(0.,0.,2.,1.); return;
 }
 vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
