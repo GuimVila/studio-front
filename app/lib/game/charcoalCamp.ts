@@ -4,7 +4,7 @@ import type { Solid } from "./world3d";
 
 // A fictional winter charcoal camp. The front of the hut faces down
 // the slope. Local u follows the ridge, v runs from the bed to the door.
-const X=166, Z=-620, Y=34.14;
+const X=166, Z=-620, Y=48.2;
 const hx=-3.48, hz=-1.63;
 const fireU=-1.52, fireV=4;
 const point=(u:number,v:number):[number,number] => [X+hx+.6*u+.8*v,Z+hz-.8*u+.6*v];
@@ -26,8 +26,8 @@ export const camp = {
     return Math.abs(x-X)<9 && Math.abs(z-Z)<8 && (x-X)**2+1.32*(z-Z)**2<72;
   },
   ground(x:number,z:number,h:number) {
-    // Smooth only the outer two rows of terrain triangles.
-    return THREE.MathUtils.lerp(Y,h,THREE.MathUtils.smoothstep((x-X)**2+1.15*(z-Z)**2,9**2,13**2));
+    // Include both supporting vertices under the kiln ladder, then blend into the hillside.
+    return THREE.MathUtils.lerp(Y,h,THREE.MathUtils.smoothstep((x-X)**2+1.15*(z-Z)**2,10.5**2,18**2));
   },
 };
 

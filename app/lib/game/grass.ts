@@ -19,12 +19,30 @@ const FLOWERS = 16000;
 
 export type Grass = { mesh: THREE.Group; frame: (camera: THREE.Camera, cover?: FarmOcclusion) => void; update: (x: number, z: number, time: number) => void; density: (k: number) => void; clear: (boxes: [number, number, number, number, number][]) => void };
 
+// Single-channel value noise. At the highest frequency the whole map
+// spans 936 lattice intervals. Keep the wrapping seam outside that extent.
+// WebGL interpolates four neighbouring values in one filtered read.
+const FIELD = 1024;
+function meadowField() {
+  const values = new Uint8Array(FIELD * FIELD);
+  let seed = 89171;
+  for (let i=0; i<values.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    values[i] = seed >>> 24;
+  }
+  const field = new THREE.DataTexture(values, FIELD, FIELD, THREE.RedFormat);
+  field.minFilter = field.magFilter = THREE.LinearFilter;
+  field.wrapS = field.wrapT = THREE.RepeatWrapping;
+  field.needsUpdate = true;
+  return field;
+}
+
 const SHARED = `
 attribute vec4 aOff;
 uniform vec2 uCenter, uOrigin;
 uniform float uSpan;
 uniform float uTime;
-uniform sampler2D uMap;
+uniform sampler2D uMap, uField;
 uniform sampler2D uPlots;
 uniform vec2 uPlotOrigin;
 uniform float uPlotScale;
@@ -32,10 +50,12 @@ varying float vHeight;
 varying float vVar;
 varying float vDry;
 varying float vDamp;
+varying float vMeadowCover;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  vec2 f = fract(p);
+  vec2 uvField = floor(p) + f*f*(3.0-2.0*f) + .5;
+  return texture2D(uField, uvField / ${FIELD.toFixed(1)}).r;
 }
 // where a blade stands: pulled into the tuft it belongs to. Two sizes of tufts on two offset lattices,
 // tufts jittered almost a whole cell, and each blade pulled in by a different amount: no rows, no planted look
@@ -54,12 +74,16 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>\n${SHARED}`)
-      .replace("#include <begin_vertex>", vertexBody)
-      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(vec3(-.32 * sin(aOff.w), 1.0, .32 * cos(aOff.w)));");
+      // Resolve visibility before the normal transform, then reuse the
+      // same rotation for the normal and the bent blade.
+      .replace("#include <begin_vertex>", "")
+      .replace("#include <beginnormal_vertex>", vertexBody + "\nvec3 objectNormal = vec3(-.32 * s, 1., .32 * c) * inversesqrt(1.1024);");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <lights_fragment_begin>", landscapeLights)
       .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
-      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;")
+      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nvarying float vVar;\nvarying float vDry;\nvarying float vDamp;\nvarying float vMeadowCover;")
+      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+        if (vMeadowCover<1. && vMeadowCover<=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))) discard;`)
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;")
       .replace("#include <color_fragment>", `#include <color_fragment>\n${fragmentBody}`);
   };
@@ -81,7 +105,7 @@ function instanced(base: THREE.BufferGeometry, n: number) {
 }
 
 // placement common to blades, heads and flowers: wrap around the character, tuft, patch density, height map
-const PLACE = (pull: string) => `
+const PLACE = (pull: string, flower = false) => `
 float span = mix(${SIDE.toFixed(1)}, 36.0, step(.72, fract(aOff.z * 11.83)));
 vec2 wxz0 = uCenter + mod(aOff.xy * (span / ${SIDE.toFixed(1)}) - uCenter + span * .5, span) - span * .5;
 vec2 wxz = placeIn(wxz0, ${pull});
@@ -89,7 +113,12 @@ vec2 wxz = placeIn(wxz0, ${pull});
 // At .48 of the span smoothstep is one, so even the last strand is
 // rejected here. Skip the height/cover texture and noise for these vertices.
 float dist = distance(wxz, uCenter);
-if (fract(aOff.w * 7.319) < smoothstep(span * .354,span * .48,dist)) {
+// Keep the root and its silhouette fixed as the grass thins out.
+// Spread each old binary threshold over a band of partial coverage.
+float thinning = smoothstep(span * .354,span * .48,dist);
+float phase = .2+.6*fract(aOff.w * 7.319);
+vMeadowCover = 1.-smoothstep(phase-.2,phase+.2,thinning);
+if (vMeadowCover<=0.) {
   gl_Position = vec4(0.,0.,2.,1.); return;
 }
 vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
@@ -97,7 +126,7 @@ vec4 m = texture2D(uMap, tuv);
 if (m.g <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
 float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
 // All three meshes collapse to a line or point at zero size. Reject
-// bare earth before eight lattice hashes, trigonometry and lighting.
+// bare earth before the moisture samples, trigonometry and lighting.
 if (bare <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
 float size = m.g * bare;
 if (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5) {
@@ -105,6 +134,7 @@ if (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5) {
 }
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;
 vDamp = smoothstep(0.45, 0.75, patchy);
+${flower ? "if (vDamp + .2 < .35) { gl_Position = vec4(0.,0.,2.,1.); return; }" : ""}
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
 float gust = .56 + .4 * sin(uTime * .95 - dot(wxz, vec2(.15, .12)));
@@ -128,7 +158,8 @@ export function createGrass(station: Station): Grass {
   mask.needsUpdate=true;
   const plotOrigin=new THREE.Vector2(1e8,1e8);
   const plots=plotWindow(pixels);
-  const u = { uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: origin }, uSpan: { value: span },
+  const field = meadowField();
+  const u = { uField: { value: field }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uMap: { value: tex }, uOrigin: { value: origin }, uSpan: { value: span },
     uPlots:{value:mask},uPlotOrigin:{value:plotOrigin},uPlotScale:{value:0} };
   const winter = station === "winter", autumn = station === "autumn";
   const group = new THREE.Group();
@@ -203,9 +234,9 @@ diffuseColor.rgb *= mix(0.6, 1.1, vHeight) * (0.85 + vVar * 0.3);`, "meadow-head
   flower.setAttribute("uv", new THREE.Float32BufferAttribute(fuv, 2));
   flower.setIndex(fi);
   const flowers = new THREE.Mesh(instanced(flower, winter ? 0 : FLOWERS), meadowMaterial("#ffffff", u, `
-${PLACE("0.75")}
+${PLACE("0.75", true)}
 vVar = aOff.z; vDry = 0.0;
-size *= (0.8 + aOff.z * 0.5) * step(0.35, vDamp + 0.2);
+size *= (0.8 + aOff.z * 0.5);
 vec3 transformed = vec3(position.x * c - position.z * s, position.y * size, position.x * s + position.z * c);
 transformed.xz = transformed.xz * size + (press * .48 + vec2(wind * .3, 0.)) * position.y * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
@@ -221,7 +252,7 @@ diffuseColor.rgb = vHeight > 0.9 ? petal : vec3(0.35, 0.5, 0.22);`, "meadow-flow
     group.add(m);
   }
   const cull = meadowView(data, N, u.uOrigin.value, [blades, heads, flowers].map(m => meadowBatch(m.geometry)));
-  blades.geometry.addEventListener("dispose",()=>mask.dispose());
+  blades.geometry.addEventListener("dispose",()=>{mask.dispose();field.dispose();});
   let density = 1;
   return {
     mesh: group,

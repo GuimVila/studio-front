@@ -3,13 +3,23 @@ import * as THREE from "three";
 // The birds turn outside the two mouths of the passage and skim over the
 // walker. Sample the full circuit by arc length once, including bank angles.
 const V=THREE.Vector3;
-export function cragMartins() {
+export function cragMartins(floor: (u:number, v:number)=>number) {
   const count=11, size=384, speed=11.6;
   const curve=new THREE.CatmullRomCurve3([
     [0,4.2,-3],[-1.3,4.1,10],[-3.4,6.8,20],[.8,8.5,26],[8,9.3,21],[4,7,13],
     [1,5.1,5],[.5,3.8,-5],[-3.3,4.1,-19],[-5,7.2,-27],[-.8,10,-33],[6,9,-30],[6.5,7.1,-24],[2.5,5.8,-14],
-  ].map(p=>new V(...p)),true);
-  const pts=curve.getSpacedPoints(size), length=curve.getLength(), spacing=length/size;
+  ].map(([u,y,v])=>new V(u,Math.max(y!,floor(u!,v!)+2.6),v)),true);
+  // Check inside bends too. Allow for lateral sway and the downbeat.
+  // Propagate the required climb into neighbouring samples before banking.
+  const path = curve.getSpacedPoints(size);
+  const minima = path.map(p => Math.max(p.y, 2.55 + Math.max(floor(p.x-.65,p.z),floor(p.x,p.z),floor(p.x+.65,p.z))));
+  for (let i=0; i<size; i++) {
+    for(let j=-15; j<=15; j++)
+      path[i]!.y = Math.max(path[i]!.y,minima[(i+j+size)%size]! - .022*j*j);
+  }
+  path.pop();
+  const flight = new THREE.CatmullRomCurve3(path,true);
+  const pts=flight.getSpacedPoints(size), length=flight.getLength(), spacing=length/size;
   const orientations:THREE.Quaternion[]=[];
   const axis=new V(),velocity=new V(),orientation=new THREE.Quaternion();
   for(let i=0;i<size;i++){

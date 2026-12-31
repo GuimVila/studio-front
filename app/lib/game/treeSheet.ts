@@ -86,7 +86,7 @@ vec2 treeUv(float k,vec2 coord) {
   transformed.xz=vec2(toward.y,-toward.x)*position.x;
   float turn=atan(toward.x,toward.y+1.e-7)*${views / Math.PI};
   float k=floor(turn);
-  vTurn=smoothstep(.15,.85,turn-k);
+  vTurn=smoothstep(0.,1.,turn-k);
   vTreeUv=vec4(treeUv(k,uv),treeUv(k+1.,uv));
 #else
   vTreeUv=treeUv(0.,uv).xyxy;
