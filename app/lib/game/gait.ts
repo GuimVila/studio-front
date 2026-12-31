@@ -26,6 +26,83 @@ export function hoofPath(phase: number, duty: number, stride: number, hip: numbe
   };
 }
 
+// One per hoof. The anchor stays in world space while the correction
+// (side, forward) is in the turning animal's local frame.
+export class HoofPlant {
+  private x = 0;
+  private z = 0;
+  private locked = false;
+  private release = 0;
+  private weight = 0;
+  private lateral = 0;
+  private longitudinal = 0;
+  get side() {
+    return this.weight * this.lateral;
+  }
+  get forward() {
+    return this.weight * this.longitudinal;
+  }
+  lift = 0;
+
+  reset() {
+    this.locked = false;
+    this.lateral = this.longitudinal = this.weight = this.release = this.lift = 0;
+  }
+
+  private plant(x: number, z: number) {
+    this.x = x;
+    this.z = z;
+    this.lateral = this.longitudinal = 0;
+    this.locked = true;
+  }
+
+  update(
+    x: number,
+    z: number,
+    c: number,
+    s: number,
+    scale: number,
+    hip: number,
+    dt: number,
+    swing: number,
+    descending: boolean,
+  ) {
+    if (dt <= 0 || dt >= 0.25) this.reset();
+    if (!swing && !this.release) {
+      this.weight = 1;
+      if (!this.locked) return this.plant(x, z);
+      const dx = (this.x - x) / scale,
+        dz = (this.z - z) / scale;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < hip * hip * 0.09) {
+        this.lateral = c * dx - s * dz;
+        this.longitudinal = s * dx + c * dz;
+        return;
+      }
+      // A sharp reversal can outrun the leg before the normal swing.
+      // Step off the ground instead of dragging a loaded foot around
+      // the bend. Do not retain an anchor through a teleport.
+      if (d2 > hip * hip * 4) {
+        this.reset();
+        return this.plant(x, z);
+      }
+      this.release = 1;
+    }
+    this.locked = false;
+    if (this.release) {
+      this.release = Math.max(0, this.release - dt / 0.14);
+      this.lift = Math.sin(Math.PI * this.release);
+      this.weight = smooth(this.release);
+      // A quick recovery can end before the regular stance is over.
+      // Anchor this very frame, the one that produces the hoof print.
+      if (!this.release && !swing) this.plant(x, z);
+    } else {
+      // On an ordinary swing unwind any lateral lean as the toe rises.
+      this.weight = descending ? 0 : Math.min(this.weight, 1 - smooth(clamp(swing / 0.8)));
+    }
+  }
+}
+
 // A Three.js limb extends down its local -Y axis, +Z is the nose.
 // Aim the pastern first. Then solve the two links above it analytically,
 // with opposite bend directions for elbows and stifles.

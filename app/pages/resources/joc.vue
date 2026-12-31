@@ -717,7 +717,8 @@
     </div>
 
     <p class="sr-only" aria-live="polite">{{ notice }}</p>
-    <p v-if="notice && !editor && !menuOpen && !storyOpen" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
+    <!-- The place tab already gives the room name. Keep the announcement for screen readers. -->
+    <p v-if="notice && !editor && !menuOpen && !storyOpen && !announcingRoom" class="game__notice" :class="{ 'game__notice--low': raceView }" aria-hidden="true">{{ notice }}</p>
     <div class="game__whiteout" :style="{ opacity: white }" aria-hidden="true" />
     <div class="game__blackout" :style="{ opacity: black }" :aria-hidden="!blackText"><p v-if="blackText" role="status">{{ blackText }}</p></div>
     <div class="game__sleep" :style="{ opacity: sleeping && !together ? 0.92 : 0 }" aria-hidden="true"><span v-if="sleeping && !together">Zzz…</span></div>
@@ -6310,15 +6311,23 @@ function photoOfOutside(l: Place) {
     gl.shadowMap.needsUpdate = true;
   }
 }
+const roomAnnouncement = (name: string) => `Ets a dins de «${name}». Per sortir, la porta.`;
+const announcingRoom = computed(() => inside.value && safe.value?.place?.id === inside.value.id &&
+  notice.value === roomAnnouncement(inside.value.name));
 function enter(l: Place) {
   if (mount) return;
   photoOfOutside(l);
+  const workshop = house?.furnish(l.id);
   inside.value = l;
   lastHouse = l;
   player.x = INTERIOR.x; player.z = INTERIOR.z + INTERIOR.backdrop / 2 - 2.6; player.y = INTERIOR.y;
-  player.dir = Math.PI; azimuth = 0; player.goal = null;
+  // In portrait the tools would otherwise be entirely off the left edge.
+  // Frame the workbench on entry only. Subsequent camera input stays free.
+  azimuth = workshop ? .37 * (1 - THREE.MathUtils.smoothstep(camera.aspect, .48, .85)) : 0;
+  player.dir = Math.PI + azimuth;
+  player.goal = null;
   camera.position.set(player.x, player.y + 2.4, player.z + 2.5);
-  say(`Ets a dins de «${l.name}». Per sortir, la porta.`);
+  say(roomAnnouncement(l.name));
   lastSafe = "";
 }
 const canSleep = shallowRef(false);

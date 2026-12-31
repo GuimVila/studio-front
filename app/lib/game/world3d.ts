@@ -9,6 +9,7 @@ import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./rai
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
 import { mill } from "./riverMill";
 import { rimClearing, terrace } from "./windTerrace";
+import { soundBench } from "./soundBench";
 import { lookoutTower } from "./lookoutTower";
 import { hasRidgeTrail, ridgeTrails, trailSteps, RidgePaving } from "./ridgeTrails";
 import { keep } from "./lookouts";
@@ -25,7 +26,7 @@ import { furMaps, furPhysical, landscapeLights, landscapeShadows } from "./surfa
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { farmhouseWalls } from "./masonry";
-import { advanceGait, hoofPath, solveLeg, pawGait } from "./gait";
+import { advanceGait, HoofPlant, hoofPath, solveLeg, pawGait } from "./gait";
 import { faceDetails, fitSaddle, newtDetails, goshawk } from "./wildlife";
 import { addIris, scarfEnd } from "./characterDetails";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -2953,7 +2954,9 @@ function rigAnimal(a: Animal): Animal["animate"] {
     if (fur > 0) { const f = furryBody(geo, color, fur, dens, 0, 0, 0, parent); return f; }
     return add(geo, new THREE.MeshStandardMaterial({ color: paint ? "#ffffff" : color, roughness: 0.85, vertexColors: !!paint }), 0, 0, 0, parent);
   };
-  type Leg = { maxDrop:number; planted: boolean; parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
+  type Leg = {
+    plant: HoofPlant;
+    maxDrop:number; planted: boolean; parts: THREE.Group[]; foot: THREE.Group; len: number[]; y: number; z: number; sole: number; walk: number; run: number; rear: boolean };
   const legs: Leg[] = [];
   let reach = 0.5, hooved = false; // hip height determines stride length
   type LegSpec = { y: number; z: number; x: number; len: [number, number, number]; r: [number, number, number, number]; rest?: [number, number, number] };
@@ -2971,6 +2974,8 @@ function rigAnimal(a: Animal): Animal["animate"] {
       const [l1, l2, l3] = sp.len.map((l) => l * kLen) as [number, number, number];
       const g1 = new THREE.Group();
       g1.position.set(side * sp.x, sp.y, sp.z);
+      // Bend in the stride plane first, then lean the whole chain sideways.
+      g1.rotation.order="ZYX";
       g1.rotation.x = rest[0]!;
       // upper leg: the muscle of the shoulder or the haunch, flat against the body, tapering to the elbow or the knee
       const [r0, r1, r2, r3] = sp.r;
@@ -2996,7 +3001,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
       // Keep the shoulder inside the coat even at full extension. The
       // wider haunches of the boar allow more travel than the deer's.
       const maxDrop=hooved ? Math.max(reach*.17,r0*1.14) : Infinity;
-      legs.push({ maxDrop, planted:false, parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
+      legs.push({ plant:new HoofPlant(), maxDrop, planted:false, parts: [g1, g2, g3], foot, len: [l1,l2,l3], y: sp.y, z: sp.z, sole: footH - (look.hoof ? r3*.2 : 0), walk, run, rear: isRear });
     });
   };
   // everything that rides on the legs: trunk, neck, head and tail
@@ -3283,31 +3288,49 @@ function rigAnimal(a: Animal): Animal["animate"] {
         const lead = (rear ? .46 : 0) + (hip.position.x>0 ? .137 : 0);
         const phase = cycle + THREE.MathUtils.lerp(THREE.MathUtils.lerp(leg.walk,leg.run,run),lead,gallop);
         const path=hoofPath(phase,duty,gait.length/bigger,h,run);
-        const planted=ride.on && moving && !air && path.swing===0;
-        if(planted && !leg.planted) ride.strikes.push(leg.foot);
-        leg.planted=planted;
-        const fold = air ? .49+.51*(1-Math.abs(yVelocity)) : moving ? path.swing : 0;
+        let fold = air ? .49+.51*(1-Math.abs(yVelocity)) : moving ? path.swing : 0;
         const rest = (rear ? -.051 : -.049) - grade*(moving ? .31 : .12);
-        const z=air ? h*(rear ? -.52-.25*yVelocity : .17-.37*yVelocity) : (moving ? path.forward : 0) + rest*h;
-        const lift = air ? h*(.15+.28*fold) : moving ? path.lift : 0;
+        let z=air ? h*(rear ? -.52-.25*yVelocity : .17-.37*yVelocity) : (moving ? path.forward : 0) + rest*h;
+        let lift = air ? h*(.15+.28*fold) : moving ? path.lift : 0;
         const rise = torso.position.y - sin*leg.z - (pivot ? (1-cos)*leg.y : 0);
         hip.position.z=pivot ? cos*leg.z + sin*(leg.y-pivot) : leg.z;
-        let terrain=0;
+        let terrain=0, side=0;
+        if(hooved && (!followsGround || !moving)) leg.plant.reset();
         if(followsGround) {
-          const px=g.position.x+bigger*(c*hip.position.x+s*(hip.position.z+z));
-          const pz=g.position.z+bigger*(c*(hip.position.z+z)-s*hip.position.x);
+          let px=g.position.x+bigger*(c*hip.position.x+s*(hip.position.z+z));
+          let pz=g.position.z+bigger*(c*(hip.position.z+z)-s*hip.position.x);
+          if(hooved && moving){
+            const plant=leg.plant;
+            plant.update(px,pz,c,s,bigger,h,dt,path.swing,phase%1>(1+duty)*.5);
+            side=plant.side;
+            z+=plant.forward;
+            px+=bigger*(c*side+s*plant.forward);
+            pz+=bigger*(c*plant.forward-s*side);
+            fold=Math.max(fold,.66*plant.lift);
+            lift=Math.max(lift,h*.21*plant.lift);
+          }
           const ground=hooved ? footSurface(px,pz,true) : surfaceHeight(px,pz);
           const offset=-grade*leg.z;
           // A ledge must never pull a limb all the way down a cliff.
           const limit=h*(hooved ? .55 : .19);
           terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,offset-limit,offset+limit);
         }
-        const pose=solveLeg(leg.len,leg.y+rise-leg.sole-lift-terrain,z,rear,fold);
-        hip.position.y=leg.y+rise-Math.min(leg.maxDrop,pose.drop);
-        hip.rotation.x=pose.top;
+        const planted=ride.on && moving && !air && fold===0;
+        if(planted && !leg.planted) ride.strikes.push(leg.foot);
+        leg.planted=planted;
+        const down=leg.y+rise-leg.sole-lift-terrain;
+        const extent=side ? Math.hypot(down,side) : down;
+        const pose=solveLeg(leg.len,extent,z,rear,fold);
+        // solveLeg can lower the shoulder on extension. Recompute the
+        // lean for that shorter chain, then counter-rotate the sole.
+        const span=extent-pose.drop;
+        const lean=side ? Math.asin(THREE.MathUtils.clamp(side/Math.max(.001,span),-.45,.45)) : 0;
+        const drop=side ? down-span*Math.cos(lean) : pose.drop;
+        hip.position.y=leg.y+rise-Math.min(leg.maxDrop,drop);
+        hip.rotation.set(pose.top,0,lean);
         leg.parts[1]!.rotation.x=pose.knee;
         leg.parts[2]!.rotation.x=pose.ankle;
-        leg.foot.rotation.x=pose.foot+fold*(rear?.28:.49);
+        leg.foot.rotation.set(pose.foot+fold*(rear?.28:.49),0,-lean);
       }
     }
     if (headY) {
@@ -3384,7 +3407,7 @@ export const HEARTH_FIRE = { x: INTERIOR.x + 2.2 * INTERIOR.scale, y: INTERIOR.y
 export const INTERIOR_BED = { x: INTERIOR.x + INTERIOR.wide / 2 - 0.7 * INTERIOR.scale, z: INTERIOR.z + 1.6 * INTERIOR.scale };
 // the furniture as rectangles (x from, x to, z from, z to), so the body stops at its edges instead of sinking into the corners
 export type Box = [number, number, number, number];
-export function buildInterior(): { group: THREE.Group; solids: [number, number, number][]; boxes: Box[] } {
+export function buildInterior() {
   const g = new THREE.Group();
   g.position.set(INTERIOR.x, INTERIOR.y, INTERIOR.z);
   const S = INTERIOR.scale, H = INTERIOR.alt;
@@ -3478,6 +3501,8 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
       g.add(page);
     }
   }
+  const candle = new THREE.Group();
+  const candleFrom = g.children.length;
   // a candle in a clay dish: wax with drips, a wick and a flickering flame
   {
     const cx = -1.8, cz = 0.32, top = 0.83 + 0.2;
@@ -3505,6 +3530,8 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
       glow.intensity = 0.8 * k;
     };
     g.add(flame, glow);
+    candle.add(...g.children.slice(candleFrom));
+    g.add(candle);
   }
   {
     const low = new THREE.Group();
@@ -3579,5 +3606,5 @@ export function buildInterior(): { group: THREE.Group; solids: [number, number, 
     at(-3.94, -2.46, F / 2 - 0.48, F / 2), // cupboard
     at(1.05, 1.45, -1.75, -1.35), at(2.9, 3.3, -1.45, -1.05), // stools
   ];
-  return { group: g, solids: [], boxes };
+  return { group: g, solids: [] as [number, number, number][], boxes, furnish: soundBench(g, S, candle) };
 }

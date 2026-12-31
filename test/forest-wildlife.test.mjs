@@ -208,3 +208,84 @@ test("the saddle follows the incline without pulling the root, jumping or follow
     assert.equal(a.ride.strikes.length,0);
   }
 });
+
+test("turning on the ridge keeps a loaded hoof in place until lift-off",async()=>{
+  const {worldPaths,buildRidgePaving}=await loader.import("../app/lib/game/world3d.ts");
+  const mesh=buildRidgePaving();
+  const path=worldPaths().find(p=>p.track && p.points[0].x===-280 &&
+    p.points[0].y===-40 && p.points[1].x>-280).points;
+  const line=new THREE.CurvePath();
+  for(let i=1;i<44;i++)line.add(new THREE.LineCurve(path[i-1],path[i]));
+  const length=line.getLength();
+  for(const species of ["roeDeer","boar"])for(const dir of [1,-1]){
+    const a=buildAnimal(species),contacts=new Map();
+    a.ride.on=true;
+    const at=d=>{
+      const u=dir===1 ? d/length : 1-d/length;
+      const t=line.getTangent(u);
+      return line.getPoint(u).addScaledVector(new THREE.Vector2(-t.y,t.x),.8*Math.sin(.5*d));
+    };
+    let tick=0,n=0,worst=0;
+    for(let d=.3;d<length-.3;d+=5/60){
+      const xy=at(d), facing=at(d+.15).sub(at(d-.15));
+      a.group.position.set(xy.x,height(xy.x,xy.y),xy.y);
+      a.group.rotation.y=Math.atan2(facing.x,facing.y);
+      a.animate(++tick/60,true,false,true);
+      a.group.updateMatrixWorld();
+      if(tick<60)continue;
+      for(const foot of a.ride.strikes)contacts.set(foot,foot.getWorldPosition(new THREE.Vector3()));
+      for(const [foot,first] of contacts){
+        // The joint is level while bearing weight. Lift-off rotates it.
+        if(foot.matrixWorld.elements[5]/a.group.scale.y<1-1e-8){contacts.delete(foot);continue}
+        if(a.ride.strikes.includes(foot))continue;
+        worst=Math.max(worst,first.distanceTo(foot.getWorldPosition(new THREE.Vector3())));
+        n++;
+      }
+    }
+    assert.ok(n>90);
+    assert.ok(worst<.05,[species,dir,worst].join(" "));
+  }
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});
+
+test("a pivot outside leg reach lifts the hoof, with the same recovery at 30 and 60 Hz",async()=>{
+  const {HoofPlant}=await loader.import("../app/lib/game/gait.ts");
+  function pivot(fps){
+    const p=new HoofPlant();
+    const update=(x,dt=1/fps)=>p.update(x,0,1,0,1,1,dt,0,false);
+    update(0);
+    update(.2);
+    assert.ok(Math.abs(.2+p.side)<1e-6);
+    for(let i=0;i<fps/15;i++)update(.47);
+    assert.ok(p.lift>.9);
+    const mid=[p.side,p.lift];
+    for(let i=0;i<fps/5;i++)update(.47);
+    assert.equal(p.lift,0);
+    assert.equal(p.side,0);
+    update(10);
+    assert.equal(p.side,0);
+    assert.equal(p.lift,0);
+    update(10.1);
+    update(10.2,.3);
+    assert.equal(p.side,0);
+    assert.equal(p.lift,0);
+    return mid;
+  }
+  const slow=pivot(30),normal=pivot(60);
+  assert.ok(Math.abs(slow[0]-normal[0])<1e-6);
+  assert.ok(Math.abs(slow[1]-normal[1])<1e-6);
+});
+
+test("the first weight-bearing frame after a pivot is the anchor for the next one",async()=>{
+  const {HoofPlant}=await loader.import("../app/lib/game/gait.ts");
+  const p=new HoofPlant();
+  const step=x=>p.update(x,0,1,0,1,1,1/60,0,false);
+  step(0);
+  step(.42);
+  assert.ok(p.lift>0);
+  for(let i=0;i<15 && p.lift>0;i++)step(.5);
+  assert.equal(p.lift,0);
+  step(.56);
+  assert.ok(Math.abs(.56+p.side-.5)<1e-6);
+});

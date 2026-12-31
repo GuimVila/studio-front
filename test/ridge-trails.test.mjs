@@ -220,3 +220,42 @@ test("the stone gate and gallery read differently at eye level without blocking 
     assert.ok(root.children.length<=9);
   }
 });
+
+test("sound design workshops share a table without leaking props into the next room",async()=>{
+  const {soundBench}=await loader.import("../app/lib/game/soundBench.ts");
+  const {INTERIOR}=await loader.import("../app/lib/game/world3d.ts");
+  const room=new T.Group(),s=INTERIOR.scale;
+  room.scale.set(s,1,s);
+  const candle=new T.Group();
+  const furnish=soundBench(room,s,candle);
+  const active=()=>room.children.filter(c=>c.visible);
+  furnish("mescla/3");
+  assert.equal(room.children.length,0);
+  const table=new T.Box3(new T.Vector3(-2.4*s,.6639,-.3*s),new T.Vector3(-1.38*s,1.66,.7*s));
+  for(const [id,name] of [[3,"field"],[8,"modular"]]){
+    assert.equal(furnish("disseny-de-so/"+id),true);
+    room.updateMatrixWorld(true);
+    assert.equal(active().length,1);
+    const kit=active()[0];
+    assert.equal(kit.name,"Sound bench "+name);
+    assert.ok(candle.position.z>.2);
+    const box=new T.Box3().setFromObject(kit,true);
+    assert.ok(table.containsBox(box),"keep tools clear of the book, table edge and benches");
+    assert.ok(Math.abs(box.min.y-.664)<.001);
+    assert.ok(box.max.y>1.3);
+    assert.equal(kit.children.length,2);
+    assert.ok(kit.children.reduce((sum,m)=>sum+m.geometry.index.count/3,0)<10000);
+    for(const m of kit.children){
+      const attrs=m.geometry.attributes;
+      assert.equal(attrs.color.count,attrs.position.count);
+      assert.ok(attrs.position.array.every(Number.isFinite));
+    }
+  }
+  assert.equal(furnish("disseny-de-so/2"),false);
+  assert.equal(active().length,0);
+  assert.equal(candle.position.length(),0);
+  const first=room.children[0];
+  furnish("disseny-de-so/3");
+  assert.equal(active()[0],first);
+  assert.equal(room.children.length,2);
+});

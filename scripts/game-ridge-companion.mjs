@@ -73,6 +73,8 @@ try {
           let i=1,best=Infinity,count=0,wet=0,closest=Infinity,farthest=0,maxStep=0;
           let lastX=deer.x,lastZ=deer.z,low=0,high=0,strikes=0;
           const rider=deer.a.ride.on;
+          const contacts=new Map();
+          let loaded=0,slip=0,slides=0;
           for(let t=0;t<1800;t++){
             const [u,v]=path[i];
             const d=Math.hypot(u-q.x,v-q.z);
@@ -89,6 +91,20 @@ try {
               low=Math.min(low,ride.pitch);
               high=Math.max(high,ride.pitch);
               strikes+=ride.strikes.length;
+              deer.a.group.updateMatrixWorld(true);
+              for(const foot of ride.strikes){
+                const m=foot.matrixWorld.elements;
+                contacts.set(foot,{x:m[12],z:m[14],moved:false});
+              }
+              for(const [foot,start] of contacts){
+                const m=foot.matrixWorld.elements;
+                if(m[5]/deer.a.group.scale.y<1-1e-8){contacts.delete(foot);continue}
+                if(ride.strikes.includes(foot))continue;
+                const drift=Math.hypot(m[12]-start.x,m[14]-start.z);
+                if(drift>.05 && !start.moved){slides++;start.moved=true}
+                slip=Math.max(slip,drift);
+                loaded++;
+              }
             }
             // Check the whole torso, including the two rounded ends.
             const yaw=deer.a.group.rotation.y, sx=Math.sin(yaw), sz=Math.cos(yaw);
@@ -102,7 +118,7 @@ try {
             g.cam(Math.atan2(q.x-u,q.z-v),.13,6);
             await new Promise(requestAnimationFrame);
           }
-          return {i,rider,low,high,strikes,closest,farthest,maxStep,x:q.x,y:q.y,z:q.z,total:path.length,wet,error:g.gl().getContext().getError()};
+          return {i,rider,low,high,strikes,slip,slides,loaded,closest,farthest,maxStep,x:q.x,y:q.y,z:q.z,total:path.length,wet,error:g.gl().getContext().getError()};
         },points);
       } finally {await page.keyboard.up("w")}
       console.log(label,JSON.stringify(result));
@@ -112,6 +128,8 @@ try {
       assert.equal(result.rider,mounted);
       if(mounted){
         assert.ok(result.strikes>15 && result.farthest<.001);
+        assert.ok(result.loaded>20,"sample the stance phase");
+        assert.ok(result.slip<.05,"a planted hoof moved more than five centimetres");
         assert.ok(back ? result.high>.32 : result.low<-.32);
       }
       if(result.i!==points.length || result.maxStep>=2 || result.farthest>20 || (!mounted && result.closest < .63+.43-1e-6)){
