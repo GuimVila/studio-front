@@ -1,0 +1,11 @@
+**/.env*
+.git
+.data
+.nuxt
+.output
+.vercel
+node_modules
+.vscode
+**/*.log
+supabase
+test

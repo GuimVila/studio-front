@@ -4,7 +4,7 @@
       <header><span>La Bruna · Masia de la vall</span><button aria-label="Tanca" @click="panel?.close()">×</button></header>
       <template v-if="!valley.repaired">
         <h2 id="bell-title">La campana muda</h2>
-        <p>«Els Erasers han capgirat un dels dos senyals. Quan arriben junts, s’anul·len. Em dones un cop de mà?»</p>
+        <p>«El llamp ha fet caure el campanar. He tornat a connectar els dos senyals, però un ha quedat invertit. Quan arriben junts, s’anul·len. Em dones un cop de mà?»</p>
         <svg viewBox="0 0 480 126" role="img" aria-label="Dues ones oposades a dalt, la suma a baix">
           <path stroke="#37544c" d="M0 33H480 M0 96H480" />
           <path :d="trace(0)" stroke="#ffdb9c" />
@@ -31,7 +31,11 @@
       </template>
       <template v-else>
         <h2 id="bell-title">{{ valley.festival ? "Festa a la vall" : "El teu poblat" }}</h2>
-        <p v-if="valley.festival">«Mira els banderins! Des que tenim un lloc per trobar-nos, la vall torna a fer festa.»</p>
+        <p v-if="stage===4">«He penjat les cintes de les teves excursions a la plaça. Cada descoberta hi deixa un color. Quan tornis del camí, trobaràs llenya a cobert si hi construeixes un llenyer.»</p>
+        <p v-else-if="stage===3">«Ja tenim una història per explicar. Ens falta un lloc on fer rotllana. On vols encendre el primer foc?»</p>
+        <p v-else-if="stage===2">«Quan era petita, comptàvem els salts de les pedres al riu. Porta’m un rècord o una captura i ho celebrarem.»</p>
+        <p v-else-if="stage===1">«La campana ha despertat la vall. La gent dels camins ens ha deixat objectes escampats. Torna amb una troballa i el record d’una excursió.»</p>
+        <p v-else-if="valley.festival">«Mira els banderins! Des que tenim un lloc per trobar-nos, la vall torna a fer festa.»</p>
         <p v-else-if="!gathering">«A la motxilla hi tens material. Fes una foguera o un refugi on ens puguem trobar. Quan tornis del riu o d’una cursa, farem festa!»</p>
         <p v-else>«Ja tenim lloc per a la festa. Porta’ns una història del riu o de les curses! Prova de fer saltirons, pescar, saltar a l’aigua o acabar una cursa.»</p>
         <div class="choices">
@@ -39,6 +43,13 @@
           <button class="gold" @click="emit('build')">Construeix</button>
         </div>
       </template>
+      <details>
+        <summary>Quadern de la vall · {{stage}} / 4</summary>
+        <p class="note">Al bosc, talla el pas a l’esquirol. Per dur les cabres al tancat, acosta-t’hi per darrere. De nit, surt amb una torxa encesa.</p>
+        <p class="note">A la baixada, encadena rebots i portes. Al riu, prem salt dues vegades per fer un gir i aterra dret. A les curses amb muntura, salta les barres de fusta.</p>
+        <dl><div v-for="row in strides" :key="row[0]"><dt>{{row[0]}}</dt><dd>{{row[1]}}</dd></div></dl>
+        <button :aria-pressed="ghost" @click="emit('toggleGhost')">{{ghost?'Amaga':'Mostra'}} el fantasma del rècord</button>
+      </details>
       <footer>
         <NuxtLink v-if="article" :to="article" @click="emit('save')">Per què passa? · Llegeix l’article</NuxtLink>
         <button v-if="!valley.lantern" @click="emit('defer')">Ara no</button>
@@ -51,9 +62,9 @@
 import { onMounted, ref } from "vue";
 import { bellMix, signal, type Lantern, type Valley } from "~/lib/game/valley";
 
-defineProps<{ valley: Valley; gathering: boolean; article: string }>();
+defineProps<{ stage:number; strides:string[][];ghost:boolean;valley: Valley; gathering: boolean; article: string }>();
 const emit = defineEmits<{
-  close: []; repair: []; ring: []; delay: []; choose: [spot: Lantern]; defer: []; build: []; save: [];
+  toggleGhost: []; close: []; repair: []; ring: []; delay: []; choose: [spot: Lantern]; defer: []; build: []; save: [];
 }>();
 const panel = ref<HTMLDialogElement>();
 const delay = ref(false);
@@ -90,4 +101,6 @@ small { display: block; font-size: .78rem; font-weight: 400; margin-top: .3rem; 
 footer { margin-top: 1rem; }
 footer button { margin-left: auto; }
 a { color: #f9d79c; text-decoration: underline; text-underline-offset: .22em; }
+summary{cursor:pointer;padding:12px 0;color:#ffe1a0}
+dl div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #fff2}dd{color:var(--accent);margin:0;text-align:right}
 </style>

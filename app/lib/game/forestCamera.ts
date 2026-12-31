@@ -58,7 +58,25 @@ export function crownCover(geometry: THREE.BufferGeometry, tree: THREE.Matrix4, 
 
 type Point = { x: number; z: number };
 export const UNDER_BRANCHES = 4.85;
-type View = { score: number; reach: number; clear?: boolean };
+type View = { score: number; reach: number; clear?: boolean; yaw?: number };
+
+// When a low branch cuts both straight arms, try a short orbit. Prefer
+// the previous side to avoid oscillating, and never steer into a trunk.
+export function shoulderView(view: View, high:number, low:number, previous:number,
+  sample:(reach:number,yaw:number)=>number, resting=false): View {
+  if(view.clear || high<1.2 || low<.8) return view;
+  const sign=previous<0 ? -1 : 1;
+  const reach=Math.min(view.reach,3.8);
+  const target=resting ? Math.min(.72,Math.min(low,high)*.6) : Math.min(.48,Math.min(low,high)*.35);
+  for(const angle of [.32,-.32,.56,-.56]) {
+    const yaw=angle*sign;
+    if(sample(reach,yaw)<target) return {score:12,reach,yaw,clear:true};
+  }
+  // A leaf close to the face can fill the centre even at low scores.
+  // Hold a demonstrably clearer straight arm when the walker stops.
+  if(resting && low<high*.8 && low<1.6) return {score:12,reach:view.reach};
+  return view;
+}
 type Probe = (dx?: number, dz?: number, moving?: boolean) => View | number;
 
 // Only trunks large enough to fill the centre of a moving shot need
@@ -94,6 +112,16 @@ export function canopyView(high: number, low: number, reach: number, sample: (di
 // the face. Only intervene if coming in removes most of the obstruction.
 export function slopeView(high: number, low: number, lift: number, reach: number,
   sample: (distance: number) => number): View {
+  // A low branch can cut BOTH the full length and the normal short
+  // arm. Compare the inner arm as well, even if it is only one spray.
+  // Never pull inward if that still leaves a screen across the face.
+  if (high>2 && low>1.3 && reach>3.4) {
+    for (const distance of [3.4,2.85]) {
+      const cover=sample(distance);
+      if (cover<.35 && cover<.15*Math.min(high,low))
+        return {score:12,reach:distance,clear:true};
+    }
+  }
   const view = canopyView(high, low, reach, sample);
   if (lift > .65 && high > 3 && low < high * .45) {
     // Includes the higher threshold after a manual orbit. The normal
@@ -144,6 +172,9 @@ export class ForestCamera {
   private amount = 0;
   private reach = UNDER_BRANCHES;
   private target = UNDER_BRANCHES;
+  private swing=0;
+  private bearing=0;
+  get offset() { return this.swing*this.amount; }
 
   distance(chosen: number) { return Math.min(chosen, this.reach); }
 
@@ -153,6 +184,7 @@ export class ForestCamera {
     // Intervene earlier only if the alternate sightline is clear.
     if (view.score <= (view.clear ? Math.min(8, threshold) : threshold)) return false;
     this.target = view.reach;
+    this.bearing = view.yaw ?? 0;
     return true;
   }
   private wanted = false;
@@ -198,6 +230,7 @@ export class ForestCamera {
       this.wanted = false;
       this.amount = 0;
     }
+    if (!enabled || travel>16) this.swing=this.bearing=0;
     if (!enabled) return 0;
     if (this.manual) {
       if (this.settle === null) return 0;
@@ -227,9 +260,12 @@ export class ForestCamera {
         // Allow for the entry delay, the boom motion and the trailing eye.
         // Look along actual travel so a sidestep or a collision works too.
         const lead = Math.min(.60 / dt, 4 / step);
-        const here = this.target;
+        const here = this.target, bearing=this.bearing;
         if (this.obstructed(probe(stepX * lead, stepZ * lead, true), 7)) {
-          if (blocked) this.target = Math.min(here, this.target);
+          if (blocked) {
+            this.target = Math.min(here, this.target);
+            this.bearing = bearing;
+          }
           this.blocked = true;
         }
       }
@@ -251,6 +287,8 @@ export class ForestCamera {
       this.reach = reduced || !this.amount ? this.target :
         THREE.MathUtils.clamp(this.target, this.reach - 3*dt, this.reach + (this.predicted ? .85 : 2)*dt);
     }
+    const goal=this.wanted ? this.bearing : 0;
+    this.swing=reduced ? goal : THREE.MathUtils.clamp(goal,this.swing-1.6*dt,this.swing+1.6*dt);
     this.amount = reduced ? Number(this.wanted) : this.wanted
       ? Math.min(1, this.amount + dt / (this.predicted ? .34 : .42))
       : Math.max(0, this.amount - dt / .65);

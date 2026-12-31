@@ -28,7 +28,7 @@ export function lightLantern(state: Valley, spot: Lantern) {
 
 export function villageLife(builds: BlueprintId[], played: boolean) {
   // Any gathering place works, in any location. No content or repeat grind is required.
-  const gathering = builds.some(b => ["campfire", "hearth", "bench", "shelter", "cabin", "house", "porch", "fountain"].includes(b));
+  const gathering = builds.some(b => ["campfire", "hearth", "bench", "shelter", "cabin", "tileCabin", "standard", "house", "porch", "fountain"].includes(b));
   return { gathering, celebrate: gathering && played };
 }
 

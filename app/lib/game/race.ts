@@ -1,10 +1,10 @@
 // Races: timed runs through a line of gates. Down the big river on the board, and two descents rolled as a ball:
 // narrow gates set left and right of the line (a slalom), a missed gate costs seconds, and three times to beat.
 import * as THREE from "three";
-import { heightAt, riverCourses, waterLevel, worldPaths, WORLD } from "./world3d";
+import { heightAt, riverCourses, waterSurfaceAt, waterLevel, worldPaths, WORLD } from "./world3d";
 
-export type Gate = { x: number; z: number; y: number; dir: number; half: number };
-export type Course = { id: string; name: string; hint: string; gates: Gate[]; rolled?: boolean; marks?: [number, number, number] };
+export type Gate = { x: number; z: number; y: number; dir: number; half: number; rail?: boolean };
+export type Course = { id: string; name: string; hint: string; gates: Gate[]; rolled?: boolean; mounted?:boolean; marks?: [number, number, number] };
 export const MISS_PENALTY = 5;
 const SLALOM_HALF = 1.5, SLALOM_OFFSET = 4.5, SLALOM_EVERY = 38;
 
@@ -65,7 +65,8 @@ export function courses(): Course[] {
         return true;
       };
       const tries = [SLALOM_OFFSET, SLALOM_OFFSET - 1, SLALOM_OFFSET + 1.5, SLALOM_OFFSET - 2.5, SLALOM_OFFSET + 3].flatMap((o) => [o * side]).concat([SLALOM_OFFSET, SLALOM_OFFSET - 1, SLALOM_OFFSET + 1.5].map((o) => -o * side), [0]);
-      const off = tries.find(clear) ?? side * SLALOM_OFFSET;
+      const off = tries.find(clear);
+      if (off === undefined) continue;
       g.x += cx * off; g.z += cz * off;
       g.y = heightAt(g.x, g.z);
       gates.push(g);
@@ -78,10 +79,34 @@ export function courses(): Course[] {
       list.push({ id, name, hint: "Es fa rodolant: en passar la sortida et fas bola. Saltar-se una porta suma 5 segons.", gates, rolled: true, marks });
     }
   };
-  // the two lines with the fewest trees and rocks in the way, and no water
-  // the three times to beat come from measured runs: a clean run, and 15 % and 35 % over it
+  // Downhill lines on the current terrain. The former eastern start is flat.
   descent("roll-long", "Baixada llarga", -350, -275, [42, 48, 57]);
-  descent("roll-short", "Baixada curta", 900, -550, [21, 24.5, 29]);
+  descent("roll-short", "Baixada curta", 650, -475, [21, 24.5, 29]);
+  // Choose a continuous stretch of actual trail, excluding railways, steep
+  // or flooded sections. Anchor gates to the terrain rather than a flat grid.
+  let best:Gate[]=[];
+  for(const path of worldPaths()){
+    if(path.track) continue;
+    let gates:Gate[]=[];
+    for(const point of path.points){
+      const x=point.x,z=point.y, prev=gates.at(-1), y=heightAt(x,z);
+      if(waterSurfaceAt(x,z)!==null){gates=[];continue;}
+      const dist=prev?Math.hypot(x-prev.x,z-prev.z):0;
+      if(prev && dist<24) continue;
+      if(blocked(x,z)) continue;
+      const dir=prev?Math.atan2(x-prev.x,z-prev.z):0;
+      if(prev && (dist>50 || Math.abs(prev.y-y)>dist*.32 || (gates.length>1 && Math.cos(dir-prev.dir)<.45))) gates=[];
+      if(gates.length===1) gates[0]!.dir=dir;
+      gates.push({x,z,y,dir,half:2.55,rail:gates.length>0 && gates.length%2===1});
+      if(gates.length>best.length) best=gates.slice();
+      if(best.length>=9) break;
+    }
+    if(best.length>=9) break;
+  }
+  if(best.length>=4){
+    best.at(-1)!.rail=false;
+    list.push({id:"mounted",mounted:true,name:"El camí dels salts",hint:"Munta i salta els travessers de fusta. Cada toc suma cinc segons.",gates:best});
+  }
   return (cache = list);
 }
 
@@ -104,6 +129,11 @@ export function buildGate(g: Gate, wood: THREE.Material, finish: boolean) {
     post.position.set(s * g.half, foot + len / 2, 0);
     post.castShadow = true;
     group.add(post);
+  }
+  if(g.rail){
+    const rail=new THREE.Mesh(new THREE.CylinderGeometry(.095,.105,g.half*2,12),wood);
+    rail.rotation.z=Math.PI/2; rail.position.y=.54; rail.castShadow=true;
+    group.add(rail);
   }
   const band = new THREE.Mesh(new THREE.PlaneGeometry(g.half * 2, 0.5), cloth);
   band.position.y = 2.75;

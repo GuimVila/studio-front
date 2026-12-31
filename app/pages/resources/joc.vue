@@ -163,13 +163,14 @@
             <option value="auto">Automàtics</option>
             <option value="high">Alta qualitat</option>
             <option v-if="canPackHDR" value="compact">HDR compacte</option>
+            <option v-if="temporalLab" value="temporal">Temporal · prova</option>
             <option value="lite">Rendiment</option>
           </select>
         </label>
         <button type="button" class="game__menu-row" :aria-pressed="sound" @click="toggleSound"><span>So</span><span class="game__value">{{ sound ? "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="weatherOn" @click="toggleWeather"><span>El temps de casa teva</span><span class="game__value">{{ weatherOn ? weatherText || "Activat" : "Apagat" }}</span></button>
         <button type="button" class="game__menu-row" :aria-pressed="calm" @click="calm = !calm"><span>Mode calma</span><span class="game__value">{{ calm ? "Activat" : "Apagat" }}</span></button>
-        <button type="button" class="game__menu-row" @click="friendsOpen = true"><span>Juga amb amics</span><span v-if="network.state.value === 'inside'" class="game__value">{{ friendList.length + 1 }} a la partida</span></button>
+        <button type="button" class="game__menu-row" @click="friendsOpen = true"><span>Multijugador</span><span v-if="network.state.value === 'inside'" class="game__value">{{ friendList.length + 1 }} a la partida</span></button>
         <button type="button" class="game__menu-row" @click="openEditor"><span>Personatge</span></button>
         <button type="button" class="game__menu-row" @click="helpOpen = true"><span>Controls</span><kbd>H</kbd></button>
         <NuxtLink class="game__menu-row" :to="{ path: localePath('/resources'), query: { format: 'list' } }"><span>Veure-ho en llista</span></NuxtLink>
@@ -204,12 +205,13 @@
     <div v-if="friendsOpen" class="game__overlay" @click.self="friendsOpen = false">
       <section class="game__window game__friends" role="dialog" aria-modal="true" aria-labelledby="friends-title">
         <header class="game__window-head">
-          <h2 id="friends-title">Juga amb amics</h2>
+          <h2 id="friends-title">Multijugador</h2>
           <button type="button" class="game__close" @click="friendsOpen = false">Tanca <kbd>Esc</kbd></button>
         </header>
 
-        <template v-if="!network.loggedIn()">
-          <p class="game__note">Per jugar amb amics has d'entrar amb el teu compte. Així els altres veuen qui ets i la partida queda guardada.</p>
+        <p v-if="!roomsAvailable" class="game__note">Les sales encara no estan disponibles. Pots continuar jugant en solitari. La partida es desa en aquest navegador.</p>
+        <template v-else-if="!network.loggedIn()">
+          <p class="game__note">Entra amb el teu compte per crear una sala o entrar-hi amb un codi. Els altres jugadors veuran el teu nom. La partida es desa en aquest navegador.</p>
           <div class="game__row">
             <NuxtLink class="game__btn game__btn--primary" :to="localePath('/login')">Entra</NuxtLink>
             <NuxtLink class="game__btn" :to="localePath('/register')">Crea un compte</NuxtLink>
@@ -217,14 +219,14 @@
         </template>
 
         <template v-else-if="network.state.value === 'inside'">
-          <p class="game__note">Passa aquest codi als teus amics perquè entrin a la partida.</p>
+          <p class="game__note">Comparteix el codi només amb les persones que vulguis convidar.</p>
           <p class="game__code" aria-label="Codi de la partida">{{ network.code.value }}</p>
           <h3>A la partida</h3>
           <ul class="game__pets">
             <li><span>{{ look.name || "Tu" }}</span><span class="game__value">Tu</span></li>
             <li v-for="a in friendList" :key="a.id"><span>{{ a.name }}</span><span class="game__value">{{ a.away ? "Absent" : a.state ? "Jugant" : "Entrant" }}</span></li>
           </ul>
-          <h3>Jocs amb amics</h3>
+          <h3>Jocs de la sala</h3>
           <p class="game__note">Fet i amagar: qui el comença para. Compta {{ HIDE_COUNT }} segons amb la pantalla tapada i després té {{ HIDE_TIME / 60 }} minuts per trobar els altres, que s'amaguen a menys de {{ HIDE_AREA }} m. Cursa tots alhora: a la porta de sortida de qualsevol cursa.</p>
           <div class="game__row"><button type="button" class="game__btn game__btn--primary" :disabled="!playingFriends.length" @click="startHide">Comença un fet i amagar</button></div>
           <div class="game__row"><button type="button" class="game__btn" @click="network.forget()">Surt de la partida</button></div>
@@ -402,6 +404,18 @@
         </div>
         <template v-else>
           <p class="game__note">Cada article deixa un objecte al paisatge. N’has trobat {{ foundCount }} de {{ findTotal }}. Explora al teu ritme, sempre hi seran.</p>
+          <details class="game__topic">
+            <summary>Calendari i avisos</summary>
+            <p class="game__note">Els articles nous apareixen a la vall el dia que es publiquen, a mitjanit, hora de Catalunya.</p>
+            <p v-if="index?.upcoming?.length" class="game__note">Pròximes publicacions · {{ index.upcoming.map(day=>day.split('-').reverse().join('/')).join(' · ') }}</p>
+            <ol class="release-list"><li v-for="r in releases.slice(0,8)" :key="r.node.id">
+              <time :datetime="r.date">{{ r.date.split('-').reverse().join('/') }}</time>
+              <NuxtLink :to="articlePath(r.node)" @click="saveGame">{{ r.node.title }}</NuxtLink>
+            </li></ol>
+            <div class="game__row"><button class="game__btn" type="button" :aria-pressed="noticesOn" @click="noticesOn=!noticesOn;saveGame()">{{ noticesOn?'Silencia els avisos':'Activa els avisos' }}</button>
+              <a class="game__btn" href="/descobertes.xml" target="_blank" rel="noopener">Subscriu-t’hi per RSS</a>
+            </div>
+          </details>
           <div v-if="latest" class="game__issue">
             <span class="game__kicker">{{ newThisWeek ? "Aquesta setmana" : "Última descoberta" }} · {{ catLabel(latest.categorySlug) }}</span>
             <strong>{{ latest.title }}</strong>
@@ -441,6 +455,10 @@
       <button type="button" class="game__btn" @click="finishHide('stop')">Atura el joc</button>
     </section>
     <!-- race clock -->
+    <aside v-if="(roundLabel || courseStatus) && !dialogOpen" class="game__hud expedition" aria-live="off">
+      <span>{{ roundLabel || courseStatus }}</span>
+      <button type="button" class="game__btn" @click="leaveTrial">Plega</button>
+    </aside>
     <section v-if="fishView" class="game__hud game__race game__fish" aria-label="Pesca">
       <template v-if="fishView.phase === 'wait'">
         <p class="game__race-name">Pescant</p>
@@ -450,9 +468,9 @@
       <template v-else-if="fishView.phase === 'fight'">
         <p class="game__race-name">{{ touch ? "Mantén «Estira» per recollir. Deixa anar quan el fil es tensi." : "Mantén P per recollir. Deixa anar quan el fil es tensi." }}</p>
         <div class="game__fish-bar" :class="{ 'game__fish-bar--danger': fishView.tension > 0.75 }"><span>Tensió del fil</span><i :style="{ width: Math.min(100, fishView.tension * 100) + '%' }" /></div>
-        <div class="game__fish-bar game__fish-bar--near"><span>Truita</span><i :style="{ width: Math.max(0, 100 - fishView.distance * 100) + '%' }" /></div>
+        <div class="game__fish-bar game__fish-bar--near"><span>{{ fishKind }}</span><i :style="{ width: Math.max(0, 100 - fishView.distance * 100) + '%' }" /></div>
       </template>
-      <p v-else class="game__fish-bite">Una truita!</p>
+      <p v-else class="game__fish-bite">{{ fishKind==='Barb'?'Un barb!':fishKind==='Bagra'?'Una bagra!':'Una truita!' }}</p>
     </section>
     <section v-if="raceView" class="game__hud game__race" aria-label="Cursa" aria-live="off">
       <p class="game__race-name">{{ raceView.name }}</p>
@@ -462,7 +480,7 @@
     </section>
 
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
@@ -538,7 +556,11 @@
         <button v-if="racing" type="button" class="game__btn" @click="endRace()">Abandona la cursa</button>
         <button v-if="surfing" type="button" class="game__btn game__btn--primary" @click="stopSurf">Baixa de la taula{{ hint(" (V)") }}</button>
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
+        <button v-if="benefit" type="button" class="game__btn" @click="villageAction">{{ benefit.bp==='woodshed'?'Recull la llenya':benefit.bp==='table'?'Para taula':restingSeat?'Aixeca’t':'Seu i descansa' }}</button>
+        <button v-if="chaseNear" type="button" class="game__btn" @click="runChase">Atrapa l’esquirol</button>
+        <button v-if="canRelay" type="button" class="game__btn" @click="startRelay">Encén els tres fanals</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
+        <button v-if="canFish && !fishView && !competition" type="button" class="game__btn" @click="cupInvite ? joinCup() : startCup()">{{ cupInvite ? 'Uneix-te al concurs' : 'Concurs · 3 min' }}</button>
         <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ fishLabel }}</button>
         <div v-if="skipCharge !== null" class="game__fish-bar game__skip-bar" role="progressbar" aria-label="Força del llançament" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(skipCharge * 100)"><span>Força: deixa anar a dalt de tot</span><i :style="{ width: skipCharge * 100 + '%', transition: 'none' }" /></div>
         <button v-if="canSkip" type="button" class="game__btn" @pointerdown.prevent="skipStart" @pointerup="skipRelease" @pointercancel="skipCharge = null" @keydown.enter.prevent="skipStart" @keyup.enter="skipRelease">Fes saltirons: mantén{{ hint(" T") }} i deixa anar</button>
@@ -659,7 +681,10 @@
       <NuxtLink :to="{ path: localePath('/resources'), query: { format: 'game' } }">Sortir</NuxtLink>
     </div>
 
-    <ValleyBell v-if="storyOpen" :valley="valley" :gathering="life.gathering" :article="bellArticle"
+    <RoomChat v-if="network.state.value==='inside' && !editor && !storyOpen && (chatOpen || !dialogOpen)"
+      v-model="chatOpen" :lines="network.messages.value" :submit="network.sendChat" :me="network.me()" />
+    <ValleyBell v-if="storyOpen" :stage="stage" :strides="strides" :ghost="showGhost"
+      @toggle-ghost="showGhost=!showGhost;saveGame()" :valley="valley" :gathering="life.gathering" :article="bellArticle"
       @close="storyOpen = false" @defer="deferStory" @repair="repairBell" @delay="previewDelay"
       @choose="placeLantern" @build="villageBuild" @ring="ringBell" @save="saveGame" />
 
@@ -741,16 +766,19 @@ import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
-import { coast } from "~/lib/game/hydrography";
 import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { restWood, woodpile } from "~/lib/game/looseWood";
 import { shelterLens } from "~/lib/game/rockShelter";
+import { coast } from "~/lib/game/hydrography";
 import { nearPlaneLift } from "~/lib/game/nearPlane";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
-import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, walkStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { catches, catchAt, chapter, crossing, journalFrom, lineBonus, newJournal, roundMs, roundScore, trailScore, type Catch } from "~/lib/game/challenges";
+import { lights, lightRoute, streamers } from "~/lib/game/trailLights";
+import RoomChat from "~/components/game/RoomChat.vue";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -779,13 +807,14 @@ import { gamepadInput } from "~/lib/game/gamepadInput";
 import { QUALITIES, createGovernor, mergeStatic, type Quality } from "~/lib/game/performance";
 import { lightPlants, backlightPlants } from "~/lib/game/plantLight";
 import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clock, signed, MISS_PENALTY, type Course } from "~/lib/game/race";
+import { feedingRun, riverPennant } from "~/lib/game/riverSigns";
 import { makeFishingRack, rackPlot, besideRack, bankView } from "~/lib/game/fishingRack";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, buildTrout, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, SADDLE_LENS, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
+import { shoulderView, slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, SADDLE_LENS, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -1005,6 +1034,7 @@ function placeArticles() {
   canFind.value = null;
   finds = createFinds({ has: (id) => found.value.has(id) }, fixedSolids, (id) => published.value.has(id));
   scene.add(finds.group);
+  markIssue();
   if (guide.value && !guide.value.waypoint && !published.value.has(guide.value.id)) guide.value = null;
 }
 watch(() => [...published.value].sort().join(","), placeArticles);
@@ -1030,6 +1060,8 @@ function takeFind() {
   if (!f || found.value.has(f.id)) return;
   found.value = new Set(found.value).add(f.id);
   finds?.take(f.id);
+  if(!journal.issues.includes(f.id))journal.issues.push(f.id);
+  markIssue();
   if (guide.value?.id === f.id) guide.value = null;
   canFind.value = null;
   branches.value += FIND_REWARD.branch; stones.value += FIND_REWARD.stone; logs.value += FIND_REWARD.log;
@@ -1149,6 +1181,8 @@ function say(txt: string) {
   // long explanations stay longer: time to read them
   noticeTimer = setTimeout(() => (notice.value = ""), Math.min(12000, 3000 + txt.length * 60));
 }
+const journal=reactive(newJournal());
+const showGhost=ref(true), noticesOn=ref(true);
 function saveGame() {
   // A settings change during startup must not overwrite unrestored companions.
   if (loading.value || savedFriends.length || savedPenned.length) return;
@@ -1156,7 +1190,7 @@ function saveGame() {
   // Commit the gift and the friendship together, even across a reload.
   if (feedAnim) storedFood[feedAnim.meal]++;
   try { localStorage.setItem(KEY, JSON.stringify({
-    valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
+    journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
     builds: ownSites(), bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
@@ -1287,6 +1321,8 @@ function advanceDay(dt: number) {
 }
 let stars: ReturnType<typeof buildStars> | null = null;
 let wonders: Wonders | null = null;
+let pennant: ReturnType<typeof riverPennant> | undefined;
+let troutPool: ReturnType<typeof feedingRun> | undefined;
 let rack: ReturnType<typeof makeFishingRack> | null = null;
 let coffer: ReturnType<typeof makeCoffer> | null = null;
 let keepOpened = false;
@@ -1397,7 +1433,9 @@ function moveOutside(nx: number, nz: number, walking=false): [number, number] {
   const { x, z, y, grounded } = player;
   const [tx, tz] = mount
     ? mountedStep(x,z,nx,nz,y,surfaceHeight,mount.a.species==="boar")
-    : terrainStep(x,z,nx,nz,y,surfaceHeight);
+    : walking && grounded && !climbHeld && !keys.has("y")
+      ? walkStep(x,z,nx,nz,y,surfaceHeight)
+      : terrainStep(x,z,nx,nz,y,surfaceHeight);
   const lift = y - surfaceHeight(tx, tz);
   // Only short obstacles with a known top can be cleared in mid-air.
   const [rx, rz] = resolveCollision(tx, tz, grounded ? Math.max(0, y - surfaceHeight(x, z)) : lift, walking && grounded);
@@ -1582,6 +1620,10 @@ const helpOpen = ref(false);
 
 // ---------- friends (multiplayer) ----------
 const network = useGameNetwork();
+const { public: roomConfig } = useRuntimeConfig();
+const roomsAvailable = import.meta.dev || !!(roomConfig.reverbHost && roomConfig.reverbKey);
+const chatOpen=ref(false);
+watch(network.state, () => {chatOpen.value=false;});
 // Guests follow the creator's hour. A sleeping guest can advance the room,
 // but only the sleeper recovers health and energy. Keep an in-flight packet
 // from rolling dawn back to the previous night.
@@ -1611,7 +1653,7 @@ const typedCode = ref("");
 const friendList = computed(() => { void network.version.value; return [...network.friends.value.values()]; });
 const playingFriends = computed(() => friendList.value.filter(a => a.state && !a.away).map(a => a.id));
 const NETWORK_ERROR_TEXT: Record<string, string> = {
-  login_required: "Per jugar amb amics has d'entrar amb el teu compte.",
+  login_required: "Entra amb el teu compte per accedir a les sales.",
   not_found: "No hi ha cap partida amb aquest codi. Revisa'l amb qui te l'ha passat.",
   no_server: "Ara no es pot connectar amb el servidor del joc. Torna-ho a provar d'aquí a una estona.",
 };
@@ -2161,7 +2203,14 @@ async function prepareWorld(textures: Promise<Realistic>) {
   if (!postProcess && renderer && canvasEl.value) {
     const { createPostProcess } = await import("~/lib/game/postProcess");
     if (!renderer || !canvasEl.value) return;
-    postProcess = createPostProcess(renderer, scene, camera, canvasEl.value.clientWidth, canvasEl.value.clientHeight);
+    let preview;
+    if (import.meta.dev && temporalLab.value) {
+      const { TemporalPreview } = await import("~/lib/game/temporalPreview");
+      if (!renderer || !scene || !canvasEl.value) return;
+      preview = new TemporalPreview(scene, camera, () => character?.group, fauna);
+      if (new URLSearchParams(location.search).get("msaa") === "4") preview.samples = 4;
+    }
+    postProcess = createPostProcess(renderer, scene, camera, canvasEl.value.clientWidth, canvasEl.value.clientHeight, preview);
     const { createGrass } = await import("~/lib/game/grass");
     if (!renderer) return;
     grass = createGrass(currentSeason());
@@ -2207,13 +2256,14 @@ let governor: ReturnType<typeof createGovernor> | null = null;
 let quality: Quality = QUALITIES[0]!;
 let frameCount = 0;
 const canPackHDR = ref(false);
-const graphics = ref<"auto" | "high" | "compact" | "lite">("auto");
+const temporalLab = ref(false);
+const graphics = ref<"auto" | "high" | "compact" | "lite" | "temporal">("auto");
 function checkSceneColor() {
   canPackHDR.value = !!renderer && supportsCompactHDR(renderer.getContext());
   if (!canPackHDR.value && graphics.value === "compact") graphics.value = "high";
 }
 function startLevel() {
-  if (graphics.value === "high" || graphics.value === "compact") return 0;
+  if (graphics.value === "high" || graphics.value === "compact" || graphics.value === "temporal") return 0;
   if (graphics.value === "lite") return 4;
   if (touch.value) return 2;
   return (navigator.hardwareConcurrency || 8) <= 4 ? 1 : 0;
@@ -2221,6 +2271,7 @@ function startLevel() {
 const useHD = () => startLevel() < 2;
 function changeGraphics() {
   governor?.set(startLevel());
+  if (temporalLab.value) return;
   try { localStorage.setItem("game-graphics", graphics.value); } catch { /* session only */ }
   if (graphics.value === "compact") {
     say("HDR compacte · Resolució alta amb menys precisió de color. Recarrega per actualitzar les textures.");
@@ -2234,7 +2285,7 @@ function setQuality(level: number) {
   const pixels = Math.min(quality.pixels, window.devicePixelRatio);
   // Three resets the canvas even if the pixel ratio has not changed.
   if (renderer.getPixelRatio() !== pixels) renderer.setPixelRatio(pixels);
-  postProcess?.quality(pixels, quality.samples, quality.bloom, canPackHDR.value && graphics.value === "compact");
+  postProcess?.quality(pixels, quality.samples, quality.bloom, canPackHDR.value && graphics.value === "compact", graphics.value === "temporal");
   grass?.density(quality.grass);
   forestFloor?.density(quality.grass);
   if (skyInside) lightRoom?.(sky.sun, sky.dusk, cloudCover, quality.bloom);
@@ -2935,6 +2986,7 @@ function pick(key: string, value: string) {
 }
 const boardHint = "A l'aigua! El corrent t'emporta riu avall. A i D per apartar-te, espai per saltar, V per baixar.";
 const swimHint = "El corrent t’arrossega riu avall. Salta a prop de la riba per sortir de l’aigua.";
+let trickAir=0, trickTurns=0;
 function startSurf() {
   if (surf || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 5);
@@ -2962,7 +3014,7 @@ function stopSurf() {
     player.grounded = false;
   }
   if (notice.value === boardHint) notice.value = "";
-  surf = null;
+  surf = null; trickAir=0; trickTurns=0;
   surfing.value = false;
   if (character) character.balance.on = false;
   if (spray) spray.points.visible = false;
@@ -3283,6 +3335,22 @@ function updateSurf(dt: number, forward: number, right: number) {
     character.balance.lean = surfLean;
     character.balance.shake = surf.bump > 0 ? surf.bump * 2.5 : 0;
   }
+  if(!player.grounded && !crash){
+    trickAir+=dt;
+    if(airJump.used) {
+      trickTurns=Math.min(1,trickTurns+dt*1.85);
+      board.group.rotation.y+=Math.PI*2*trickTurns;
+    }
+  }else if(trickAir){
+    const won=lineBonus(trickAir, Math.floor(trickTurns),!!crash);
+    if(won && surf.v>2) {
+      journal.spin++;
+      if(race?.c.id==="river" && race.next) surfBonus=Math.min(6,surfBonus+won);
+      say("Gir de 360°!"+(race?.c.id==="river"?" Bonificació acumulada de "+surfBonus.toFixed(1)+" s.":""));
+      saveGame();
+    }
+    trickAir=trickTurns=0;
+  }
   updateSpray(dt, surf);
   updateObstacles();
   if (crash) {
@@ -3440,6 +3508,7 @@ function updateRoll(dt: number, forward: number, right: number) {
     if (vn < 0) {
       r.vx -= 1.85 * vn * ux; r.vz -= 1.85 * vn * uz; // a bumper: it gives back most of the speed, so a hit turns you instead of stopping you
       if (-vn > 3) {
+        if (race?.c.rolled && race.next) bumpScore.bump(race.next,time);
         r.pulse = 1; if (player.grounded) { player.vy = Math.min(6, -vn * 0.35); player.grounded = false; }
         spawnDebris(player.x - ux * 0.6, player.y + 0.6, player.z - uz * 0.6, 8, { colors: ["#8a6a48", "#6b5238", "#9a7a55"], speed: 3, up: 2.5, size: 0.08, dir: [ux, uz] });
         if (-vn > 8) camShake = Math.max(camShake, 0.1);
@@ -3540,6 +3609,7 @@ function holdingRiverStart() {
 }
 function callGroupRace(c: Course) {
   if (network.state.value !== "inside" || !playingFriends.value.length) { say("Per fer una cursa amb amics n'hi ha d'haver algun a la partida."); return; }
+  if(c.mounted && !mount){say("Munta el cabirol o el senglar abans de sortir.");return;}
   armRace(c, true);
   const run = [network.me(), Date.now()].join("-");
   group = { id: c.id, run, startAt: performance.now() + GROUP_COUNT, racers: new Map(), said: 9 };
@@ -3553,6 +3623,7 @@ network.on("raceCall", (d) => {
   if (!c || document.hidden) return;
   const g0 = c.gates[0]!;
   if (race || inside.value || Math.hypot(player.x - g0.x, player.z - g0.z) > 30) { say(`${name} fa una cursa amb amics a «${c.name}». Per a la pròxima, ves a la porta de sortida.`); return; }
+  if(c.mounted && !mount){say("Munta el cabirol o el senglar abans de sortir.");return;}
   armRace(c, true);
   group = { id, run, startAt: performance.now() + wait, racers: new Map([[from, { name, next: 0, time: 0 }]]), said: 9 };
   network.emit("raceIn", { id, run, from: network.me(), name: myName() });
@@ -3588,7 +3659,12 @@ network.on("raceOut", (d) => {
 network.on("left", leaveRace);
 network.on("away", leaveRace);
 const ordinal = (n: number) => `${n}${n === 1 ? "r" : n === 2 ? "n" : n === 3 ? "r" : n === 4 ? "t" : "è"}`;
+let bumpScore=trailScore();
+let surfBonus=0;
 function armRace(c: Course, quiet = false) {
+  if(competition.value || chase || relay || hide || fishing)return;
+  if(c.mounted && !mount){say("Munta el cabirol o el senglar abans de sortir.");return;}
+  bumpScore=trailScore();surfBonus=0;
   if (race) endRace();
   const display = courseScenery.get(c.id);
   if (display) {
@@ -3663,41 +3739,51 @@ function updateRace() {
   }
   // a rolled course: the gates are narrow, and crossing a gate's line outside its posts counts as a miss
   let passed = false, missedIt = false;
-  if (c.rolled && r.next > 0) {
+  if(c.mounted && !mount){endRace();say("Has baixat de la muntura.");return;}
+  if (r.next>0 && r.trace.length<3*6000) {
+    const samples=Math.min(6000,Math.floor((time-r.t0)*10));
+    while(r.trace.length/3<samples)r.trace.push(Math.round(player.x*10)/10,Math.round(player.y*10)/10,Math.round(player.z*10)/10);
+  }
+  if (g.rail) {
+    const l=gateLine(g,player.x,player.z);
+    const step=crossing(r.along,l.along,l.across,g.half,player.y-surfaceHeight(player.x,player.z));
+    passed=step!=="approach";missedIt=step==="miss";
+    r.along=passed?null:l.along;
+  } else if (c.rolled && r.next > 0) {
     const l = gateLine(g, player.x, player.z);
     if (through(g, player.x, player.z, player.y) && Math.abs(l.across) <= g.half + 0.3) passed = true;
     else if ((r.along !== null && r.along < 0 && l.along >= 0) || l.along > 25) { passed = true; missedIt = Math.abs(l.across) > g.half + 0.3 || player.y - g.y >= 4; }
     r.along = passed ? null : l.along;
     // it is run as a ball: if you got up, moving curls you up again
     if (!roll && player.grounded && Math.hypot(stepVelocity.x, stepVelocity.z) > 0.2) startRoll();
-    // where you were, ten times a second
-    while (r.trace.length / 3 < (time - r.t0) * 10) r.trace.push(Math.round(player.x * 10) / 10, Math.round(player.y * 10) / 10, Math.round(player.z * 10) / 10);
   } else passed = through(g, player.x, player.z, player.y);
   if (passed) {
     if (r.next === 0) {
       if (group) r.t0 = time + wait / 1000; else { r.t0 = time; sayRace("Ja!"); }
       if (c.rolled) startRoll();
-    } else if (c.rolled) {
+    } else {
+      if(c.rolled)bumpScore.pass(!missedIt);
       if (missedIt) { r.penalty += MISS_PENALTY; r.missed++; }
-      const now = time - r.t0 + r.penalty, before = raceRuns.value[c.id]?.splits[r.next - 1];
+      const now = Math.max(.01,time - r.t0 + r.penalty - surfBonus), before = raceRuns.value[c.id]?.splits[r.next - 1];
       r.splits.push(now);
       r.note = [missedIt ? `Porta fallada: +${MISS_PENALTY} s` : "", before ? `${signed(now - before)} respecte del teu rècord` : ""].filter(Boolean).join(" · ");
     }
     r.next++;
     if (group) network.emit("raceAt", { id: c.id, run: group.run, from: network.me(), name: myName(), next: r.next });
     if (r.next >= c.gates.length) {
-      const t = time - r.t0 + r.penalty;
+      const t = Math.max(.01,time-r.t0+r.penalty-surfBonus);
+      if(c.rolled)journal.pinball=Math.max(journal.pinball,bumpScore.points());
       const before = raceBest.value[c.id];
       const record = !before || t < before;
       if (record) raceBest.value = { ...raceBest.value, [c.id]: t };
-      if (record && c.rolled) raceRuns.value = { ...raceRuns.value, [c.id]: { splits: r.splits, trace: r.trace } };
+      if (record && r.trace.length>=6 && r.trace.length<18000 && !c.id.startsWith("own:")) raceRuns.value = { ...raceRuns.value, [c.id]: { splits: r.splits, trace: r.trace } };
       const room = roomBest.value[c.id];
       if (!room || t < room.time) roomBest.value = { ...roomBest.value, [c.id]: { name: look.name || "Tu", time: t } };
       const place = group?.racers.size ? 1 + [...group.racers.values()].filter((o) => o.time > 0).length : 0;
       const mark = c.marks ? c.marks.findIndex((m) => t <= m) : -1;
       const marks = c.marks ? (mark >= 0 ? ` Has fet la ${mark + 1}a marca (${clock(c.marks[mark]!)}).` : ` Cap marca: la 3a és ${clock(c.marks[2])}.`) : "";
       const misses = r.missed ? ` ${r.missed} ${r.missed === 1 ? "porta fallada" : "portes fallades"} (+${r.missed * MISS_PENALTY} s).` : "";
-      say(`Arribada! ${place ? `Has arribat ${placeOf(place, group!.racers.size + 1)}. ` : ""}${c.name}: ${clock(t)}.${misses}${marks}${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
+      say(`Arribada! ${c.rolled?bumpScore.points()+" punts · ":""}${place ? `Has arribat ${placeOf(place, group!.racers.size + 1)}. ` : ""}${c.name}: ${clock(t)}.${misses}${marks}${record ? (before ? ` Nou rècord (abans ${clock(before)})!` : " És el teu primer temps.") : ` El teu rècord és ${clock(before!)}.`}`);
       network.emit("race", { name: look.name || "Un amic", id: c.id, run: group?.run, time: t, from: network.me() });
       saveGame();
       endRace(false);
@@ -3709,7 +3795,7 @@ function updateRace() {
     return;
   }
   // the ghost of your best run rolls beside you
-  const run = c.rolled && r.next > 0 ? raceRuns.value[c.id] : undefined;
+  const run = showGhost.value && r.next > 0 ? raceRuns.value[c.id] : undefined;
   if (run && run.trace.length >= 6) {
     if (!ghost) {
       ghost = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 14), new THREE.MeshBasicMaterial({ color: "#f2e2c4", transparent: true, opacity: 0.32, depthWrite: false }));
@@ -3722,8 +3808,8 @@ function updateRace() {
   const best = raceBest.value[c.id];
   const room = roomBest.value[c.id];
   raceView.value = {
-    name: c.name,
-    time: r.next === 0 && !group ? "0:00,0" : clock(time - (r.next === 0 ? time + wait / 1000 : r.t0) + r.penalty),
+    name: c.name+(c.rolled?" · "+bumpScore.points()+" punts":surfBonus?" · −"+surfBonus.toFixed(1)+" s":""),
+    time: r.next === 0 && !group ? "0:00,0" : clock(time - (r.next === 0 ? time + wait / 1000 : r.t0) + r.penalty - surfBonus),
     gate: (r.next === 0 ? "Passa per la porta de sortida" : `Porta ${r.next} de ${c.gates.length - 1}`) + (r.note ? ` · ${r.note}` : "") + (group?.racers.size ? ` · vas ${placeOf(1 + [...group.racers.values()].filter((o) => o.time > 0 || o.next > r.next).length, group.racers.size + 1)}` : ""),
     best: [best ? `Rècord ${clock(best)}` : "", c.marks ? `Marques ${c.marks.map(clock).join(" · ")}` : "", room && room.name !== (look.name || "Tu") ? `${room.name} ${clock(room.time)}` : ""].filter(Boolean).join(" · "),
   };
@@ -4319,8 +4405,23 @@ function dressBlanket(structure: Structure) {
   if(cloth.material===cloth.userData.real)cloth.material=mat;
   cloth.userData.real=mat;
 }
+const loomThreads=new Map<number,THREE.MeshStandardMaterial>();
+function dressLoom(st:Site){
+  const n=visited.value.size;
+  st.s?.group.traverse(o=>{
+    if(!(o instanceof THREE.Mesh)||!o.name.startsWith("weft-"))return;
+    const i=Number(o.name.slice(5));
+    const tint=i<n?[0x397d75,0xb54934,0xcc8e3f,0x405972,0xbf7042,0x52855b,0x89314f,0x4b7f96][i]!:0xe2c895;
+    let thread=loomThreads.get(tint);
+    if(!thread){thread=new THREE.MeshStandardMaterial({color:tint,roughness:.99});loomThreads.set(tint,thread);}
+    if(o.material===o.userData.real)o.material=thread;
+    o.userData.real=thread;
+  });
+}
+watch(()=>visited.value.size,()=>{for(const st of sites)if(st.bp==="loom")dressLoom(st);});
 function addSite(st: Site, s?: Structure) {
   st.s = s || buildStructure(st.bp, buildMaterials());
+  if(st.bp==="loom") dressLoom(st);
   if (st.bp === "lanternPost") {
     const lamp = st.s.group.getObjectByProperty("isPointLight", true);
     if (lamp instanceof THREE.PointLight) siteLights.add(lamp);
@@ -4811,7 +4912,7 @@ function viewSite(active: boolean) {
 function frameSite(view: THREE.PerspectiveCamera, id: BlueprintId, dt: number) {
   const radius = blueprintById[id].radius;
   // Leave room for the full downhill stair flight, even after a quarter turn.
-  const size = id === "cabin" ? 9.25 : id === "house" ? 11 : Math.max(4, radius + 1.4);
+  const size = (id === "cabin" || id==="tileCabin") ? 9.25 : id === "house" ? 11 : Math.max(4, radius + 1.4);
   // A far tap must not strand the model under the controls. Keep the camera
   // fixed under an active drag and allow room for small keyboard adjustments.
   if (placePointer < 0) {
@@ -5268,7 +5369,9 @@ function goatInPen(f: Beast) {
   putInPen(f, st);
   const n = fauna.filter((o) => o.flock !== undefined && o.pen === st.id).length;
   if (!f.paid) { f.paid = true; branches.value += 3; }
-  say(`Una cabra ha entrat al tancat. N'hi ha ${n}. +3 branques.`);
+  if(n>=3 && journal.herd<3) {logs.value+=2; say("Ramat a recer! Has guanyat dos troncs.");}
+  journal.herd=Math.max(journal.herd,n);
+  if(n!==3) say(`Una cabra ha entrat al tancat. N'hi ha ${n}. +3 branques.`);
   saveGame();
 }
 function spawnFauna() {
@@ -5305,6 +5408,79 @@ function spawnFauna() {
   spawnGoats();
 }
 
+let chase:{target:Beast;x:number;z:number;start:number;next:number}|undefined;
+const chaseNear=ref(false),canRelay=ref(false);
+let relay:{stations:ReturnType<typeof lightRoute>;model:ReturnType<typeof lights>;seen:Set<number>;start:number}|undefined;
+function leaveTrial(){
+  competition.value=undefined;roundLabel.value="";
+  if(chase)chase.target.fleeing=false;
+  chase=undefined;relay?.model.dispose();relay=undefined;courseStatus.value="";
+}
+function runChase(){
+  if(chase || relay || competition.value || mount || inside.value)return;
+  const target=fauna.find(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
+  if(!target)return;
+  chase={target,x:target.x,z:target.z,start:time,next:time+1};
+  chaseNear.value=false;
+  // A loose chestnut, not an item removed from the backpack.
+  say("L’esquirol s’endú una castanya. Talla-li el pas!");
+}
+function startRelay(){
+  if(relay || chase || competition.value || !torch || sky.night<.3)return;
+  const stations=lightRoute(player.x,player.z,(x,z)=>{
+    const y=surfaceHeight(x,z);
+    if(waterSurfaceAt(x,z)!==null || Math.abs(y-player.y)>6 || Math.abs(x)>WORLD.W/2-5 || Math.abs(z)>WORLD.D/2-5 ||
+       Math.hypot(surfaceHeight(x+1,z)-y,surfaceHeight(x,z+1)-y)>.6 ||
+       sites.some(st=>Math.hypot(st.x-x,st.z-z)<blueprintById[st.bp].radius+1))return null;
+    const [u,v]=resolveCollision(x,z);
+    return Math.hypot(x-u,z-v)>.05?null:y;
+  });
+  if(!stations.length){say("Busca un terreny més obert per encendre els fanals.");return;}
+  const model=lights(stations,buildMaterials().wood);
+  scene.add(model.root);relay={stations,model,seen:new Set(),start:time};
+}
+const benefit=shallowRef<Site|null>(null);
+const restingSeat=shallowRef<Site|null>(null);
+function villageAction(){
+  const item=benefit.value;
+  if(!item || !sites.includes(item) || !siteDone(item) || item.owner || Math.hypot(item.x-player.x,item.z-player.z)>3)return;
+  if(item.bp==="woodshed"){
+    const times=journal.issues.length-journal.restored;
+    if(times<=0)return;
+    journal.restored=journal.issues.length;branches.value+=4*times;
+    say("Has recollit "+4*times+" branques seques del llenyer.");benefit.value=null;
+  }else if(item.bp==="table"){
+    backpackOpen.value=true;
+  }else{
+    releaseKeys();player.goal=null;
+    restingSeat.value=restingSeat.value===item?null:item;
+  }
+  saveGame();
+}
+function tickTrials(){
+  tickCup(performance.now());
+  if(relay){
+    if(!torch || sky.night<.15 || time-relay.start>90){leaveTrial();say("S’ha apagat la flama del camí.");return;}
+    const r=relay;
+    for(const [i,p] of r.stations.entries()){
+      if(!r.seen.has(i) && Math.hypot(p.x-player.x,p.z-player.z,p.y-player.y)<2.7){
+        r.model.light(i);r.seen.add(i);void bellSound();
+      }
+    }
+    courseStatus.value="Fanals · "+r.seen.size+"/3 · "+Math.ceil(90-time+r.start)+" s";
+    if(r.seen.size===3){
+      journal.flames++;logs.value+=2;leaveTrial();saveGame();say("El camí torna a fer llum. +2 troncs.");
+    }
+  }
+  if(chase){
+    const t=time-chase.start,d=Math.hypot(chase.target.x-player.x,chase.target.z-player.z);
+    courseStatus.value="L’esquirol · "+Math.ceil(35-t)+" s";
+    if(t>35 || inside.value || mount){leaveTrial();say("Ha amagat la castanya.");}
+    else if(t>1.3 && d<2.1 && Math.abs(footing.height(chase.target)-player.y)<2) {
+      journal.squirrel++;pantry.chestnut+=2;leaveTrial();saveGame();say("L’has atrapat! Dues castanyes a la motxilla.");
+    }
+  }
+}
 function moveFauna(dt: number) {
   for (const f of fauna) {
     const resting = f.pet && !f.pen && f !== companion.value && f !== mount;
@@ -5326,7 +5502,15 @@ function moveFauna(dt: number) {
     if (f === mount) continue; // your movement moves it
     if (f.feeding) continue; // it is eating what you gave it
     const aside = !inside.value && !f.pen && f.contact && f.contact.until>time && f.contact.spot;
-    if (aside) {
+    if (chase?.target===f) {
+      if(time>=chase.next || Math.hypot(f.x-f.obj[0],f.z-f.obj[1])<.6 || !f.fleeing){
+        const a=Math.atan2(f.z-player.z,f.x-player.x)+Math.sin(time*2.6)*.75;
+        const x=f.x+Math.cos(a)*7,z=f.z+Math.sin(a)*7;
+        f.obj=Math.hypot(x-chase.x,z-chase.z)>17 ? [chase.x,chase.z] : [x,z];
+        chase.next=time+1.5;
+      }
+      f.fleeing=true;
+    } else if (aside) {
       f.obj=aside;
       f.fleeing=false;
     } else if (f.pet && !f.pen) {
@@ -5367,7 +5551,7 @@ function moveFauna(dt: number) {
     const dx = f.obj[0] - f.x, dz = f.obj[1] - f.z, d = Math.hypot(dx, dz);
     const moving = d > 0.4;
     if (moving) {
-      const pace = aside ? Math.max(f.a.speed,2.55) : f.fleeing ? f.a.fleeSpeed : f.a.speed;
+      const pace = chase?.target===f ? 3.9 : aside ? Math.max(f.a.speed,2.55) : f.fleeing ? f.a.fleeSpeed : f.a.speed;
       const v = Math.min(d, pace * dt);
       const nx = f.x + (dx / d) * v, nz = f.z + (dz / d) * v;
       if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
@@ -5507,11 +5691,48 @@ const valley = reactive(readValley());
 let farm: ReturnType<typeof makeFarmstead> | undefined;
 const nearFarm = ref(false);
 const storyOpen = ref(false);
+const played = computed(() => !!(journal.squirrel || journal.flames || journal.herd>=3 || journal.spin) ||
+  valley.caughtFish || skipBest.value>0 || diveBest.value>0 || Object.keys(raceBest.value).length>0);
 const life = computed(() => {
   void siteTick.value;
-  const played = valley.caughtFish || skipBest.value > 0 || diveBest.value > 0 || Object.keys(raceBest.value).length > 0;
-  return villageLife(sites.filter(site => !site.owner && siteDone(site)).map(site => site.bp), played);
+  return villageLife(sites.filter(site => !site.owner && siteDone(site)).map(site => site.bp), played.value);
 });
+const stage=computed(()=>chapter(valley.repaired,visited.value.size,found.value.size,played.value,life.value.gathering));
+const strides=computed(()=>[
+  ["Salts amb muntura",raceBest.value.mounted ? clock(raceBest.value.mounted) : "Cabirol o senglar"],
+  ["Baixada de bola",journal.pinball+" punts"],
+  ["Gir de surf",journal.spin+" aterratges"],
+  ["Salt al gorg",diveBest.value+" punts"],
+  ["Pedres",skipBest.value+" saltirons"],
+  ["L’esquirol",journal.squirrel+" captures"],
+  ["Camí de nit",journal.flames+" rutes"],
+  ["Pastor",Math.min(journal.herd,3)+" / 3 cabres"],
+  ["Pesca · 3 min",journal.angling+" captures"],
+  ["Espècies",journal.specimens.join(" · ") || "0 / "+catches.length],
+]);
+let mast:ReturnType<typeof streamers>|undefined, homePennants:ReturnType<typeof streamers>|undefined;
+function markIssue(){
+  mast?.dispose();mast=undefined;
+  const item=finds?.all.find(f=>f.id===newThisWeek.value?.id && !found.value.has(f.id));
+  if(!item || !scene)return;
+  mast=streamers(buildMaterials().wood,3,true);
+  mast.root.position.set(item.x+.7,surfaceHeight(item.x+.7,item.z),item.z);
+  scene.add(mast.root);
+}
+function dressVillage(){
+  homePennants?.dispose();homePennants=undefined;
+  const count=journal.issues.length+(stage.value===4?2:0);
+  if(!scene || !count)return;
+  const home=sites.find(s=>!s.owner && siteDone(s) && villageLife([s.bp],true).gathering);
+  if(!home)return;
+  homePennants=streamers(buildMaterials().wood,count,false);
+  const x=home.x+Math.cos(home.rot)*(blueprintById[home.bp].wallHalf?.[0]??1.8)+Math.sin(home.rot)*1.5;
+  const z=home.z-Math.sin(home.rot)*(blueprintById[home.bp].wallHalf?.[0]??1.8)+Math.cos(home.rot)*1.5;
+  homePennants.root.position.set(x,surfaceHeight(x,z),z);
+  scene.add(homePennants.root);
+}
+watch([stage,siteTick,loading,()=>journal.issues.length],()=>{if(!loading.value)dressVillage();},{flush:"post"});
+watch(newThisWeek,markIssue);
 const showLetter = computed(() => nearFarm.value && !valley.tucked && !loading.value && !storyOpen.value &&
   !placing.value && !racing.value && !fishView.value && !safeOpen.value && !sleeping.value && !surfing.value && !guide.value);
 const valleySound = computed(() => ({
@@ -5519,8 +5740,8 @@ const valleySound = computed(() => ({
   fonaments: valley.repaired || !!zonePlaying.value.fonaments,
   "llenguatge-musical": valley.festival || !!zonePlaying.value["llenguatge-musical"],
 }));
-watch(() => life.value.celebrate, (ready) => {
-  if (!ready || valley.festival) return;
+watch(stage, (step) => {
+  if (step!==4 || valley.festival) return;
   valley.festival = true;
   saveGame();
   say("Festa a la vall! Hi ha banderins a la masia i una nova capa de so.");
@@ -5582,7 +5803,7 @@ watch([loading, editor, index, storyOpen], () => {
   if (fresh && !found.value.has(fresh.id) && valley.lastIssue !== fresh.id) {
     valley.lastIssue = fresh.id;
     saveGame();
-    say(`Nou a la col·lecció: «${fresh.title}». El pots marcar al mapa.`);
+    if(noticesOn.value)say(`Nova descoberta · ${fresh.title}`);
   }
 });
 
@@ -5716,7 +5937,7 @@ function holdClimb(e: PointerEvent) {
 function releaseKeys() { chargeHeld=false; placePointer=-1; releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
 // Side panels and full-screen dialogs own input, including a key held
 // before opening them. The small location tab can stay open while walking.
-const dialogOpen = computed(() => mapOpen.value || friendsOpen.value || buildOpen.value ||
+const dialogOpen = computed(() => chatOpen.value || mapOpen.value || friendsOpen.value || buildOpen.value ||
   backpackOpen.value || collectionOpen.value || helpOpen.value || menuOpen.value);
 watch(dialogOpen, open => {
   if (open) { releaseKeys(); player.goal = null; }
@@ -5760,6 +5981,10 @@ function onKey(e: KeyboardEvent) {
   }
   const k = e.key.toLowerCase();
   const editing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+  if (chatOpen.value) { if (k==="escape") chatOpen.value=false; return; }
+  if (k==="enter" && e.type==="keydown" && !e.repeat && !editing && tag!=="BUTTON" && !dialogOpen.value && network.state.value==="inside") {
+    e.preventDefault(); chatOpen.value=true; return;
+  }
   if (dialogOpen.value) {
     if (e.type === "keydown" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
         (!editing || k === "escape")) dialogKey(k);
@@ -5889,13 +6114,21 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
   // from inside a slope misses the branches above the chosen sightline.
   const lift = Math.max(0, heightAt(highEye.x, highEye.z) + 1.2 - highEye.y);
   highEye.y += lift;
+  const pivot = {x:px,y:py,z:pz};
+  // Score the same terrain-constrained boom that is actually rendered.
+  const constrain = (eye:THREE.Vector3, distance:number, pitch:number) => {
+    clearTerrain(eye,pivot,surfaceHeight,Math.hypot(distance,pitch*distance+1.6)+2);
+  };
+  if (!mount) constrain(highEye,canopyDistance,tilt);
   const midX = (px + highEye.x)*.5, midZ = (pz + highEye.z)*.5;
   const radius = canopyDistance*.5 + 8;
   let high = 0, limit = Infinity;
-  function sample(distance: number) {
-    const x = px + sx*distance, z = pz + sz*distance;
+  function sample(distance: number, yaw=0) {
+    const vx=yaw ? Math.sin(azimuth+yaw) : sx, vz=yaw ? Math.cos(azimuth+yaw) : sz;
+    const x = px + vx*distance, z = pz + vz*distance;
     lowEye.set(x, mount ? Math.max(py + SADDLE_LENS, heightAt(x,z) + 1)
       : Math.max(py + lensHeight + .06*distance, heightAt(x,z) + 1.2), z);
+    if (!mount) constrain(lowEye,distance,.06);
     let low = 0;
     treeIndex?.near(midX, midZ, radius, i => {
       const tree = worldTrees[i]!;
@@ -5903,9 +6136,13 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
       const model = systemOf(tree);
       if (!model) return;
       const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
-      if (distance === reach) {
+      if (yaw) {
+        const ox=tree.x-px, oz=tree.z-pz;
+        const depth=ox*vx+oz*vz;
+        if (depth>.55 && depth<distance+.45 && Math.abs(ox*vz-oz*vx)<.77) low=Infinity;
+      } else if (distance === reach) {
         high += crownCover(leaves, transform, model.base, forestFace, highEye);
-        if (moving || mount) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz,!!mount));
+        limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz,!!mount));
       }
       low += crownCover(leaves, transform, model.base, forestFace, lowEye);
     });
@@ -5913,9 +6150,12 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
   }
   const low = sample(reach);
   if (mount) return riderView(canopyView(high, low, reach, sample), limit);
-  const view = slopeView(high, low, lift, reach, sample);
+  const straight = slopeView(high, low, lift, reach, sample);
+  // A turn is a last resort. Don't follow an isolated twig while running.
+  const view = moving && high<3 ? straight : shoulderView(straight,high,low,woods.offset,sample,!moving);
+  if (view.yaw) return view;
   if (limit < reach) {
-    view.score = Math.max(view.score, 8);
+    view.score = Math.max(view.score, moving ? 8 : 12);
     view.reach = Math.min(view.reach, limit);
   }
   return view;
@@ -6703,6 +6943,59 @@ function lightTorch(anywhere = false) { // anywhere: only for tests in developme
 }
 /* ---------- fishing ---------- */
 const hasRod = ref(false);
+const fishKind=ref<Catch>("Truita");
+const competition=shallowRef<{id:string;end:number;counts:Map<number,number>}>();
+const roundLabel=ref("");
+const courseStatus=ref("");
+function startCup(invite=true, id=crypto.randomUUID() as string) {
+  if(competition.value || race || relay || chase || hide || !canFish.value || fishing)return;
+  competition.value={id,end:performance.now()+roundMs,counts:new Map([[network.me(),0]])};
+  castLine();
+  if(!fishing){ competition.value=undefined; return; }
+  if(invite)network.emit("fishStart",{id,from:network.me()});
+  else network.emit("fishCount",{id,from:network.me(),n:0});
+}
+const cupInvite=ref<{id:string;until:number;from:number}>();
+network.on("fishStart",data=>{
+  const msg=data as {id:string;from:number};
+  if(!msg || !network.friends.value.has(msg.from) || typeof msg.id!=="string" || msg.id.length>64 || competition.value)return;
+  cupInvite.value={...msg,until:performance.now()+roundMs};
+});
+function joinCup(){
+  const invite=cupInvite.value;
+  if(!invite || invite.until<performance.now())return;
+  startCup(false,invite.id);
+  if(competition.value?.id===invite.id){
+    competition.value.end=invite.until;competition.value.counts.set(invite.from,0);
+    cupInvite.value=undefined;
+  }
+}
+network.on("fishCount",data=>{
+  const msg=data as {id:string;from:number;n:number},round=competition.value;
+  if(!msg || !round || performance.now()>=round.end || round.id!==msg.id ||
+    !network.friends.value.has(msg.from) || !roundScore(msg.n)) return;
+  const before=round.counts.get(msg.from);
+  if(before!==undefined && before>=msg.n)return;
+  round.counts.set(msg.from,msg.n);
+  // A late entrant needs the current catch of everyone already competing.
+  if(before===undefined && msg.n===0)
+    network.emit("fishCount",{id:round.id,from:network.me(),n:round.counts.get(network.me())??0});
+});
+network.on("reset",()=>{cupInvite.value=undefined;competition.value=undefined;roundLabel.value="";});
+function tickCup(now:number){
+  if(cupInvite.value && now>=cupInvite.value.until)cupInvite.value=undefined;
+  const round=competition.value;
+  if(!round)return;
+  const mine=round.counts.get(network.me())??0;
+  const standings=[...round.counts].sort((a,b)=>b[1]-a[1] || a[0]-b[0]).map(([id,n])=>(id===network.me()?"Tu":network.friends.value.get(id)?.name||"Visitant")+" "+n).join(" · ");
+  if(now<round.end){
+    roundLabel.value=Math.ceil((round.end-now)/1000)+" s · "+standings;
+    return;
+  }
+  journal.angling=Math.max(journal.angling,mine);
+  say("Fi del concurs · "+standings);
+  competition.value=undefined;roundLabel.value="";saveGame();
+}
 const canFish = ref(false), spareRod = ref(false);
 const fishLabel = computed(() => hinted(hasRod.value ? "Pesca (P)" : spareRod.value ? "Agafa la canya i pesca (P)" : "Fes-te una canya i pesca (P)"));
 function atRack() {
@@ -6748,7 +7041,10 @@ function castLine() {
   rod.ring.visible = false;
   skipCharge.value = null;
   chopping.value = false;
-  fishing = startFishing(spot.float, spot.bank, feeding);
+  fishKind.value=feeding && !competition.value && !valley.caughtFish ? "Truita" : catchAt(spot.float.y,sky.night>.5,Math.random());
+  fishing = startFishing(spot.float, spot.bank, feeding || !!competition.value);
+  if(fishKind.value==="Barb")fishing.distance=.84;
+  if(fishKind.value==="Bagra")fishing.distance=.62;
   const view=rack && bankView(player,spot.float,camera.aspect);
   castView=view && {...view,angle:azimuth,tilt,zoom:camDistance,aspect:camera.aspect};
   fishHold = false;
@@ -6780,10 +7076,18 @@ function updateFishing(dt: number) {
   const result = fishing.phase === "landed" ? null : stepFishing(fishing, dt, fishHold);
   if (before === "wait" && fishing.phase === "bite") { rod.ring.visible = true; rod.ring.userData.t = 0; }
   if (result === "missed") { stopFishing("Ha picat, però has estirat tard. Torna a llançar la canya."); return; }
-  if (result === "escaped") { stopFishing("La truita s'ha escapat."); return; }
+  if (result === "escaped") { stopFishing("El peix s’ha escapat."); return; }
   if (result === "snapped") { stopFishing("Has estirat massa fort i s’ha trencat el fil. Torna a llançar la canya."); return; }
   if (result === "caught") {
-    pantry.trout++;
+    // Trout are kept for cooking. The other catches are recorded and released.
+    if(fishKind.value==="Truita")pantry.trout++;
+    if(!journal.specimens.includes(fishKind.value))journal.specimens.push(fishKind.value);
+    const round=competition.value;
+    if(round && performance.now()<round.end){
+      const n=(round.counts.get(network.me())??0)+1;
+      round.counts.set(network.me(),n);
+      network.emit("fishCount",{id:round.id,from:network.me(),n});
+    }
     valley.caughtFish = true;
     saveGame();
     if (!hooked) {
@@ -6792,6 +7096,9 @@ function updateFishing(dt: number) {
       hooked.scale.setScalar(1.54);
       scene.add(hooked);
     }
+    const skin=hooked.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshPhysicalMaterial>;
+    skin.material.color.set(fishKind.value==="Barb"?0xc6a25f:fishKind.value==="Bagra"?0x9ebdba:0xffffff);
+    skin.scale.y=fishKind.value==="Barb"?.82:fishKind.value==="Bagra"?1.22:1;
     hooked.visible = true;
     if (!reduced) splash(floatAt.x, fishing.bank.y, floatAt.z, 12, .48);
   }
@@ -6814,7 +7121,7 @@ function updateFishing(dt: number) {
     rod.setLine(tip,hookAt,1);
     // Keep the notification area clear of the line and the catch.
     if (fishView.value?.phase !== "landed") fishView.value = { phase: "landed", tension: 0, distance: 0 };
-    if (fishing.t >= haulSeconds) stopFishing("Ja tens la truita a la motxilla. La pots fer a la brasa.");
+    if (fishing.t >= haulSeconds) stopFishing(fishKind.value==="Truita"?"Ja tens la truita a la motxilla. La pots fer a la brasa.":fishKind.value+" · Captura anotada i retornada al riu.");
     return;
   }
   floatPosition(fishing, floatAt);
@@ -7347,6 +7654,10 @@ function loop(now: number, manual = false) {
     bodyEnergy.value = stamina(bodyEnergy.value, dt, walking || !player.grounded, walking && player.running,
       chopping.value && !!nearestTree, swimming);
   }
+  if(restingSeat.value){
+    if(walking || jumpRequested || !player.grounded || sleeping.value || mount || placing.value || choosingFurniture.value || benefit.value!==restingSeat.value || fainting || editor.value || !sites.includes(restingSeat.value))restingSeat.value=null;
+    else if(bodyEnergy.value<100)bodyEnergy.value=Math.min(100,bodyEnergy.value+dt*6);
+  }
   // jump and gravity
   if (surf) {
     const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
@@ -7566,6 +7877,11 @@ function loop(now: number, manual = false) {
     } else if (surf) character.group.rotation.z=0;
     character.run.on = player.running && !surf && !swimming && !roll && !ride;
     // getting on the train: the ride moves and turns the character itself
+    const seat=restingSeat.value;
+    if(seat?.s){
+      character.group.position.set(seat.x,seat.s.group.position.y+(seat.bp==="stool"?.49:.39),seat.z);
+      character.group.rotation.y=seat.rot;
+    }
     if (ride) { character.group.position.copy(ride.pos); character.group.rotation.set(0, ride.face, 0); }
     const pose = character.flight;
     const onFoot = !ride && !mount && !roll && !surf && !swimming && !fainting && !sleeping.value;
@@ -7749,6 +8065,7 @@ function loop(now: number, manual = false) {
   updateGates(dt);
   updateBuilding(dt);
   updateRace();
+  tickTrials();
   updateTorch(dt);
   if (fishing && fishing.phase !== "landed" && (keys.has("w") || keys.has("a") || keys.has("s") || keys.has("d") || keys.has("arrowup") || keys.has("arrowdown") || keys.has("arrowleft") || keys.has("arrowright") || Math.hypot(gx, gz) > 0.3)) stopFishing("Recull la canya.");
   updateFishing(dt);
@@ -7826,11 +8143,18 @@ function loop(now: number, manual = false) {
     const bank = free && riverDistance(player.x,player.z) < 10 ? nearestRiver(player.x,player.z,9) : null;
     const nearWater = !!bank && reachableBank(player,bank,waterSurfaceAt,surfaceHeight);
     canSurf.value = nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
-    canFish.value = nearWater && !torch && !blockedCast(bank);
+    canFish.value = nearWater && !race && !chase && !relay && !hide && !torch && !blockedCast(bank);
     spareRod.value = canFish.value && !hasRod.value && atRack();
     canSkip.value = free && player.grounded && !swimming && stones.value > 0 && waterAhead();
     if (!canSkip.value) skipCharge.value = null;
     if (time > rewardUntil && tripReward.value) tripReward.value = null;
+    benefit.value=free && !placing.value && !race && !chase && !relay && player.grounded
+      ? sites.filter(st=>!st.owner && siteDone(st) && (st.bp==="bench" || st.bp==="stool" || st.bp==="table" ||
+        (st.bp==="woodshed" && journal.issues.length>journal.restored)) && Math.abs(st.s!.group.position.y-player.y)<1.1 &&
+        Math.hypot(st.x-player.x,st.z-player.z)<2.7).sort((a,b)=>Math.hypot(a.x-player.x,a.z-player.z)-Math.hypot(b.x-player.x,b.z-player.z))[0]??null:null;
+    const freeTrial=free && !race && !chase && !relay && !hide && !competition.value;
+    canRelay.value=freeTrial && !!torch && sky.night>=.3;
+    chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     // a pen of yours close by: leave the pets that follow you, or take back the ones inside
     const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
@@ -7864,8 +8188,15 @@ function loop(now: number, manual = false) {
   }
   world.update(time);
   visitKeep();
+  if(mast)mast.root.rotation.y=.18*Math.sin(time*1.6);
+  if(homePennants)homePennants.root.rotation.y=.12*Math.sin(time*1.7);
   wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
   rack?.update(camera.position.x,camera.position.z,sky.night);
+  if (rack?.root.visible && pennant) {
+    const near=(player.x-rackPlot[0])**2+(player.z-rackPlot[1])**2<40**2;
+    pennant.wave(reduced || calm.value ? 0 : near ? time : Math.floor(time*15)/15);
+  }
+  troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
@@ -7948,7 +8279,8 @@ function loop(now: number, manual = false) {
   // Keep the roof line clear on approach. Ease back to the travel framing as we leave.
   const farmDistance = farm ? Math.hypot(player.x - farm.root.position.x, player.z - farm.root.position.z) : Infinity;
   const gaze = inside.value ? 1.28 : mount ? 1.16 : .94 + .66 * THREE.MathUtils.smoothstep(camDist, 2.5, 5.2) + (1 - THREE.MathUtils.smoothstep(farmDistance, 12, 21)) * THREE.MathUtils.smoothstep(camDist, 5, 10) * 1.17;
-  const cx = player.x + Math.sin(azimuth) * camDist * arm, cz = player.z + Math.cos(azimuth) * camDist * arm;
+  const boomAngle = azimuth + (underBranches ? woods.offset : 0);
+  const cx = player.x + Math.sin(boomAngle) * camDist * arm, cz = player.z + Math.cos(boomAngle) * camDist * arm;
   // Show the jump against the terrain. Follow long falls and climbs, but
   // keep most of the first metre of ascent in frame instead of lifting the lens.
   const jumpHeight = player.grounded || ride || surf || roll || fainting || inside.value
@@ -8360,13 +8692,17 @@ onMounted(() => {
   touch.value = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
   migrateLegacySave();
   let restoreBridge: string | undefined;
-  network.resumeLast();
+  if(roomsAvailable)network.resumeLast();
   try {
     const setting = localStorage.getItem("game-graphics");
     if (setting === "lite" || setting === "high" || setting === "compact") graphics.value = setting;
     const p = JSON.parse(localStorage.getItem(WEATHER_KEY) || "null");
     if (p && typeof p.lat === "number" && typeof p.lon === "number") { home = { lat: p.lat, lon: p.lon }; weatherOn.value = true; lastWeather = -1e9; }
   } catch { /* no place */ }
+  if (import.meta.dev && new URLSearchParams(location.search).get("temporal") === "1") {
+    temporalLab.value = true;
+    graphics.value = "temporal";
+  }
   reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
@@ -8386,6 +8722,8 @@ onMounted(() => {
       for (const e of excursions) if (visited.value.has(e.zone)) chart.visit(e.x, e.z);
       for (const entry of shelters.value) if (Array.isArray(entry)) chart.visit(entry[0], entry[1]);
       for (const place of PLACES) if (place.id === d.lastHouse) chart.visit(place.pos[0], place.pos[1]);
+      Object.assign(journal,journalFrom(d.journal));
+      showGhost.value=d.showGhost!==false;noticesOn.value=d.noticesOn!==false;
       if (Array.isArray(d.found)) found.value = new Set(d.found as string[]);
       if (Array.isArray(d.petNames)) savedNames = d.petNames;
       if (Array.isArray(d.petPens)) savedPens = d.petPens;
@@ -8462,7 +8800,10 @@ onMounted(() => {
       boxesOverlap(rx,rz,ra,[rw,rd],st.x,st.z,st.rot,footprint(st.bp),.6)) &&
       !shelters.value.some(([sx,sz])=>Math.hypot(sx-rx,sz-rz)<6)) {
     rack=makeFishingRack(surfaceHeight,hasRod.value,wonders.puff);
-    wonders.group.add(rack.root);
+    pennant=riverPennant();
+    rack.root.add(pennant.cloth);
+    troutPool=feedingRun(buildTrout(),waterSurfaceAt);
+    wonders.group.add(rack.root,troutPool.group);
     siteLights.add(rack.light);
   }
   const cacheSite=cacheLocation(({x,z,rot}) => sites.some(st =>
@@ -8534,6 +8875,7 @@ onMounted(() => {
   indexTimer = setInterval(checkCalendar, 60_000);
   document.addEventListener("visibilitychange", checkCalendar);
   if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = {
+    challenges:{stage,journal,competition,cupInvite,startCup,joinCup,tickCup,leaveTrial,canFish,canRelay,startRelay,runChase,hasRod,stopFishing},
     // scripts/game-previews.mjs runs these factories in an isolated dev session.
     previews: { THREE, pickup: pickupMesh, items: ["branch", "stone", "trunk", ...ALL_FOODS], plans: BLUEPRINTS.map(b => b.id) },
     siteLights, houseTrees: () => [...houseTrees], missingTrees, shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders.size }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { surfaceHeight, hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
@@ -8590,6 +8932,7 @@ onBeforeUnmount(() => {
   clearInterval(indexTimer);
   document.removeEventListener("visibilitychange", checkCalendar);
   fitting?.dispose();
+  mast?.dispose();homePennants?.dispose();for(const m of loomThreads.values())m.dispose();
   finds?.dispose();
   placeStruct?.dispose();
   for (const site of sites) site.s?.dispose();
@@ -8603,6 +8946,7 @@ onBeforeUnmount(() => {
   roomGuide?.geometry.dispose();
   roomGuide?.material.dispose();
   books?.geometry.dispose();
+  leaveTrial();
   network.leave();
   endRace();
   for (const {gates, flags} of courseScenery.values()) {
@@ -9170,4 +9514,6 @@ onBeforeUnmount(() => {
 @media (max-height: 425px) {
   .game--furnishing .game__hud--furnish .game__line--keys { display:none; }
 }
+.release-list li{display:flex;gap:.8rem;margin:.5rem 0}.release-list time{color:#d7be92}.release-list a{text-decoration:underline}
+.expedition{position:absolute;left:50%;transform:translateX(-50%);top:12%;display:flex;align-items:center;gap:12px;padding:5px 8px 5px 15px;border-radius:20px;background:#10221deb;color:#fff4da;max-width:90vw;pointer-events:auto;font-variant-numeric:tabular-nums}
 </style>

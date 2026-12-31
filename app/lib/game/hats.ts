@@ -6,6 +6,8 @@ export const hats = [
   { id: "straw", label: "Palla", zone: "fonaments", color: "#ebbd69" },
   { id: "beret", label: "Boina", zone: "mescla", color: "#b75236" },
   { id: "wool", label: "Gorro de llana", zone: "produccio", color: "#46749a" },
+  {id:"ranger",label:"Guarda de la vall",zone:"disseny-de-so",color:"#896037"},
+  {id:"mariner",label:"Mariner",zone:"gravacio",color:"#287d83"},
 ] as const;
 export type Hat = typeof hats[number]["id"];
 export function earnedHats(seen: ReadonlySet<Excursion["zone"]>) {
@@ -16,6 +18,8 @@ export function earnedHats(seen: ReadonlySet<Excursion["zone"]>) {
 // encloses the outer fur shell. The last ring is the antenna eyelet.
 type Section = [number, number];
 const profiles: Record<Hat, Section[]> = {
+  ranger:[[.72,.13],[.94,.16],[1.16,.19],[1.18,.23],[1.12,.24],[.89,.23],[.81,.255],[.79,.335],[.73,.46],[.58,.63],[.37,.7],[.19,.67],[.08,.69]],
+  mariner:[[.71,.13],[.813,.16],[.899,.205],[.909,.33],[.846,.38],[.815,.32],[.77,.43],[.674,.534],[.501,.61],[.255,.662],[.08,.67]],
   felt: [
     [.71,.13],[.93,.14],[1.04,.14],[1.06,.16],[1.05,.18],[.88,.18],[.79,.21],
     [.785,.23],[.799,.24],[.79,.27],[.749,.38],[.74,.395],[.728,.39],
@@ -45,7 +49,7 @@ export function hatGeometry(kind: Hat) {
     const ring=i%section.length, [r,y]=section[ring]!;
     const a=uv.getX(i)*Math.PI*2;
     const c=Math.cos(a), s=Math.sin(a);
-    const brim = kind==="felt" || kind==="straw";
+    const brim = kind==="ranger" || kind==="felt" || kind==="straw";
     const lip = Math.max(0, r-.8);
     const offset = kind==="beret" ? .105*r*r : 0;
     const wave = brim ? lip*(.28*s*s - .105*c + .06*Math.sin(3*a)) :
@@ -70,6 +74,7 @@ function material(kind: Hat) {
   const width=512, height=256;
   const data = new Uint8Array(width*height*4);
   const palette = {
+    ranger:[0x896037,0x293f2d,0xffcb69], mariner:[0x287d83,0x132e46,0xffedd2],
     felt:[0x486659,0x603322,0xe5b875], straw:[0xe6bc72,0x225661,0xf5db8a],
     beret:[0xb44a2e,0x5b2920,0xe89e61], wool:[0x325574,0x922f36,0xffe6be],
   }[kind];

@@ -7,6 +7,7 @@ import { fruitBushWarmup } from "./fruitBushes";
 import { animalCoatWarmup } from "./world3d";
 import { shadowWarmup } from "./shadowWarmup";
 import { configureSceneBuffer } from "./sceneColor";
+import type { TemporalPreview } from "./temporalPreview";
 import { BloomField } from "./bloomField";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SunHaze } from "./sunHaze";
@@ -75,12 +76,12 @@ export type PostProcess = {
   dispose: () => void;
   releaseTargets: () => void;
   size: (w: number, h: number) => void;
-  quality: (pixels: number, samples: number, bloom: boolean, compact?: boolean) => void;
+  quality: (pixels: number, samples: number, bloom: boolean, compact?: boolean, temporal?: boolean) => void;
   sunlight: (light: THREE.DirectionalLight, density: number) => void;
   prepare: (batch?: THREE.InstancedMesh, inMenu?: () => boolean) => Promise<void>;
 };
 
-export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, w: number, h: number): PostProcess {
+export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, w: number, h: number, preview?: TemporalPreview): PostProcess {
   const pr = renderer.getPixelRatio();
   // 4 samples per pixel (MSAA): smooth edges on thin things too (leaves, grass, hair)
   const target = new THREE.WebGLRenderTarget(Math.round(w * pr), Math.round(h * pr), { type: THREE.HalfFloatType, samples: 4 });
@@ -89,7 +90,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   composer.renderTarget1.samples = 0;
   const depth = new THREE.DepthTexture(target.width, target.height, THREE.UnsignedIntType);
   const sceneBuffer = composer.renderTarget2;
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(preview ?? new RenderPass(scene, camera));
   const rays = new SunHaze(camera, depth);
   rays.enabled = false;
   composer.addPass(rays);
@@ -124,6 +125,12 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     .replace(/\}\s*$/, GRADING);
   output.needsSwap = false; // it is the last one: the scene is always drawn into the same buffer
   composer.addPass(output);
+  if (preview) {
+    // Capture the graded input at the same precision as the output canvas.
+    composer.renderTarget1.texture.type = THREE.UnsignedByteType;
+    composer.renderTarget1.depthBuffer = false;
+    preview.init(output);
+  }
   let bushes: ReturnType<typeof fruitBushWarmup> | undefined;
   let coats: ReturnType<typeof animalCoatWarmup> | undefined;
   let shadows: ReturnType<typeof shadowWarmup> | undefined;
@@ -140,10 +147,11 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       // overwrite every pixel of their targets, including the final canvas.
       const clear = renderer.autoClear;
       renderer.autoClear = false;
-      try { composer.render(); }
+      try { if (preview?.active) preview.draw(renderer,composer); else composer.render(); }
       finally { renderer.autoClear = clear; }
     },
     releaseTargets: () => {
+      preview?.release();
       composer.renderTarget1.dispose();
       composer.renderTarget2.dispose();
       bloom.renderTargetBright.dispose();
@@ -159,6 +167,7 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       loading = false;
       // The scene target owns its depth attachment while detail is enabled.
       if (!sceneBuffer.depthTexture) depth.dispose();
+      preview?.dispose();
       bloom.dispose(); rays.dispose(); output.dispose(); composer.dispose();
     },
     sunlight: (light, density) => {
@@ -223,14 +232,19 @@ export function createPostProcess(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         }
       }
     },
-    quality: (pixels, samples, withBloom, compact = false) => {
+    quality: (pixels, samples, withBloom, compact = false, temporal = false) => {
       const sceneDepth = withBloom ? depth : null;
-      configureSceneBuffer(sceneBuffer, samples, sceneDepth, compact);
+      if (preview) {
+        preview.active = temporal && withBloom && samples === 4 && !compact;
+        composer.renderToScreen = !preview.active;
+        preview.release();
+      }
+      configureSceneBuffer(sceneBuffer, preview?.active ? preview.samples : samples, sceneDepth, compact);
       material.uniforms.tSceneZ!.value = sceneDepth;
       detail.value = withBloom;
       bloom.enabled = withBloom;
       raysAllowed = withBloom; // the weaker levels go without the shafts too
-      composer.setPixelRatio(pixels);
+      composer.setPixelRatio(preview?.active ? Math.min(1,pixels) : pixels);
     },
   };
 }

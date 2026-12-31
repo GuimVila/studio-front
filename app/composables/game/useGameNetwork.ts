@@ -31,6 +31,7 @@ type Channel = {
 };
 type EchoLite = { join: (c: string) => Channel; leave: (c: string) => void; disconnect: () => void };
 
+export type ChatLine = { id:string; from:number; name:string; text:string };
 const ROOM_KEY = "game-room-v1";
 
 export function useGameNetwork() {
@@ -57,6 +58,26 @@ export function useGameNetwork() {
   const fire = (ev: string, d: unknown) => handlers.get(ev)?.forEach((f) => f(d));
   function emit(ev: string, d: unknown) { if (channel && state.value === "inside") channel.whisper(ev, d); }
 
+  const messages = ref<ChatLine[]>([]);
+  function receive(line: ChatLine) {
+    if (!line || typeof line.id !== "string" || typeof line.text !== "string" || !line.text.trim() ||
+        line.text.length>440 || typeof line.name !== "string" || !Number.isSafeInteger(line.from) ||
+        messages.value.some(m => m.id === line.id)) return;
+    messages.value = [...messages.value.slice(-29), line];
+  }
+  async function sendChat(text:string) {
+    if (state.value!=="inside" || !code.value || !text.trim() || text.length>220) throw Error("offline");
+    const current=session;
+    if (closeLocal) {
+      const line={id:crypto.randomUUID(),name:localName,from:myId,text};
+      emit("roomChat", line); receive(line); return;
+    }
+    const result = await $fetch<{data:ChatLine}>(`/game/rooms/${code.value}/chat`, {
+      baseURL:apiBase, method:"POST", headers:{Accept:"application/json",Authorization:`Bearer ${token.value}`},body:{text},
+    });
+    if (current===session) receive(result.data);
+  }
+  let localName="";
   const loggedIn = () => !!token.value;
 
   async function request(path: string) {
@@ -140,6 +161,9 @@ export function useGameNetwork() {
       .joining((u) => { if (current !== session) return; friends.value.set(u.id, { id: u.id, name: u.name, state: null, seen: 0 }); touch(); fire("joined", u.id); })
       .leaving((u) => { if (current !== session) return; friends.value.delete(u.id); touch(); fire("left", u.id); })
       .error(failed);
+    (channel as Channel & {listen(event:string, fn:(line:ChatLine)=>void):unknown}).listen(".room.message", line=>{
+      if(current===session) receive(line);
+    });
     listen(channel);
   }
   function listen(channel: Pick<Channel, "listenForWhisper">) {
@@ -201,6 +225,7 @@ export function useGameNetwork() {
 
   function leave() {
     session++;
+    messages.value = [];
     owner = null;
     fire("reset", null);
     closeLocal?.();
@@ -227,6 +252,7 @@ export function useGameNetwork() {
   function connectLocal(room: string, id: number, name: string, ownerId?: number) {
     leave();
     owner = ownerId ?? null;
+    localName=name;
     myId = id; code.value = room;
     const bc = new BroadcastChannel(`game-room-${room}`);
     const current = session;
@@ -257,6 +283,7 @@ export function useGameNetwork() {
         touch(); fire("joined", from); bc.postMessage({ ev: "__hello", d: { name }, from: id });
         return;
       }
+      if(ev==="roomChat") { receive({ ...d, from } as unknown as ChatLine); return; }
       heard.get(ev)?.(d);
     };
     state.value = "inside";
@@ -265,5 +292,5 @@ export function useGameNetwork() {
     bc.postMessage({ ev: "__hello", d: { name }, from: id });
   }
   if (import.meta.dev) { (globalThis as Record<string, unknown>).__networkEcho = () => echo; (globalThis as Record<string, unknown>).__localRoom = connectLocal; }
-  return { code, state, error, friends, version, loggedIn, create, enter, leave, forget, send, checkPresence, hostHour, owner: () => owner, resumeLast, loadMe, on, emit, me: player };
+  return { code, state, error, friends, version, messages, sendChat, loggedIn, create, enter, leave, forget, send, checkPresence, hostHour, owner: () => owner, resumeLast, loadMe, on, emit, me: player };
 }
