@@ -11,15 +11,6 @@
 
       <div class="about__story">
         <p v-for="(text, index) in paragraphs" :key="index">{{ text }}</p>
-
-        <div class="about__actions">
-          <LocaleLink to="/contact" class="button button--primary">
-            {{ t("hero.ctaPrimary") }}
-          </LocaleLink>
-          <LocaleLink to="/services" class="link link--standalone">
-            {{ t("hero.ctaSecondary") }}
-          </LocaleLink>
-        </div>
       </div>
     </div>
   </div>
@@ -68,20 +59,6 @@ useSeoMeta({
 
 .about__story p + p {
   margin-top: var(--space-300);
-}
-
-.about__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-200) var(--space-400);
-  margin-top: var(--space-600);
-  padding-top: var(--space-400);
-  border-top: 1px solid var(--border-default);
-}
-
-.about__actions .button {
-  min-height: 3rem;
 }
 
 @media (max-width: 899px) {
