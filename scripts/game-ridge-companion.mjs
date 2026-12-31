@@ -138,6 +138,43 @@ try {
       }
     }
   }
+  if(mounted){
+    // At a cliff the walking eye would sit inside the saddle. Ride into
+    // both walls, turn in place and verify the orbit returns on the way out.
+    for(const [x,z,label] of [[-588,339,"salt"],[-630,337,"flanc"]]){
+      await page.evaluate(([x,z])=>{
+        const g=window.__game;
+        Object.assign(g.player,{x,z,y:g.heightAt(x,z),vy:0,grounded:true});
+        g.cam(0,.12,8.4);
+      },[x,z]);
+      await page.waitForTimeout(1400);
+      const walk=async ms=>{
+        await page.keyboard.down("w");
+        try {await page.waitForTimeout(ms)} finally {await page.keyboard.up("w")}
+        await page.waitForTimeout(730);
+      };
+      await walk(3300);
+      await page.evaluate(()=>window.__game.cam(Math.PI*.475,.12,6));
+      await page.waitForTimeout(1700);
+      await shot(label+"-side");
+      await page.evaluate(()=>window.__game.cam(Math.PI,.12,8.4));
+      await page.waitForTimeout(1900);
+      const state=()=>page.evaluate(()=>{
+        const g=window.__game,ride=g.pets.value[0].a.ride;
+        const seat=ride.seat.getWorldPosition(new g.previews.THREE.Vector3());
+        return {z:g.player.z,vis:g.state().vis,mounted:ride.on,pitch:ride.pitch,
+          above:g.camera().position.y-seat.y,error:g.gl().getContext().getError()};
+      });
+      const wall=await state();
+      console.log(label,wall);
+      await shot(label+"-turn");
+      assert.ok(wall.z>z-9 && wall.z<z-5 && Math.abs(wall.pitch)<.32);
+      assert.ok(wall.mounted && !wall.vis && wall.above>.7 && wall.above<1 && !wall.error);
+      await walk(1610);
+      const out=await state();
+      assert.ok(out.z>wall.z+6 && out.vis && out.mounted && !out.error);
+    }
+  }
   assert.deepEqual(errors,[]);
   assert.deepEqual(failed,[]);
 } finally {await browser.close()}

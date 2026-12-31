@@ -125,6 +125,9 @@ export function jumpBoost(direction: number) {
 }
 
 type Surface = (x: number, z: number) => number;
+const MAX_GRADE = 1.12;
+export const MOUNT_REACH = 2.15;
+const mountProbes = [.7, 1.7, MOUNT_REACH];
 
 // Sample the same triangles that are drawn under the player. A fixed "step"
 // per frame turns a wall into a staircase at high FPS. Limit rise per metre
@@ -132,7 +135,7 @@ type Surface = (x: number, z: number) => number;
 export function traversable(x: number, z: number, nx: number, nz: number, feet: number, height: Surface) {
   const dx = nx - x, dz = nz - z, distance = Math.hypot(dx, dz);
   if (!distance) return true;
-  const steps = Math.ceil(distance / .38), rise = 1.12 * distance / steps;
+  const steps = Math.ceil(distance / .38), rise = MAX_GRADE * distance / steps;
   let previous = height(x, z);
   for (let i = 1; i <= steps; i++) {
     const next = height(x + dx * i / steps, z + dz * i / steps);
@@ -151,6 +154,40 @@ export function terrainStep(x: number, z: number, nx: number, nz: number, feet: 
   if (normal <= 0) return [x, z];
   const sx = nx - normal * a, sz = nz - normal * b;
   return traversable(x, z, sx, sz, feet, height) ? [sx, sz] : [x, z];
+}
+
+// A mount extends well beyond the rider's centre. Probe from its forefeet
+// to the muzzle in the direction of travel so it can still back away from
+// a cliff, even when resuming an old save right against the wall.
+export function mountedStep(x:number, z:number, nx:number, nz:number, feet:number, height:Surface): [number,number] {
+  const [tx,tz] = terrainStep(x,z,nx,nz,feet,height);
+  const distance = Math.hypot(tx-x,tz-z);
+  if (distance < 1e-6) return [x,z];
+  const dx = (tx-x)/distance, dz = (tz-z)/distance;
+  // At low frame rates the last stride can be almost a metre. Stop
+  // within the same margin as a normal sprint frame, even on a hitch.
+  const steps = Math.ceil(distance / .23);
+  for (let i=1;i<=steps;i++) {
+    const t = i/steps;
+    if (!roomForMount(x+t*(tx-x), z+t*(tz-z), dx, dz, feet, height)) {
+      const last = (i-1)/steps;
+      return [x+last*(tx-x),z+last*(tz-z)];
+    }
+  }
+  return [tx,tz];
+}
+
+function roomForMount(tx:number, tz:number, dx:number, dz:number, feet:number, height:Surface) {
+  // Check the final 45 cm separately. A boar carries its head low and
+  // would bury its snout even with an easy average slope from the saddle.
+  let base = Math.max(feet,height(tx,tz)), previous = 0;
+  for (const reach of mountProbes) {
+    const ground = height(tx+reach*dx,tz+reach*dz);
+    if (ground > base + (reach-previous)*MAX_GRADE + 1e-6) return false;
+    base = Math.max(feet,ground);
+    previous = reach;
+  }
+  return true;
 }
 
 // A climb is explicit. Cap both vertical speed and the energy spent on
@@ -186,7 +223,7 @@ export function rollingSlope(x:number,z:number,heading:number,surface:Surface) {
 // Only follow downhill slopes that could also be climbed on foot. The
 // tolerance is for floating-point seams, not a fixed step per frame.
 export function losesSupport(drop:number,dx:number,dz:number) {
-  return drop>0 && drop>1.12*Math.hypot(dx,dz)+1e-5;
+  return drop>0 && drop>MAX_GRADE*Math.hypot(dx,dz)+1e-5;
 }
 
 // Never turn a terrain seam or an obstacle correction into launch energy.

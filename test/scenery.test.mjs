@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import * as THREE from "three";
 import { plantPatches, plantWindow, cleared, plants } from "../app/lib/game/plantPatches.ts";
@@ -2192,4 +2193,20 @@ test("felling the last tree refreshes the whole map including earlier batches an
   assert.ok(!depth.reusable);
   assert.deepEqual(counts(), [1,1]);
   depth.dispose();
+});
+
+test("blades, seed heads and flowers reject distant roots before the first map sample",async()=>{
+  const {createGrass}=await createJiti(import.meta.url,{alias:{"~":fileURLToPath(new URL("../app",import.meta.url))}}).import("../app/lib/game/grass.ts");
+  const {mesh}=createGrass("spring");
+  assert.equal(mesh.children.length,3);
+  for(const {geometry,material} of mesh.children) {
+    const sh={uniforms:{},vertexShader:"#include <common>\n#include <begin_vertex>",fragmentShader:""};
+    material.onBeforeCompile(sh,{});
+    const density=sh.vertexShader.indexOf("smoothstep(span * .354,span * .48,dist)");
+    const exit=sh.vertexShader.indexOf("return;",density);
+    assert.ok(density>sh.vertexShader.indexOf("placeIn(wxz0") && density>0);
+    assert.ok(exit>density && exit<sh.vertexShader.indexOf("texture2D(uMap"));
+    geometry.dispose();
+    material.dispose();
+  }
 });

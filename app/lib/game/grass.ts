@@ -85,19 +85,22 @@ const PLACE = (pull: string) => `
 float span = mix(${SIDE.toFixed(1)}, 36.0, step(.72, fract(aOff.z * 11.83)));
 vec2 wxz0 = uCenter + mod(aOff.xy * (span / ${SIDE.toFixed(1)}) - uCenter + span * .5, span) - span * .5;
 vec2 wxz = placeIn(wxz0, ${pull});
+// Only density changes with range. Never stretch a root as the camera moves.
+// At .48 of the span smoothstep is one, so even the last strand is
+// rejected here. Skip the height/cover texture and noise for these vertices.
+float dist = distance(wxz, uCenter);
+if (fract(aOff.w * 7.319) < smoothstep(span * .354,span * .48,dist)) {
+  gl_Position = vec4(0.,0.,2.,1.); return;
+}
 vec2 tuv = (wxz - uOrigin + 1.0) / uSpan; // cells of 2 m: the first one is centred on uOrigin
 vec4 m = texture2D(uMap, tuv);
-float dist = distance(wxz, uCenter);
-// These blades have zero area. Exit before doing the noise, wind and lighting work.
-if (dist >= span * .5 || m.g <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
+if (m.g <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
 float bare = smoothstep(0.22, 0.48, noise(wxz * 0.36 + 3.1));                 // clearings of bare earth
 // All three meshes collapse to a line or point at zero size. Reject
 // bare earth before eight lattice hashes, trigonometry and lighting.
 if (bare <= 0.) { gl_Position = vec4(0.,0.,2.,1.); return; }
-// Only density changes with range. Never stretch a root as the camera moves.
 float size = m.g * bare;
-if (fract(aOff.w * 7.319) < smoothstep(span * .354,span * .48,dist) ||
-    (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5)) {
+if (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5) {
   gl_Position = vec4(0.,0.,2.,1.); return;
 }
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;

@@ -63,10 +63,30 @@ try {
         const d = (r / Math.sin(THREE.MathUtils.degToRad(15))) * view.fill;
         cam.position.set(c.x + d * Math.sin(view.az) * Math.cos(view.el), c.y + d * Math.sin(view.el), c.z + d * Math.cos(view.az) * Math.cos(view.el));
         cam.lookAt(c);
+        // Long, angled items have an off-centre silhouette in perspective.
+        // Frame their projected vertices with seven percent padding per side.
+        const timber = k === "trunk" || k === "branch";
+        if (timber) {
+          cam.updateMatrixWorld();
+          const bounds = new THREE.Box2(), v = new THREE.Vector3(), xy = new THREE.Vector2();
+          m.traverse(o => {
+            if (!o.isMesh) return;
+            const pos = o.geometry.getAttribute("position");
+            for (let i=0; i<pos.count; i++) {
+              v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld).project(cam);
+              bounds.expandByPoint(xy.set(v.x, v.y));
+            }
+          });
+          const middle = bounds.getCenter(new THREE.Vector2());
+          const scale = bounds.getSize(xy);
+          const span = Math.max(scale.x, scale.y) / 1.72;
+          cam.setViewOffset(w,h,w*(1+middle.x-span)/2,h*(1-middle.y-span)/2,w*span,h*span);
+        }
         renderer.setRenderTarget(rt);
         renderer.setClearColor(0x000000, 0);
         renderer.clear();
         renderer.render(scl, cam);
+        if (timber) cam.clearViewOffset();
         renderer.clippingPlanes=planes;
         renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
         const img = cx.createImageData(w, h);
@@ -87,7 +107,8 @@ try {
       costs,
       items: renderPictures(items, k => {
         const model = pickup(k);
-        model.rotation.y += .6;
+        // Show the cut face of the log and the silhouette of the fork.
+        model.rotation.y += k === "trunk" ? -.04 : k === "branch" ? -.18 : .6;
         return model;
       }, 160, 160, { az: .69, el: .52, fill: 1.05 }),
       plans: renderPictures(plans, id => {

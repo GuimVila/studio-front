@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createJiti } from "jiti";
 import { fileURLToPath } from "node:url";
-import { climbStep, terrainStep, traversable } from "../app/lib/game/movement.ts";
+import { climbStep, MOUNT_REACH, mountedStep, terrainStep, traversable } from "../app/lib/game/movement.ts";
 
 const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
 const { summits, riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
@@ -17,6 +17,22 @@ test("walking, riding and boost steps cannot tunnel into low cliffs", () => {
   assert.equal(traversable(0,0,12,0,9,x=>x > 5 && x < 6 ? 14 : 9), false);
   assert.equal(traversable(0,0,3,0,24,bank), true);
   assert.equal(traversable(3,0,0,0,24,bank), true);
+});
+
+test("a mount stops before its forelegs reach a cliff and can turn away",()=>{
+  const bank=x=>9+Math.max(0,Math.min(x,1))*5;
+  for (const fps of [15,30,60,120]) {
+    const step=13.8/fps;
+    let x=-6;
+    for(let i=0;i<fps;i++) [x]=mountedStep(x,0,x+step,0,9,bank);
+    assert.ok(x< -2 && x>=-2.05-step);
+    assert.ok(bank(x+2)<9.45,"keep the boar’s nose clear");
+    assert.deepEqual(mountedStep(x,0,x,step,9,bank),[x,step]);
+    assert.deepEqual(mountedStep(-.1,0,-.1-step,0,9,bank),[-.1-step,0]);
+    assert.deepEqual(mountedStep(x,0,x+step,0,15,bank),[x+step,0]);
+    assert.deepEqual(mountedStep(0,0,step,0,0,t=>t*1.12),[step,0]);
+    assert.deepEqual(mountedStep(0,0,step,0,0,t=>t>.04 && t<.46 ? 4 : 0),[0,0]);
+  }
 });
 
 test("climbing consumes energy per vertical metre and stops at zero", () => {
@@ -490,6 +506,21 @@ test("the two southern cliff approaches stop on foot and allow a deliberate clim
     const climbed=height(x,z)-start;
     assert.ok(climbed>7.5 && climbed<=7.8001);
     assert.ok(Math.abs(climbed*1.15-spent)<1e-6);
+  }
+});
+
+test("a sprint towards either cliff leaves room for the mounted view even at 15 fps",async()=>{
+  const {clearTerrain,cliffLens}=await loader.import("../app/lib/game/surfaceGrid.ts");
+  for (const [x,start] of [[-588,339],[-630.632,337]]) {
+    for (const fps of [15,30,60,120]) {
+      let z=start;
+      for(let i=0;i<fps*2;i++) [,z]=mountedStep(x,z,x,z-13.8/fps,height(x,z),height);
+      const player={x,z,y:height(x,z)}, eye={x,y:player.y+2.6,z:z-8.4};
+      assert.ok(z>start-8 && z<start-6 && height(x,z-2)<player.y+.55);
+      clearTerrain(eye,player,height,12);
+      assert.equal(cliffLens(eye,player,height,false,MOUNT_REACH),true);
+      assert.deepEqual(mountedStep(x,z,x,z+.18,player.y,height),[x,z+.18]);
+    }
   }
 });
 

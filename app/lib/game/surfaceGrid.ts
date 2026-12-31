@@ -65,11 +65,12 @@ export function clearTerrain(camera:Position, player:Position, height:(x:number,
 // inside a cliff. At the foot of a wall the normal orbit would be
 // almost vertical. Look out from the player's side until the arm clears.
 // Check the actual, eased arm. Walking off a ledge must not trigger it.
-export function cliffLens(eye:Position, player:Position, height:(x:number,z:number)=>number, wasClose:boolean) {
+export function cliffLens(eye:Position, player:Position, height:(x:number,z:number)=>number, wasClose:boolean, clearance=0) {
   const dx=eye.x-player.x, dz=eye.z-player.z, rise=eye.y-player.y;
   const length=Math.hypot(dx,dz);
   if (length<.01 || rise<length*(wasClose ? 1.95 : 2.45)) return false;
-  const probe=(wasClose ? 3 : 2.5)/length;
+  // On a mount the camera starts a body length farther from the wall.
+  const probe=((wasClose ? 3 : 2.5)+clearance)/length;
   if (height(player.x+dx*probe,player.z+dz*probe)<player.y+4) return false;
   eye.x=player.x;
   eye.z=player.z;

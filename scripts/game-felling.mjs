@@ -31,6 +31,7 @@ try {
   const result = await page.evaluate(async () => {
     const g = window.__game, pp = g.pp(), draw = pp.render, light = g.gl().shadowMap;
     const target = g.axe.near();
+    const before = new Set(g.axe.pickups);
     const standing = [];
     g.scene().traverse(o => {
       if (!o.isInstancedMesh || !o.userData.treeBounds) return;
@@ -64,7 +65,23 @@ try {
       const deadline = performance.now() + 18000;
       while (!ended && performance.now() < deadline) await new Promise(requestAnimationFrame);
       const gl = g.gl().getContext();
-      return { standing: standing.length, moving, stale, doubled, ended,
+      const timber = g.axe.pickups.filter(c => !before.has(c) && (c.kind === "trunk" || c.kind === "branch") &&
+        Math.hypot(c.x-target.x,c.z-target.z)<12).map(({kind,m})=>{
+          // Use the rendered triangles rather than the continuous terrain formula.
+          m.updateMatrixWorld(true);
+          const vertex = new g.previews.THREE.Vector3();
+          let gap=Infinity;
+          m.traverse(o=>{
+            if(!o.isMesh) return;
+            const a=o.geometry.getAttribute("position");
+            for(let i=0;i<a.count;i++) {
+              vertex.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);
+              gap=Math.min(gap, vertex.y-g.axe.surfaceHeight(vertex.x,vertex.z));
+            }
+          });
+          return {kind,gap};
+        });
+      return { timber, standing: standing.length, moving, stale, doubled, ended,
         removed: g.missingTrees.has(target.key), error: gl.getError(), lost: gl.isContextLost() };
     } finally {
       pp.render = draw;
@@ -78,6 +95,8 @@ try {
   assert.equal(result.lost, false);
   assert.equal(result.doubled, 0);
   assert.equal(result.stale, 0);
+  assert.deepEqual(result.timber.map(t=>t.kind).sort(), ["branch","branch","trunk","trunk","trunk"]);
+  for(const {gap} of result.timber) assert.ok(Math.abs(gap)<.01, "wood above or below ground by "+gap);
 } finally {
   await browser.close();
 }
