@@ -71,3 +71,22 @@ test("ground clears the portals and blends back to the original hills at both ed
     assert.equal(grade(0,42),13);
   }
 });
+
+test("the stone vault supports the descent on both sides of every ridge, with no route through the portal", async()=>{
+  const {vaultFloor} = await loader.import("../app/lib/game/railway.ts");
+  const {terrainStep} = await loader.import("../app/lib/game/movement.ts");
+  const ground=(x,z)=>Math.max(surfaceHeight(x,z),vaultFloor(x,z,heightAt));
+  for(const l of lines) for(const side of [-1,1]) {
+    const level=heightAt(l.x,l.z);
+    for(let d=55; d>=42.1; d-=.15) {
+      for(const u of [-1.25,0,1.25]) assert.ok(ground(...l.point(.6+u,d*side))>level+6.2);
+    }
+    for (const distance of [.08,.44,1.52]) {
+      const [x,z]=l.point(.6,41.96*side);
+      const [tx,tz]=l.point(.6,(41.96+distance)*side);
+      const [px,pz]=terrainStep(x,z,tx,tz,level,ground);
+      assert.ok(Math.abs(l.along(px,pz))<42);
+      assert.ok(ground(px,pz)<level+.01);
+    }
+  }
+});

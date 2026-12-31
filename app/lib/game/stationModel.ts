@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Solid } from "./world3d";
-import type { Line } from "./railway";
+import { vault, type Line } from "./railway";
 
 export const railTop = .284;
-const gate = 42;
-const trackX = .6;
+const gate = vault.start;
+const trackX = vault.centre;
 type Stock = THREE.BufferGeometry[];
 
 /** Static, local-space geometry. Each material costs one draw regardless of
@@ -77,18 +77,18 @@ export function stationModel(line:Line) {
   // A stone gallery conceals the end of each playable section. It is
   // longer than a full car, so a car can leave view behind the portal.
   for(const side of [-1,1]){
-    const z=side*(gate+8);
+    const z=side*(gate+vault.length/2);
     for(const dir of [-1,1]) {
       const u=trackX+dir*2.694;
-      box(wall,u,1.38,z,1.04,5.62,16);
+      box(wall,u,1.38,z,1.04,5.62,vault.length);
       box(trim,u,3.27,side*gate,1.21,.26,.61);
-      for(let i=0;i<8;i++)add(u,side*(gate+1+i*2),1.04);
+      // vaultFloor supplies a continuous solid surface, including its sides.
     }
     // A continuous stone vault under the outer courses. Width and
     // springline keep the top of the carriage clear of the arch.
     for(let j=0;j<20;j++) {
       const a=(j+.5)*Math.PI/20, x=Math.cos(a), y=Math.sin(a);
-      box(wall,trackX+x*2.72,3.33+y*2.72,z,1.08,.519,16,a);
+      box(wall,trackX+x*2.72,vault.spring+y*2.72,z,1.08,.519,vault.length,a);
       box(trim,trackX+x*2.52,3.33+y*2.52,side*gate,.711,.407,.54,a);
     }
     // Layer attenuation inside the vault. Each section also shades
@@ -103,7 +103,7 @@ export function stationModel(line:Line) {
       gloom.push(new THREE.ShapeGeometry(section,12).rotateY(side===1?Math.PI:0)
         .translate(trackX,0,side*(gate+1.4+.66*i)));
     }
-    for(let i=-1;i<=1;i++)add(trackX+i*1.4,side*(gate+1.6),1.15);
+
   }
   // This is a low, jumpable obstacle, including between sleepers.
   for(let i=-34;i<=34;i++) add(trackX,i*1.2,1.0,railTop);

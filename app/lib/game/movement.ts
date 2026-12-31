@@ -118,10 +118,25 @@ export function chooseMeal(pantry: Partial<Record<Food, number>>, energy: number
   return selected;
 }
 
-// A second jump redirects the boost. It never inherits a previous boost
-// when the next take-off is already buffered before touching down.
-export function jumpBoost(direction: number) {
-  return { vx: Math.sin(direction) * 4.5, vz: Math.cos(direction) * 4.5 };
+// A stride is 2.48 m walking and 3.46 m running (pawGait).
+// Around 130 and 220 footfalls/minute, respectively.
+export const WALK_SPEED = 2.7;
+export const RUN_SPEED = 6.4;
+
+export function pace(current: number, target: number, dt: number) {
+  // A mode change while moving cannot inject a frame of full sprint.
+  const limit = dt * (target > current ? 14 : 19);
+  return current + Math.max(-limit, Math.min(limit, target - current));
+}
+
+export function wantsRun(shift: boolean, pad: boolean, stick: boolean, toggle: boolean, energy: number) {
+  return energy >= RUN_MINIMUM && (shift || pad || stick || toggle);
+}
+
+// Add the energy of a 1.56 m jump, irrespective of how soon the
+// second press arrives. Air steering uses the ordinary movement input.
+export function spinSpeed(vertical: number) {
+  return Math.hypot(Math.max(0, vertical), 10);
 }
 
 type Surface = (x: number, z: number) => number;
@@ -387,6 +402,9 @@ export function losesSupport(drop:number,dx:number,dz:number) {
 export function crestSpeed(rise: number, dt: number, speed: number) {
   return Math.max(-speed, Math.min(5.2, speed * .42, rise / Math.max(dt,.001)));
 }
-export function landingDamage(speed: number) {
+export function landingDamage(speed: number, drop = Infinity) {
+  // Only the descent below the take-off surface counts. Cap it at
+  // actual impact speed in case the descent was arrested in the air.
+  speed = Math.max(speed, -Math.sqrt(64 * Math.max(0, drop)));
   return Math.round(Math.min(65, Math.max(0, -speed - 18) * 1.65));
 }

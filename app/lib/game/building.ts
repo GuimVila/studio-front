@@ -1526,3 +1526,45 @@ export function showPieces(s: Structure, built: number, look: "site" | "valid" |
     });
   });
 }
+
+// Only the current roof borrows translucent materials. Neighbouring
+// houses share the original timber and tile materials, never their fade.
+export function roofCutaway(s: Structure) {
+  const roots = s.pieces.filter(p => p.obj.userData.roof).map(p => p.obj);
+  const copies = new Map<THREE.Material, THREE.Material>();
+  const panels: { mesh: THREE.Mesh; solid: THREE.Material | THREE.Material[]; fade: THREE.Material | THREE.Material[] }[] = [];
+  function copy(m: THREE.Material) {
+    let fading = copies.get(m);
+    if (!fading) {
+      fading = m.clone();
+      fading.transparent = true;
+      fading.depthWrite = false;
+      copies.set(m, fading);
+    }
+    return fading;
+  }
+  let previous = -1;
+  function set(amount: number) {
+    if (previous === amount) return;
+    const transition = amount > 0 && amount < 1;
+    if (transition && !panels.length) {
+      for (const root of roots) root.traverse(o => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const solid = o.material as THREE.Material | THREE.Material[];
+        panels.push({ mesh: o, solid, fade: Array.isArray(solid) ? solid.map(copy) : copy(solid) });
+      });
+    }
+    for (const root of roots) root.visible = amount < 1;
+    if (transition) for (const [solid, fade] of copies) fade.opacity = solid.opacity * (1-amount);
+    if (transition !== (previous > 0 && previous < 1)) {
+      for (const p of panels) p.mesh.material = transition ? p.fade : p.solid;
+    }
+    previous = amount;
+  }
+  return { set, dispose() {
+    set(0);
+    for (const m of copies.values()) m.dispose();
+    copies.clear();
+    panels.length = 0;
+  }};
+}

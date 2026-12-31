@@ -80,3 +80,15 @@ export function besideRail(l:Line,x:number,z:number,margin:number) {
   if (Math.abs(u)>=edge || Math.abs(v)>59+margin) return;
   return l.point(.6+Math.sign(u||1)*(edge+.23+Math.abs(u)*.7),v);
 }
+
+// The sculpted mound only covers the far end of each gallery. The stone
+// arch itself also supports a walker, including over the open approach.
+// Train carriages use their own level below this surface.
+export const vault = { start: 42, length: 16, centre: .6, spring: 3.33, radius: 3.26 };
+export function vaultFloor(x:number,z:number,level:(x:number,z:number)=>number) {
+  const l = lineAt(x,z);
+  if (!l) return -Infinity;
+  const v = Math.abs(l.along(x,z)), u = Math.abs(l.across(x,z)-vault.centre);
+  if (v < vault.start || v > vault.start+vault.length || u > vault.radius) return -Infinity;
+  return level(l.x,l.z) + Math.max(4.19, vault.spring + Math.sqrt(vault.radius**2-u*u));
+}

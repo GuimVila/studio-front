@@ -104,3 +104,42 @@ test("tall walls and stair sides stop a walker without obstructing the next trea
     }
   }
 });
+
+test("the three finished roofs cut away independently, reuse the fade and release only their copies", async () => {
+  const { roofCutaway,showPieces }=await loader.import("../app/lib/game/building.ts");
+  for (const id of ["cabin","tileCabin","house"]) {
+    const home=buildStructure(id,defaultBuildMaterials());
+    showPieces(home,home.pieces.length,"site");
+    const roof=roofCutaway(home);
+    const roots=home.pieces.filter(p=>p.obj.userData.roof).map(p=>p.obj);
+    const meshes=[];
+    for (const root of roots) root.traverse(o=>{ if(o.isMesh) meshes.push(o); });
+    assert.ok(meshes.length>0,id);
+    const mesh=meshes[0], solid=mesh.material;
+    let disposed=0;
+    solid.addEventListener("dispose",()=>disposed++);
+    roof.set(.28);
+    const copy=mesh.material;
+    assert.notEqual(copy,solid);
+    assert.ok(copy.transparent);
+    close(copy.opacity,solid.opacity*.72);
+    assert.equal(copy.depthWrite,false);
+    roof.set(1);
+    assert.ok(roots.every(o=>!o.visible));
+    roof.set(.7);
+    assert.equal(mesh.material,copy);
+    close(copy.opacity,solid.opacity*.3);
+    roof.set(0);
+    assert.ok(roots.every(o=>o.visible));
+    assert.equal(mesh.material,solid);
+    roof.set(.2);
+    assert.equal(mesh.material,copy);
+    let freed=0;
+    copy.addEventListener("dispose",()=>freed++);
+    roof.dispose();
+    assert.equal(freed,1);
+    assert.equal(disposed,0);
+    assert.equal(mesh.material,solid);
+    home.dispose();
+  }
+});

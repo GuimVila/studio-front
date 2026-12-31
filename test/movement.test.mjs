@@ -54,14 +54,47 @@ test("old saves get full health and retain valid stamina", () => {
   assert.equal(restoreMeter(110), 100);
 });
 
-test("buffered double jumps cannot stack forward momentum, including a reverse", async () => {
-  const { jumpBoost } = await import("../app/lib/game/movement.ts");
-  let v = { vx: 0, vz: 0 };
-  for (let i=0;i<60;i++) {
-    Object.assign(v,jumpBoost(i<50?0:Math.PI));
-    assert.ok(Math.hypot(v.vx,v.vz)<=4.50001);
+test("spin adds height without adding horizontal motion or charging for the ascent", async () => {
+  const { spinSpeed, landingDamage } = await import("../app/lib/game/movement.ts");
+  for (const hz of [15,30,60,120,240]) for (const delay of [1, .12*hz, .28*hz, .42*hz]) {
+    const dt=1/hz;
+    let y=0, vy=9.2, peak=0;
+    for (let frame=0; frame<2*hz; frame++) {
+      if (frame===Math.round(delay)) vy=spinSpeed(vy);
+      y+=(vy-16*dt)*dt;
+      vy-=32*dt;
+      peak=Math.max(peak,y);
+      if (y<=0) break;
+    }
+    assert.ok(peak>1.45 && peak<2.9);
+    assert.equal(landingDamage(vy,0),0);
+    assert.equal(landingDamage(vy,1.2),0);
   }
-  assert.ok(v.vz<0);
+  assert.equal(landingDamage(-30,-1),0);
+  assert.equal(landingDamage(-31,9),landingDamage(-24));
+  assert.ok(landingDamage(-25,9)>0);
+});
+
+test("walk, sprint and release have bounded acceleration across input sources", async () => {
+  const { pace,wantsRun,RUN_SPEED,WALK_SPEED } = await import("../app/lib/game/movement.ts");
+  assert.ok(RUN_SPEED>2*WALK_SPEED);
+  for (const key of [0,1,2,3]) {
+    const request = [0,1,2,3].map(i=>i===key);
+    assert.ok(wantsRun(...request,100));
+    assert.ok(!wantsRun(...request,10));
+  }
+  assert.ok(!wantsRun(false,false,false,false,100));
+  for (const hz of [15,30,60,120]) {
+    let v=WALK_SPEED;
+    for (const target of [RUN_SPEED,WALK_SPEED]) {
+      for (let i=0;i<hz;i++){
+        const next=pace(v,target,1/hz);
+        assert.ok(Math.abs(next-v)<=19/hz+1e-8 && next>=WALK_SPEED && next<=RUN_SPEED);
+        v=next;
+      }
+      assert.equal(v,target);
+    }
+  }
 });
 
 test("reversing on foot retains the input line as the character turns", async () => {

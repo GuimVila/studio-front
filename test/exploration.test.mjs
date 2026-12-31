@@ -611,3 +611,50 @@ test("the rivers pass through their geographic anchors and meet the sea",async()
   assert.equal(waterSurfaceAt(1170,560),seaLevel);
   assert.ok(height(1170,560)<seaLevel);
 });
+
+test("the indicated first bounce fits a narrow stream and a gold throw can score five", async () => {
+  const { release, skipPower, skipBudget, skipTarget, sweetSpot, flyStone } = await import("../app/lib/game/shore.ts");
+  assert.equal(skipPower(.95),1);
+  assert.ok(Math.abs(skipPower(1.9)) < 1e-8);
+  assert.equal(skipBudget(sweetSpot),5);
+  assert.equal(skipBudget(1),7);
+  for (const hz of [15,30,60,120]) for (const width of [5,60]) {
+    const water=(_x,z)=>z < -4 && z > -4-width ? 0 : null;
+    const floor=(x,z)=>water(x,z)===null ? 0 : -.7;
+    const target=skipTarget({x:0,y:0,z:0},0,water,floor);
+    assert.ok(target && target.z < -4 && target.z > -5);
+    const p={ x:0,y:release.up,z:-release.forward };
+    const v={ x:0,y:target.lift,z:-target.speed };
+    let count=0, hit;
+    for (let i=0;i<5*hz;i++) {
+      hit=flyStone(p,v,1/hz,5-count,water,floor);
+      if (hit==="bounce") count++;
+      if (hit==="ground" || hit==="sunk") break;
+    }
+    assert.ok(count>=1);
+    if(width>5) { assert.equal(count,5); assert.equal(hit,"sunk"); }
+    else assert.equal(hit,"ground");
+  }
+});
+
+test("the side throw leaves the player's silhouette and reaches the marked point on the live river", async () => {
+  const { skipLane, flyStone, release }=await import("../app/lib/game/shore.ts");
+  const x=506.8486554,z=109.0038198,az=-2.52055191;
+  const from={x,y:height(x,z),z};
+  const aim=skipLane(from,az,waterSurfaceAt,height);
+  assert.ok(aim);
+  assert.ok(Math.abs((aim.x-x)*Math.cos(az)-(aim.z-z)*Math.sin(az))>1.5);
+  for (const hz of [15,30,60,120]) {
+    const p={ x:aim.startX,y:from.y+release.up,z:aim.startZ };
+    const v={ x:aim.dx*aim.speed,y:aim.lift,z:aim.dz*aim.speed };
+    let count=0;
+    for(let i=0;i<4*hz;i++) {
+      const hit=flyStone(p,v,1/hz,5-count,waterSurfaceAt,height,contact=>{
+        if (!count) assert.ok(Math.hypot(contact.x-aim.x,contact.z-aim.z)<.25);
+        count++;
+      });
+      if(hit==="sunk"||hit==="ground")break;
+    }
+    assert.equal(count,5);
+  }
+});

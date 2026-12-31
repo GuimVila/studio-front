@@ -2652,10 +2652,10 @@ export function buildCharacter(a: Look): Character3D {
       const look = Math.sin(t * 1.37) * Math.sin(t * .81) * (1 - motion);
       for (const e of eyesMade) e.rotation.set(-.04 * Math.sin(t * .85), .21 * look, 0);
     }
-    rig.position.y = (.036 * Math.sin(t * (1 + k))) * (1 - motion) + bounce * .153 * motion;
+    rig.position.y = (.036 * Math.sin(t * (1 + k))) * (1 - motion) + bounce * .078 * motion;
     rig.rotation.z = .078 * swing;
     arms.forEach((arm, i) => {
-      arm.rotation.x = Math.sin(t * 1.2 + i) * .06 * (1 - motion) + (i ? 1 : -1) * swing * .66;
+      arm.rotation.x = Math.sin(t * 1.2 + i) * .06 * (1 - motion) + (i ? 1 : -1) * swing * .46;
     });
     if (holding.on) arms[0]!.rotation.x = -.75 + swing * .08;
   }
@@ -2663,7 +2663,7 @@ export function buildCharacter(a: Look): Character3D {
   // surfing: crouched low, arms out like wings, the body leaning into the turn and wobbling for balance
   function balancePose(t: number) {
     const wob = Math.sin(t * 7.3) * 0.04 + Math.sin(t * 3.1) * 0.05 + balance.shake * Math.sin(t * 38) * 0.25;
-    rig.rotation.z = -balance.lean * 0.42 + wob;
+    rig.rotation.z = balance.lean * 0.42 + wob;
     rig.rotation.x = 0.22 + Math.sin(t * 2.4) * 0.04; // leaning forward a little
     rig.position.y = -0.12 + Math.sin(t * 5.2) * 0.03;
     arms.forEach((a, i) => {
