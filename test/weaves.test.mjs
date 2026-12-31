@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { classic, textiles, fabric, weaveWidth, weaveHeight } from "../app/lib/game/weaves.ts";
-import { arrive, excursions, explored } from "../app/lib/game/excursions.ts";
+import { createJiti } from "jiti";
+const { arrive, excursions, explored } = await createJiti(import.meta.url).import("../app/lib/game/excursions.ts");
 
 test("one distinct knitted chart per excursion, including older visits and no compulsory order",()=>{
   const charts = new Set(), ids = new Set();

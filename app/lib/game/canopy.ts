@@ -49,7 +49,11 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
     }
     const sky = 1 / (1 + 0.17 * cover);
     const hue = Math.sin(0.73 * c.x + 0.45 * c.z + 0.26 * c.y) + 0.54 * Math.sin(j * 95.126);
-    const energy = (0.57 + 0.57 * sky) * (0.97 + 0.13 * Math.cos(j * 73.22));
+    // Ambient light reaches the underside through openings to the sides.
+    // Use the same density grid as the crown normals, once per spray.
+    const sideCover = d(-1,0,0) + d(1,0,0) + d(0,0,-1) + d(0,0,1);
+    const bounce = 1 / (1 + .12 * sideCover);
+    const energy = (.49 + .52 * sky + .21 * bounce) * (.97 + .13 * Math.cos(j * 73.22));
     for (let corner = 0; corner < 8; corner++) {
       const i = j * 8 + corner;
       const tip = corner % 4 === 0 || corner % 4 === 3;
@@ -58,9 +62,9 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
       const e = energy * (tip ? 1.17 : 0.76);
       shade.setXYZ(
         i,
-        e * (1 + hue * (copper ? 0.18 : 0.125)),
+        e * (1 + hue * (copper ? 0.18 : 0.125) + .065 * (1 - sky) * bounce),
         e * (1 - hue * (copper ? 0.22 : 0.052)),
-        e * (1 - hue * 0.16),
+        e * (1 - hue * 0.16 + .075 * sky),
       );
     }
   }
