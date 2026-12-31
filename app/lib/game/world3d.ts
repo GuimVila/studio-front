@@ -1,4 +1,5 @@
 import { trailHat } from "./hats";
+import { ankleRig, ankleShape } from "./ankles";
 import { footRadius, footHeight, footLength, footRest } from "./sole";
 import { snowWell, wellTree } from "./snowWell";
 import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
@@ -2058,7 +2059,8 @@ export type Character3D = {
   wave: { on: boolean; k: number; glance: number }; // waving goodbye, shyly (k: 0..1, how far the hand has come up)
   work: { on: boolean; phase: number };
   chop: { on: boolean; phase: number }; // felling a tree with the axe in both hands: phase 0..1 is one stroke (the blade bites at CHOP_BITE)
-  animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep") => void;
+  animate: (t: number, walking: boolean, energy: number, state: "normal" | "dazed" | "asleep",
+    plantFeet?: (group: THREE.Group, feet: THREE.Group[]) => void) => void;
 };
 
 // Layered fur ("shell fur"): the same shape repeated many times, each layer a little further out.
@@ -2508,6 +2510,15 @@ export function buildCharacter(a: Look): Character3D {
     return p;
   });
 
+  const legs = feet.map((_, i) => {
+    const leg = furryMesh(ankleShape(), a.color, .058, [22, 21], ANIMAL_FUR_LAYERS);
+    leg.name = "Ankle " + i;
+    group.add(leg);
+    furs.push(leg);
+    return leg;
+  });
+  const fitAnkles = ankleRig(rig, feet, legs);
+
   // short arms with three-fingered hands
   const nails = new THREE.MeshStandardMaterial({ color: new THREE.Color(a.color).multiplyScalar(0.5), roughness: 0.6 });
   const grip = new THREE.Object3D();
@@ -2692,7 +2703,7 @@ export function buildCharacter(a: Look): Character3D {
     eyes.scale.y *= 1 - .63 * Math.max(0, 1 - Math.abs(p-CONTACT-.027)/.076);
   }
   const baseAnimate = animate;
-  const animateAll: typeof animate = (t, walking, energy, state) => {
+  const animateAll: Character3D["animate"] = (t, walking, energy, state, plantFeet) => {
     baseAnimate(t, walking, energy, state);
     hammer.visible = work.on && state === "normal" && !riding.on;
     axe.visible = chop.on && !work.on && state === "normal" && !riding.on;
@@ -2755,6 +2766,9 @@ export function buildCharacter(a: Look): Character3D {
       rig.position.y -= .065 * k;
       for (const an of antennas) an.rotation.x += .38 * k;
     }
+    // Finish terrain contact after the pose but before the ankle solve.
+    plantFeet?.(group, feet);
+    fitAnkles(!riding.on && !swim.on && !balance.on && state !== "asleep");
   };
   // running, the way a ball of fur runs (owner: "slow and clumsy, but faster than walking"): heavy bouncing hops,
   // a big side-to-side waddle, leaning forward as if about to fall, arms flapping, squashing at each landing,

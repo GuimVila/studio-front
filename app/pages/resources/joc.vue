@@ -746,7 +746,7 @@ import { restWood, woodpile } from "~/lib/game/looseWood";
 import { shelterLens } from "~/lib/game/rockShelter";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
-import { footRest, soleHeight } from "~/lib/game/sole";
+import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
 import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
@@ -4052,6 +4052,33 @@ function floorAt(x: number, z: number): number {
   }
   return y;
 }
+const plantPaw = pawContact(footSurface, floorAt);
+function placePaws(group: THREE.Group, feet: THREE.Group[]) {
+  // Solve each sole at its animated local offset. The lower foot must
+  // still reach the ground when lifting the body over the uphill foot.
+  const yaw=group.rotation.y, cs=Math.cos(yaw), sn=Math.sin(yaw);
+  const sy=group.scale.y;
+  let raise=0;
+  for (const foot of feet) {
+    const {x:px,z:pz,y:contact,deck}=plantPaw(foot.position,player,cs,sn,PLAYER_SCALE);
+    const forward=deck ? 0 : footSurface(px+sn*.16,pz+cs*.16)-footSurface(px-sn*.16,pz-cs*.16);
+    const cross=deck ? 0 : footSurface(px+cs*.13,pz-sn*.13)-footSurface(px-cs*.13,pz+sn*.13);
+    const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
+    // Near a vertical ledge limit the gradient, so a cliff beside a
+    // foot cannot pull the whole leg up the wall.
+    const along=THREE.MathUtils.clamp(forward/.32,-1.25,1.25);
+    const across=THREE.MathUtils.clamp(cross/.26,-1.25,1.25);
+    foot.rotation.x-=THREE.MathUtils.clamp(Math.atan(along),-.7,.7);
+    foot.rotation.z+=THREE.MathUtils.clamp(Math.atan(across),-.7,.7);
+    const support=soleHeight(across,along,foot.rotation.x,foot.rotation.z,PLAYER_SCALE,sy);
+    foot.position.y+=(rise+support)/sy-footRest;
+    raise=Math.max(raise,rise);
+  }
+  raise=Math.min(.25,raise*.78);
+  group.position.y+=raise;
+  for (const foot of feet) foot.position.y-=raise/sy;
+}
+
 // the ground the ball rolls on: the land, or a built deck over it
 const rollGround = (x: number, z: number) => Math.max(surfaceHeight(x, z), floorAt(x, z));
 // inside your home the roof hides, so you can see what you are doing
@@ -7538,35 +7565,12 @@ function loop(now: number, manual = false) {
     pose.vy = player.vy;
     pose.impact = reduced || !onFoot || !player.grounded ? 0 : airborne ? 1 : pose.impact * Math.exp(-dt * 13);
     if (pose.impact < .005) pose.impact = 0;
-    character.animate(time, ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount, bodyEnergy.value, ride ? "normal" : sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal");
-    if (onFoot && !inside.value && player.grounded && !sleeping.value && !surf && !roll) {
-      // Solve each sole at its animated local offset. The lower foot must
-      // still reach the ground when lifting the body over the uphill foot.
-      const yaw=character.group.rotation.y, cs=Math.cos(yaw), sn=Math.sin(yaw);
-      const sy=character.group.scale.y;
-      let raise=0;
-      for (const foot of character.feet) {
-        const px=player.x+PLAYER_SCALE*(cs*foot.position.x+sn*foot.position.z);
-        const pz=player.z+PLAYER_SCALE*(cs*foot.position.z-sn*foot.position.x);
-        const height=footSurface(px,pz), deck=floorAt(px,pz);
-        const contact=Math.max(height,deck);
-        const forward=deck>height ? 0 : footSurface(px+sn*.16,pz+cs*.16)-footSurface(px-sn*.16,pz-cs*.16);
-        const cross=deck>height ? 0 : footSurface(px+cs*.13,pz-sn*.13)-footSurface(px-cs*.13,pz+sn*.13);
-        const rise=THREE.MathUtils.clamp(contact-player.y,-.32,.42);
-        // Near a vertical ledge limit the gradient, so a cliff beside a
-        // foot cannot pull the whole leg up the wall.
-        const along=THREE.MathUtils.clamp(forward/.32,-1.25,1.25);
-        const across=THREE.MathUtils.clamp(cross/.26,-1.25,1.25);
-        foot.rotation.x-=THREE.MathUtils.clamp(Math.atan(along),-.7,.7);
-        foot.rotation.z+=THREE.MathUtils.clamp(Math.atan(across),-.7,.7);
-        const support=soleHeight(across,along,foot.rotation.x,foot.rotation.z,PLAYER_SCALE,sy);
-        foot.position.y+=(rise+support)/sy-footRest;
-        raise=Math.max(raise,rise);
-      }
-      raise=Math.min(.25,raise*.78);
-      character.group.position.y+=raise;
-      for (const foot of character.feet) foot.position.y-=raise/sy;
-    }
+    character.animate(time,
+      ride ? ride.walking && ride.phase !== "wave" && ride.phase !== "hop" : walking && player.grounded && !mount,
+      bodyEnergy.value,
+      ride ? "normal" : sleeping.value ? "asleep" : fainting ? fainting.pose : dazed.value ? "dazed" : "normal",
+      onFoot && !inside.value && player.grounded ? placePaws : undefined,
+    );
   }
   updateFriends(dt, time);
   updateRoofs();
