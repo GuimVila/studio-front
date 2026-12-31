@@ -462,15 +462,14 @@
 
     <!-- quick actions: they only show up when there is something to do -->
     <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
-      <p v-if="buildLine" class="game__line">{{ hinted(buildLine) }}</p>
+      <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
       <p v-else-if="canMount" class="game__line">{{ animalLabel(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
       <p v-else-if="animalHint || nearby" class="game__line">{{ animalHint || nearby }}</p>
       <template v-if="placing">
       <div class="game__row">
-        <button v-if="arrangingFurniture && placeWhy" type="button" class="game__btn game__btn--primary" @click="findFurnitureSpace()">Busca un lloc lliure</button>
-        <button v-else-if="placeWhy && !mounted && (blueprintById[placing].home || blueprintById[placing].bridge)" type="button" class="game__btn game__btn--primary" :disabled="findingPlot" @click="findPlot">{{ findingPlot ? "Buscant…" : "Busca un lloc lliure" }}</button>
+        <button v-if="canSuggestPlace" type="button" class="game__btn game__btn--primary" :disabled="findingPlot" @click="suggestPlace">{{ findingPlot ? "Buscant…" : "Busca un lloc lliure" + hint(" (E)") }}</button>
         <button v-else type="button" class="game__btn game__btn--primary" :disabled="!!placeWhy" @click="confirmPlace">Col·loca-ho aquí{{ hint(" (E)") }}</button>
         <template v-if="blueprintById[placing].bridge">
           <button type="button" class="game__btn" @click="slideBridge(-.5)">Riu amunt</button>
@@ -762,7 +761,7 @@ import { spatialIndex, type SpatialIndex } from "~/lib/game/spatial";
 import { abovePlot } from "~/lib/game/trunkSection";
 import { cleared, type Clearing } from "~/lib/game/plantPatches";
 import { needsOutsideView, windowX, type OutsideLight } from "~/lib/game/roomView";
-import { roomBed, libraryBooks, travelCover, CABIN_FLOOR, BED_TOP, cabinHalf, entranceProfile, fitEntrance, treadHeight, stairArea, STEP_COUNT } from "~/lib/game/homestead";
+import { roomBed, libraryBooks, travelCover, BED_TOP, cabinHalf, homeContact, homeGround, supportedHome, underpinHome, entranceProfile, fitEntrance, treadHeight, stairArea } from "~/lib/game/homestead";
 import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
 import { fitRoom, boxesOverlap, roomArm, suggestFurniture, entryBlocked, grabStructure, placementMarks, plotCandidates } from "~/lib/game/placement";
@@ -1217,8 +1216,8 @@ function syncPlots() {
       // The entrance and outdoor hearth extend beyond the circular walls.
       next.push([st.x + Math.sin(st.rot)*SHELTER_FIRE, st.z + Math.cos(st.rot)*SHELTER_FIRE, st.rot, .91, 1.61]);
     }
-    if (st.bp === "cabin") {
-      const stairs = stairArea(st.x, st.z, st.rot, st.s?.group.userData.treads ?? STEP_COUNT);
+    if (bp.home) {
+      const stairs = stairArea(st.x, st.z, st.rot, st.s?.group.userData.treads ?? bp.home.minSteps, bp.home);
       next.push(stairs);
       foundations.push(stairs);
     }
@@ -1450,6 +1449,12 @@ function resolveCollision(tx: number, tz: number, lift = 0, walking=false): [num
   }
   // An animal turning beside a wall must not push us through it.
   let final = x === pos[0] && z === pos[1] ? pos : staticCollision(x, z, lift);
+  for (const st of sites) {
+    if ((st.bp !== "cabin" && st.bp !== "house") || !st.s || Math.abs(final[0]-st.x)>13 || Math.abs(final[1]-st.z)>13) continue;
+    const home = blueprintById[st.bp].home!, group = st.s.group;
+    final = homeContact(home, visibleBuilt(st), group.userData.treads, st, group.position.y, player,
+      final[0], final[1], BODY_RADIUS) ?? final;
+  }
   for (const deck of bridges.values()) {
     if (Math.abs(deck.x-player.x)>12 || Math.abs(deck.z-player.z)>12) continue;
     final = bridgeContact(deck, player, final[0], final[1], BODY_RADIUS) ?? final;
@@ -4034,22 +4039,10 @@ function homeAt(x: number, z: number, margin = 0.3, mineOnly = false): Site | nu
   }
   return null;
 }
-const FLOOR_Y: Partial<Record<BlueprintId, number>> = { house: 0.17, cabin: CABIN_FLOOR };
-function baseY(bp: BlueprintId, x: number, z: number, rot=0) {
-  const size=blueprintById[bp].home;
-  if (size) {
-    // Support all four rotated corners, not a circle sampled on the world axes.
-    let top=heightAt(x,z);
-    const c=Math.cos(rot),s=Math.sin(rot);
-    for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
-      const u=i*size.w/4,v=j*size.d/4;
-      top=Math.max(top,heightAt(x+c*u+s*v,z-s*u+c*v));
-    }
-    return top+.02;
-  }
+function baseY(bp: BlueprintId, x: number, z: number) {
   if (blueprintById[bp].furniture) {
     const home = homeAt(x, z, 0);
-    if (home && home.s) return home.s.group.position.y + (FLOOR_Y[home.bp] || 0);
+    if (home && home.s) return home.s.group.position.y + blueprintById[home.bp].home!.floor;
   }
   if (bp === "campfire") return heightAt(x, z) - 0.02;
   if (blueprintById[bp].inWater) { const w = waterSurfaceAt(x, z); if (w !== null) return w - (bp === "waterRamp" ? 0.02 : 0.1); }
@@ -4064,16 +4057,19 @@ function baseY(bp: BlueprintId, x: number, z: number, rot=0) {
 // where you stand inside a home with a wooden floor
 function floorAt(x: number, z: number): number {
   const platform=Math.max(snowWell.floor(x,z),platformFloor(x,z,heightAt));
-  const home = homeAt(x, z, -0.2);
-  let y = home && home.s && FLOOR_Y[home.bp] ? home.s.group.position.y + FLOOR_Y[home.bp]! : platform;
-  // Walk the finished courses, including during construction and at the threshold.
-  for(const st of sites){
-    if(st.bp!=="cabin" || !st.s || Math.abs(x-st.x)>10 || Math.abs(z-st.z)>10) continue;
-    const c=Math.cos(st.rot),s=Math.sin(st.rot),dx=x-st.x,dz=z-st.z;
-    const u=Math.abs(dx*c-dz*s),v=dx*s+dz*c;
-    if(visibleBuilt(st)>=6 && u<3.51 && Math.abs(v)<=4.29) y=Math.max(y,st.s.group.position.y+CABIN_FLOOR);
-    if (visibleBuilt(st) >= 2) {
-      const step = treadHeight(u, v, st.s.group.userData.treads ?? STEP_COUNT);
+  let y = platform;
+  // The floor can already be walked on while the walls are going up.
+  // Keep the walkable ledges in sync with the paid stages and visible steps.
+  for (const st of sites) {
+    if ((st.bp !== "cabin" && st.bp !== "house") || !st.s || Math.abs(x-st.x)>12 || Math.abs(z-st.z)>12) continue;
+    const home = blueprintById[st.bp].home!;
+    const c = Math.cos(st.rot), sn = Math.sin(st.rot), dx = x-st.x, dz = z-st.z;
+    const u = Math.abs(dx*c-dz*sn), v = dx*sn+dz*c, built = visibleBuilt(st);
+    if (built >= home.floorStage && u < home.w/2 + .2 && Math.abs(v) <= home.d/2 + .24) {
+      y = Math.max(y, st.s.group.position.y + home.floor);
+    }
+    if (built >= home.stairStage) {
+      const step = treadHeight(u, v, st.s.group.userData.treads ?? home.minSteps, home);
       if (step !== null) y = Math.max(y, st.s.group.position.y + step);
     }
   }
@@ -4211,7 +4207,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
   if (blueprintById[bp].attaches) {
     const host = hostOf(x, z, rot);
     // level with the home's floor, and never buried: where the ground in front is higher, the deck sits on it
-    g.position.set(x, host?.s ? Math.max(host.s.group.position.y + (FLOOR_Y[host.bp] ? FLOOR_Y[host.bp]! - 0.13 : 0), heightAt(x, z) - 0.03) : baseY(bp, x, z), z);
+    g.position.set(x, host?.s ? Math.max(host.s.group.position.y + blueprintById[host.bp].home!.floor - .13, heightAt(x, z) - 0.03) : baseY(bp, x, z), z);
     g.rotation.set(0, rot, 0);
     return;
   }
@@ -4240,10 +4236,20 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.matrixWorldNeedsUpdate = true;
     return;
   }
-  if (bp === "cabin" && g.userData.treads && g.position.x === x && g.position.z === z && g.rotation.y === rot) return;
-  g.position.set(x, baseY(bp, x, z, rot), z);
+  const home = blueprintById[bp].home;
+  if (home) {
+    // Reuse the survey while the pointer is still, including confirmation.
+    if (g.userData.ground && g.position.x === x && g.position.z === z && g.rotation.y === rot) return;
+    const ground = homeGround(home, x, z, rot, heightAt);
+    g.userData.ground = ground;
+    underpinHome(g, home, ground.drop);
+    g.position.set(x, ground.y, z);
+    g.rotation.set(0, rot, 0);
+    fitEntrance(g, heightAt, home);
+    return;
+  }
+  g.position.set(x, baseY(bp, x, z), z);
   g.rotation.set(0, rot, 0);
-  if (bp === "cabin") fitEntrance(g, heightAt);
   if (bp === "shelter") seatShelterFire(g, heightAt);
 }
 const SHEAR = new THREE.Matrix4();
@@ -4370,7 +4376,7 @@ function aimAtPointer(e:PointerEvent) {
 }
 function roomFloorHit() {
   if (!roomEdit?.s) return false;
-  aimPlane.constant = -roomEdit.s.group.position.y - (FLOOR_Y[roomEdit.bp] || 0);
+  aimPlane.constant = -roomEdit.s.group.position.y - blueprintById[roomEdit.bp].home!.floor;
   return !!aimRay.ray.intersectPlane(aimPlane, hit);
 }
 // Keep the point grabbed on the tabletop (or its marker) under the cursor.
@@ -4426,7 +4432,7 @@ function footprint(id: BlueprintId, built?: Structure): [number, number] {
   if (!h) {
     const model = built ?? buildStructure(id, buildMaterials());
     const g = model.group;
-    if (id === "cabin") h = cabinHalf(g);
+    if (blueprintById[id].home) h = cabinHalf(g);
     else {
       const pos = g.position.clone(), rotation = g.quaternion.clone();
       g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
@@ -4701,6 +4707,15 @@ function findFurnitureSpace(silent = false) {
   updatePlacing();
 }
 const findingPlot = ref(false);
+const canSuggestPlace = computed(() => {
+  if (!placing.value || !placeWhy.value || mounted.value) return false;
+  const bp = blueprintById[placing.value];
+  return !!(bp.furniture || bp.home || bp.bridge);
+});
+function suggestPlace() {
+  if (arrangingFurniture.value) findFurnitureSpace();
+  else void findPlot();
+}
 let plotRequest = 0;
 // Use exactly the same checks as confirmation. Never move or rebuild the
 // visible structure while probing, and yield between batches on slower GPUs.
@@ -4746,6 +4761,10 @@ function startPlacing(id: BlueprintId, moving = false) {
   workHintTimer = undefined;
   buildOpen.value = false;
   cancelPlace();
+  // A walk target or the final eased step can move the preview just
+  // enough to invalidate a search after the player has stopped.
+  player.goal = null;
+  stepVelocity.x = stepVelocity.z = 0;
   placing.value = id;
   fineAim=false;
   aim.set(NaN,NaN);
@@ -4782,7 +4801,7 @@ function viewSite(active: boolean) {
 function frameSite(view: THREE.PerspectiveCamera, id: BlueprintId, dt: number) {
   const radius = blueprintById[id].radius;
   // Leave room for the full downhill stair flight, even after a quarter turn.
-  const size = id === "cabin" ? 9.25 : Math.max(4, radius + 1.4);
+  const size = id === "cabin" ? 9.25 : id === "house" ? 11 : Math.max(4, radius + 1.4);
   // A far tap must not strand the model under the controls. Keep the camera
   // fixed under an active drag and allow room for small keyboard adjustments.
   if (placePointer < 0) {
@@ -4815,15 +4834,17 @@ function cancelPlace() {
 }
 // A downhill flight can project several metres past the cached flat model.
 // Reserve only its narrow strip, not another full house-sized rectangle.
-function siteBoxes(bp: BlueprintId, x: number, z: number, rot: number, half: [number, number], treads = STEP_COUNT): Clearing[] {
+function siteBoxes(bp: BlueprintId, x: number, z: number, rot: number, half: [number, number], treads?: number): Clearing[] {
   const boxes: Clearing[] = [[x, z, rot, ...half]];
-  if (bp === "cabin") boxes.push(stairArea(x, z, rot, treads));
+  const home = blueprintById[bp].home;
+  if (home) boxes.push(stairArea(x, z, rot, treads ?? home.minSteps, home));
   return boxes;
 }
 function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, trialRot?: number): string {
   const trial = trialRot !== undefined, rot = trialRot ?? placeAt.rot;
   const obstacles: Solid[] = trial ? [] : blockers;
   let banks: ReturnType<typeof fitBanks> | undefined = placeStruct?.group.userData.banks;
+  let ground: ReturnType<typeof homeGround> | undefined;
   if (inside.value) return "Aquí dins no s'hi pot construir.";
   if (mount) return "Baixa de la mascota per construir.";
   if (bp.furniture) {
@@ -4861,7 +4882,10 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, tri
   } else if (bp.inWater === "must") {
     return bp.bridge ? "El pont va sobre un riu. Posa't a la riba mirant l'aigua." : "La rampa d'aigua va dins d'un riu. Posa't a la riba mirant l'aigua.";
   } else {
-  if (bp.id !== "chute" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent."; // big buildings sit on a buried plinth
+  if (bp.home) {
+    ground = trial ? homeGround(bp.home, x, z, rot, heightAt) : placeStruct!.group.userData.ground;
+    if (!ground || !supportedHome(bp.home, ground)) return "Aquí fa massa pendent.";
+  } else if (bp.id !== "chute" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent.";
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
   if (bp.id === "chute") {
     // the chute is straight: the ground under it must be about straight too
@@ -4872,9 +4896,9 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, tri
   }
   }
   if (PLACES.some((l) => Math.hypot(x - l.pos[0], z - l.pos[1]) < 11)) return "Massa a prop d'un edifici.";
-  const entrance = trial && bp.id === "cabin"
-    ? entranceProfile(x, baseY(bp.id,x,z,rot), z, rot, heightAt) : placeStruct?.group.userData;
-  if (bp.id === "cabin" && entrance?.entryGap) return "L’escala no arriba a terra. Gira la cabana.";
+  const entrance = trial && bp.home && ground
+    ? entranceProfile(x, ground.y, z, rot, heightAt, bp.home) : placeStruct?.group.userData;
+  if (bp.home && entrance?.entryGap) return "L’escala no arriba a terra. Gira el plànol.";
   const fp: [number, number] = bp.bridge && banks ? [banks.l / 2,bp.bridge.w / 2] : footprint(bp.id,placeStruct ?? undefined);
   const boxes = siteBoxes(bp.id, x, z, rot, fp, entrance?.treads);
   const stairs = boxes.slice(1);
@@ -4917,7 +4941,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, tri
       }
     }
   }
-  if (stairBlocked) return "Hi ha un obstacle a l’escala. Gira la cabana.";
+  if (stairBlocked) return "Hi ha un obstacle a l’escala. Gira el plànol.";
   return obstacles.length ? "Hi ha arbres o roques al mig." : "";
 }
 function updatePlacing(dt = 0.016) {
@@ -4958,7 +4982,9 @@ function confirmPlace() {
   placeAt.turn=placeTurnGoal;
   updatePlacing();
   if (!placing.value || !placeStruct) return;
-  if (placeWhy.value) { say(placeWhy.value); return; }
+  // The live placement line already explains the problem and updates
+  // immediately. A timed copy would linger over a valid suggestion.
+  if (placeWhy.value) return;
   snapped.value = false;
   plotRequest++; findingPlot.value = false;
   if (movingFrom) {
@@ -5776,7 +5802,12 @@ function onKey(e: KeyboardEvent) {
     if (k === "x" && !e.repeat) lightTorch();
     if (k === "p" && !e.repeat) fishKey(true);
     if (k === "e" && !e.repeat) {
-      if (placing.value) confirmPlace();
+      if (placing.value) {
+        // Match the visible primary action. A suggestion still needs a
+        // second deliberate press before anything goes into the save.
+        if (canSuggestPlace.value) suggestPlace();
+        else if (!findingPlot.value) confirmPlace();
+      }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
       else if (canFeed.value) feedAnimal();
@@ -7221,7 +7252,7 @@ function loop(now: number, manual = false) {
       else { mx = dx / d; mz = dz / d; }
     } else goalCheck.best = Infinity;
   }
-  steerStep(stepVelocity,mx,mz,dt,reduced);
+  steerStep(stepVelocity,mx,mz,dt,reduced || (!!placing.value && !mx && !mz));
   if (focusing()) {
     // focused: the body keeps facing ahead and steps in any direction without turning
     if (focusSwing > 0) focusSwing -= dt;

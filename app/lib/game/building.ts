@@ -2,7 +2,7 @@
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
 import * as THREE from "three";
-import { makeBed, CABIN_FLOOR, cabinBase, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
 import { mergeStatic } from "./performance";
 import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
 import buildCosts from "./buildCosts.json";
@@ -22,7 +22,7 @@ export type Blueprint = {
   move?: boolean; // a piece to move around with: ramps, gates, jetties
   overWater?: boolean; // reaches out over a river: it must be placed on the bank
   inWater?: "must" | "may"; // stands in a river, lined up with its flow
-  home?: { w: number; d: number }; // inside size, for furniture
+  home?: HomePlan;
   plinth?: boolean; // sits at the highest ground point, on a stone base that reaches down the slope
   wallHalf?: [number, number]; // a home's outer walls, half width and half depth: where a porch leans
   bridge?: typeof BRIDGE_WOOD; // spans a river from bank to bank; you walk over its humped deck
@@ -66,8 +66,8 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "pathCobble", name: "Camí empedrat", what: "Un tram de 4,8 metres de pedres planes encaixades.", radius: 2.5, shelters: false, half: [PATH.l / 2, PATH.w / 2], clears: [PATH.l / 2, PATH.w / 2], drape: true, flat: true },
   { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
   { id: "porchAttached", attaches: true, clears: [PORCH.w / 2, PORCH.d / 2], name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
-  { id: "cabin", plinth: true, wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Cabana amb sòcol de pedra, terra de fusta i porticons.", radius: 5.5, shelters: true, home: { w: 6.75, d: 8.1 } },
-  { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: { w: 9.45, d: 10.8 } },
+  { id: "cabin", plinth: true, wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Cabana amb sòcol de pedra, terra de fusta i porticons.", radius: 5.5, shelters: true, home: CABIN_HOME },
+  { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: STONE_HOME },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
   { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
@@ -1174,7 +1174,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
 
   if (id === "cabin") {
     // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and split shakes
-    const W = 6.75, D = 8.1, r = 0.17, step = r * 2, door = 2.4;
+    const { w: W, d: D } = CABIN_HOME, r = 0.17, step = r * 2, door = 2.4;
     for (const segment of cabinBase(m,W,D)) add(segment,"stone");
     const side = (W + 0.6 - door) / 2, edge = door / 2 + side;
     for (let level = 0; level < 4; level++) {
@@ -1237,16 +1237,18 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
 
   if (id === "house") {
     // stone house, 9.45 by 10.8 m inside walls half a metre thick, 3.2 m high, two windows a side, plank floor
-    const W = 9.45, D = 10.8, t = 0.5, ch = 0.8, door = 2.4, win = 1.75;
+    const { w: W, d: D, lipX, lipZ, depth } = STONE_HOME, t = 0.5, ch = 0.8, door = 2.4, win = 1.75;
     const wall = m.masonry;
-    // plinth: the house sits on the highest point of the ground; the stone base reaches 2 m down the slope
-    add(box(wall, W + t * 2 + 0.3, 2.2, t + 0.3, 0, -1.0, -D / 2), "stone", 2);
-    add(box(wall, W + t * 2 + 0.3, 2.2, t + 0.3, 0, -1.0, D / 2), "stone", 2);
-    add(box(wall, t + 0.3, 2.2, D, -W / 2, -1.0, 0), "stone", 2);
-    add(box(wall, t + 0.3, 2.2, D, W / 2, -1.0, 0), "stone", 2);
+    // Retain the four original build stages and their order.
+    for (const side of [false, true]) for (const sign of [-1, 1]) {
+      const footing = box(wall, side ? 2*lipZ : W + 2*lipX, depth + .1, side ? D : 2*lipZ,
+        side ? sign*W/2 : 0, (.1-depth)/2, side ? 0 : sign*D/2);
+      footing.name = "Buried footing";
+      add(footing, "stone", 2);
+    }
     const floor = new THREE.Group();
     floor.add(box(m.planks, W - 0.1, 0.1, D - 0.1, 0, 0.12, 0));
-    floor.add(box(wall, door + 0.4, 0.17, 0.7, 0, 0.0, D / 2 + 0.55)); // doorstep
+    floor.add(entranceSteps(wall, STONE_HOME));
     add(floor, "log", 4);
     const sideW = (W + t - door) / 2, edge = door / 2 + sideW;
     for (let c = 0; c < 4; c++) {

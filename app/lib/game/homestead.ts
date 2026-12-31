@@ -257,16 +257,79 @@ export const STEP_RUN = 0.365;
 export const STEP_COUNT = 3;
 export const STEP_RISE = CABIN_FLOOR / STEP_COUNT;
 export const TOP_EDGE = 4.56;
-// Keep the original 9.67 m limit, even on steep sites in existing saves.
-// Beyond fifteen steps use a shorter going, keeping the same rise.
+
+// Lip distances are measured from wall centre lines. The landing belongs
+// to an existing build stage, like the plinth under it.
+export const CABIN_HOME = {
+  w: 6.75, d: 8.1, lipX: .23, lipZ: .206, depth: 2.05,
+  floor: CABIN_FLOOR, edge: TOP_EDGE, landing: .30, minSteps: STEP_COUNT, floorStage: 6, stairStage: 2,
+};
+export const STONE_HOME = {
+  w: 9.45, d: 10.8, lipX: .65, lipZ: .4, depth: 2.4,
+  floor: .17, edge: 6.3, landing: .96, minSteps: 1, floorStage: 5, stairStage: 5,
+};
+export type HomePlan = typeof CABIN_HOME;
+
+export function homeGround(home: HomePlan, x: number, z: number, rot: number, height: (x: number, z: number) => number) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  const at = (u: number, v: number) => height(x + c*u + s*v, z - s*u + c*v);
+  let high = -Infinity, low = Infinity;
+  function sample(u: number, v: number) {
+    const h = at(u, v);
+    high = Math.max(high, h);
+    low = Math.min(low, h);
+  }
+  // Keep the original floor datum, including on old saves with furniture.
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) sample(i*home.w/4, j*home.d/4);
+  const y = high + .02;
+  // Trace both pairs of outer edges at intervals of at most half a metre.
+  // A diagonal embankment can pass between all four cardinal probes.
+  const a = home.w/2 + home.lipX, b = home.d/2 + home.lipZ;
+  const nx = Math.ceil(4*a), nz = Math.ceil(4*b);
+  for (let i = 0; i <= nx; i++) {
+    const u = a*(2*i/nx-1);
+    sample(u, -b);
+    sample(u, b);
+  }
+  for (let j = 1; j < nz; j++) {
+    const v = b*(2*j/nz-1);
+    sample(-a, v);
+    sample(a, v);
+  }
+  return { y, slope: high - low, drop: y - low };
+}
+
+export function supportedHome(home: HomePlan, ground: ReturnType<typeof homeGround>) {
+  // Leave some buried stone even between samples on the downhill side.
+  return Math.max(ground.slope, ground.drop) <= home.depth - .1;
+}
+
+// A saved building may predate the slope check. Keep its elevation, paid
+// stages, stairs and floor. Only extend the plain masonry below the sill.
+export function underpinHome(group: T.Group, home: HomePlan, drop: number) {
+  const extra = Math.max(0, drop + .1 - home.depth);
+  if (!extra && !group.userData.underpinned) return;
+  group.userData.underpinned = extra > 0;
+  group.traverse(mesh => {
+    if (!(mesh instanceof T.Mesh) || mesh.name !== "Buried footing") return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const { min, max } = mesh.geometry.boundingBox!;
+    const scale = 1 + extra / (max.y - min.y);
+    mesh.position.y += (mesh.scale.y - scale) * max.y;
+    mesh.scale.y = scale;
+  });
+}
+
+// Limit the flight to 5.11 m beyond the landing, even on steep sites in
+// existing saves. Beyond fifteen steps shorten the going, not the rise.
 const FULL_RUN_TREADS = 15;
 const MAX_TREADS = 20;
 const going = (count: number) => STEP_RUN * (FULL_RUN_TREADS - 1) / Math.max(FULL_RUN_TREADS - 1, count - 1);
-const stairGeometries = new Map<number, T.BufferGeometry>();
+const stairGeometries = new Map<HomePlan, Map<number, T.BufferGeometry>>();
 
-export const stairEnd = (count: number) => TOP_EDGE + Math.min(FULL_RUN_TREADS - 1, count - 1) * STEP_RUN;
+export const stairEnd = (count: number, home = CABIN_HOME) => home.edge + Math.min(FULL_RUN_TREADS - 1, count - 1) * STEP_RUN;
 
-// A saved cabin may already have a long stair flight. Never cache its
+// A saved home may already have a long stair flight. Never cache its
 // length as the width of the whole buildable apron on both sides.
 export function cabinHalf(group: T.Group): [number, number] {
   group.updateWorldMatrix(true, true);
@@ -282,47 +345,98 @@ export function cabinHalf(group: T.Group): [number, number] {
 }
 
 // The preview, construction and regrowth checks use the same rotated box.
-export function stairArea(x: number, z: number, rot: number, count: number): Clearing {
-  const centre = (4.2 + stairEnd(count)) / 2;
-  return [x + centre * Math.sin(rot), z + centre * Math.cos(rot), rot, 1.53, centre - 4.1];
+export function stairArea(x: number, z: number, rot: number, count: number, home = CABIN_HOME): Clearing {
+  const start = home.edge - home.landing - .06;
+  const centre = (start + stairEnd(count, home)) / 2;
+  return [x + centre * Math.sin(rot), z + centre * Math.cos(rot), rot, 1.53, centre - start + .1];
 }
-export function treadHeight(u: number, v: number, count: number) {
-  if (v < 4.24 || v > stairEnd(count)) return null;
-  const i = Math.max(0, Math.ceil((v - TOP_EDGE) / going(count) - 1e-8));
-  if (Math.abs(u) > 1.2675 + Math.min(i, 2) * 0.0675 + i * 0.002) return null;
-  return CABIN_FLOOR - i * STEP_RISE;
+const halfTread = (i: number) => 1.2675 + Math.min(i, 2) * .0675 + i * .002;
+const treadIndex = (v: number, count: number, home: HomePlan) => Math.max(0, Math.ceil((v - home.edge) / going(count) - 1e-8));
+
+export function treadHeight(u: number, v: number, count: number, home = CABIN_HOME) {
+  if (v < home.edge - home.landing - .02 || v > stairEnd(count, home)) return null;
+  const i = treadIndex(v, count, home);
+  if (Math.abs(u) > halfTread(i)) return null;
+  return home.floor - i * STEP_RISE;
 }
 
-function stairs(count: number, m: T.Material) {
-  let g = stairGeometries.get(count);
+// Only the narrow edges of the flight and plinth are obstacles. Walking
+// across a single riser is fine, taking a 1.5 m step from the side is not.
+export function homeContact(
+  home: HomePlan, built: number, count: number,
+  site: { x: number; z: number; rot: number }, base: number,
+  prev: { x: number; z: number; y: number }, x: number, z: number, radius: number,
+): [number, number] | null {
+  const reachable = prev.y - base + .28;
+  if (built < home.stairStage || reachable >= home.floor) return null;
+  const c = Math.cos(site.rot), s = Math.sin(site.rot);
+  const a = (prev.x - site.x)*c - (prev.z - site.z)*s;
+  const b = (prev.x - site.x)*s + (prev.z - site.z)*c;
+  const u = (x - site.x)*c - (z - site.z)*s;
+  const v = (x - site.x)*s + (z - site.z)*c;
+  const step = treadHeight(0, v, count, home);
+  // Slide along the side without trapping anyone already on the steps.
+  if (step !== null && step > reachable) {
+    const side = Math.sign(a), outside = Math.abs(a);
+    const edge = halfTread(treadIndex(v, count, home));
+    const push = Math.min(outside, edge + radius) - side*u;
+    if (outside >= edge && push > 0) return [x + side*push*c, z - side*push*s];
+  }
+  if (built < home.floorStage) return null;
+  const w = home.w/2 + home.lipZ, d = home.d/2 + home.lipZ;
+  if (Math.abs(u) >= w+radius || Math.abs(v) >= d+radius) return null;
+  // Leave the doorway clear across the full width of the top tread.
+  if (b >= d && Math.abs(u) <= halfTread(0) && step !== null) return null;
+  if (Math.abs(b) >= d && b*(v-b) < 0) {
+    const shift = Math.sign(b)*Math.min(Math.abs(b), d+radius) - v;
+    return [x + s*shift, z + c*shift];
+  }
+  if (Math.abs(a) >= w && a*(u-a) < 0) {
+    const shift = Math.sign(a)*Math.min(Math.abs(a), w+radius) - u;
+    return [x + c*shift, z - s*shift];
+  }
+  return null;
+}
+
+function stairs(count: number, m: T.Material, home: HomePlan) {
+  let cache = stairGeometries.get(home);
+  if (!cache) stairGeometries.set(home, cache = new Map());
+  let g = cache.get(count);
   if (!g) {
     const stone = new Batch();
     for (let i = 0; i < count; i++) {
-      const top = CABIN_FLOOR - i * STEP_RISE;
+      const top = home.floor - i * STEP_RISE;
       // The treads overlap at the nosing. A buried base supports the open side
       // on a cross slope. Only the exposed stone faces are visible.
-      const run = going(count), depth = i === 0 ? .30 : run + .034;
+      const run = going(count), depth = i === 0 ? home.landing : run + .034;
       const bottom = Math.min(-2.6, top - .8);
-      stone.block(2.535 + Math.min(i,2) * 0.135 + i * 0.004, top - bottom, depth, 0,
-        (top + bottom) / 2, TOP_EDGE + i * run - depth / 2, 1.23 - (i%3)*0.043, 0.024);
+      stone.block(2 * halfTread(i), top - bottom, depth, 0,
+        (top + bottom) / 2, home.edge + i * run - depth / 2, 1.23 - (i%3)*0.043, 0.024);
     }
     g = stone.mesh(m).geometry;
-    stairGeometries.set(count, g);
+    cache.set(count, g);
   }
   return g;
 }
 
+export function entranceSteps(m: T.Material, home: HomePlan) {
+  const steps = new T.Mesh(stairs(home.minSteps, m, home), m);
+  steps.name = "Entrance treads";
+  steps.userData.sharedGeometry = true;
+  return steps;
+}
+
 // Sample across the entrance on its own axis. A fixed three-step staircase
 // can leave a ledge when the back of the house is uphill.
-export function entranceProfile(x: number, y: number, z: number, rot: number, height: (x: number, z: number) => number) {
+export function entranceProfile(x: number, y: number, z: number, rot: number, height: (x: number, z: number) => number, home = CABIN_HOME) {
   const c = Math.cos(rot), s = Math.sin(rot);
-  let count = STEP_COUNT;
+  let count = home.minSteps;
   for (;; count++) {
-    const v = stairEnd(count) + 0.025;
+    const v = stairEnd(count, home) + 0.025;
     const px = x + s * v, pz = z + c * v;
     const soil = Math.min(height(px,pz), height(px-c*0.86,pz+s*0.86), height(px+c*0.86,pz-s*0.86));
     // After the full run is reached, extra treads occupy the same space.
-    const gap = y + CABIN_FLOOR - (count-1)*STEP_RISE - soil;
+    const gap = y + home.floor - (count-1)*STEP_RISE - soil;
     if (gap <= .205 || count === FULL_RUN_TREADS) {
       const extra = Math.max(0, Math.ceil((gap - .205) / STEP_RISE));
       return { treads: Math.min(count + extra, MAX_TREADS), entryGap: count + extra > MAX_TREADS };
@@ -330,13 +444,13 @@ export function entranceProfile(x: number, y: number, z: number, rot: number, he
   }
 }
 
-export function fitEntrance(group: T.Group, height: (x: number, z: number) => number) {
+export function fitEntrance(group: T.Group, height: (x: number, z: number) => number, home = CABIN_HOME) {
   const { x, y, z } = group.position;
-  const { treads: count, entryGap } = entranceProfile(x, y, z, group.rotation.y, height);
+  const { treads: count, entryGap } = entranceProfile(x, y, z, group.rotation.y, height, home);
   group.userData.entryGap = entryGap;
-  if (count !== (group.userData.treads ?? STEP_COUNT)) {
+  if (count !== (group.userData.treads ?? home.minSteps)) {
     const mesh = group.getObjectByName("Entrance treads") as T.Mesh<T.BufferGeometry,T.Material>;
-    mesh.geometry = stairs(count, mesh.material);
+    mesh.geometry = stairs(count, mesh.material, home);
   }
   group.userData.treads = count;
   return count;
@@ -354,7 +468,7 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
       mortar = new Batch(),
       wood = new Batch();
     const side = i >= 2,
-      along = side ? d / 2 - 0.23 : w + 0.46;
+      along = side ? d / 2 - CABIN_HOME.lipX : w + 2 * CABIN_HOME.lipX;
     const px = side ? ((i < 4 ? -1 : 1) * w) / 2 : 0;
     const pz = side ? ((i % 2 ? 1 : -1) * along) / 2 : ((i ? 1 : -1) * d) / 2;
     const lay = (len: number, h: number, depth: number, offset: number, y: number, brightness: number, r: number) => {
@@ -371,7 +485,12 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
         rand(),
       );
     };
-    mortar.block(side ? 0.412 : along, 2.4, side ? along : 0.412, px, -0.85, pz, 0.77);
+    // Continue the mortar behind the dressed corner stones. Ending at the
+    // stone faces left daylight through the last 24 mm of every side wall.
+    const thick = 2 * CABIN_HOME.lipZ, core = CABIN_HOME.depth + .35;
+    const inset = side ? CABIN_HOME.lipX - CABIN_HOME.lipZ + .015 : 0;
+    mortar.block(side ? thick : along, core, side ? along + inset : thick,
+      px, .35 - core/2, pz + Math.sign(pz)*inset/2, .77);
     for (let j = 0; j < 4; j++) {
       const cap = j === 3;
       let pos = 0;
@@ -393,13 +512,7 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
     }
     // A dressed sill levels the half-log offset between adjoining walls.
     wood.block(side ? 0.324 : along, side ? 0.218 : 0.065, side ? along : 0.324, px, side ? 0.534 : 0.45, pz, 1.12);
-    if (i === 1) {
-      const mat = tinted(m.rock);
-      const steps = new T.Mesh(stairs(STEP_COUNT,mat), mat);
-      steps.name = "Entrance treads";
-      steps.userData.sharedGeometry = true; // shared by all cabins with this many steps
-      piece.add(steps);
-    }
+    if (i === 1) piece.add(entranceSteps(tinted(m.rock), CABIN_HOME));
     if (i === 5) {
       // Floorboards run the length of the room and rest on cross joists.
       for (let j = 0; j < 10; j++) wood.block(w - 0.21, 0.19, 0.16, 0, 0.316, ((j - 4.5) * (d - 0.46)) / 9, 0.78);
@@ -425,7 +538,9 @@ export function cabinBase(m: BuildMaterials, w: number, d: number) {
         }
       }
     }
-    piece.add(mortar.mesh(tinted(m.masonry)), stone.mesh(tinted(m.rock)), wood.mesh(tinted(m.planks)));
+    const footing = mortar.mesh(tinted(m.masonry));
+    footing.name = "Buried footing";
+    piece.add(footing, stone.mesh(tinted(m.rock)), wood.mesh(tinted(m.planks)));
     foundations.push(piece);
   }
   return foundations;

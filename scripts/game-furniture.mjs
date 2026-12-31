@@ -174,6 +174,9 @@ try {
   const walls = await page.evaluate(()=>{
     const g=window.__game, cabin=g.sites.find(o=>o.bp==="cabin");
     const table=g.sites.find(o=>o.bp==="table");
+    // Probe at floor height. From the lower ground outside, the plinth
+    // itself now blocks the approach even before the wall goes up.
+    g.player.y = cabin.s.group.position.y + .48;
     const phases = [0,8,9,35,0,35];
     return phases.map(n=>{
       cabin.built=n;
