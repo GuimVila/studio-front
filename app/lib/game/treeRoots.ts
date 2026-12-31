@@ -84,8 +84,8 @@ export function treeRoots(
     },
     place(tree: THREE.Matrix4, distanceSq: number) {
       if (distanceSq >= 24 * 24) return;
-      const fade = 1 - THREE.MathUtils.smoothstep(distanceSq, 17 * 17, 24 * 24);
-      matrix.copy(tree).scale(scale.setScalar(radius * fade));
+      const sink = THREE.MathUtils.smoothstep(distanceSq, 15 * 15, 24 * 24);
+      matrix.copy(tree).scale(scale.setScalar(radius));
       const m = matrix.elements,
         x = m[12],
         z = m[14];
@@ -94,7 +94,7 @@ export function treeRoots(
       const dz = surfaceHeight(x, z + 0.5) - surfaceHeight(x, z - 0.5);
       m[1] += dx * m[0] + dz * m[2];
       m[9] += dx * m[8] + dz * m[10];
-      m[13] = surfaceHeight(x, z);
+      m[13] = surfaceHeight(x, z) - 3.1 * sink * m[5];
       roots.setMatrixAt(roots.count++, matrix);
     },
     finish() {

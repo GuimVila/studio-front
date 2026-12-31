@@ -119,7 +119,10 @@ function cleanEdges(tex: THREE.Texture) {
           #include <beginnormal_vertex>
           #ifdef USE_INSTANCING
             vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
-            float fold = smoothstep(uCanopyBand.z, uCanopyBand.w, dot(offset,offset));
+            // Phase each crown by its fixed root, never by its position
+            // in the culled buffer. Finish before the second quad retires.
+            float onset = fract(dot(instanceMatrix[3].xz, vec2(.197,.391))) * .22;
+            float fold = smoothstep(mix(uCanopyBand.z,uCanopyBand.w,onset), uCanopyBand.w, dot(offset,offset));
             if (sprayFold.w > .5) {
               // Once the planes coincide, avoid another texture sample
               // and depth write at every fragment of the same leaf.
@@ -326,7 +329,7 @@ function cleanEdges(tex: THREE.Texture) {
   function update(x: number, z: number, time: number, visibility = FAR_R) {
     clock.value = time;
     const finish = Math.min(nearR * .81, 26);
-    transition.value.set(x,z,(finish*.68)**2,finish**2);
+    transition.value.set(x,z,(finish*.54)**2,finish**2);
     const move = Math.hypot(x - lastX, z - lastZ);
     const progress = Math.max(move / TREE_GUARD, (time - last) / .4);
     for (const sys of systems) sys.follower.advance(x, z, progress);
