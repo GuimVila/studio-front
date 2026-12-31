@@ -457,7 +457,9 @@ if (w.x > 0.) surface += textureGrad(armTri,p3.zy,dx3.zy,dy3.zy).rg * w.x;
 if (w.y > 0.) surface += textureGrad(armTri,p3.xz,dx3.xz,dy3.xz).rg * w.y;
 if (w.z > 0.) surface += textureGrad(armTri,p3.xy,dx3.xy,dy3.xy).rg * w.z;` : ""}
 // A second scale of pitting breaks up repeating rows, with higher contrast in the joints.
-vec2 face = vec2(w.z > w.x ? vPosTri.x : vPosTri.z, w.y > .5 ? vPosTri.z : vPosTri.y);
+// Use the dominant plane for the whole weathering layer. Choosing U and V
+// separately can sample (z,z) on a flat sill or plank, turning pits into lines.
+vec2 face = w.y >= max(w.x, w.z) ? vPosTri.xz : (w.x > w.z ? vPosTri.zy : vPosTri.xy);
 float patina = texture2D(tTri,face*vec2(.115,.073)).r;
 float rain = uRain * step(vPosTri.x,1600.) * clamp(.5+patina+vNorTri.y*.3,0.,1.);
 diffuseColor.rgb *= cTri * mix(0.28, 1.0, surface.r) * (.91+.29*patina) * (1.-.29*rain);
@@ -465,9 +467,8 @@ ${painted ? `float scratch = texture2D(tTri,face*vec2(2.4,.51)).g;
 float chip = smoothstep(.37,.69,scratch + .22*(1.-surface.r));
 diffuseColor.rgb = mix(diffuseColor.rgb*1.72, vec3(.32,.213,.127)*scratch,chip);` : ""}
 ${plaster ? `// Limewash varies in broad coats and fine vertical runnels below the eaves.
-vec2 facade = vec2((w.z > w.x ? vPosTri.x : vPosTri.z), vPosTri.y);
-float coat = texture2D(tTri,facade*.081).r;
-float stain = texture2D(tTri,facade*vec2(.72,.108)).g;
+float coat = texture2D(tTri,face*.081).r;
+float stain = texture2D(tTri,face*vec2(.72,.108)).g;
 diffuseColor.rgb *= mix(vec3(.77,.70,.59),vec3(1.11,1.08,1.03),smoothstep(.22,.62,coat*.7+stain*.3));` : ""}
 ${snow ? `// settled snow on whatever faces up (roofs, the top of walls); never in the room indoors, which is kept far to the east of the land
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnowCover * smoothstep(0.4, 0.75, normalize(vNorTri).y) * 0.94 * step(vPosTri.x, 1600.0));` : ""}`)

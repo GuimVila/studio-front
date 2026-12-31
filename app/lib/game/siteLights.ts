@@ -26,10 +26,28 @@ const irradiance = `
 #endif
 `;
 
+// Three uploads pure uniform arrays on every material change, even if the
+// shader loop has no iterations. Share prefix views across all cameras and
+// only submit the vec4s that the current view can read.
+function lightArray() {
+  const data = new Float32Array(CAPACITY * 4);
+  const views = Array.from({ length: CAPACITY + 1 }, (_, n) => data.subarray(0, n * 4));
+  const uniform = { value: views[0]!, needsUpdate: false };
+  return {
+    data, uniform,
+    select(count: number) {
+      uniform.value = views[count]!;
+      uniform.needsUpdate = count > 0;
+    },
+  };
+}
+
 export class SiteLights {
   readonly siteCount = { value: 0 };
-  readonly sitePosition = { value: new Float32Array(CAPACITY * 4) };
-  readonly sitePower = { value: new Float32Array(CAPACITY * 4) };
+  private positions = lightArray();
+  private powers = lightArray();
+  readonly sitePosition = this.positions.uniform;
+  readonly sitePower = this.powers.uniform;
   private sources = new Set<T.PointLight>();
   enabled = true;
   private clip = new T.Matrix4();
@@ -46,11 +64,22 @@ export class SiteLights {
     if (this.sources.delete(light)) light.layers.enable(0);
   }
 
+  private select(count: number) {
+    // Always upload the count, including zero after a lit view.
+    this.siteCount.value = count;
+    this.positions.select(count);
+    this.powers.select(count);
+  }
+
+  clear() {
+    this.select(0);
+  }
+
   // This runs per camera, including the river mirror and the farmhouse
   // windows. Never cull by distance to the player or to the lamp's centre.
   prepare(scene: T.Scene, camera: T.Camera) {
-    this.siteCount.value = 0;
-    if (!this.sources.size) return;
+    if (!this.sources.size) return this.clear();
+    let count = 0;
     this.view.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     next: for (const light of this.sources) {
       light.layers.disableAll();
@@ -61,19 +90,20 @@ export class SiteLights {
       const p = this.bounds.center.setFromMatrixPosition(light.matrixWorld);
       this.bounds.radius = light.distance;
       if (!this.view.intersectsSphere(this.bounds)) continue;
-      if (this.siteCount.value === CAPACITY) {
+      if (count === CAPACITY) {
         light.layers.enable(0);
         continue;
       }
-      const index = this.siteCount.value++ * 4;
-      p.applyMatrix4(camera.matrixWorldInverse).toArray(this.sitePosition.value, index);
-      this.sitePosition.value[index+3] = light.distance;
-      const power = this.sitePower.value;
+      const index = count++ * 4;
+      p.applyMatrix4(camera.matrixWorldInverse).toArray(this.positions.data, index);
+      this.positions.data[index+3] = light.distance;
+      const power = this.powers.data;
       power[index] = light.color.r * light.intensity;
       power[index+1] = light.color.g * light.intensity;
       power[index+2] = light.color.b * light.intensity;
       power[index+3] = light.decay;
     }
+    this.select(count);
   }
 }
 
@@ -132,7 +162,7 @@ export function installSiteLights(renderer: T.WebGLRenderer, scene: T.Scene, ban
     bank.prepare(scene, args[2]);
   };
   scene.onAfterRender = function(...args) {
-    bank.siteCount.value = 0;
+    bank.clear();
     after.apply(this, args);
   };
 }
