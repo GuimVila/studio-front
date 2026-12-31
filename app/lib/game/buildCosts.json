@@ -139,6 +139,36 @@
     "stone": 6,
     "log": 23
   },
+  "tileCabin": {
+    "branch": 0,
+    "stone": 22,
+    "log": 23
+  },
+  "woodshed": {
+    "branch": 6,
+    "stone": 0,
+    "log": 3
+  },
+  "standard": {
+    "branch": 3,
+    "stone": 0,
+    "log": 1
+  },
+  "barrel": {
+    "branch": 2,
+    "stone": 0,
+    "log": 1
+  },
+  "stool": {
+    "branch": 0,
+    "stone": 0,
+    "log": 1
+  },
+  "loom": {
+    "branch": 4,
+    "stone": 0,
+    "log": 2
+  },
   "house": {
     "branch": 24,
     "stone": 52,

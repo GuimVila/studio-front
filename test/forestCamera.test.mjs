@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, trunkLimit } from "../app/lib/game/forestCamera.ts";
+import { shoulderView, slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, trunkLimit } from "../app/lib/game/forestCamera.ts";
 
 test("the canopy probe uses model and instance transforms, ignoring leaves on the far side of the player", () => {
   const geo = new THREE.BufferGeometry();
@@ -329,7 +329,7 @@ test("an uphill camera settles below the crown after walking or turning, even wh
 
 test("a slope alone, a single bough or an equally obscured lower view never force the lens in", () => {
   for (const [upper, lower, lift] of [[4.81,1.12,0],[4.81,1.12,.36],[0,0,9],[2.5,0,4],[4.81,3.8,4]]) {
-    const probe = () => slopeView(upper, lower, lift, 4.85, () => assert.fail());
+    const probe = () => slopeView(upper, lower, lift, 4.85, () => lower);
     const cam = new ForestCamera();
     for (let i=0; i<60; i++) assert.equal(cam.update({x:0,z:0}, 1/60, true, probe), 0);
   }
@@ -337,4 +337,26 @@ test("a slope alone, a single bough or an equally obscured lower view never forc
   const spot = { x: 1, z: 2 };
   cam.steer(spot);
   for (let i=0; i<60; i++) assert.equal(cam.update(spot, 1/60, true, () => assert.fail()), 0);
+});
+
+test("a second branch in front of the short lens only pulls closer if the face clears",()=>{
+  assert.deepEqual(slopeView(3.8,3,0,4.85,d=>d===3.4?2:.1),{score:12,reach:2.85,clear:true});
+  assert.equal(slopeView(3.8,3,0,4.85,()=>3).score,0);
+});
+
+test("a stationary low branch can clear sideways without changing the walking heading",()=>{
+  const front={score:0,reach:4.85,clear:false};
+  const covered=()=>shoulderView(front,1.51,1.13,0,(_arm,yaw)=>yaw<0?.08:Infinity);
+  assert.equal(shoulderView(front,1.51,1.13,0,()=>1),front);
+  assert.equal(shoulderView(front,0,1.13,0,()=>assert.fail()),front);
+  assert.equal(shoulderView(front,1.51,1.13,0,()=>Infinity,true).score,12);
+  assert.equal(shoulderView(front,1.15,1.13,0,()=>Infinity,true),front);
+  assert.equal(shoulderView(front,1.51,1.13,-.25,()=>0).yaw,-.32);
+  for(const fps of [20,60]){
+    const cam=new ForestCamera(), p={x:0,z:0};
+    for(let i=0;i<fps;i++) cam.update(p,1/fps,true,covered);
+    assert.equal(cam.offset,-.32);
+    cam.update(p,1/fps,false,covered);
+    assert.equal(cam.offset,0);
+  }
 });

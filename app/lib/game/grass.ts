@@ -51,6 +51,10 @@ varying float vVar;
 varying float vDry;
 varying float vDamp;
 varying float vMeadowCover;
+float meadowWind(float time, vec2 wxz) {
+  float gust = .56 + .4 * sin(time * .95 - dot(wxz, vec2(.15, .12)));
+  return gust * (.66 * sin(time * 1.7 - dot(wxz, vec2(.35,.21))) + .24 * sin(time * 3.1 + wxz.x * .9 + aOff.w));
+}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 f = fract(p);
@@ -137,8 +141,13 @@ vDamp = smoothstep(0.45, 0.75, patchy);
 ${flower ? "if (vDamp + .2 < .35) { gl_Position = vec4(0.,0.,2.,1.); return; }" : ""}
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
-float gust = .56 + .4 * sin(uTime * .95 - dot(wxz, vec2(.15, .12)));
-float wind = gust * (.66 * sin(uTime * 1.7 - dot(wxz, vec2(.35,.21))) + .24 * sin(uTime * 3.1 + wxz.x * .9 + aOff.w));
+float wind = meadowWind(uTime, wxz);
+#ifdef VEGETATION_HISTORY
+  float windDelta = meadowWind(uLastTime, wxz) - wind;
+  float oldDist = distance(wxz, uLastCentre);
+  float oldPart = 1.0 - smoothstep(.1, .84, oldDist);
+  vec2 oldPress = (wxz - uLastCentre) * oldPart / max(oldDist, .04);
+#endif
 float part = 1.0 - smoothstep(.1, .84, dist);
 vec2 press = (wxz - uCenter) * part / max(dist, .04);`;
 
@@ -192,6 +201,11 @@ transformed.xz += press * (.29 * uv.y * size);
 transformed.x += wind * uv.y * uv.y * 0.16 * size;
 transformed.z += wind * uv.y * uv.y * 0.07 * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
+#ifdef VEGETATION_HISTORY
+  vec3 foliageDelta = vec3(.16, 0., .07) * (windDelta * uv.y * uv.y * size);
+  foliageDelta.y = -.48 * position.y * (oldPart-part) * size;
+  foliageDelta.xz += (oldPress-press) * (.29 * uv.y * size);
+#endif
 vHeight = uv.y;`, `
 vec3 green = mix(vec3(0.77, 0.81, 0.64), vec3(0.48, 0.68, 0.46), vDamp);
 vec3 straw = vec3(1.18, 1.01, 0.68);
@@ -212,6 +226,10 @@ transformed.xz += (press * .3 + vec2(-s, c) * (.04 + .22 * aOff.z)) * uv.y * uv.
 transformed.x += wind * uv.y * uv.y * 0.3 * size;
 transformed.z += wind * uv.y * uv.y * 0.12 * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
+#ifdef VEGETATION_HISTORY
+  vec3 foliageDelta = vec3(windDelta * .3, 0., windDelta * .12) * uv.y * uv.y * size;
+  foliageDelta.xz += (oldPress-press) * (.3 * uv.y * uv.y * size);
+#endif
 vHeight = uv.y;`, `
 diffuseColor.rgb *= mix(0.6, 1.1, vHeight) * (0.85 + vVar * 0.3);`, "meadow-heads"));
 
@@ -240,6 +258,10 @@ size *= (0.8 + aOff.z * 0.5);
 vec3 transformed = vec3(position.x * c - position.z * s, position.y * size, position.x * s + position.z * c);
 transformed.xz = transformed.xz * size + (press * .48 + vec2(wind * .3, 0.)) * position.y * size;
 transformed += vec3(wxz.x, m.r, wxz.y);
+#ifdef VEGETATION_HISTORY
+  vec3 foliageDelta = vec3(0.);
+  foliageDelta.xz = ((oldPress-press) * .48 + vec2(windDelta * .3, 0.)) * position.y * size;
+#endif
 vHeight = uv.y;`, `
 float pick = fract(vVar * 31.7);
 vec3 petal = pick < 0.5 ? vec3(0.96, 0.95, 0.9) : pick < 0.8 ? vec3(0.98, 0.82, 0.25) : vec3(0.72, 0.55, 0.86);

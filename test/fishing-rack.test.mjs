@@ -127,3 +127,32 @@ test("the catch leaves the float continuously and the mouth stays on the end of 
   haulTrout(fish,tip,float,mouth,.4,1.3,true);
   assert.ok(prev.equals(fish.position));
 });
+
+test("the cloth moves from its fixed rim and the trout lands in the river ahead",async()=>{
+  const {feedingRun,riverPennant}=await load.import("../app/lib/game/riverSigns.ts");
+  const {cloth,wave}=riverPennant();
+  const vertices=cloth.geometry.getAttribute("position");
+  const before=vertices.array.slice();
+  wave(2);
+  assert.deepEqual(vertices.array.slice(0,72),before.slice(0,72));
+  assert.notDeepEqual(vertices.array.slice(-72),before.slice(-72));
+  const trout=new T.Group();
+  const {group,update}=feedingRun(trout,water);
+  update(.4,-17,284,false);
+  assert.equal(group.visible,false);
+  for(let turn=0;turn<3;turn++){
+    update(.445,-4,310,false);
+    assert.ok(group.visible && trout.visible);
+    const {x,y,z}=trout.position;
+    assert.ok(y>water(x,z)+.78);
+    update(.48,-4,310,false);
+    assert.ok(group.visible && !trout.visible);
+    const ring=group.children[1];
+    const hit=water(ring.position.x,ring.position.z);
+    assert.notEqual(hit,null);
+    assert.ok(Math.abs(hit+.038-ring.position.y)<.001);
+    update(3.075,-4,310,false);
+  }
+  update(.4,-4,310,true);
+  assert.equal(group.visible,false);
+});

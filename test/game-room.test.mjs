@@ -10,6 +10,7 @@ class FakeRoom {
   joining(fn) { this.arrive = fn; return this; }
   leaving(fn) { this.depart = fn; return this; }
   error(fn) { this.fail = fn; return this; }
+  listen(ev,fn) { this.serverMessage=fn; return this; }
   listenForWhisper(ev,fn) { this.whispers.set(ev,fn); return this; }
 }
 globalThis.TestEcho = class {

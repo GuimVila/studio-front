@@ -108,14 +108,16 @@ export default defineNuxtConfig({
   },
   ssr: true,
   nitro: {
-    preset: "vercel",
+    preset: process.env.NITRO_PRESET || "vercel",
     // the game's models and textures: the browser keeps them instead of asking for 28 MB again on every visit
     routeRules: {
       "/api/game-articles": { headers: { "cache-control": "no-store" } },
       "/game/**": { headers: { "cache-control": "public, max-age=604800, stale-while-revalidate=2592000" } },
     },
     prerender: {
-      routes: prerenderRoutes,
+      // The single-host build can serve articles on request. Avoid rendering
+      // every translation and alias of the entire roadmap on a small VPS.
+      routes: process.env.NITRO_PRESET === "node-server" ? ["/resources", "/es/resources", "/en/resources"] : prerenderRoutes,
     },
   },
 

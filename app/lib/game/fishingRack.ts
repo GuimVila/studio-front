@@ -13,10 +13,20 @@ export const rackPlot: Clearing = [x,z,rot,2.1,1.02];
 // Turn the pair on the near bank back from the reach of the fishing line.
 export function bankTree(px:number,pz:number):[number,number] | undefined {
   if (pz>309 && pz<311 && px< -10 && px> -14) return [px-1.42,pz-3.1];
-  if (pz<298 || pz>307 || px < -6 || px>1) return;
-  if (Math.abs(px-(2.05-(pz-290.8)*.478))<1.6)
-    return pz<301 ? [px-8.1,pz-4.8] : [px-6.1,pz-.48];
-  if (pz>305 && px> -2) return [px+4.8,pz+2.6];
+  if (pz<294 || pz>309) return;
+  // Two separate sightlines from the courtyard. Leave the space
+  // between the gear and the mill wooded beyond the first bend.
+  const west=2.05-(pz-290.8)*.33;
+  const east=3+(pz-291)*.66;
+  const u=px-west;
+  if(u < -5.3 || u > 5.5) return;
+  if(u<=2) {
+    const z=pz-1.6+Math.sin(px*4);
+    // Keep room for the footpath to the ford on the other diagonal.
+    const ford=2.05-(z-290.8)*.478;
+    return [Math.min(west-6.1+u*.58,ford-5.15),z];
+  }
+  return [east+4.8+.51*(u-2),pz-.7+Math.sin(px*3)];
 }
 
 // Only reach the gear on its open side, standing on the same bank.
@@ -80,6 +90,15 @@ export function makeFishingRack(ground:(x:number,z:number)=>number, owned:boolea
     for(let j=0;j<5;j++)tint(new T.TorusGeometry(.146,.023,5,16).rotateX(1.48)
       .translate(u,h-.19+j*.042,0),j%2?rope:0x986937);
   }
+  // Extend the crossed uprights above the canvas. Three lines keep
+  // the windsock's mouth open even when the wind drops.
+  const mast=new V(-1.76,6.12,0);
+  wood.push(pole(new V(-1.76,top(-1.76)-.3,0),new V(-1.76,6.45,0),.073,.043,10));
+  for(let i=0;i<3;i++){
+    const a=2*Math.PI*i/3;
+    tint(pole(mast,new V(-1.14,6.12+.398*Math.sin(a),.398*Math.cos(a)),.013,.009,5),rope);
+  }
+  tint(new T.TorusGeometry(.398,.023,6,24).rotateY(Math.PI/2).translate(-1.14,6.12,0),rope);
   wood.push(pole(new V(-2.01,top(-2.01),0),new V(2.01,top(2.01),0),.093,.071,10));
   for(const side of [-1,1])
     wood.push(pole(new V(-1.91,2.29,side*.88),new V(1.91,1.85,side*.88),.044));

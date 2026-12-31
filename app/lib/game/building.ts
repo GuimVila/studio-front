@@ -11,7 +11,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "tileCabin" | "woodshed" | "barrel" | "stool" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -67,6 +67,12 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "porch", name: "Cobert de fusta", what: "Una teulada sobre sis pals, oberta pels quatre costats, per guardar-hi llenya o seure a l'ombra.", radius: 4.3, shelters: false },
   { id: "porchAttached", attaches: true, clears: [PORCH.w / 2, PORCH.d / 2], name: "Porxo", what: "Una teulada inclinada amb terra de taulons, adossada a la paret d'una cabana o d'una casa.", radius: 3.4, shelters: false },
   { id: "cabin", plinth: true, wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Cabana amb sòcol de pedra, terra de fusta i porticons.", radius: 5.5, shelters: true, home: CABIN_HOME },
+  { id:"tileCabin",plinth:true,wallHalf:[3.545,4.22],clears:[3.4,4.1],name:"Cabana de teula",what:"Sòcol de pedra, fusta i teula corba. Fes servir pedra per a les peces de coberta.",radius:5.5,shelters:true,home:CABIN_HOME },
+  { id:"woodshed",plinth:true,clears:[1.36,.71],name:"Llenyer",what:"Apila llenya a cobert. Hi pots recollir branques després d’una nova descoberta.",radius:1.55,shelters:false },
+  { id:"standard",name:"Pal de festa",what:"Una senyera de roba teixida que marca el lloc de trobada.",radius:.56,shelters:false },
+  { id:"barrel",name:"Bóta de roure",what:"Bóta amb dogues i cèrcols de ferro per al rebost.",radius:.54,shelters:false,furniture:true },
+  { id:"stool",name:"Tamboret",what:"Seient de tres potes per descansar a casa.",radius:.55,shelters:false,furniture:true },
+  { id:"loom",name:"Teler",what:"Hi pots veure els colors de les excursions en una peça de llana.",radius:1,shelters:false,furniture:true },
   { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: STONE_HOME },
   { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
@@ -353,6 +359,76 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
   const pieces: Piece[] = [];
   const owned = new Set<{ dispose(): void }>();
   const add = (obj: THREE.Object3D, needs: Material, qty = 1, solid?: Piece["solid"]) => { g.add(obj); pieces.push({ obj, needs, qty, solid }); };
+
+  if(id==="woodshed"){
+    const frame=new THREE.Group(), pile=new THREE.Group(), roof=new THREE.Group();
+    for(const side of [-1,1]){
+      for(const depth of [-1,1]){
+        // Fixed sill at the high point. Footings cover the full permitted fall.
+        frame.add(box(m.masonry,.28,1.03,.28,side*1.14,-.495,depth*.47));
+        frame.add(post(m,1.56+.12*depth,.072,side*1.14,depth*.47));
+      }
+      frame.add(box(m.planks,.12,.15,1.1,side*.95,.086,0));
+      for(let j=0;j<4;j++)frame.add(box(m.planks,.07,.131,.97,side*1.14,.36+j*.29,0));
+    }
+    for(let i=0;i<4;i++)frame.add(box(m.planks,2.38,.085,.23,0,.2,(i-1.5)*.242));
+    for(let j=0;j<5;j++)for(let i=0;i<10-j;i++)
+      pile.add(log(m,.88+.09*Math.sin(i+3*j),.103,(i-(9-j)*.5)*.211,.355+j*.185,.018*Math.cos(2*i+j),true));
+    for(let j=0;j<7;j++){
+      const board=box(m.planks,2.65,.08,.23,0,1.63+(j-3)*.045,(j-3)*.195);
+      board.rotation.x=-.19;roof.add(board);
+    }
+    mergeStatic(frame,Infinity);mergeStatic(pile,Infinity);mergeStatic(roof,Infinity);
+    add(frame,"log",2,[[-1.13,0,1.13,0]]);add(pile,"branch",6);add(roof,"log",1);
+  }
+  if(id==="barrel"){
+    const staves=new THREE.Group(), hoops=new THREE.Group();
+    for(let i=0;i<18;i++){
+      const stave=new THREE.Mesh(new THREE.LatheGeometry(
+        [[.348,.04],[.389,.25],[.41,.56],[.393,.81],[.35,1.05]].map(([x,y])=>new THREE.Vector2(x,y)),3,i*Math.PI/9,.343),m.planks);
+      staves.add(stave);
+    }
+    staves.add(new THREE.Mesh(new THREE.CylinderGeometry(.343,.342,1,24),m.wood).translateY(.515));
+    for(const [h,r] of [[.13,.37],[.36,.407],[.76,.404],[.97,.372]] as const)
+      hoops.add(new THREE.Mesh(new THREE.CylinderGeometry(r+.01,r+.01,.046,36,1,true),IRON).translateY(h));
+    hoops.add(new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.024,12),m.wood).translateY(1.026).translateX(.18));
+    mergeStatic(staves,Infinity);mergeStatic(hoops,Infinity);add(staves,"log");add(hoops,"branch",2);
+  }
+  if(id==="stool"){
+    const frame=new THREE.Group();
+    for(let i=0;i<3;i++){
+      const angle=i*Math.PI*2/3,leg=post(m,.52,.056,.24*Math.sin(angle),.24*Math.cos(angle));
+      leg.rotation.set(-.18,angle,0,"YXZ");frame.add(leg);
+    }
+    const seat=new THREE.LatheGeometry([[0,.47],[.35,.47],[.383,.49],[.383,.55],[.35,.57],[0,.557]].map(([x,y])=>new THREE.Vector2(x,y)),32);
+    frame.add(new THREE.Mesh(seat,m.planks));mergeStatic(frame,Infinity);add(frame,"log");
+  }
+  if(id==="loom"){
+    const frame=new THREE.Group(), wool=new THREE.Group();
+    for(const side of [-1,1]){
+      frame.add(box(m.planks,.1,1.63,.105,side*.674,.817,0), box(m.planks,.11,.115,.72,side*.674,.06,0));
+    }
+    for(const h of [.21,1.52])frame.add(log(m,1.52,.077,0,h,0));
+    for(let i=0;i<31;i++)wool.add(box(m.planks,.008,1.3,.012,(i-15)*.038,.866,.02));
+    for(let j=0;j<9;j++){
+      const strip=box(j%3===0?m.roof:m.planks,1.18,.096,.043,0,.302+j*.098,.039);
+      strip.name="weft-"+j;wool.add(strip);
+    }
+    mergeStatic(frame,Infinity);add(frame,"log",2);add(wool,"branch",4);
+  }
+  if(id==="standard"){
+    const frame=new THREE.Group();
+    frame.add(post(m,3.8,.069,0,0),log(m,1.4,.046,0,3.52,0),stone(m,.32,0,.1,0,7));
+    const banner=new THREE.PlaneGeometry(1.12,1.78,18,14),a=banner.attributes.position!;
+    for(let i=0;i<a.count;i++){
+      const x=a.getX(i), y=a.getY(i);
+      a.setXYZ(i,x,y+2.6+Math.max(0,-y-.51)*(1-Math.abs(x)*1.8),.12+.05*Math.sin(16*x+y));
+    }
+    banner.computeVertexNormals();
+    const linen=new THREE.MeshStandardMaterial({color:0xab4830,roughness:.96,side:THREE.DoubleSide});
+    owned.add(linen);mergeStatic(frame,Infinity);
+    add(frame,"log",1,[[0,0,.04,0]]);add(new THREE.Mesh(banner,linen),"branch",3);
+  }
 
   if (id === "ramp") {
     const { w, l, h } = RAMP, y = (t: number) => h * t * t;
@@ -1172,7 +1248,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(rails, "log", 1, segs);
   }
 
-  if (id === "cabin") {
+  if (id === "cabin" || id==="tileCabin") {
     // log cabin, 6.75 by 8.1 m, door (2.4 m wide, 2.3 m high) towards +Z; four levels of two logs, gables and split shakes
     const { w: W, d: D } = CABIN_HOME, r = 0.17, step = r * 2, door = 2.4;
     for (const segment of cabinBase(m,W,D)) add(segment,"stone");
@@ -1231,7 +1307,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     const slope = Math.hypot(half, ridge), ang = Math.atan2(ridge, half);
     for (const sd of [-1, 1]) for (let s = 0; s < 4; s++) {
       const len = (D + 1) / 4;
-      add(roofPanel(m, sd, top + ridge, slope, ang, -(D + 1) / 2 + len * (s + 0.5), len, false), "branch", 2);
+      add(roofPanel(m, sd, top + ridge, slope, ang, -(D + 1) / 2 + len * (s + 0.5), len, id==="tileCabin"), id==="tileCabin"?"stone":"branch", 2);
     }
   }
 

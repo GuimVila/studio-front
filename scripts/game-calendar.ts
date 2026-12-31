@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 // Vercel functions do not need a writable content database to serve this
-// calendar. Only paths and dates enter Nitro's private runtime configuration.
+// calendar. Only paths, Catalan titles and dates enter Nitro's private runtime configuration.
 export function calendarEntry(markdown: string, fallbackPath: string) {
   const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
   if (!block || !/^publishedAt:/m.test(block[1]!)) return;
@@ -12,7 +12,8 @@ export function calendarEntry(markdown: string, fallbackPath: string) {
   const fields = parse(block[1]!);
   const path = fields.canonicalPath || fields.path || fallbackPath;
   if (typeof path !== "string" || !path.startsWith("/resources/") || typeof fields.publishedAt !== "string") return;
-  return { path, publishedAt: fields.publishedAt as string };
+  const title=typeof fields.title==="string" && !fields.canonicalPath ? fields.title : undefined;
+  return { path, publishedAt: fields.publishedAt as string, ...(title ? {title} : {}) };
 }
 
 export function gameCalendar(root: string) {

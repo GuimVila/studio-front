@@ -156,6 +156,48 @@ export function terrainStep(x: number, z: number, nx: number, nz: number, feet: 
   return traversable(x, z, sx, sz, feet, height) ? [sx, sz] : [x, z];
 }
 
+// The walker has a round body, not a single contact at the feet. Check a
+// horizontal cross-section just below the scarf. On steep faces project the
+// input onto the contour. A player already intersecting the bank (old save,
+// end of a climb) can always step out without being pushed uphill.
+const shoulders = Array.from({length: 12}, (_,i) => {
+  const turn=i*Math.PI/6;
+  return [.84*Math.cos(turn),.84*Math.sin(turn)] as const;
+});
+function wallDepth(x: number,z: number,feet: number,height: Surface) {
+  let depth=0, angle=-1;
+  for (let i=0;i<shoulders.length;i++) {
+    const [dx,dz]=shoulders[i]!;
+    const d=height(x+dx,z+dz)-feet-1.11;
+    if (d>depth) { depth=d; angle=i; }
+  }
+  return {depth,angle};
+}
+
+export function walkStep(x:number,z:number,nx:number,nz:number,feet:number,height:Surface):[number,number] {
+  const count=Math.max(1,Math.ceil(Math.hypot(nx-x,nz-z)/.105));
+  const dx=(nx-x)/count, dz=(nz-z)/count;
+  let u=x,v=z;
+  for (let i=0;i<count;i++) {
+    const [a,b]=terrainStep(u,v,u+dx,v+dz,feet,height);
+    if (a===u && b===v) break;
+    const hit=wallDepth(a,b,Math.max(feet,height(a,b)),height);
+    if (hit.angle<0) { u=a; v=b; continue; }
+    const before=wallDepth(u,v,Math.max(feet,height(u,v)),height).depth;
+    if (hit.depth<=before+1e-6) { u=a; v=b; continue; }
+    const [ox,oz]=shoulders[hit.angle]!, cx=a+ox, cz=b+oz;
+    const gx=height(cx+.12,cz)-height(cx-.12,cz), gz=height(cx,cz+.12)-height(cx,cz-.12);
+    const into=(a-u)*gx+(b-v)*gz;
+    if (into<=0) break;
+    const normal=into/(gx*gx+gz*gz);
+    const sx=a-normal*gx,sz=b-normal*gz;
+    if (!traversable(u,v,sx,sz,feet,height) ||
+      wallDepth(sx,sz,Math.max(feet,height(sx,sz)),height).depth>before+1e-6) break;
+    u=sx; v=sz;
+  }
+  return [u,v];
+}
+
 // A blocked snout can still follow the contour. Keep only the component
 // of the stride parallel to the slope and test that shorter stride too.
 export function mountedStep(

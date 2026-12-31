@@ -66,7 +66,7 @@ try {
   assert.equal(b.health,100);
   await guest.evaluate(()=>{window.send=window.__game.network.send;window.__game.network.send=()=>{};});
   await host.locator('button[aria-controls="game-menu"]').click();
-  await host.getByText("Juga amb amics",{exact:true}).click();
+  await host.getByText("Multijugador",{exact:true}).click();
   const start=host.getByRole("button",{name:"Comença un fet i amagar"});
   await host.getByText("Absent",{exact:true}).waitFor();
   assert.ok(await start.isDisabled());

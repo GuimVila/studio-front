@@ -26,3 +26,12 @@ export function publishedPaths(entries: Entry[], day: string) {
 export function recentRelease(date: string, day: string) {
   return isReleased(date, day) && Date.parse(day) - Date.parse(date) < 7 * 86400000;
 }
+
+// Only announce confirmed dates. A future translation of an existing
+// article must not announce an extra release or leak a draft title.
+export function releaseCalendar(entries:Entry[], day:string) {
+  const all=publishedPaths(entries,"9999-12-31");
+  const articles=all.filter(entry=>entry.date<=day);
+  const upcoming=[...new Set(all.filter(entry=>entry.date>day).map(entry=>entry.date))].sort().slice(0,4);
+  return {day,articles,upcoming};
+}

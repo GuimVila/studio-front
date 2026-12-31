@@ -127,15 +127,29 @@ function cleanEdges(tex: THREE.Texture) {
       // together, with faster flutter at the tips. Keep Three's instancing,
       // shadow projection and world coordinates on the same displaced branch.
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime; uniform vec4 uCanopyBand; attribute vec3 sprayEnd; attribute vec4 sprayFold;")
+        .replace("#include <common>", `#include <common>
+          uniform float uCanopyTime;
+          uniform vec4 uCanopyBand;
+          attribute vec3 sprayEnd;
+          attribute vec4 sprayFold;
+          float canopyFold(vec4 band, vec2 origin) {
+            vec2 offset = origin - band.xy;
+            // Neighbouring crowns fold at slightly different distances.
+            // Every crown has finished before the CPU retires its second spray.
+            float onset = fract(dot(origin,vec2(.197,.391))) * .22;
+            return smoothstep(mix(band.z,band.w,onset), band.w, dot(offset,offset));
+          }
+          vec3 canopyPose(float phase, float t, vec2 origin) {
+            vec3 leaf = mix(position, sprayEnd, phase);
+            float wind = t * 1.41 - dot(origin, vec2(.155,.12));
+            float tip = .056 * sin(wind*3.4 + dot(leaf,vec3(.39,.17,.21)));
+            float gust = sin(wind+leaf.y*.076) * .16 + .078*sin(1.87*wind + leaf.z*.11);
+            return leaf + vec3(gust+tip, -.59*tip, gust*.63-tip) * uv.y;
+          }`)
         .replace("#include <beginnormal_vertex>", `
           #include <beginnormal_vertex>
           #ifdef USE_INSTANCING
-            vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
-            // Phase each crown by its fixed root, never by its position
-            // in the culled buffer. Finish before the second quad retires.
-            float onset = fract(dot(instanceMatrix[3].xz, vec2(.197,.391))) * .22;
-            float fold = smoothstep(mix(uCanopyBand.z,uCanopyBand.w,onset), uCanopyBand.w, dot(offset,offset));
+            float fold = canopyFold(uCanopyBand, instanceMatrix[3].xz);
             if (sprayFold.w > .5) {
               // Once the planes coincide, avoid another texture sample
               // and depth write at every fragment of the same leaf.
@@ -148,12 +162,15 @@ function cleanEdges(tex: THREE.Texture) {
           #endif`)
         .replace("#include <begin_vertex>", `
           #include <begin_vertex>
+          #ifdef VEGETATION_HISTORY
+            vec3 foliageDelta = vec3(0.);
+          #endif
           #ifdef USE_INSTANCING
-            transformed = mix(transformed, sprayEnd, fold);
-            float wind = uCanopyTime * 1.41 - dot(instanceMatrix[3].xz, vec2(.155,.12));
-            float tip = .056 * sin(wind*3.4 + dot(transformed,vec3(.39,.17,.21)));
-            float gust = sin(wind+transformed.y*.076) * .16 + .078*sin(1.87*wind + transformed.z*.11);
-            transformed += vec3(gust+tip, -.59*tip, gust*.63-tip) * uv.y;
+            transformed = canopyPose(fold, uCanopyTime, instanceMatrix[3].xz);
+            #ifdef VEGETATION_HISTORY
+              float prevFold = canopyFold(uLastBand, instanceMatrix[3].xz);
+              foliageDelta = canopyPose(prevFold, uLastTime, instanceMatrix[3].xz) - transformed;
+            #endif
           #endif`);
     };
     leavesMat.customProgramCacheKey = () => "valley-canopy";
