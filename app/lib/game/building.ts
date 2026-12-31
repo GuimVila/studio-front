@@ -77,7 +77,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id:"fishStand",name:"Mostrari de peixos",what:"Les talles de fusta agafen color quan pesques cada espècie.",radius:1,shelters:false,furniture:true },
   { id:"loom",name:"Teler",what:"Hi pots veure els colors de les excursions en una peça de llana.",radius:1,shelters:false,furniture:true },
   { id: "house", plinth: true, wallHalf: [4.975, 5.65], name: "Casa de pedra", what: "Una casa gran de 9,5 per 11 metres, amb finestres i terra de fusta.", radius: 7.4, shelters: true, home: STONE_HOME },
-  { id: "pen", name: "Tancat", what: "Un clos de branques per deixar-hi les mascotes. Les que hi deixis s'hi queden fins que les vinguis a buscar.", radius: 4.2, shelters: false },
+  { id: "pen", name: "Tancat", what: "Acull les cabres i els teus companys. A l’entrada pots triar quin animal t’acompanya o deixar sortir el ramat.", radius: 4.2, shelters: false },
   { id: "ramp", move: true, name: "Rampa de salt", what: "Una rampa de fusta de 3 per 7 metres. Puja-hi rodolant o corrent per l'extrem baix i surts volant per l'alt.", radius: 4, shelters: false },
   { id: "jetty", move: true, overWater: true, name: "Passera", what: "Una passera de fusta de 7 metres que surt de la riba per sobre de l'aigua. Per pescar, saltar al riu o pujar a la taula.", radius: 3.6, shelters: false },
   { id: "startGate", move: true, name: "Porta de sortida", what: "La sortida d'una cursa teva. Amb una porta d'arribada a menys de 500 metres, el rellotge compta el temps entre l'una i l'altra. Els amics de la partida també la poden córrer.", radius: 2.4, shelters: false },
@@ -250,6 +250,43 @@ export function waterRampTop(lx: number, lz: number) {
   return 0.1 + WATER_RAMP.h * t * t;
 }
 export const PEN_R = 3.6;
+const PEN_GAP = .28, PEN_BAYS = 16, PEN_STEP = (Math.PI*2 - 2*PEN_GAP)/PEN_BAYS;
+const penPosts = Array.from({length:PEN_BAYS+1},(_,i) => {
+  const a = PEN_GAP + i*PEN_STEP;
+  return new THREE.Vector3(-Math.sin(a)*PEN_R, 0, Math.cos(a)*PEN_R);
+});
+const penVertices = new WeakMap<THREE.BufferGeometry,{post:Uint8Array; y:Float32Array}>();
+
+// Rails have vertices only at their ends. Bind each ring, tie and upright
+// to one stake, then sample the terrain once per stake when moving the plan.
+export function seatPen(group: THREE.Group, x: number, z: number, rot: number, height: (x:number,z:number)=>number) {
+  if (group.userData.seated && group.position.x===x && group.position.z===z && group.rotation.y===rot) return;
+  const c=Math.cos(rot), s=Math.sin(rot), base=height(x,z);
+  const levels=penPosts.map(p=>height(x+c*p.x+s*p.z,z-s*p.x+c*p.z)-base);
+  group.position.set(x,base,z);
+  group.rotation.set(0,rot,0,"YXZ");
+  group.userData.seated=true;
+  group.traverse(o=>{
+    if (!(o instanceof THREE.Mesh)) return;
+    const geometry=o.geometry, pos=geometry.getAttribute("position");
+    let binding=penVertices.get(geometry);
+    if (!binding) {
+      binding={post:new Uint8Array(pos.count),y:new Float32Array(pos.count)};
+      for(let i=0;i<pos.count;i++) {
+        const a=Math.atan2(-pos.getX(i),pos.getZ(i));
+        binding.post[i]=Math.round(((a<0 ? a+Math.PI*2 : a)-PEN_GAP)/PEN_STEP);
+        binding.y[i]=pos.getY(i);
+      }
+      penVertices.set(geometry,binding);
+    }
+    for (let i=0;i<pos.count;i++) pos.setY(i,binding.y[i]!+levels[binding.post[i]!]!);
+    pos.needsUpdate=true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    geometry.boundingBox=null;
+  });
+}
+
 /** How high you stand on a finished piece at this point of its own floor plan, or −Infinity off it. */
 export const SURFACES: Partial<Record<BlueprintId, (lx: number, lz: number) => number>> = {
   porchAttached: (lx, lz) => (Math.abs(lx) < PORCH.w / 2 && Math.abs(lz) < PORCH.d / 2 ? 0.13 : -Infinity), // its plank deck
@@ -570,25 +607,53 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(band, "branch", 2);
   }
   else if (id === "pen") {
-    // a ring of posts with two rails, in four quarters; the gateway (1.8 m) faces +Z
-    const N = 16, gap = 0.26;
-    const at = (k: number) => Math.PI / 2 + gap + (k / N) * (Math.PI * 2 - gap * 2);
+    // Keep an open gateway at +Z. The two thicker jambs leave the same
+    // usable width as before. Collision follows the actual sixteen bays.
+    const up = new THREE.Vector3(0, 1, 0);
+    const cord = new THREE.MeshStandardMaterial({ color: "#b28c56", roughness: .97 });
+    owned.add(cord);
+    const railWood = m.joinery ?? m.planks;
     for (let q = 0; q < 4; q++) {
       const part = new THREE.Group(), segs: Segment[] = [];
-      for (let k = q * 4; k <= q * 4 + 4; k++) {
-        const a = at(k), x = Math.cos(a) * PEN_R, z = Math.sin(a) * PEN_R;
-        if (k < q * 4 + 4 || q === 3) part.add(post(m, 1.25, 0.07, x, z));
-        if (k === q * 4 + 4) break;
-        const b = at(k + 1), x2 = Math.cos(b) * PEN_R, z2 = Math.sin(b) * PEN_R, len = Math.hypot(x2 - x, z2 - z);
-        for (const yy of [0.5, 0.95]) {
-          const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, len + 0.1, 6), m.wood);
-          rail.position.set((x + x2) / 2, yy, (z + z2) / 2);
-          rail.rotation.z = Math.PI / 2;
-          rail.rotation.y = -Math.atan2(z2 - z, x2 - x);
-          part.add(rail);
-        }
-        segs.push([x, z, x2, z2]);
+      // The end grain is buried in the posts. Open cylinders avoid drawing
+      // dozens of concealed caps at every construction stage.
+      function rail(a: THREE.Vector3, b: THREE.Vector3, r: number) {
+        const axis = b.clone().sub(a);
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r*.87,r,axis.length(),7,1,true),railWood);
+        mesh.quaternion.setFromUnitVectors(up,axis.normalize());
+        mesh.position.lerpVectors(a,b,.5);
+        part.add(mesh);
       }
+      for (let k = q * 4; k <= q * 4 + 4; k++) {
+        const a = penPosts[k]!, gate = k === 0 || k === PEN_BAYS;
+        if (k === q * 4 + 4 && !gate) break;
+        const h = gate ? 1.57 : 1.24 + .078*Math.cos(k*4.1);
+        const r = gate ? .14 : .091 + .013*Math.sin(k*7.6);
+        const stake = post(m,h+.28,r,a.x,a.z).translateY(-.28);
+        // Uneven bevels and a buried heel, with doubled hemp bindings.
+        const pos = stake.geometry.getAttribute("position");
+        for (let i=0; i<pos.count; i++) if (pos.getY(i)>0)
+          pos.setY(i,pos.getY(i)+pos.getX(i)*.45*Math.cos(k*2));
+        stake.geometry.computeVertexNormals();
+        stake.rotation.y = k*2.7;
+        part.add(stake);
+        for (const y of gate ? [.48,1,1.31,1.37] : [.48,1]) {
+          const tie = new THREE.Mesh(new THREE.CylinderGeometry(r*.98,r*1.03,.052,10,1,true),cord);
+          tie.position.set(a.x,y,a.z);
+          tie.rotation.z = Math.cos(k+y*5)*.11;
+          part.add(tie);
+        }
+        if (k === PEN_BAYS) break;
+        const b = penPosts[k+1]!;
+        const end = (p: THREE.Vector3, j: number, y: number) => p.clone().setY(y+.035*Math.sin(j*3.9+y));
+        for (const y of [.42,.94]) rail(end(a,k,y),end(b,k+1,y),.066);
+        if (k%4===0 || k%4===3) {
+          const descending = k%4===0;
+          rail(a.clone().setY(descending ? .92 : .44),b.clone().setY(descending ? .44 : .92),.041);
+        }
+        segs.push([a.x,a.z,b.x,b.z]);
+      }
+      mergeStatic(part,Infinity);
       add(part, "branch", 4, segs);
     }
   }

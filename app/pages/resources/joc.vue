@@ -326,13 +326,14 @@
     <div v-if="backpackOpen" class="game__overlay game__overlay--side" @click.self="backpackOpen = false">
       <section id="game-backpack" class="game__window game__backpack" role="dialog" aria-modal="true" aria-labelledby="backpack-title">
         <header class="game__window-head">
-          <h2 id="backpack-title">{{ animalPage ? "Animals" : "Motxilla" }}</h2>
+          <h2 id="backpack-title">{{ animalPage ? (penPage && canPen ? "Tancat" : "Animals") : "Motxilla" }}</h2>
           <button type="button" class="game__close" @click="backpackOpen = false">Tanca <kbd v-if="!touch">{{ animalPage ? "U" : "I" }}</kbd></button>
         </header>
 
         <div class="game__bag-tabs">
           <button type="button" :aria-pressed="!animalPage" @click="animalPage = false">Inventari</button>
-          <button type="button" :aria-pressed="animalPage" @click="animalPage = true"><span>Companys de viatge</span> · {{ pets.length }}</button>
+          <button type="button" :aria-pressed="animalPage && !(penPage && canPen)" @click="animalPage = true; penPage = false">Companys · {{ pets.length }}</button>
+          <button v-if="canPen" type="button" :aria-pressed="animalPage && penPage" @click="animalPage = penPage = true">Tancat</button>
         </div>
         <template v-if="!animalPage">
         <h3>Materials</h3>
@@ -374,6 +375,30 @@
         <p v-else class="game__note">Tria una casella per veure què és i què en pots fer.</p>
 
         </template>
+        <template v-else-if="penPage && canPen">
+          <p v-if="!companion && !penFriends.length && !canPen.goats" class="game__note">El tancat és buit. Crida un company o guia les cabres fins a dins.</p>
+          <ul class="game__pets game__companions">
+            <li v-if="companion" class="is-following">
+              <div class="game__pet-heading">
+                <strong>{{ animalLabel(companion) }}</strong><span>T’acompanya</span>
+              </div>
+              <button type="button" class="game__btn" @click="leaveCompanion">Deixa’l al tancat</button>
+            </li>
+            <li v-for="(m,i) in penFriends" :key="i">
+              <div class="game__pet-heading">
+                <strong>{{ animalLabel(m) }}</strong><span>{{ m.nickname ? speciesLabel(m) : "Al tancat" }}</span>
+              </div>
+              <small>Recollida doble de {{ specialty(m.a.species)?.label }}</small>
+              <button type="button" class="game__btn game__btn--primary" @click="swapAtPen(m)">
+                {{ companion ? "Deixa-hi " + animalLabel(companion) + " i surt amb " + animalLabel(m) : "Surt amb " + animalLabel(m) }}
+              </button>
+            </li>
+            <li v-if="canPen.goats">
+              <div class="game__pet-heading"><strong>Ramat</strong><span>{{ canPen.goats === 1 ? "1 cabra" : canPen.goats + " cabres" }}</span></div>
+              <button type="button" class="game__btn" @click="releaseGoats">Deixa sortir el ramat</button>
+            </li>
+          </ul>
+        </template>
         <p v-else-if="!pets.length" class="game__note">Acosta’t a un animal i ofereix-li el menjar que li agrada. Quan confiï en tu, es desarà aquí automàticament.</p>
         <template v-else>
           <p class="game__note">Els teus animals es desen sols. Crida’n un per sortir junts o desa’l perquè descansi.</p>
@@ -397,6 +422,10 @@
                   {{ m === companion ? (mounted ? "Baixa i desa" : "Desa") : m.pen ? "Treu i crida" : mounted ? "Baixa i canvia" : companion ? "Canvia" : "Crida" }}
                 </button>
               </div>
+              <button v-if="m === companion && !mounted && naming !== m" type="button" class="game__btn game__track"
+                :disabled="!!inside || !!feeding || sleeping || surfing" @click="requestTrail(m)">
+                {{ trail ? "Fes que torni" : "Busca " + specialty(m.a.species)?.label }}
+              </button>
             </li>
           </ul>
         </template>
@@ -577,7 +606,7 @@
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="canRace && !canPick && !canStation && playingFriends.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
-        <button v-if="canPen && !canPick && !placing" type="button" class="game__btn" @click="usePen">{{ canPen.leave ? "Deixa les mascotes al tancat" : canPen.goats ? "Deixa sortir les cabres" : "Emporta't les mascotes del tancat" }}{{ hint(" (K)") }}</button>
+        <button v-if="canPen && !placing" type="button" class="game__btn" @click="usePen">Gestiona el tancat{{ hint(" (K)") }}</button>
         <button v-if="doneNear?.bp === 'shelf' && !placing" type="button" class="game__btn game__btn--primary" @click="collectionOpen = true">Obre la col·lecció{{ hint(" (L)") }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="undoSite(doneNear)">{{ undoAsk === doneNear.id ? "Segur? Desfés i recupera el material" : "Desfés" }}</button>
@@ -656,11 +685,11 @@
           <dt>X</dt><dd>Al costat d'un foc, encendre una torxa amb una branca. Fa llum uns cinc minuts i la pluja forta l'apaga</dd>
           <dt>P</dt><dd>A la vora d'un riu, pescar (pots agafar la canya del cobert de la riba o fer-te’n una amb una branca). Quan el suro s'enfonsa, prem P; després mantén-la per recollir i deixa-la anar quan el fil es tensi massa</dd>
           <dt>I</dt><dd>Motxilla</dd>
-          <dt>U</dt><dd>Animals · desar, cridar o canviar de company</dd>
+          <dt>U</dt><dd>Desa, crida o canvia de company. Amb «Busca», segueix-lo fins al recurs i recull-lo amb E.</dd>
           <dt>Y</dt><dd>Mantén la tecla mentre avances a peu per grimpar. Gastes energia segons l’altura que guanyes.</dd>
           <dt>B</dt><dd>Construir: tria què, gira-ho amb la roda del ratolí, col·loca-ho amb E i, al costat de l’obra, prem E per posar una peça o mantén-la per continuar. Dins de casa teva, també mobles</dd>
           <dt>R</dt><dd>Muntar o baixar d'una mascota (senglar o cabirol)</dd>
-          <dt>K</dt><dd>Al costat d'un tancat teu: deixar-hi les mascotes o tornar-les a agafar</dd>
+          <dt>K</dt><dd>Al teu tancat pots deixar o intercanviar un company i fer sortir el ramat.</dd>
           <dt>Curses</dt><dd>A cada sortida (porta de fusta amb la tela vermella) prem E: el rellotge comença a la primera porta. Es desa el teu rècord i, si jugues amb amics, veus els seus temps</dd>
           <dt>V</dt><dd>A la vora d'un riu, surfejar-lo damunt d'una taula de surf: el corrent t'emporta, A i D t'aparten, W rema, S frena. Tornant-la a prémer, baixes</dd>
           <dt>Q (mantén-la)</dt><dd>Fixar la vista: mires endavant, S camina enrere i A i D de costat</dd>
@@ -793,7 +822,7 @@ import previewVersions from "~/lib/game/previewVersions.json";
 function previewUrl(key: string) {
   return "/game/previews/" + key + ".png?v=" + previewVersions[key as keyof typeof previewVersions];
 }
-import { specialty, restoreCompanions, petName } from "~/lib/game/companions";
+import { specialty, restoreCompanions, petName, findTrail, type Trail } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
@@ -833,7 +862,7 @@ import { modelLibrary } from "~/lib/game/modelDetail";
 import { SiteLights, installSiteLights } from "~/lib/game/siteLights";
 import { fitRoom, boxesOverlap, doorwayMix, roomArm, suggestFurniture, entryBlocked, grabStructure, placementMarks, plotCandidates } from "~/lib/game/placement";
 import { bridgeMarks, bridgeContact, bridgeDeck, bridgeFloor, fitBanks } from "~/lib/game/bridge";
-import { BLUEPRINTS, blueprintById, buildStructure, roofCutaway, seatPiers, costOf, showPieces, shadePlan, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
+import { BLUEPRINTS, blueprintById, buildStructure, roofCutaway, seatPiers, costOf, showPieces, shadePlan, MATERIAL_NAME, SURFACES, PORCH, RAMP, CHUTE, WATER_RAMP, waterRampTop, GATE_HALF, PEN_R, seatPen, seatShelterFire, SHELTER_FIRE, type BlueprintId, type Structure, type Material as BuildMaterial } from "~/lib/game/building";
 import { animateRealistic as animateRealisticFn, groundLook, loadRealistic, realisticCrown, type Realistic } from "~/lib/game/realistic";
 import { createFire, type Fire } from "~/lib/game/fire";
 import { supportsCompactHDR } from "~/lib/game/sceneColor";
@@ -1047,6 +1076,10 @@ function mapDragEnd(e:PointerEvent) {
 }
 const backpackOpen = ref(false);
 const animalPage = ref(false);
+const penPage = ref(false);
+watch([backpackOpen, animalPage], () => {
+  if (!backpackOpen.value || !animalPage.value) penPage.value = false;
+});
 function toggleAnimals() {
   backpackOpen.value = !(backpackOpen.value && animalPage.value);
   animalPage.value = true;
@@ -1248,7 +1281,7 @@ let character: Character3D | null = null;
 const siteLights = new SiteLights();
 const antennaGlow = new THREE.PointLight("#ffc37d", 0, 4.8, 1.7);
 const shelterObjs: THREE.Group[] = [];
-type Beast = { a: Animal; contact?: { since:number; last:number; until:number; spot:[number,number] | null }; nickname?: string; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
+type Beast = { a: Animal; contact?: { since:number; last:number; until:number; spot:[number,number] | null }; nickname?: string; fly?: ReturnType<typeof flightPath>; x: number; z: number; obj: [number, number]; house: [number, number]; radius: number; fleeing: boolean; angle: number; trust?: number; feeding?: boolean; pet?: boolean; pen?: string; exitPen?: { gate: [number, number]; start: number; passed: boolean }; flock?: number; paid?: boolean; wild?: { house: [number, number]; radius: number } };
 const fauna: Beast[] = [];
 const footing = animalGround(surfaceHeight, waterSurfaceAt, WORLD);
 const POPULATION: [Species, number][] = [["boar", 18], ["roeDeer", 14], ["fox", 10], ["squirrel", 20], ["badger", 6], ["genet", 6], ["newt", 9], ["goshawk", 4]];
@@ -1335,7 +1368,7 @@ let race: Race | null = null;
 const racing = ref(false);
 const raceView = ref<{ name: string; time: string; gate: string; best: string } | null>(null);
 const canRace = shallowRef<Course | null>(null);
-const canPen = shallowRef<null | { st: Site; leave: boolean; goats?: boolean }>(null);
+const canPen = shallowRef<null | { st: Site; goats: number }>(null);
 const raceBest = ref<Record<string, number>>({});
 const roomBest = ref<Record<string, { name: string; time: number }>>({});
 // Only the permanent courses have generated scenery. A player's gates
@@ -4063,6 +4096,7 @@ const sites: Site[] = [];
 // These queries run several times per step (including both paws).
 // Furnishings and decorations never enter either set.
 const homes = new Set<Site>();
+const pens = new Set<Site>();
 const decks = new Set<Site>();
 const bridges = new Map<Site, ReturnType<typeof bridgeDeck>>();
 // A swimmer under the arch has the same map coordinates as a walker.
@@ -4426,6 +4460,7 @@ function refreshSite(st: Site) {
 // puts a piece in its place: a chute lies along the slope under it; the rest stand upright
 function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
   g.rotation.order = "YXZ";
+  if (bp === "pen") return seatPen(g,x,z,rot,heightAt);
   if (bp === "chute") {
     const s = Math.sin(rot), c = Math.cos(rot), half = CHUTE.l / 2;
     const a = heightAt(x + s * half, z + c * half), b = heightAt(x - s * half, z - c * half);
@@ -4586,6 +4621,7 @@ watch(()=>journal.specimens.length,()=>{for(const st of sites)dressFishStand(st)
 function addSite(st: Site, s?: Structure) {
   st.s = s || buildStructure(st.bp, buildMaterials());
   if (blueprintById[st.bp].home) homes.add(st);
+  if (st.bp === "pen") pens.add(st);
   if (SURFACES[st.bp]) decks.add(st);
   if(st.bp==="loom") dressLoom(st);
   dressFishStand(st);
@@ -5296,6 +5332,7 @@ function confirmPlace() {
 }
 function dropSite(st: Site) {
   homes.delete(st);
+  pens.delete(st);
   decks.delete(st);
   if (roofOf === st) resetRoof();
   cutaways.get(st)?.dispose();
@@ -5536,7 +5573,7 @@ function spawnGoats() {
 }
 // a goat that is inside a finished pen of yours stays there
 function goatInPen(f: Beast) {
-  const st = sites.find((o) => o.bp === "pen" && !o.owner && Math.hypot(f.x - o.x, f.z - o.z) < PEN_R - 0.9 && siteDone(o));
+  const st = nearbyPen(f.x,f.z,PEN_R-.9);
   if (!st) return;
   putInPen(f, st);
   const n = fauna.filter((o) => o.flock !== undefined && o.pen === st.id).length;
@@ -5654,6 +5691,11 @@ function tickTrials(){
   }
 }
 function moveFauna(dt: number) {
+  const route = trail.value;
+  if (route && (route.pet !== companion.value || mount || inside.value || roll || ride || surf || placing.value ||
+      feedAnim || fainting || sleeping.value || fishing || time >= route.until || route.target.picked ||
+      route.target.flies || !route.target.m.parent || Math.hypot(route.target.x-player.x,route.target.z-player.z)>32)) stopTrail();
+  const guide = trail.value;
   for (const f of fauna) {
     const resting = f.pet && !f.pen && f !== companion.value && f !== mount;
     const dPlayer = resting || f === mount ? 0 : Math.hypot(f.x - player.x, f.z - player.z);
@@ -5683,8 +5725,11 @@ function moveFauna(dt: number) {
       }
       f.fleeing=true;
     } else if (aside) {
+      if (guide?.pet === f) stopTrail();
       f.obj=aside;
       f.fleeing=false;
+    } else if (guide?.pet === f) {
+      followTrail(f,guide,dt);
     } else if (f.pet && !f.pen) {
       // the pet follows you and stops one step away
       const behind: [number, number] = [player.x - Math.sin(player.dir) * 2.2 + Math.cos(player.dir) * 1.2, player.z - Math.cos(player.dir) * 2.2 - Math.sin(player.dir) * 1.2];
@@ -5692,6 +5737,13 @@ function moveFauna(dt: number) {
       else if (dPlayer > 40) { f.x = behind[0]; f.z = behind[1]; f.obj = behind; }
       else if (dPlayer > 2.6) f.obj = behind;
       f.fleeing = dPlayer > 9; // if it falls behind, it runs
+    } else if (f.exitPen) {
+      const exit = f.exitPen;
+      if (time >= exit.start) {
+        if (Math.hypot(exit.gate[0]-f.x,exit.gate[1]-f.z)<.25) exit.passed = true;
+        f.obj = exit.passed ? f.house : exit.gate;
+        if (Math.hypot(f.obj[0]-f.x,f.obj[1]-f.z)<.2 || time>exit.start+14) f.exitPen = undefined;
+      }
     } else if (f.flock !== undefined && !f.pen) {
       // a goat steps away when you walk up to it, and grazes wherever you have driven it
       if (dPlayer < 7 && dPlayer > 0.01 && !inside.value && !fainting) {
@@ -5703,7 +5755,7 @@ function moveFauna(dt: number) {
         f.fleeing = false;
         if (Math.random() < dt * 0.3) { const ang = Math.random() * Math.PI * 2, r = Math.random() * f.radius; f.obj = [f.house[0] + Math.cos(ang) * r, f.house[1] + Math.sin(ang) * r]; }
       }
-      if (sites.length) goatInPen(f);
+      if (pens.size) goatInPen(f);
     } else {
     // they never flee from you: the game is kind to animals
     const stop = (MOUTH[f.a.species] ?? .5) + 1.25;
@@ -5721,12 +5773,18 @@ function moveFauna(dt: number) {
     }
     }
     const dx = f.obj[0] - f.x, dz = f.obj[1] - f.z, d = Math.hypot(dx, dz);
-    const moving = d > 0.4;
+    const tracking = guide?.pet === f && !aside;
+    const moving = d > (tracking || f.exitPen ? .1 : .4);
     if (moving) {
-      const pace = chase?.target===f ? 3.9 : aside ? Math.max(f.a.speed,2.55) : f.fleeing ? f.a.fleeSpeed : f.a.speed;
+      const pace = chase?.target===f ? 3.9 : aside ? Math.max(f.a.speed,2.55) :
+        tracking ? (f.fleeing ? 3.85 : 1.65) : f.fleeing ? f.a.fleeSpeed : f.a.speed;
       const v = Math.min(d, pace * dt);
       const nx = f.x + (dx / d) * v, nz = f.z + (dz / d) * v;
-      if (!footing.step(f, nx, nz, f.a.aquatic)) f.obj = [f.x, f.z];
+      if ((tracking && trailGround(nx,nz) === null) || !footing.step(f, nx, nz, f.a.aquatic)) {
+        if (tracking) stopTrail();
+        f.exitPen = undefined;
+        f.obj = [f.x, f.z];
+      }
       f.a.group.rotation.y = Math.atan2(dx, dz);
     }
     if (dPlayer < 3 && !inside.value && !f.a.aquatic) {
@@ -5737,6 +5795,7 @@ function moveFauna(dt: number) {
         f.obj = [f.x, f.z];
       }
     }
+    if (!visible) continue;
     const y = footing.height(f);
     if (f.a.aquatic) {
       const yaw = f.a.group.rotation.y, dx = Math.sin(yaw)*.036, dz = Math.cos(yaw)*.036;
@@ -5746,7 +5805,7 @@ function moveFauna(dt: number) {
       f.a.group.rotation.set(tilt,yaw,bank,"YXZ");
     }
     f.a.group.position.set(f.x, y, f.z);
-    if (visible) f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
+    f.a.animate(time, moving, f.fleeing, Math.abs(f.x - player.x) < 45 && Math.abs(f.z - player.z) < 45);
   }
 }
 
@@ -6816,10 +6875,26 @@ const RIDEABLE: Species[] = ["boar", "roeDeer"];
 const canFeed = shallowRef<null | { f: Beast; pantry: Food }>(null);
 const canMount = shallowRef<Beast | null>(null);
 // the pen: pets left there stay inside (they wander within the fence) until you take them back
-function putInPen(f: Beast, st: Site) {
+function putInPen(f: Beast, st: Site, restoring = false) {
   f.wild = f.wild || { house: f.house, radius: f.radius };
-  f.pen = st.id; f.house = [st.x, st.z]; f.radius = PEN_R - 1.2; f.fleeing = false;
-  f.obj = [st.x, st.z];
+  // Spread the animals around the inside, leaving the gate clear. Prefer
+  // the largest remaining gap, including after a swap or a reload.
+  const occupied = fauna.filter(o => o !== f && o.pen === st.id);
+  let best = -1;
+  for (let i=1;i<12;i++) {
+    const a=st.rot+i*Math.PI/6, x=st.x+Math.sin(a)*1.78, z=st.z+Math.cos(a)*1.78;
+    let gap=(x-player.x)**2+(z-player.z)**2;
+    for (const other of occupied) gap=Math.min(gap,(x-other.house[0])**2+(z-other.house[1])**2);
+    if (gap>best) { best=gap; f.house=[x,z]; }
+  }
+  f.pen = st.id;
+  f.radius = .64;
+  f.fleeing = false;
+  f.obj = [f.house[0],f.house[1]];
+  if (restoring || f.flock === undefined) {
+    [f.x,f.z] = f.obj;
+    f.a.group.rotation.y = Math.atan2(st.x-f.x,st.z-f.z);
+  }
 }
 // the pets you left in a pen are still there when you come back to the game
 let savedNames: unknown[] = [], savedPens: unknown[] = [];
@@ -6832,8 +6907,7 @@ function restorePenned(tries = 0) {
     const st = sites.find((o) => o.id === penId && o.bp === "pen");
     const f = fauna.find((o) => o.a.species === species && !o.pet && !o.pen);
     if (!st || !f) continue;
-    putInPen(f, st);
-    f.x = st.x + (Math.random() - 0.5) * 2; f.z = st.z + (Math.random() - 0.5) * 2;
+    putInPen(f, st, true);
     if (f.flock !== undefined) { f.paid = true; continue; } // a goat is not a pet: it just lives there
     f.pet = true; f.trust = 99;
   }
@@ -6842,25 +6916,69 @@ function restorePenned(tries = 0) {
   companion.value = restored.active;
   savedPenned = []; savedFriends = []; savedNames = []; savedPens = [];
 }
-function usePen() {
-  const p = canPen.value;
-  if (!p) return;
-  if (p.leave) {
-    const going = pets.value.filter((m) => m === companion.value && !m.pen && m !== mount);
-    companion.value = null;
-    for (const f of going) putInPen(f, p.st);
-    say(going.length === 1 ? `${animalLabel(going[0]!)} es queda al tancat.` : `${going.length} mascotes es queden al tancat.`);
-  } else {
-    const everyone = fauna.filter((f) => f.pen === p.st.id), goats = everyone.filter((f) => f.flock !== undefined), back = everyone.filter((f) => f.flock === undefined);
-    if (back.length && !mount) companion.value = back[0]!;
-    for (const f of back) { f.pen = undefined; if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; } }
-    goats.forEach((f, i) => { f.pen = undefined; const a = (i / goats.length) * Math.PI * 2; f.house = [p.st.x + Math.cos(a) * (PEN_R + 9), p.st.z + Math.sin(a) * (PEN_R + 9)]; f.radius = 5; f.obj = [f.house[0], f.house[1]]; });
-    if (!back.length) say(goats.length === 1 ? "La cabra surt del tancat." : `${goats.length} cabres surten del tancat.`);
-    else say(back.length === 1 ? `${animalLabel(back[0]!)} torna a seguir-te.` : `Surten ${back.length} animals. Tria qui t’acompanya a Animals.`);
+// The gate has a local roster. The global Animals panel still lets you
+// recall any one friend, even when you haven't built a pen.
+const penFriends = computed(() => {
+  const pen = canPen.value;
+  return pen ? pets.value.filter(m => m.pen === pen.st.id) : [];
+});
+function nearbyPen(x: number, z: number, radius: number) {
+  let nearest: Site | null = null, best = radius*radius;
+  for (const st of pens) {
+    const d = (st.x-x)**2 + (st.z-z)**2;
+    if (d >= best || st.owner || !siteDone(st)) continue;
+    nearest = st;
+    best = d;
   }
-  pets.value = [...pets.value];
+  return nearest;
+}
+function currentPen() {
+  const st = canPen.value?.st;
+  if (!st || mount || !canHandlePet() || nearbyPen(player.x,player.z,PEN_R+3) !== st) return null;
+  return st;
+}
+function usePen() {
+  if (!currentPen()) return;
+  toggleAnimals();
+  penPage.value = true;
+}
+function finishPen() {
+  backpackOpen.value = false;
   canPen.value = null;
+  pets.value = [...pets.value];
   saveGame();
+}
+function leaveCompanion() {
+  const st = currentPen(), f = companion.value;
+  if (!st || !f || f.pen) return;
+  stopTrail();
+  putInPen(f,st);
+  companion.value = null;
+  canMount.value = null;
+  say(animalLabel(f) + " es queda al tancat.");
+  finishPen();
+}
+function swapAtPen(f: Beast) {
+  const st = currentPen();
+  if (!st || f.pen !== st.id || !pets.value.includes(f)) return;
+  chooseCompanion(f,st);
+}
+function releaseGoats() {
+  const st = currentPen();
+  if (!st) return;
+  const goats = fauna.filter(f => f.pen === st.id && f.flock !== undefined);
+  const sx = Math.sin(st.rot), sz = Math.cos(st.rot);
+  // Cross the real opening before scattering, without getting counted
+  // as a new arrival on the next frame.
+  goats.forEach((f,i) => {
+    f.pen = undefined;
+    f.exitPen = { gate:[st.x+sx*(PEN_R-.22),st.z+sz*(PEN_R-.22)], start:time+i*.9, passed:false };
+    f.obj = [f.x,f.z];
+    const spread = (i-(goats.length-1)/2)*1.5;
+    f.house = [st.x+sx*(PEN_R+7)+sz*spread,st.z+sz*(PEN_R+7)-sx*spread];
+    f.radius = 4;
+  });
+  finishPen();
 }
 const pets = shallowRef<Beast[]>([]);
 let mount: Beast | null = null;
@@ -6869,8 +6987,12 @@ const companion = shallowRef<Beast | null>(null);
 const feeding = shallowRef<Beast | null>(null);
 const animalHint = ref("");
 const petsText = computed(() => companion.value && pets.value.includes(companion.value) ? animalLabel(companion.value) + " t’acompanya" : "");
-function chooseCompanion(f: Beast | null) {
-  if (inside.value || feedAnim || sleeping.value || surf || ride || roll || fainting || !player.grounded) {
+function canHandlePet() {
+  return !inside.value && !feedAnim && !sleeping.value && !surf && !ride && !roll && !fainting &&
+    player.grounded && !placing.value && !fishing;
+}
+function chooseCompanion(f: Beast | null, exchange?: Site) {
+  if (!canHandlePet()) {
     say("Atura’t a terra ferma per canviar d’animal.");
     return;
   }
@@ -6887,8 +7009,11 @@ function chooseCompanion(f: Beast | null) {
       spot = [x,z]; break;
     }
     if (!spot) { say("Busca un espai obert on pugui venir l’animal."); return; }
+    // Only store the outgoing friend once the new arrival has a safe spot.
+    stopTrail();
     if (f.pen) {
       f.pen = undefined;
+      if (exchange && companion.value) putInPen(companion.value,exchange);
       if (f.wild) { f.house = f.wild.house; f.radius = f.wild.radius; }
       pets.value = [...pets.value];
       canPen.value = null;
@@ -6897,10 +7022,52 @@ function chooseCompanion(f: Beast | null) {
     f.obj = spot;
     f.a.group.rotation.y = player.dir;
   }
+  if (!f) stopTrail();
   companion.value = f;
+  if (exchange) backpackOpen.value = false;
   canMount.value = null;
   say(f ? petsText.value + "." : "Animal desat. El pots tornar a cridar a Animals.");
   saveGame();
+}
+const trail = shallowRef<(Trail<Pickup> & { pet: Beast; until: number }) | null>(null);
+function stopTrail() {
+  const f = trail.value?.pet;
+  if (!f) return;
+  f.a.eat.on = false;
+  f.fleeing = false;
+  f.obj = [f.x,f.z];
+  trail.value = null;
+}
+function trailGround(x: number, z: number) {
+  if (waterSurfaceAt(x,z) !== null || Math.abs(x) >= WORLD.W/2-10 || Math.abs(z) >= WORLD.D/2-10) return null;
+  const [u,v] = staticCollision(x,z,0);
+  if (u !== x || v !== z) return null;
+  // Cabin walls have their own collision system outside the static grid.
+  for (const st of homes) if (Math.abs(x-st.x)<6 && Math.abs(z-st.z)<6) return null;
+  const y = surfaceHeight(x,z);
+  return y < 90 ? y : null;
+}
+function requestTrail(f: Beast) {
+  if (f !== companion.value || f.pen || mount) return;
+  backpackOpen.value = false;
+  if (trail.value) { stopTrail(); return; }
+  if (!canHandlePet()) { say("Atura’t a terra ferma per buscar."); return; }
+  const route = findTrail(f.a.species,MOUTH[f.a.species] ?? .5,f,player,pickups,trailGround);
+  if (!route) { say("Cap rastre a prop. Prova-ho en un altre indret."); return; }
+  trail.value = { ...route, pet:f, until:time+24 };
+}
+function followTrail(f: Beast, route: Trail<Pickup>, dt: number) {
+  const { target, stop } = route;
+  if (route.via && Math.hypot(f.x-route.via[0],f.z-route.via[1])<.12) route.via = null;
+  f.obj = route.via ?? stop;
+  const gap = Math.hypot(f.x-f.obj[0],f.z-f.obj[1]);
+  f.fleeing = gap > 2.4;
+  // Lower the muzzle towards the actual find. Leave it for the player.
+  if (!route.via && gap < .12) {
+    const turn = Math.atan2(target.x-f.x,target.z-f.z)-f.a.group.rotation.y;
+    f.a.group.rotation.y += Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*7);
+    f.a.eat.on = Math.cos(turn)>.9 && Math.sin(time*3)>-.3;
+  } else f.a.eat.on = false;
 }
 function tracked(kind: PickupType) {
   return !inside.value && specialty(companion.value?.a.species)?.finds.includes(kind);
@@ -8382,10 +8549,13 @@ function loop(now: number, manual = false) {
     canRelay.value=freeTrial && !!torch && sky.night>=.3;
     chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
-    // a pen of yours close by: leave the pets that follow you, or take back the ones inside
-    const pen = inside.value ? null : sites.find((st) => st.bp === "pen" && !st.owner && Math.hypot(player.x - st.x, player.z - st.z) < PEN_R + 3 && siteDone(st)) || null;
-    const penNow = !pen || mount ? null : companion.value && !companion.value.pen ? { st: pen, leave: true } : fauna.some((f) => f.pen === pen.id) ? { st: pen, leave: false, goats: !fauna.some((f) => f.pen === pen.id && f.flock === undefined) } : null;
-    if (penNow?.st !== canPen.value?.st || penNow?.leave !== canPen.value?.leave) canPen.value = penNow;
+    const pen = free && player.grounded && !placing.value && !feedAnim ? nearbyPen(player.x,player.z,PEN_R+3) : null;
+    if (!pen) canPen.value = null;
+    else {
+      let goats = 0;
+      for (const f of fauna) if (f.flock !== undefined && f.pen === pen.id) goats++;
+      if (canPen.value?.st !== pen || canPen.value.goats !== goats) canPen.value = { st: pen, goats };
+    }
     lastMap = time;
     if (guide.value) {
       guideDistance.value = Math.round(Math.hypot(player.x-guide.value.x,player.z-guide.value.z));
@@ -9461,6 +9631,8 @@ onBeforeUnmount(() => {
 .game__pet-heading span { flex: none; color: var(--muted); font-size: .79rem; }
 .is-following .game__pet-heading span { color: var(--accent); }
 .game__companions small { font-size: .84rem; line-height: 1.4; font-weight: 400; color: var(--muted); }
+.game__companions li > .game__btn { white-space: normal; overflow-wrap: anywhere; justify-content: center; margin-top: .35rem; }
+.game__companions .game__track { color: var(--accent); }
 .game__pet-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .42rem; }
 .game__pet-actions input { grid-column: 1 / -1; min-width: 0; padding: .6rem; font: inherit; font-size: 1rem; color: inherit; border: 1px solid var(--muted); background: #101914; border-radius: .6rem; }
 .game__pet-actions .game__btn { justify-content: center; min-width: 0; padding: .45rem .25rem; font-size: .87rem; line-height: 1.17; white-space: normal; overflow-wrap: anywhere; }
