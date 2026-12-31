@@ -1,12 +1,13 @@
 // Realistic trees for the realistic style: EZ-Tree (MIT, Daniel Greenheck) generates beeches, holm oaks and firs
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
-// "impostors": a picture of the tree taken once, placed on two crossed planes.
+// upright cards with views of the same branches from around the trunk.
 import { groundLook } from "./groundLook";
 import { trunkSection } from "./trunkSection";
 import { treeModel } from "./treeModel";
 import { treeRoots, weatherBark, barkCoordinates } from "./treeRoots";
 import { spatialIndex } from "./spatial";
 import { blendTree, followBand, treeBand, treeQueryRadius, TREE_GUARD } from "./treeTransition";
+import { faceTree, treeSheet } from "./treeSheet";
 import { distantTrees } from "./distantTrees";
 import * as THREE from "three";
 import { bindDetail, modelLibrary } from "./modelDetail";
@@ -194,32 +195,25 @@ function cleanEdges(tex: THREE.Texture) {
       cut.setMatrixAt(cut.count++, matrix);
     }
 
-    // impostor: a picture of the tree, from the side, on a transparent background
-    const W = 256, H = 512;
-    const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, resolveDepthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); // smaller copies for far trees: without them they glitter
-    rt.texture.anisotropy = 4;
-    const scl2 = new THREE.Scene();
-    // Cloning a generator also constructs its default tree. Render only
-    // this prototype, with the same canopy colour and normals as up close.
-    scl2.add(new THREE.Mesh(branches.geometry, bark), new THREE.Mesh(leaves.geometry, leavesMat));
-    scl2.add(new THREE.HemisphereLight("#dfe9f2", "#7a7460", 1.5));
+    // Photograph the exact geometry at the end of the transition.
+    const { scene: sheet, camera: cam, plane, width, height } = treeSheet(branches, middle, scl);
+    // Retain only the resolved sheet. The colour and depth samples are
+    // transient, even on devices without multisampled-render-to-texture.
+    const picture = new THREE.FramebufferTexture(width, height);
+    picture.generateMipmaps = true;
+    picture.minFilter = THREE.LinearMipmapLinearFilter;
+    picture.magFilter = THREE.LinearFilter;
+    picture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    sheet.add(new THREE.HemisphereLight("#dfe9f2", "#7a7460", 1.5));
     const light = new THREE.DirectionalLight("#fff3df", 2.4);
     light.position.set(30, 60, 40);
-    scl2.add(light);
-    const width = 2 * Math.max(Math.abs(box.min.x), box.max.x, Math.abs(box.min.z), box.max.z);
-    const halfW = Math.max(width / 2, (h / 2) * (W / H));
-    const cam = new THREE.OrthographicCamera(-halfW, halfW, box.max.y, box.min.y, -500, 500);
-    cam.position.set(0, 0, 100);
-    cam.lookAt(0, 0, 0);
-    // centre the camera vertically on the tree
-    cam.top = box.min.y + halfW * 2 * (H / W);
-    cam.bottom = box.min.y;
-    cam.updateProjectionMatrix();
+    sheet.add(light);
     const photograph = () => {
       const previous = renderer.getRenderTarget();
       const color = renderer.getClearColor(new THREE.Color());
       const clear = renderer.getClearAlpha();
       const snow = groundLook.snowCover.value;
+      const rt = new THREE.WebGLRenderTarget(width, height, { samples: 4, resolveDepthBuffer: false });
       try {
         // The card's own shader applies today's snow on top of this image.
         groundLook.snowCover.value = 0;
@@ -227,10 +221,13 @@ function cleanEdges(tex: THREE.Texture) {
         // Keep black behind partially covered leaves for the unpremultiply below.
         renderer.setClearColor(0x000000, 0);
         renderer.clear();
-        inDaylight(() => renderer.render(scl2, cam));
+        inDaylight(() => renderer.render(sheet, cam));
+        renderer.setRenderTarget(null);
+        renderer.copyTextureToTexture(rt.texture, picture);
       } finally {
         groundLook.snowCover.value = snow;
         renderer.setRenderTarget(previous);
+        rt.dispose();
         renderer.setClearColor(color, clear);
       }
     };
@@ -249,26 +246,21 @@ function cleanEdges(tex: THREE.Texture) {
       return count === maps.length;
     };
     pending.add(prepare);
-    const release = () => rt.dispose();
+    const release = () => picture.dispose();
     renderer.domElement.addEventListener("webglcontextlost", release);
     cleanup.push(() => {
       renderer.domElement.removeEventListener("webglcontextlost", release);
       release();
     });
-    const photoW = halfW * 2 * scl, photoH = (cam.top - cam.bottom) * scl;
-    const plane = new THREE.PlaneGeometry(photoW, photoH).translate(0, photoH / 2 + cam.bottom * scl, 0);
-    const plane2 = plane.clone().rotateY(Math.PI / 2);
-    const cross = mergeFlats(plane, plane2);
     // the picture already carries the lighting: we don't light it again (otherwise far trees turn black)
     // alpha to coverage: the edge of the picture fades over the 4 samples of each pixel instead of being cut
-    const impostorMat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide });
+    const impostorMat = new THREE.MeshBasicMaterial({ map: picture, alphaTest: 0.12, alphaToCoverage: true, side: THREE.DoubleSide });
     impostorMat.onBeforeCompile = (sh) => {
       // settled snow on the upper side of the crown
       sh.uniforms.uSnowCover = groundLook.snowCover;
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uSnowCover;")
         .replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(0.9, 0.92, 0.95) * max(outgoingLight.g * 1.6, 0.55), uSnowCover * 0.8 * smoothstep(0.25, 0.9, vMapUv.y));\n#include <opaque_fragment>");
-      // from afar most pixels are half leaf, half background: without this, far trees were almost black
-      sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n  diffuseColor.rgb /= clamp(sampledDiffuseColor.a, 0.3, 1.0);");
+      faceTree(sh);
     };
     impostorMat.color = farTreeColor; // shared: it follows the time of day
     const blend = new THREE.Vector4(0, 0, 0, 0);
@@ -276,10 +268,10 @@ function cleanEdges(tex: THREE.Texture) {
     blendTree(bark, blend);
     blendTree(impostorMat, blend, true);
     const count = Math.ceil((items.length - variant) / 2);
-    const far = new THREE.InstancedMesh(cross, impostorMat, count);
-    // Only the 3D branches and leaves cast shadows. A crossed card makes
+    const far = new THREE.InstancedMesh(plane, impostorMat, count);
+    // Only the 3D branches and leaves cast shadows. A flat card makes
     // an implausible solid shadow and costs a second pass over the valley.
-    // Deep stands of crossed planes get the benefit of depth already
+    // Deep stands get the benefit of depth already
     // written by the foreground trunks and nearby foliage.
     far.renderOrder = 2;
     far.castShadow = false;
@@ -403,17 +395,4 @@ function cleanEdges(tex: THREE.Texture) {
     lastX = Infinity;
   };
   return { group, update, systems, dispose: () => cleanup.forEach(fn => fn()), refresh, reach: (r: number) => { nearR = r; refresh(); } } as RealForest;
-}
-
-function mergeFlats(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  const pa = a.attributes.position!.array as Float32Array, pb = b.attributes.position!.array as Float32Array;
-  const na = a.attributes.normal!.array as Float32Array, nb = b.attributes.normal!.array as Float32Array;
-  const ua = a.attributes.uv!.array as Float32Array, ub = b.attributes.uv!.array as Float32Array;
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([...pa, ...pb]), 3));
-  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([...na, ...nb]), 3));
-  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([...ua, ...ub]), 2));
-  const ia = Array.from(a.index!.array), ib = Array.from(b.index!.array).map((v) => v + pa.length / 3);
-  g.setIndex([...ia, ...ib]);
-  return g;
 }

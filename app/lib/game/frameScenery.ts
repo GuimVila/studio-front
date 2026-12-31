@@ -464,7 +464,7 @@ export function frameScenery(
       const mesh = child as THREE.InstancedMesh;
       if (!mesh.isInstancedMesh) continue;
       const vertices = mesh.geometry.index?.count ?? mesh.geometry.attributes.position?.count ?? 0;
-      // Include clumps of small leaves and ground debris, not the four-
+      // Include clumps of small leaves and ground debris, not the two-
       // triangle distant tree cards, which are cheaper to clip in hardware.
       if (vertices >= 120) compact(mesh, camera, sun?.shadow, cover);
     }
