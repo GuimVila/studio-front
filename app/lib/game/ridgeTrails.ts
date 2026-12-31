@@ -1,44 +1,40 @@
 import * as THREE from "three";
 
-// The village lies on both banks and rises 32 m above the crossroads.
-// Share the lower lanes, switch back on the steep side and finish on
-// the +Z side of each tower, where the actual stone threshold is.
+// The western bank is low, the eastern terraces approach the crest.
+// Control levels follow the ICGC slope, rounded to the nearest decimetre
+// at each workshop. Shared knots keep the two junctions continuous.
 type Point = [x: number, z: number, level: number];
-const fork: Point = [-280,-40,43.2];
-const saddle: Point = [-280,-53,42.4];
-const west: Point = [-302,-61,37.1];
-const bend: Point = [-270,-40,49];
-const east: Point = [-253,-55,61.9];
-const crest: Point = [-248,-36,65.8];
-const south: Point = [-257,-17,60.1];
-const pass: Point = [-251,-62,65.9];
-const lower: Point[] = [fork,[-280,-45,42.2],saddle];
-const bank: Point[] = [saddle,[-286,-58,42.1],[-293,-60,41.5],west];
-const rise: Point[] = [fork,[-275,-40,46.2],bend];
-const climb: Point[] = [bend,[-265,-46,52.4],[-260,-51,56.6],east];
-const ledge: Point[] = [east,[-250,-58,64],pass];
-// The older track to Gravació crosses the slope just north of the
-// stairs. Include its grade at both junctions so blending back to the
-// original hillside never cuts a bank across the existing track.
+const fork: Point = [-280,-40,37.4];
+const saddle: Point = [-280,-53,37.6];
+const west: Point = [-302,-61,35.8];
+const bend: Point = [-270,-40,40];
+const east: Point = [-253,-55,49.5];
+const crest: Point = [-248,-37,47.3];
+const south: Point = [-257,-17,38.2];
+const pass: Point = [-251,-62,51.4];
+const lower: Point[] = [fork,[-280,-45,37.6],saddle];
+const bank: Point[] = [saddle,[-286,-58,37.2],[-293,-60,36.8],west];
+const rise: Point[] = [fork,[-275,-40,38.6],bend];
+const climb: Point[] = [bend,[-265,-46,42.6],[-260,-51,45.6],east];
+const ledge: Point[] = [east,[-250,-58,50.7],pass];
 const crossing: Point[] = [
-  fork, [-275,-42.8,46],[-270,-45.7,49],[-265,-48.7,52.7],
-  [-260,-51.5,56.9],east,[-246,-58.7,66.8],[-240,-61.2,71.1],
+  fork, [-275,-42.8,38.6],[-270,-45.7,40.5],[-265,-48.7,42.9],
+  [-260,-51.5,45.6],east,[-246,-58.7,52.3],[-240,-61.2,54.7],[-235,-63.2,55.25],[-229,-65.6,56.5],[-222,-68,59.7],
 ];
-const upper: Point[] = [bend,[-262,-40,55],[-255,-37,60.7],crest];
-const spur: Point[] = [fork,[-274,-34,49.2],[-266,-26,55.3],south];
+const upper: Point[] = [bend,[-262,-40,42.4],[-255,-37,44.9],crest];
+const spur: Point[] = [fork,[-274,-34,37.8],[-266,-26,38.1],south];
 
-// Finish levels match the floors. Keep the ford shallow enough to wade.
 const branches: [Point[][], Point[], number][] = [
-  [[lower,bank],[west],36.7],
-  [[lower,bank],[west,[-307,-63,36.7],[-312,-67,36.3],[-316,-71,34.3],[-320,-72,34.1],[-326,-73,37.2]],37.5],
-  [[lower],[saddle,[-280,-61,43.7],[-283,-69,46.6],[-284,-74,47.5]],47.5],
-  [[rise,climb,ledge],[pass,[-251,-70,68.6],[-254,-77,69],[-260,-83,66.1],[-267,-85,61.9]],60.7],
-  [[rise,climb,ledge],[pass,[-256,-62,68.2]],69.7],
-  [[rise,climb],[east,[-245,-60,68.4],[-240,-63,71.8],[-239,-68,74.4]],75.3],
-  [[rise,upper],[crest,[-244,-39,69.5]],71.7],
-  [[rise,upper],[crest,[-236,-34,66.1],[-228,-33,68.2]],69.9],
-  [[spur],[south,[-250,-16,62.4],[-245,-17,63.8]],64.2],
-  [[spur],[south,[-250,-10,59.1],[-244,-2,58.4],[-240,1,58.4]],58.4],
+  [[lower,bank],[west],35.2],
+  [[lower,bank],[west,[-307,-63,35.2],[-312,-67,34.7],[-316,-71,34.3],[-320,-72,34.1],[-326,-73,36.6]],37],
+  [[lower],[saddle,[-280,-61,38],[-283,-69,39.2],[-284,-74,40.1]],40.4],
+  [[rise,climb,ledge],[pass,[-251,-70,51.7],[-254,-77,50.8],[-260,-83,48.4],[-267,-85,46]],45.7],
+  [[rise,climb,ledge],[pass,[-256,-62,49.8]],48.8],
+  [[rise,climb],[east,[-245,-60,52.9],[-240,-63,55.1],[-239,-68,56.9]],57.4],
+  [[rise,upper],[crest,[-244,-39,49]],49.7],
+  [[rise,upper],[crest,[-239,-36.7,48.5],[-234,-36.3,50],[-228,-35.6,51.5]],53.1],
+  [[spur],[south,[-250,-16,39.6],[-245,-17,40.5]],40.9],
+  [[spur],[south,[-250,-10,38.7],[-244,-2,38.2],[-240,1,37.8]],37.6],
 ];
 
 export function hasRidgeTrail(id: string) {
@@ -74,7 +70,7 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
         if (mapped) distance[k]=Math.min(distance[k]!,d);
         if (height===undefined) continue;
         road[k]=Math.min(road[k]!,d);
-        const w=Math.max(0,1-d2/16)**2;
+        const w=Math.max(0,1-d2/36)**4;
         heights[k]!+=height*w;
         weights[k]!+=w;
       }
@@ -114,9 +110,9 @@ export function ridgeTrails(sites: Site[], paths: Lane[]) {
     distance:(x:number,z:number)=>read(distance,x,z),
     grade(x:number,z:number,y:number,clearance:number) {
       const d=read(road,x,z);
-      if (d>=3.5 || clearance<=0) return y;
+      if (d>=5 || clearance<=0) return y;
       // Leave the dry approaches on the low west bank untouched.
-      const weight=THREE.MathUtils.smoothstep(x,-307,-293)*(1-THREE.MathUtils.smoothstep(d,1.8,3.5))*THREE.MathUtils.smoothstep(clearance,0,2.4);
+      const weight=THREE.MathUtils.smoothstep(x,-307,-293)*(1-THREE.MathUtils.smoothstep(d,2.4,5))*THREE.MathUtils.smoothstep(clearance,0,2.4);
       return THREE.MathUtils.lerp(y,read(heights,x,z)/read(weights,x,z),weight);
     },
   };

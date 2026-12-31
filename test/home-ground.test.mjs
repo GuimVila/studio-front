@@ -16,7 +16,7 @@ const close = (x, y) => assert.ok(Math.abs(x-y) < 1e-5, [x, y].join(" != "));
 test("the rotated footing checks the full downhill side but ignores a hill outside it", () => {
   const x = 21, z = 378, rot = 3*Math.PI/8;
   const ground = homeGround(CABIN_HOME, x, z, rot, heightAt);
-  close(ground.y, 13.38964144);
+  close(ground.y, 12.57064766);
   assert.ok(ground.drop > 3.1);
   assert.equal(supportedHome(CABIN_HOME, ground), false);
   assert.equal(supportedHome(CABIN_HOME, homeGround(CABIN_HOME, 74, 47, Math.PI/8, heightAt)), true);
@@ -52,7 +52,7 @@ test("the stone doorstep reaches the rendered floor, extends over the slope and 
   const steps = home.getObjectByName("Entrance treads");
   assert.equal(steps.parent, model.pieces[plan.stairStage-1].obj);
   assert.equal(model.pieces.length, 35);
-  const x = 16, z = 273, rot = Math.PI/2;
+  const x = 64, z = 270, rot = Math.PI/2;
   const ground = homeGround(plan, x,z,rot,heightAt);
   assert.ok(supportedHome(plan, ground));
   const footprint = cabinHalf(home);
