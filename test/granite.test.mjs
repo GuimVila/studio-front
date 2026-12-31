@@ -37,7 +37,7 @@ test("the outcrop is a single textured batch with footprints in the local collis
 
 test("the crag martins clear the wedged slab and lift into both turns",async()=>{
   const {cragMartins}=await loader.import("../app/lib/game/cragMartins.ts");
-  const flock=cragMartins(),point=new THREE.Vector3();
+  const flock=cragMartins((u,v)=>surfaceHeight(...fracture.point(u,v))-root.position.y),point=new THREE.Vector3();
   const surface=flock.mesh.geometry.attributes.position;
   const rock=root.children.find(m=>m.userData.kind==="outcrop");
   const down=new THREE.Vector3(0,-1,0);

@@ -155,6 +155,12 @@ export function rockShelter(c:Alcove,ground:Ground) {
     // spacing keeps the walkable edge almost straight between supports.
     let limit=2.38;
     for(let k=flank;k<pos.length;k+=3) limit=Math.min(limit,Math.abs(pos[k]!));
+    // A different hillside changes the rock seed. Keep protruding lips
+    // and their collision volumes outside the same shoulder clearance.
+    if (limit < 1.82) {
+      for(let k=flank;k<pos.length;k+=3) pos[k] = side*Math.max(1.82,side*pos[k]!);
+      limit = 1.82;
+    }
     for(let j=-3;j<=3;j++) {
       const a=side*(limit+1.18), b=j*.8;
       solids.push([X(a,b),Z(a,b),1.6]);

@@ -1,3 +1,5 @@
+import { arbucies, coast, coastalHeight, congost, geo, lowerTordera, mogent, santaColoma, seaLevel, sils, silsDrain, tenes, upperTenes } from "./hydrography";
+export { geo } from "./hydrography";
 import { trailHat } from "./hats";
 import { ankleRig, ankleShape } from "./ankles";
 import { footRadius, footHeight, footLength, footRest } from "./sole";
@@ -19,7 +21,7 @@ import { coarseTerrain } from "./coarseTerrain";
 import { indexRiverSurface } from "./riverSurface";
 import { surfaceGrid } from "./surfaceGrid";
 import { CONTACT, mallet, swing } from "./craftMotion";
-import { peakField } from "./peakField";
+import { terrainMetres, northAspect } from "./elevation";
 import type { FarmOcclusion } from "./farmOcclusion";
 import { heathCover } from "./plantPatches";
 import { furMaps, furPhysical, landscapeLights, landscapeShadows } from "./surfaceLight";
@@ -93,52 +95,30 @@ export function wonderAt(x: number, z: number): keyof typeof WONDERS | null {
   }
   return null;
 }
-const ESC = 4; // the original relief was drawn at 1/4
 
-/* ---------- geography: the real Montseny, to scale ----------
-   The world spans 2.36° to 2.60° longitude and 41.68° to 41.82° latitude (about 20 × 15.5 km).
-   1 unit ≈ 22 m horizontally; height is drawn at 0.06 units per metre (exaggerated 1.3 times
-   relative to horizontal, as in relief maps: otherwise, from the valley, the massif looks like a hill).
-   North is −z. Peak and village positions come from real coordinates
-   (Diputació de Barcelona, Gran Enciclopèdia Catalana); rivers follow the general course.
-   No real name appears in the game: each village is a knowledge zone. */
-const LON0 = 2.48, LAT0 = 41.7525, KX = 3752, KZ = 5022;
-export const geo = (lat: number, lon: number): [number, number] => [Math.round((lon - LON0) * KX), Math.round(-(lat - LAT0) * KZ)];
+/* The central massif uses the same geographic projection as the outer
+   basins. One unit represents ~22 m horizontally, north is -z. Mountain
+   relief, roads and playable widths are deliberately exaggerated. */
 const M = 0.06; // units per metre of height
-// peaks and masses: [x, z, metres, radius]
-const PEAKS: [number, number, number, number][] = [
-  [...geo(41.7765, 2.4349), 1706, 175], // the highest peak
-  [...geo(41.7893, 2.4439), 1705, 140],
-  [...geo(41.806, 2.387), 1697, 165],
-  [-290, -245, 1250, 80], // ridge between the north-west peaks, with the pass in the middle
-  [-215, -210, 1200, 75],
-  [-430, 0, 1250, 150], // plateau to the west
-  [-75, -25, 760, 110], // spurs towards the south-east (low: the massif must be visible from the valley)
-  [5, -175, 950, 105],
-  [60, -290, 800, 120],
-  [200, 350, 500, 130], // range south of the valley
-  [-260, 380, 420, 120],
-  [WONDERS.beechFog.x + 20, WONDERS.beechFog.z - 20, 950, 150], // the beech wood's hill, in the new north-east
-  [610, 150, 620, 140], // low hills in the new land, east and west, so it isn't flat
-  [-560, -330, 1050, 160],
-  [-640, 40, 700, 120],
-  // the outer land (22-12-2026): ranges and lone hills between the new rivers, none as high as the massif
-  [950, -620, 980, 200], [1150, -300, 640, 150], // north-east
-  [900, 430, 560, 170], [1180, 560, 480, 150], // east
-  [620, 760, 520, 180], [-150, 560, 400, 130], // south
-  [-750, 620, 520, 170], [-1100, 650, 430, 140], // south-west
-  [-1000, -380, 820, 190], [-1150, 340, 560, 160], // west
-  [-900, -760, 760, 180], [120, -640, 620, 160], [560, -640, 560, 150], // north
+// Only pin the three summit benchmarks lost when resampling the DEM.
+export const summits: [number, number, number][] = [
+  [...geo(41.7765, 2.4349), 1706],
+  [...geo(41.7893, 2.4439), 1705],
+  [...geo(41.8088, 2.3827), 1697],
 ];
 type River = { points: THREE.Vector2[]; alt: number[]; run: number[]; outlet?: { r: number; i: number } };
-function river(ctrl: [number, number, number][]): River {
+function river(ctrl: [number, number, number][], keepHeadwaters=false): River {
   const curve = new THREE.SplineCurve(ctrl.map(([x, z]) => new THREE.Vector2(x, z)));
   const n = Math.round(curve.getLength() / 1.5);
   const points: THREE.Vector2[] = [], alt: number[] = [];
   for (let i = 0; i <= n; i++) {
-    const t = i / n;
+    // Pin the original 18-span, 1406-sample upstream parameterisation.
+    // Moving the estuary must not resample the bed at the mountain villages.
+    const spans=ctrl.length-1, join=10*1406/18;
+    const t = !keepHeadwaters ? i/n : i<=join ? (i/1406)*18/spans :
+      (10+(spans-10)*(i-join)/(n-join))/spans;
     points.push(curve.getPoint(t));
-    const f = t * (ctrl.length - 1), k = Math.min(ctrl.length - 2, Math.floor(f));
+    const f = t * spans, k = Math.min(ctrl.length - 2, Math.floor(f));
     const metres = ctrl[k]![2], fall = metres - ctrl[k + 1]![2];
     alt.push((metres - fall * (f - k)) * M);
   }
@@ -148,29 +128,28 @@ function river(ctrl: [number, number, number][]): River {
 }
 const RIVERS: River[] = [
   // the big river: rises below the north-west pass, runs down through the mountain village and the valley, and turns east
-  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95], [560, 108, 82], [660, 96, 70], [780, 120, 62], [900, 190, 54], [1020, 230, 46], [1150, 210, 40], [1310, 220, 34]]),
+  river([[-262, -226, 1100], [-300, -150, 800], [-318, -50, 520], [-275, 60, 380], [-200, 180, 250], [-145, 262, 200], [-60, 300, 170], [44, 322, 150], [140, 262, 135], [220, 182, 125], [330, 140, 110], [455, 118, 95], ...lowerTordera], true),
   // stream coming down from the reservoir through the village on the eastern slope
   river([[-110, -95, 1330], [-62, -102, 1120], [-5, -45, 800], [55, 35, 420], [94, 95, 195], [140, 150, 150], [214, 186, 126]]),
   // north-east stream
-  river([[-60, -345, 900], [40, -332, 500], [135, -322, 290], [230, -258, 230], [330, -190, 170], [455, -120, 130], [560, -112, 112], [660, -104, 96], [780, -60, 84], [900, 20, 72], [990, 120, 58], [1020, 228, 47]]), // it now joins the big river in the east
+  river(arbucies), // it now joins the big river in the east
   // stream coming down through the village on the north-eastern slope to the valley
   river([[35, -185, 900], [120, -128, 420], [215, -45, 230], [292, 18, 170], [338, 138, 109]]),
-  // the outer land: a river along the south, running west; one down from the western plateau; one across the north, running east
-  river([[200, 480, 330], [120, 600, 250], [-20, 700, 200], [-200, 760, 170], [-420, 800, 150], [-700, 840, 130], [-1000, 880, 110], [-1310, 900, 95]]),
-  river([[-700, -40, 560], [-820, -120, 420], [-950, -140, 330], [-1080, -60, 260], [-1180, 80, 200], [-1310, 140, 170]]),
+  // Southern and western drainages and the northern boundary.
+  river(mogent),
+  river(congost),
   river([[-520, -420, 800], [-480, -560, 520], [-380, -700, 380], [-200, -800, 300], [0, -860, 260], [250, -900, 230], [520, -880, 200], [800, -930, 170], [1050, -960, 150], [1310, -940, 135]]),
-  // Two fictional side valleys. Keep a level reach across each lake and
-  // follow the fall line beyond its outlet until meeting the next river.
-  river([[944, -620, 865], [952, -566, 781], [978, -521, 617], [998, -484, 432], [1010, -430, 432], [1030, -378, 432], [1025, -340, 378], [991, -255, 294], [960, -125, 179], [920, -53, 117], [900, 20, 72]]),
-  river([[-1050, 353, 354], [-1020, 400, 309], [-977, 455, 268], [-941, 493, 231], [-900, 520, 231], [-894, 566, 231], [-850, 615, 202], [-870, 720, 166], [-840, 859, 121]]),
+  river(santaColoma),
+  river(upperTenes),
   // The headstream, falling sheet and outlet share the lip and pool levels.
   river([[-614, 256, 863], [-592, 259, 850], [-568, 248, 841], [-545, 251, 833], [-529, 250, 827]]),
   river([[-511, 250, 205], [-501, 255, 205], [-478, 282, 200], [-421, 333, 189], [-409, 430, 174], [-467, 517, 162], [-514, 667, 155], [-477, 752, 151], [-450, 804, 148]]),
+  river(silsDrain),
 ];
 // A confluence must share one level across the full width of both
 // ribbons. Ease the last few metres into that level, including bends
 // where the banks meet before their centrelines do.
-export const confluences = [[1,0],[2,0],[3,0],[7,2],[8,4],[10,4]] as const;
+export const confluences = [[1,0],[2,0],[3,0],[7,0],[11,7],[10,4]] as const;
 for (const [tributary,main] of confluences) {
   const branch=RIVERS[tributary]!, trunk=RIVERS[main]!;
   const end=branch.points.at(-1)!;
@@ -289,8 +268,8 @@ export const POOLS: [number, number, number][] = [
   [-310, -110, 6],
   WATERFALL_POOL,
   // The two broad, level reaches of the side streams.
-  [1010, -430, 46],
-  [-900, 520, 38],
+  [...sils, 32],
+  [...tenes, 21],
 ];
 
 // Anchor the falling sheets to the final, asymmetric river cross section.
@@ -308,7 +287,8 @@ export const waterfallLip = (() => {
 export const OUTER_STATIONS: [number, number][] = [[1000, 330], [-300, 660], [-1010, 60], [220, -760]];
 const OUTER_TRACKS: [string | [number, number], number, number][] = [
   ["edicio", 1000, 330], ["llenguatge-musical", -300, 660], ["disseny-de-so", -1010, 60], ["mescla", 220, -760],
-  [[1000, 330], 1010, -372], [[-300, 660], -852, 540], // to the shore of each lake
+  [[1000, 330], sils[0], sils[1]+44],
+  [[-300, 660], tenes[0]+34, tenes[1]],
 ];
 export type Path = { points: THREE.Vector2[]; wide: number; track: boolean };
 // tracks between zones: they roughly follow the real roads between the villages
@@ -436,6 +416,7 @@ function ridgeHeight(x:number,z:number) {
   const i=Math.floor(u),j=Math.floor(v),t=u-i,f=v-j,n=j*shoulderWidth+i,m=n+shoulderWidth;
   return ((shoulder[n]!*(1-t)+shoulder[n+1]!*t)*(1-f)+(shoulder[m]!*(1-t)+shoulder[m+1]!*t)*f)/128;
 }
+let trailJunction = 0;
 function prepare() {
   if (gPath) return;
   prepareRiver();
@@ -449,6 +430,7 @@ function prepare() {
       // Preserve the approaches. The climb follows a continuous grade
       // instead of tracing the near-vertical cliff below the trail.
       const start = hs[0]!, top = hs[hs.length - 1]!;
+      trailJunction = start - .25;
       for (let i = 0; i < hs.length; i++) smoothed[i] = THREE.MathUtils.lerp(start, top, smooth(.05,.81,i/(hs.length-1)));
       raiseShoulder(smoothed);
     }
@@ -611,6 +593,8 @@ export function caves(): Cave[] {
       const dx = terrainRelief(gx + 3, gz) - terrainRelief(gx - 3, gz), dz = terrainRelief(gx, gz + 3) - terrainRelief(gx, gz - 3);
       if (Math.hypot(dx, dz) < 3.2) continue; // the slope has to be steep enough
       if (seededPath(gx, gz) < 9 || riverDistance(gx, gz) < 12) continue;
+      // A rail cutting otherwise takes precedence over the shelter floor.
+      if (lineAt(gx,gz)) continue;
       if (PLACES.some((l) => Math.hypot(gx - l.pos[0], gz - l.pos[1]) < 30)) continue;
       if (out.some((c) => Math.hypot(gx - c.x, gz - c.z) < 120)) continue;
       const dir = Math.atan2(-dx, -dz), fx = Math.sin(dir), fz = Math.cos(dir);
@@ -674,19 +658,21 @@ export function woodedAt(x: number, z: number, height?: number, dr = riverDistan
   if (h < 34 || h > 76) return 0;
   return (1 - smooth(0.1, 0.55, meadowsA(x, z))) * 0.8;
 }
-const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
-// height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
-export const summits = PEAKS.slice(0, 3);
-const peaksAt = peakField(PEAKS, WORLD.W, WORLD.D);
+const meadowsA = (x: number, z: number) => {
+  const clearings = 0.5 + 0.5 * Math.sin(x * 0.02 + Math.sin(z * 0.0175) * 2);
+  return THREE.MathUtils.clamp(clearings - .16 * northAspect(x,z), 0, 1);
+};
 function mountainMetres(x: number, z: number, apron: boolean) {
-  let m = peaksAt(x, z, 130 + 90 * smooth(350, -350, z));
-  // ridges and gullies: the relief isn't smooth
-  const mountainness = smooth(200, 900, m);
-  m += mountainness * (70 * Math.sin(x * 0.045 + Math.sin(z * 0.03) * 2) * Math.cos(z * 0.05) + 35 * Math.sin(x * 0.11 + z * 0.09));
-  m += 18 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
+  let m = terrainMetres(x,z);
   // the waterfall's table mountain: a flat top and a sheer face all round
   const wf = WONDERS.waterfall;
   let dm = Math.hypot(x - wf.x, z - wf.z);
+  // Tie the authored climbing wall to its walkable lower approach.
+  // Feather the apron back into the survey outside the clearing.
+  if (dm < wf.r + 59 && z > wf.z + 28) {
+    const apronWeight = smooth(28,60,z-wf.z) * (1-smooth(wf.r+21,wf.r+59,dm));
+    m = THREE.MathUtils.lerp(m, 136, apronWeight);
+  }
   // Recesses and buttresses around the rim, preserving the waterfall lip.
   if (Math.abs(dm - wf.r) < 17) {
     // Carry the outline of each southern spur down to the meadow.
@@ -719,14 +705,15 @@ function baseRelief(x: number, z: number, apron=false) {
 // for an uphill approach between adjacent sites (some centres are 21 m apart).
 const villageClearing = 18;
 function foundationRadius(zone: string) {
+  if (zone === "disseny-de-so") return 5.6;
   const size = PLACE_SIZE[zone];
   if (!size) return 9.5; // farmhouse and shed
   const extent = Math.max(...size.solids.map(([x,z,r]) => Math.hypot(x,z) + r));
   return Math.min(9.5, Math.max(6.6, extent + 1.8));
 }
-let _flats: { x: number; z: number; h: number; radius: number }[] | null = null;
+let _flats: { x: number; z: number; h: number; radius: number; landing?: number }[] | null = null;
 const flats = () => (_flats ||= [
-  ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]), radius: foundationRadius(l.zone) })),
+  ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]), radius: foundationRadius(l.zone), landing: l.zone === "disseny-de-so" ? 2.3 : 0 })),
   // Markers may have moved away from a river. Level their actual footprint.
   ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z),radius:9.5})),
 ]);
@@ -734,45 +721,24 @@ const flats = () => (_flats ||= [
 // Keep the site survey on uncut terrain, independent of the order in
 // which the detailed and coarse ground tiles are requested.
 const levels = new Map<Line,number>();
-// Recover the three distinct summit profiles after adding large-scale
-// valley noise. Work above the tree line, away from trails and river beds.
-// Keep the original survey for seeded forest generation.
+// Replace the elevation lost at the crest in downsampling. Fade the
+// *offset* over five cells, preserving the slope of the surveyed ridge.
+const offsets: number[] = [];
 function summitProfile(x: number, z: number, ground: number) {
-  if (ground < 85 || x < -392 || x > -92 || z > -78 || z < -312) return ground;
-  // Two profiles meet at the pass. Let both taper out instead of
-  // switching to the second one at the boundary of the first.
-  let height=ground;
+  if (x < -392 || x > -92 || z > -78 || z < -312) return ground;
   for (let i=0; i<summits.length; i++) {
     const [cx,cz,metres] = summits[i]!;
-    const dx = x-cx, dz = z-cz, distance = Math.hypot(dx,dz);
-    if (distance >= 39) continue;
-    const along = .8*dz - .6*dx, across = .8*dx + .6*dz;
-    const shoulder = Math.hypot(.68*along, 1.12*across);
-    // Broad, sloping saddle, toothed rock spine and a rounded western dome.
-    const loss = i === 0 ? .051 * Math.max(0, shoulder - 2) ** 1.42 :
-      i === 1 ? .35 * Math.abs(across) + .162 * Math.abs(along) +
-        .79 * (1 - Math.cos(along * .77)) * smooth(0, 5, distance) * (1-.7*smooth(8,19,distance)) :
-        .023 * distance ** 1.58;
-    const cap = metres * M - loss;
-    const blend = smooth(16, 39, distance);
-    // Continue the map's vertical exaggeration only across the open
-    // crests. The three accents end before any path, stream or tree.
-    // The saddle, the narrow spine and the dome read differently from
-    // the valley. Keep the camera, feet, map and shadows on one surface.
-    const spur = across + 2.8*Math.sin(.16*along);
-    const radius = i === 0 ? Math.hypot(.84*along,1.14*spur) :
-      i === 1 ? Math.hypot(.94*along,1.3*across) :
-      Math.hypot(.94*along, across);
-    const crest = 12.5 * (1-smooth(0,39,radius)) * (1-smooth(28,39,distance));
-    height += (cap-ground)*(1-blend)*smooth(85,92,ground)
-      + crest*smooth(88,94,ground);
+    const distance = Math.hypot(x-cx,z-cz);
+    if (distance >= 20) continue;
+    const gain = offsets[i] ??= metres*M - terrainRelief(cx,cz);
+    return ground + gain*(1-smooth(0,20,distance));
   }
-  return height;
+  return ground;
 }
 export function heightAt(x: number, z: number) {
   const h = summitProfile(x,z,terrainRelief(x,z));
   if(Math.abs(x-snowWell.x)<12 && Math.abs(z-snowWell.z)<12) return snowWell.ground(x,z,h);
-  if(x>153 && x<179 && z>-633 && z< -607) return camp.ground(x,z,h);
+  if(Math.abs(x-camp.x)<18 && Math.abs(z-camp.z)<18) return camp.ground(x,z,h);
   if(x < -523 && x > -537 && z > 235 && z < 245) return terrace(x,z,h);
   const line = lineAt(x,z);
   if (line && sampleGrid(gRiver!,x,z)>7) {
@@ -795,7 +761,7 @@ export function atShelter(x:number, z:number) {
   for (const c of caves()) if (sheltered(c,x,z)) return c;
 }
 
-const besideSummitTrail=(x:number,z:number)=>x < -482 && x > -680 && z > 94 && z < 243;
+const besideSummitTrail=(x:number,z:number)=>x < -470 && x > -680 && z > 94 && z < 260;
 function terrainRelief(x: number, z: number, forestSeed=false) {
   prepare();
   // Keep the original distribution for the forest seed.
@@ -808,8 +774,14 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
   // paths: dug into the relief, with edges that blend in
   const dc = sampleGrid(gPath!, x, z);
   if (dc < 6) {
-    const w = 1 - smooth(approach ? 2.85 : 1.4, 5.5, dc);
+    const w = 1 - smooth(approach ? 3.95 : 1.4, approach ? 6.25 : 5.5, dc);
     h = THREE.MathUtils.lerp(h, sampleGrid(gPathH!, x, z) - 0.25, w);
+  }
+  // Give the fork a common grade on both sides of the trail. The
+  // nearest-centreline grid switches lanes inside this first triangle.
+  if (approach && x > -486 && z > 244) {
+    const distance = Math.hypot(x+478,z-252);
+    if (distance < 8) h = THREE.MathUtils.lerp(trailJunction,h,smooth(4,8,distance));
   }
   // The old sharp switch to a flat foundation cut a cliff wherever a
   // neighbour's slope crossed its edge. Fade in all nearby floors together.
@@ -822,11 +794,14 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const d = Math.hypot(dx, dz);
     if (d > 60) continue;
-    if (onTrail) clearance = Math.min(clearance,d-p.radius);
-    if (d <= p.radius) { weight = 0; h = p.h; break; }
+    // A tower's entrance faces south. Keep its threshold level without
+    // extending the front landing into the switchback behind the tower.
+    const radius = p.landing ? p.radius + p.landing * smooth(-2,3,dz) : p.radius;
+    if (onTrail) clearance = Math.min(clearance,d-radius);
+    if (d <= radius) { weight = 0; h = p.h; break; }
     if (d < villageClearing) {
       // Squared odds give a horizontal tangent at both ends.
-      const ratio = (villageClearing - d) / (d - p.radius);
+      const ratio = (villageClearing - d) / (d - radius);
       const w = ratio * ratio;
       weight += w;
       floors += w * p.h;
@@ -888,7 +863,7 @@ function terrainRelief(x: number, z: number, forestSeed=false) {
     const join = c && Math.abs(c.y-level)<.25 ? 1 - smooth(-.15,1.3,c.distance-c.width) : 0;
     h = THREE.MathUtils.lerp(rim, Math.min(rim,h), join);
   }
-  return h;
+  return coastalHeight(x,z,h);
 }
 const lakeLevel: number[] = [];
 // Build the render strip and its footprint from the same vertices and cuts.
@@ -909,7 +884,7 @@ function makeRiverStrip() {
       const run = pts[Math.max(i - 1, 0)]!.distanceTo(pts[Math.min(i + 1, pts.length - 1)]!) || 1;
       const speed = THREE.MathUtils.clamp(1.3 + ((a0 - a1) / run) * 40, 1.3, 7);
       flow.push(n.x * speed, n.y * speed, n.x * speed, n.y * speed);
-      const lake = r === RIVERS[7] ? POOLS[5] : r === RIVERS[8] ? POOLS[6] : null;
+      const lake = r === RIVERS[11] ? POOLS[5] : r === RIVERS[8] ? POOLS[6] : null;
       if (lake && Math.hypot(p.x-lake[0],p.y-lake[1]) < lake[2] * .64) return;
       if (i < pts.length - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     });
@@ -934,6 +909,7 @@ export function streamSurfaceAt(x: number, z: number): number | null {
 export function waterSurfaceAt(x: number, z: number): number | null {
   const stream=streamSurfaceAt(x,z);
   if(stream!==null)return stream;
+  if (x>140 && z>360 && z>coast(x)-3 && surfaceHeight(x,z)<seaLevel) return seaLevel;
   for (const [gx, gz, gr] of basins) {
     const dx=x-gx,dz=z-gz;
     if (dx*dx+dz*dz > (gr*1.17+4)**2) continue;
@@ -983,8 +959,8 @@ export function waterLevel(x: number, z: number) {
   // must not make the water climb
   if (x === WATERFALL_POOL[0] && z === WATERFALL_POOL[1]) return 205 * M - .7;
   // Align lake faces with the level river through them.
-  if (x === 1010 && z === -430) return 432 * M - .7;
-  if (x === -900 && z === 520) return 231 * M - .7;
+  if (x === POOLS[5]![0] && z === POOLS[5]![1]) return 85 * M - .7;
+  if (x === POOLS[6]![0] && z === POOLS[6]![1]) return 338 * M - .7;
   if (sampleGrid(gRiver!, x, z) < 12) return sampleGrid(gRiverH!, x, z) - 0.8;
   return baseRelief(x, z) - 1.2;
 }
@@ -1279,6 +1255,20 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   river.userData.kind = "water";
   landscapeRanges([river], { terrain: cover });
   group.add(river);
+  {
+    // A flat shelf extends past the playable boundary. Inland vertices
+    // are buried under the beach, never a hard edge at the waterline.
+    const g = new THREE.PlaneGeometry(1240,780,155,1).rotateX(-Math.PI/2);
+    const pos = g.getAttribute("position");
+    for (let i=0; i<pos.count; i++) {
+      const x=pos.getX(i)+776;
+      pos.setXYZ(i,x,seaLevel,pos.getZ(i)<0 ? coast(x)-4 : 1330);
+    }
+    g.setAttribute("flow",new THREE.BufferAttribute(new Float32Array(pos.count*2),2));
+    const sea=new THREE.Mesh(g,waterMat);
+    sea.userData.kind="water";
+    group.add(sea);
+  }
   for (const [gx, gz, gr] of POOLS) {
     if (gr >= 20 || gx === WATERFALL_POOL[0]) {
       const g = new THREE.Mesh(basinGeometry(gr), new THREE.MeshStandardMaterial({ color: "#3f8fb8", roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.9 }));
@@ -1408,6 +1398,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
 
   // forests: beeches, holm oaks and firs (instanced)
   const far = (x: number, z: number, fromRiver = 7) => {
+    if (z>360 && x>140 && z>coast(x)-8) return false;
     if (riverDistance(x, z) < fromRiver) return false;
     if (seededPath(x, z) < 4.5) return false;
     for (const p of flats()) if (Math.hypot(x - p.x, z - p.z) < villageClearing) return false; // room for a masia and the open ground in front of it
@@ -1458,8 +1449,9 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     if (h <= 78) treePositions.push([x, z]);
     m.compose(new THREE.Vector3(x, h, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 6.28), s.set(scl, scl, scl));
     // holm oaks low down (up to 800 m), beech forest in the middle (up to 1,550 m), fir stands in high, damp corners
-    if (h > 78 || (h > 64 && Math.hypot(x + 70, z + 110) < 90 && R() > 0.35)) firs.push(m.clone());
-    else if (h > 48 || (h > 34 && R() > 0.5)) beeches.push(m.clone());
+    const shade = northAspect(x,z);
+    if (h > 78 || (h > 64 && shade > .35 && R() > .35)) firs.push(m.clone());
+    else if (h > 48 - 5 * shade || (h > 34 && R() > .5 - .27 * shade)) beeches.push(m.clone());
     else holmOaks.push(m.clone());
   }
   // riverside woods: a band of tall trees along every river, with glades. They are added after all the others
