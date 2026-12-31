@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createJiti } from "jiti";
 import { fileURLToPath } from "node:url";
-import { climbStep, MOUNT_REACH, mountedStep, terrainStep, traversable } from "../app/lib/game/movement.ts";
+import { climbStep, MOUNT_REACH, mountedStep, steerMount, terrainStep, traversable } from "../app/lib/game/movement.ts";
 
 const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
 const { heightAt, treelineScale, summits, riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
@@ -33,6 +33,13 @@ test("a mount stops before its forelegs reach a cliff and can turn away",()=>{
     assert.deepEqual(mountedStep(0,0,step,0,0,t=>t*1.12),[step,0]);
     assert.deepEqual(mountedStep(0,0,step,0,0,t=>t>.04 && t<.46 ? 4 : 0),[0,0]);
   }
+});
+
+test("a roe deer turning at the waterfall does not snap across the rock to escape a blocked stride",()=>{
+  const x=-640.79917,z=321.65354,from=2.74171;
+  const [nx,nz,yaw]=steerMount(x,z,-640.82648,321.60316,from,from-.2,height(x,z),height);
+  assert.ok(yaw>=from-.200001 && yaw<=from);
+  assert.ok(height(nx+2*Math.sin(yaw),nz+2*Math.cos(yaw))-height(nx,nz)<.55);
 });
 
 test("climbing consumes energy per vertical metre and stops at zero", () => {

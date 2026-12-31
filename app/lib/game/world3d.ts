@@ -3121,7 +3121,7 @@ function rigAnimal(a: Animal): Animal["animate"] {
       headY.position.set(0, 0.57, 0.55);
       headY.rotation.x = 0.32;
       part([[-0.12, 0, 0.001, 0.001, 0.001], [-0.04, 0, 0.17, 0.2, 0.18], [0.12, 0, 0.17, 0.18, 0.16], [0.3, -0.01, 0.12, 0.12, 0.11], [0.46, -0.02, 0.08, 0.075, 0.075], [0.56, -0.02, 0.068, 0.064, 0.064], [0.575, -0.02, 0.001, 0.001, 0.001]], "#3f342c", (x, y, z) => blend("#82624a", "#372720", step(0.02, 0.12, y) + step(0.4, 0.56, z) * 0.6), 0.05, [44, 26], headY, 20);
-      add(new THREE.CylinderGeometry(0.066, 0.066, 0.03, 20).rotateX(Math.PI / 2), mat("#4a3632", 0.45), 0, -0.02, 0.57, headY);
+      add(new THREE.CylinderGeometry(0.066, 0.066, 0.03, 20).rotateX(Math.PI / 2), mat("#4a3632", 0.45), 0, -0.02, 0.57, headY).name="Snout";
       for (const sd of [-1, 1]) {
         add(new THREE.SphereGeometry(0.012, 8, 6), mat("#1a1210", 0.4), sd * 0.024, -0.015, 0.587, headY).castShadow = false; // nostrils
         eye(sd * 0.134, 0.095, 0.2, 0.024, headY);
@@ -3316,6 +3316,8 @@ function rigAnimal(a: Animal): Animal["animate"] {
   let tack: ReturnType<typeof fitSaddle> | undefined;
   const advance = advanceGait();
   if (bigger !== 1) { g.scale.setScalar(bigger); reach *= bigger; }
+  const chin = species === "boar" ? new THREE.Vector3() : null;
+  let liftHead=0, lastHead=0;
   let slopePitch=0, lastPose=-Infinity;
   let gaze = 0;
   function animate(t: number, moving: boolean, fast: boolean, nearby = true) {
@@ -3355,6 +3357,14 @@ function rigAnimal(a: Animal): Animal["animate"] {
       lastPose=t;
       const target=air ? -yVelocity*.29 : incline;
       slopePitch=hooved && dt>0 && dt<.25 ? THREE.MathUtils.damp(slopePitch,target,16,dt) : target;
+      // Damping can leave the chest pointing downhill during a pivot.
+      // Limit lag against the bank under the snout, even over a hollow
+      // between the hooves. Keep the usual pitch limit on steep slopes.
+      if (chin && ride.on && followsGround) {
+        const ahead = surfaceHeight(g.position.x + 1.9*s, g.position.z + 1.9*c);
+        const limit = Math.max(-.62, .16 + Math.atan2(g.position.y - ahead, 1.9));
+        slopePitch = Math.min(slopePitch, limit);
+      }
       const grade=air ? 0 : Math.sin(slopePitch);
       const steepness=Math.abs(grade);
       ride.pitch=slopePitch+(!air && moving ? Math.sin(cycle*2*Math.PI)*.088*run : 0);
@@ -3422,12 +3432,32 @@ function rigAnimal(a: Animal): Animal["animate"] {
       const down = eat.on ? 1 : !ride.on && !moving && Math.sin(t * 0.3 + g.id) > 0.6 ? 0.6 : 0;
       gaze = THREE.MathUtils.lerp(gaze, down, eat.on ? .33 : .18);
       const chew = eat.on ? Math.sin(t * 13) * 0.05 * gaze : 0;
-      headY.rotation.y = moving || eat.on ? 0 : Math.sin(t * 0.5 + g.id) * 0.5 * (1 - gaze);
+      headY.rotation.y = moving || eat.on ? 0 : Math.sin(t * 0.5 + g.id) * (ride.on ? .1 : .5) * (1 - gaze);
       if (neck) {
         // the neck comes down from the shoulders and the head stays in line with it
         neck.rotation.x = ((neck.userData.x0 ??= neck.rotation.x) as number) - .56*slopePitch + gaze * (species === "roeDeer" ? 2.19 : 1.48) + (moving ? Math.sin(cycle * Math.PI * 4) * 0.03 : 0);
         headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) - gaze * (species === "roeDeer" ? 1.34 : .55) + chew;
       } else headY.rotation.x = ((headY.userData.x0 ??= headY.rotation.x) as number) + gaze * 0.55 + chew;
+      // A low snout can hit the far lip of a hollow while the hooves
+      // still follow the downhill pitch. Lift the neck from its joint and
+      // ease it down only when the ground in front has cleared.
+      if (chin && ride.on && !air) {
+        const rest = headY.rotation.x;
+        liftHead *= Math.exp(-9 * Math.max(0, t-lastHead));
+        for (let attempt=0;attempt<3;attempt++) {
+          headY.rotation.x=rest-liftHead;
+          headY.updateWorldMatrix(true,false);
+          let gap=Infinity;
+          for(let side=-1;side<=1;side++){
+            chin.set(side*.06,-.09,.59).applyMatrix4(headY.matrixWorld);
+            gap=Math.min(gap,chin.y-surfaceHeight(chin.x,chin.z));
+          }
+          if(gap>=.08 || liftHead>=.69) break;
+          liftHead=Math.min(.69,liftHead+(.1-gap)/(.54*bigger));
+        }
+        headY.rotation.x=rest-liftHead;
+        lastHead=t;
+      } else liftHead=0;
     }
     ears.forEach((o, i) => { const x0 = (o.userData.x0 ??= o.rotation.x) as number; o.rotation.x = x0 + (Math.sin(t * 2 + i * 1.3) > 0.97 ? 0.4 : 0); }); // they twitch now and then
     if (tail) tail.rotation.y = ((tail.userData.y0 ??= tail.rotation.y) as number) + Math.sin(t * (moving ? 7 : 1.5)) * (species === "boar" ? 0.5 : 0.2);

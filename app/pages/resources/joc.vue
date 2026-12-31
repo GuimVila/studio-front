@@ -747,7 +747,7 @@ import { shelterLens } from "~/lib/game/rockShelter";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight } from "~/lib/game/sole";
-import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import ValleyBell from "~/components/game/ValleyBell.vue";
 import { makeFarmstead } from "~/lib/game/farmstead";
 import { lightLantern, readValley, villageLife, type Lantern } from "~/lib/game/valley";
@@ -1392,7 +1392,9 @@ const PLAYER_RADIUS = 0.55;
 // lift: how high above the ground you are (a jump clears the low obstacles)
 function moveOutside(nx: number, nz: number, walking=false): [number, number] {
   const { x, z, y, grounded } = player;
-  const [tx, tz] = (mount ? mountedStep : terrainStep)(x, z, nx, nz, y, surfaceHeight);
+  const [tx, tz] = mount
+    ? mountedStep(x,z,nx,nz,y,surfaceHeight,mount.a.species==="boar")
+    : terrainStep(x,z,nx,nz,y,surfaceHeight);
   const lift = y - surfaceHeight(tx, tz);
   // Only short obstacles with a known top can be cleared in mid-air.
   const [rx, rz] = resolveCollision(tx, tz, grounded ? Math.max(0, y - surfaceHeight(x, z)) : lift, walking && grounded);
@@ -7228,6 +7230,7 @@ function loop(now: number, manual = false) {
       else { mx = dx / d; mz = dz / d; }
     } else goalCheck.best = Infinity;
   }
+  const headingBeforeStep = player.dir;
   steerStep(stepVelocity,mx,mz,dt,reduced || (!!placing.value && !mx && !mz));
   if (focusing()) {
     // focused: the body keeps facing ahead and steps in any direction without turning
@@ -7290,6 +7293,9 @@ function loop(now: number, manual = false) {
         }
       } else [player.x, player.z] = moveOutside(nx, nz, true);
     }
+  }
+  if (mount && player.grounded) {
+    [player.x,player.z,player.dir] = steerMount(walkX,walkZ,player.x,player.z,headingBeforeStep,player.dir,player.y,surfaceHeight,mount.a.species==="boar");
   }
   if (!calm.value && !sleeping.value && !fainting && !editor.value && !ride && !mount && !surf && !roll) {
     bodyEnergy.value = stamina(bodyEnergy.value, dt, walking || !player.grounded, walking && player.running,
@@ -7414,6 +7420,7 @@ function loop(now: number, manual = false) {
       const move = Math.hypot(mount.x-player.x,mount.z-player.z) > .0001;
       mount.x = player.x; mount.z = player.z;
       const animal=mount.a;
+      if (airborne) player.dir = mountedTurn(player.x,player.z,headingBeforeStep,player.dir,player.y,surfaceHeight,animal.species==="boar");
       animal.group.position.set(player.x,player.y,player.z);
       animal.group.rotation.y=player.dir;
       animal.ride.airborne=!player.grounded;

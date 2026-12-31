@@ -156,38 +156,141 @@ export function terrainStep(x: number, z: number, nx: number, nz: number, feet: 
   return traversable(x, z, sx, sz, feet, height) ? [sx, sz] : [x, z];
 }
 
-// A mount extends well beyond the rider's centre. Probe from its forefeet
-// to the muzzle in the direction of travel so it can still back away from
-// a cliff, even when resuming an old save right against the wall.
-export function mountedStep(x:number, z:number, nx:number, nz:number, feet:number, height:Surface): [number,number] {
-  const [tx,tz] = terrainStep(x,z,nx,nz,feet,height);
-  const distance = Math.hypot(tx-x,tz-z);
-  if (distance < 1e-6) return [x,z];
-  const dx = (tx-x)/distance, dz = (tz-z)/distance;
-  // At low frame rates the last stride can be almost a metre. Stop
-  // within the same margin as a normal sprint frame, even on a hitch.
-  const steps = Math.ceil(distance / .23);
-  for (let i=1;i<=steps;i++) {
-    const t = i/steps;
-    if (!roomForMount(x+t*(tx-x), z+t*(tz-z), dx, dz, feet, height)) {
-      const last = (i-1)/steps;
-      return [x+last*(tx-x),z+last*(tz-z)];
+// A blocked snout can still follow the contour. Keep only the component
+// of the stride parallel to the slope and test that shorter stride too.
+export function mountedStep(
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  feet: number,
+  height: Surface,
+  lowHead = false,
+): [number, number] {
+  const [tx, tz] = terrainStep(x, z, nx, nz, feet, height);
+  const distance = Math.hypot(tx - x, tz - z);
+  if (distance < 1e-6) return [x, z];
+  const dx = (tx - x) / distance,
+    dz = (tz - z) / distance;
+  const steps = Math.ceil(distance / 0.23);
+  let u = x,
+    v = z;
+  for (let i = 1; i <= steps; i++) {
+    const px = x + (i * (tx - x)) / steps,
+      pz = z + (i * (tz - z)) / steps;
+    const reach = blockedAt(px, pz, dx, dz, feet, height, lowHead);
+    if (!reach) {
+      u = px;
+      v = pz;
+      continue;
     }
+
+    const cx = px + reach * dx,
+      cz = pz + reach * dz;
+    const a = height(cx + 0.16, cz) - height(cx - 0.16, cz);
+    const b = height(cx, cz + 0.16) - height(cx, cz - 0.16);
+    const into = dx * a + dz * b;
+    if (into <= 0) return [u, v];
+    const sx = dx - (a * into) / (a * a + b * b),
+      sz = dz - (b * into) / (a * a + b * b);
+    const along = Math.hypot(sx, sz);
+    // A head-on hit must stop, even on slightly uneven triangles.
+    if (along < 0.24) return [u, v];
+    const step = distance / steps;
+    for (let j = i; j <= steps; j++) {
+      const fx = u + sx * step,
+        fz = v + sz * step;
+      if (
+        !traversable(u, v, fx, fz, feet, height) ||
+        blockedAt(fx, fz, sx / along, sz / along, feet, height, lowHead)
+      )
+        break;
+      u = fx;
+      v = fz;
+    }
+    return [u, v];
   }
-  return [tx,tz];
+  return [tx, tz];
 }
 
-function roomForMount(tx:number, tz:number, dx:number, dz:number, feet:number, height:Surface) {
-  // Check the final 45 cm separately. A boar carries its head low and
-  // would bury its snout even with an easy average slope from the saddle.
-  let base = Math.max(feet,height(tx,tz)), previous = 0;
+// Input, velocity and the animal's yaw do not turn at the same rate.
+// Even when translation has stopped, a pivot sweeps the muzzle in an arc.
+// Measure at the final position, after pushes from other solid objects.
+export function mountedTurn(
+  x: number,
+  z: number,
+  from: number,
+  to: number,
+  feet: number,
+  height: Surface,
+  lowHead = false,
+) {
+  const clear = (yaw: number) => !blockedAt(x, z, Math.sin(yaw), Math.cos(yaw), feet, height, lowHead);
+  const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const steps = Math.max(1, Math.ceil((Math.abs(delta) * MOUNT_REACH) / 0.24));
+  for (let i = 1; i <= steps; i++) {
+    if (clear(from + (delta * i) / steps)) continue;
+    if (i > 1) return from + (delta * (i - 1)) / steps;
+    if (clear(from)) return from;
+    // A landing, a collision or an old save may start inside the slope.
+    // Prefer the closest clear direction. Never force the rider forward.
+    if (clear(to)) return to;
+    for (let j = 1; j <= 16; j++) {
+      const side = (j * Math.PI) / 16;
+      if (clear(from + side)) return from + side;
+      if (clear(from - side)) return from - side;
+    }
+    return from;
+  }
+  return to;
+}
+
+// A glancing stride can put both the current and requested headings
+// inside a corner. Turn in place instead of snapping to an escape angle.
+export function steerMount(
+  x: number,
+  z: number,
+  nx: number,
+  nz: number,
+  from: number,
+  to: number,
+  feet: number,
+  height: Surface,
+  lowHead = false,
+): [number, number, number] {
+  const facing = mountedTurn(nx, nz, from, to, feet, height, lowHead);
+  if ((x !== nx || z !== nz) && (facing < Math.min(from, to) - 1e-6 || facing > Math.max(from, to) + 1e-6)) {
+    return [x, z, mountedTurn(x, z, from, to, feet, height, lowHead)];
+  }
+  return [nx, nz, facing];
+}
+
+function blockedAt(
+  tx: number,
+  tz: number,
+  dx: number,
+  dz: number,
+  feet: number,
+  height: Surface,
+  lowHead: boolean,
+) {
+  const floor = Math.max(feet, height(tx, tz));
+  let base = floor,
+    previous = 0,
+    incline = 0;
   for (const reach of mountProbes) {
-    const ground = height(tx+reach*dx,tz+reach*dz);
-    if (ground > base + (reach-previous)*MAX_GRADE + 1e-6) return false;
-    base = Math.max(feet,ground);
+    const ground = height(tx + reach * dx, tz + reach * dz);
+    if (ground > base + (reach - previous) * MAX_GRADE + 1e-6) return reach;
+    if (lowHead) {
+      // The boar carries its nose much lower than the deer. Distinguish a
+      // bank under the snout from a continuous climb under the forelegs.
+      if (!previous) incline = Math.max(0, (ground - floor) / reach);
+      else if (ground > floor + incline * reach + 0.36) return reach;
+    }
+    base = Math.max(feet, ground);
     previous = reach;
   }
-  return true;
+  return 0;
 }
 
 // A climb is explicit. Cap both vertical speed and the energy spent on

@@ -289,3 +289,34 @@ test("the first weight-bearing frame after a pivot is the anchor for the next on
   step(.56);
   assert.ok(Math.abs(.56+p.side-.5)<1e-6);
 });
+
+test("the ridden boar raises its snout across the hollow at the foot of the falls", () => {
+  const boar = buildAnimal("boar"),
+    root = boar.group;
+  boar.ride.on = true;
+  const snout = root.getObjectByName("Snout");
+  const vertices = snout.geometry.getAttribute("position"),
+    v = new THREE.Vector3();
+  let time = 0;
+  for (const [x, z, dir] of [
+    [-640.17, 321.16, 3.93],
+    [-640.07, 321.34, 4.53],
+    [-626.53, 328.23, 0.16],
+    [-639.783, 321.9204, Math.PI],
+    [-639.783, 321.9204, 2.74178],
+  ]) {
+    root.position.set(x, height(x, z), z);
+    root.rotation.y = dir;
+    for (let i = 0; i < 30; i++) {
+      boar.animate((time += 1 / 60), false, false, true);
+      root.updateMatrixWorld();
+      for (let j = 0; j < vertices.count; j++) {
+        v.fromBufferAttribute(vertices, j).applyMatrix4(snout.matrixWorld);
+        assert.ok(v.y >= height(v.x, v.z), [x, z, i, j, v.y - height(v.x, v.z)].join(" "));
+      }
+    }
+  }
+  boar.ride.on = false;
+  boar.animate(time + 1, true, false, true);
+  assert.ok(Math.abs(snout.parent.rotation.x - 0.32) < 0.001);
+});
