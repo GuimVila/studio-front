@@ -39,22 +39,19 @@ export function skipTarget(from: Point, azimuth: number, water: Water, ground: G
 // Release beside the scarf, so the first ripple is visible past the
 // character. Prefer the side with room for a run of bounces. This extra
 // check only runs when a throw starts, not on every HUD update.
-export function skipLane(from:Point, azimuth:number, water:Water, ground:Ground) {
+export function skipLane(from:Point, azimuth:number, water:Water, ground:Ground, clear?:(point:Point)=>boolean) {
   let best: ReturnType<typeof skipTarget> = null;
-  let length=-1;
+  let score=-1;
+  const goal=skipBudget(sweetSpot);
   for (const side of [-1,1,0]) {
-    const hand={ x:from.x+side*.96*Math.cos(azimuth), y:from.y, z:from.z-side*.96*Math.sin(azimuth) };
-    const t=skipTarget(hand,azimuth-side*.24,water,ground);
+    const hand={ x:from.x+side*1.08*Math.cos(azimuth), y:from.y, z:from.z-side*1.08*Math.sin(azimuth) };
+    const t=skipTarget(hand,azimuth-side*.105,water,ground);
     if (!t) continue;
-    let run=0;
-    for (;run<6;run++) {
-      const d=(run+1)*t.speed*.1;
-      const x=t.x+t.dx*d,z=t.z+t.dz*d;
-      const y=water(x,z);
-      if (y===null || ground(x,z)>=y) break;
-    }
-    if (run>length) { best=t; length=run; }
-    if (length===6) break;
+    const run=previewSkips(t,from.y,water,ground);
+    const visible=side!==0 && (!clear || clear(t));
+    if (run===goal && visible) return t;
+    const rank=run*2+Number(visible);
+    if (rank>score) { best=t; score=rank; }
   }
   return best;
 }
@@ -70,7 +67,7 @@ export function skipBudget(power:number) {
 // Bounded substeps keep a low bounce from crossing an entire bank on
 // a slow frame. Ordinary thrown rocks follow the same collision checks.
 export function flyStone(p:Point, v:Point, dt:number, remaining:number,
-  water:Water, ground:Ground, impact?:(point:Point)=>void) {
+  water:Water, ground:Ground, impact?:(point:Point)=>void, previous=0) {
   const steps=Math.max(1,Math.ceil(dt*100)), step=dt/steps;
   let bounced=false;
   for(let i=0;i<steps;i++){
@@ -84,7 +81,8 @@ export function flyStone(p:Point, v:Point, dt:number, remaining:number,
       p.y=y+.02;
       if (remaining<=0) return "sunk";
       v.x*=.8; v.z*=.8;
-      v.y=1.85+Math.min(.95,remaining*.15);
+      // Spin buys more contacts without moving the earlier marked ones.
+      v.y=Math.max(1.7,2.6-previous*.15);
       // Continue testing the rest of the frame against the opposite bank.
       // Even at the game's maximum step the next bounce is a later frame.
       bounced=true;
@@ -93,6 +91,22 @@ export function flyStone(p:Point, v:Point, dt:number, remaining:number,
     if (p.y < floor) return "ground";
   }
   return bounced ? "bounce" : "air";
+}
+
+// Preview the five-bounce goal through the same flight and bank tests
+// as the throw. This is evaluated once per press, never in the render loop.
+export function previewSkips(target:NonNullable<ReturnType<typeof skipTarget>>, fromY:number,
+  water:Water, ground:Ground, mark?:(p:Point,index:number)=>void) {
+  const p={ x:target.startX,y:fromY+release.up,z:target.startZ };
+  const v={ x:target.dx*target.speed,y:target.lift,z:target.dz*target.speed };
+  const goal=skipBudget(sweetSpot);
+  let count=0;
+  const bounce=(point:Point)=>{ mark?.(point,count); count++; };
+  for(let i=0;i<180 && count<goal;i++) {
+    const hit=flyStone(p,v,1/60,goal-count,water,ground,bounce,count);
+    if(hit==="sunk" || hit==="ground") break;
+  }
+  return count;
 }
 
 export function reachableBank(from: Point, to: Point, water: Water, ground: Ground) {

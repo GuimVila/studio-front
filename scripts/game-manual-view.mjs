@@ -121,13 +121,14 @@ try {
       await new Promise(requestAnimationFrame);
       const along=line.along(p.x,p.z);
       const lateral=line.across(p.x,p.z)-.6;
-      const stone=Math.max(4.19,3.33+Math.sqrt(3.26**2-lateral**2));
+      // Gravity can carry the ball off the rounded side before the portal.
+      const stone=Math.abs(lateral)<=3.26 ? Math.max(4.19,3.33+Math.sqrt(3.26**2-lateral**2)) : null;
       profile.push([along,p.y-y,lateral,stone,p.grounded]);
       if (along<42) break;
     }
     return profile;
   });
-  const onRoof=path.filter(([v])=>v>=42);
+  const onRoof=path.filter(([v,,,stone])=>v>=42 && stone!==null);
   const clearance=onRoof.map(([,height,,stone])=>height-stone);
   const min=Math.min(...clearance);
   if(min<-.01) console.log("Low point",onRoof[clearance.indexOf(min)],onRoof[0]);

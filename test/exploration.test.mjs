@@ -627,7 +627,7 @@ test("the indicated first bounce fits a narrow stream and a gold throw can score
     const v={ x:0,y:target.lift,z:-target.speed };
     let count=0, hit;
     for (let i=0;i<5*hz;i++) {
-      hit=flyStone(p,v,1/hz,5-count,water,floor);
+      hit=flyStone(p,v,1/hz,5-count,water,floor,undefined,count);
       if (hit==="bounce") count++;
       if (hit==="ground" || hit==="sunk") break;
     }
@@ -638,23 +638,29 @@ test("the indicated first bounce fits a narrow stream and a gold throw can score
 });
 
 test("the side throw leaves the player's silhouette and reaches the marked point on the live river", async () => {
-  const { skipLane, flyStone, release }=await import("../app/lib/game/shore.ts");
+  const { skipLane, flyStone, release, previewSkips }=await import("../app/lib/game/shore.ts");
   const x=506.8486554,z=109.0038198,az=-2.52055191;
   const from={x,y:height(x,z),z};
-  const aim=skipLane(from,az,waterSurfaceAt,height);
-  assert.ok(aim);
-  assert.ok(Math.abs((aim.x-x)*Math.cos(az)-(aim.z-z)*Math.sin(az))>1.5);
-  for (const hz of [15,30,60,120]) {
-    const p={ x:aim.startX,y:from.y+release.up,z:aim.startZ };
-    const v={ x:aim.dx*aim.speed,y:aim.lift,z:aim.dz*aim.speed };
-    let count=0;
-    for(let i=0;i<4*hz;i++) {
-      const hit=flyStone(p,v,1/hz,5-count,waterSurfaceAt,height,contact=>{
-        if (!count) assert.ok(Math.hypot(contact.x-aim.x,contact.z-aim.z)<.25);
-        count++;
-      });
-      if(hit==="sunk"||hit==="ground")break;
+  const side=p=>(p.x-x)*Math.cos(az)-(p.z-z)*Math.sin(az);
+  for (const way of [1,-1]) {
+    const aim=skipLane(from,az,waterSurfaceAt,height,p=>way*side(p)>0);
+    assert.ok(aim && way*side(aim)>1.35);
+    const rings=[];
+    assert.equal(previewSkips(aim,from.y,waterSurfaceAt,height,p=>rings.push({...p})),5);
+    assert.ok(rings.every(p=>waterSurfaceAt(p.x,p.z)!==null));
+    for (const hz of [15,30,60,120]) for (const budget of [5,7]) {
+      const p={ x:aim.startX,y:from.y+release.up,z:aim.startZ };
+      const v={ x:aim.dx*aim.speed,y:aim.lift,z:aim.dz*aim.speed };
+      let count=0;
+      for(let i=0;i<4*hz && count<5;i++) {
+        const hit=flyStone(p,v,1/hz,budget-count,waterSurfaceAt,height,contact=>{
+          if (!count) assert.ok(Math.hypot(contact.x-aim.x,contact.z-aim.z)<.25);
+          assert.ok(Math.hypot(contact.x-rings[count].x,contact.z-rings[count].z)<.28);
+          count++;
+        },count);
+        if(hit==="sunk"||hit==="ground")break;
+      }
+      assert.equal(count,5);
     }
-    assert.equal(count,5);
   }
 });

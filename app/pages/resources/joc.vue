@@ -864,7 +864,7 @@ import { chestnut,makeChestnut } from "~/lib/game/chestnut";
 import { cacheLocation, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
-import { flyStone, release, skipTarget, skipLane, skipPower, skipBudget, sweetSpot, reachableBank } from "~/lib/game/shore";
+import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipBudget, sweetSpot, reachableBank } from "~/lib/game/shore";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, lineAt, vaultFloor, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
@@ -1597,7 +1597,7 @@ const skipCount = ref<number | null>(null);
 const skipBest = ref(0);
 let skipSince = 0, skipLast = 0, skipPointer = -1;
 let skipAim: ReturnType<typeof skipTarget> = null;
-let skipRing: THREE.Mesh<THREE.RingGeometry,THREE.MeshBasicMaterial> | null = null;
+let skipRing: THREE.InstancedMesh<THREE.RingGeometry,THREE.MeshBasicMaterial> | null = null;
 const aimStone = () => skipTarget(player,azimuth,waterSurfaceAt,surfaceHeight);
 function holdStone(e: PointerEvent) {
   if (e.button!==0 || skipCharge.value!==null) return;
@@ -1616,20 +1616,41 @@ function cancelSkip(e?: Event) {
   skipCharge.value=null;
   if (skipRing) skipRing.visible=false;
 }
+// One query at release preparation, not a raycast through all the foliage.
+function clearThrowView(target:{x:number; z:number}) {
+  const {x,z}=camera.position;
+  const dx=target.x-x,dz=target.z-z,length2=dx*dx+dz*dz;
+  if (length2<.01) return false;
+  let clear=true;
+  treeIndex?.near(x+dx*.5,z+dz*.5,Math.sqrt(length2)*.5+1,i=>{
+    const tree=worldTrees[i]!;
+    if (!clear || missingTrees.has(tree.key)) return;
+    const u=tree.x-x,v=tree.z-z,t=(u*dx+v*dz)/length2;
+    if (t>0 && t<1 && (u-t*dx)**2+(v-t*dz)**2<.6**2) clear=false;
+  });
+  return clear;
+}
 function skipStart() {
   if (skipCharge.value!==null || skipCount.value!==null || !canSkip.value) return;
   if (!stones.value) { say("Et cal una pedra. Busca’n a la vora del riu."); return; }
-  skipAim=skipLane(player,azimuth,waterSurfaceAt,surfaceHeight);
+  skipAim=skipLane(player,azimuth,waterSurfaceAt,surfaceHeight,clearThrowView);
   if (!skipAim) return;
   if (!skipRing) {
-    skipRing=new THREE.Mesh(new THREE.RingGeometry(.33,.395,32),
-      new THREE.MeshBasicMaterial({ color:0xffde86, transparent:true, depthWrite:false, depthTest:false, toneMapped:false }));
-    skipRing.rotation.x=-Math.PI/2;
+    skipRing=new THREE.InstancedMesh(new THREE.RingGeometry(.31,.39,32).rotateX(-Math.PI/2),
+      new THREE.MeshBasicMaterial({ color:0xffde86, transparent:true, depthWrite:false, toneMapped:false }),
+      skipBudget(sweetSpot));
     skipRing.renderOrder=10;
     scene.add(skipRing);
   }
-  skipRing.position.set(skipAim.x,skipAim.y+.055,skipAim.z);
-  skipRing.visible=true;
+  // Trunks in front of the water must still occlude the guide.
+  const rings=skipRing, transform=new THREE.Matrix4();
+  rings.count=previewSkips(skipAim,player.y,waterSurfaceAt,surfaceHeight,(p,i)=>{
+    const size=1-i*.14;
+    rings.setMatrixAt(i,transform.makeScale(size,size,size).setPosition(p.x,p.y+.055,p.z));
+  });
+  rings.instanceMatrix.needsUpdate=true;
+  rings.computeBoundingSphere();
+  rings.visible=true;
   skipSince=time;
   skipCharge.value=0;
   stepVelocity.x=stepVelocity.z=0;
@@ -8327,7 +8348,7 @@ function loop(now: number, manual = false) {
     const hit=flyStone(pv.m.position,pv.v,dt,(pv.budget??0)-(pv.skips??0),waterSurfaceAt,surfaceHeight,p=>{
       splash(p.x,p.y,p.z,9,1.6);
       if (pv.skips!==undefined) skipCount.value=++pv.skips;
-    });
+    },pv.skips);
     if (pv.skips === undefined) pv.m.rotation.x += dt * 8; else pv.m.rotation.y += dt * 22;
     pv.life -= dt;
     if (hit==="sunk") {
@@ -9187,6 +9208,7 @@ onBeforeUnmount(() => {
   plotGuide?.geometry.dispose();
   plotGuide?.material.dispose();
   roomGuide?.geometry.dispose();
+  skipRing?.dispose();
   skipRing?.geometry.dispose();
   skipRing?.material.dispose();
   roomGuide?.material.dispose();
