@@ -50,3 +50,16 @@ test("moving into and out of a dense group does not pop the cutoff on reselectio
     assert.equal(u.w,band.end**2);
   }
 });
+
+test("adjacent trees stagger the start, keeping the near and far shaders exactly paired", () => {
+  const sections=[false,true].map(card => {
+    const m=new MeshBasicMaterial();
+    blendTree(m,new Vector4(),card);
+    const shader={uniforms:{},vertexShader:"#include <common>\nvoid main() {\n}",fragmentShader:""};
+    m.onBeforeCompile(shader);
+    return shader.vertexShader.match(/float stagger[\s\S]*?vTreeFar = smoothstep[^;]+;/)?.[0];
+  });
+  assert.ok(sections[0]?.includes("instanceMatrix[3].xz"));
+  assert.equal(sections[0],sections[1]);
+  assert.ok(treeBand(70).end - treeBand(70).start >= 12);
+});

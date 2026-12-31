@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const loader = createJiti(import.meta.url, {alias: {"~": fileURLToPath(new URL("../app",import.meta.url))}});
 const { nearestRiver, rideRiver, buildObstacle, startSkid, skidAlong, obstacleSite } = await loader.import("../app/lib/game/surf.ts");
-const origin = nearestRiver(511.3,112.2,5);
+// The channel now bends towards the Arbúcies mouth. Start on its straight approach.
+const origin = nearestRiver(507,112,5);
 const foam = new THREE.Texture();
 const mats = { trunk: new THREE.MeshBasicMaterial(), rock: new THREE.MeshBasicMaterial() };
 const site = obstacleSite(origin, 20);

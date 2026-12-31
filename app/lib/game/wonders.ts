@@ -11,7 +11,7 @@ import { windTerrace } from "./windTerrace";
 import { makeMill, mill } from "./riverMill";
 import { mistBow } from "./mistBow";
 import { cragMartins } from "./cragMartins";
-import { makeTors } from "./granite";
+import { fracture, makeTors } from "./granite";
 import { makeKeep } from "./lookouts";
 import { waterSurfaceAt, surfaceHeight, heightAt, waterLevel, pathDistance, WONDERS, WATERFALL_POOL, waterfallLip } from "./world3d";
 
@@ -269,7 +269,7 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   const tors=makeTors(surfaceHeight);
   group.add(tors.root);
   solids.push(...tors.solids);
-  const martins=cragMartins();
+  const martins=cragMartins((u,v)=>surfaceHeight(...fracture.point(u,v))-tors.root.position.y);
   tors.root.add(martins.mesh);
   updates.push((t,_dt,cam,night)=>martins.update(t,
     (cam.x-tors.root.position.x)**2+(cam.z-tors.root.position.z)**2<135**2,night));

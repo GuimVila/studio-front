@@ -118,6 +118,11 @@ export function meadowBatch(geo: THREE.InstancedBufferGeometry) {
 
 // A tile crossing the wrap seam may have blades on either edge. Include
 // both copies in the visibility test without actually drawing them twice.
+// At 48% of the span all blades are invisible. A jittered tuft can
+// pull a root across at most .975 cells per axis (largest pull on oats).
+export const meadowReach = (span: number) => span * .48 + .975 * 1.7 * .9 * Math.SQRT2 + .005;
+const reaches = spans.map(meadowReach);
+
 export function meadowView(
   terrain: Float32Array,
   size: number,
@@ -157,8 +162,7 @@ export function meadowView(
   const visible = (box: THREE.Box3, x: number, z: number, width: number, center: THREE.Vector2, radius: number, cover?: FarmOcclusion) => {
     const dx = Math.max(0, x - center.x, center.x - x - width);
     const dz = Math.max(0, z - center.y, center.y - z - width);
-    // The vertex shader pulls a blade up to 1.4 m along either axis.
-    if (dx * dx + dz * dz > (radius + 2) ** 2) return false;
+    if (dx * dx + dz * dz > radius * radius) return false;
     if (box.min.x !== x - 2 || box.min.z !== z - 2 || box.max.x !== x + width + 2) sample(box, x, z, width);
     return !box.isEmpty() && frustum.intersectsBox(box) && !cover?.hidesBox(box);
   };
@@ -182,7 +186,7 @@ export function meadowView(
     frustum.setFromProjectionMatrix(projection);
     let changed = density !== previous;
     for (let j = 0; j < bins; j++) {
-      const span = spans[Math.floor(j / (N * N))]!,
+      const group = Math.floor(j / (N * N)), span = spans[group]!, radius = reaches[group]!,
         side = span / N;
       const left = center.x - span / 2,
         bottom = center.y - span / 2;
@@ -193,10 +197,10 @@ export function meadowView(
       const wrapX = x + side >= left + span,
         wrapZ = z + side >= bottom + span;
       const draw = Number(
-        visible(cells[j]!, x, z, side, center, span / 2, cover) ||
-          (wrapX && visible(box, x - span, z, side, center, span / 2, cover)) ||
-          (wrapZ && visible(box, x, z - span, side, center, span / 2, cover)) ||
-          (wrapX && wrapZ && visible(box, x - span, z - span, side, center, span / 2, cover)),
+        visible(cells[j]!, x, z, side, center, radius, cover) ||
+          (wrapX && visible(box, x - span, z, side, center, radius, cover)) ||
+          (wrapZ && visible(box, x, z - span, side, center, radius, cover)) ||
+          (wrapX && wrapZ && visible(box, x - span, z - span, side, center, radius, cover)),
       );
       if (active[j] !== draw) {
         active[j] = draw;

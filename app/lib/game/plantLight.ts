@@ -1,6 +1,4 @@
 import { landscapeLights, landscapeShadows } from "./surfaceLight";
-// Light for the generated trees and bushes. Their kind of material ignores the light of the sky picture, which
-// everything else in the scene gets: without this, whatever is in the shade is black.
 import * as THREE from "three";
 
 const sunView = { value: new THREE.Vector3(0, 1, 0) }, through = { value: 0 }; // where the sun is, seen from the camera, and how strongly it shines through a leaf
@@ -33,9 +31,14 @@ export function inDaylight(draw: () => void) {
 }
 
 /** `grey` > 0 takes some of the colour out: the leaf pictures are greener than any real leaf. */
-export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, grey = 0 } = {}) {
-  material.shininess = 0;
-  material.specular.set(0x000000);
+export function lightPlant(material: THREE.MeshPhongMaterial | THREE.MeshStandardMaterial, { leaf = false, grey = 0 } = {}) {
+  // Only legacy shrubs need the substitute skylight. Standard
+  // materials already integrate the scene's environment.
+  const phong = material instanceof THREE.MeshPhongMaterial;
+  if (phong) {
+    material.shininess = 0;
+    material.specular.set(0x000000);
+  }
   const before = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
     before(shader, renderer);
@@ -47,7 +50,7 @@ export function lightPlant(material: THREE.MeshPhongMaterial, { leaf = false, gr
     // both faces of a leaf take the light of the crown
     if (leaf) f = f.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
     f = f.replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.72), ${grey.toFixed(2)});`);
-    f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= skyLift;");
+    if (phong) f = f.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= skyLift;");
     shader.fragmentShader = f
       .replace("#include <lights_fragment_begin>", landscapeLights)
       .replace("#include <shadowmap_pars_fragment>", landscapeShadows);

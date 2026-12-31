@@ -52,6 +52,7 @@
               <button v-if="pointCard.place" type="button" class="game__btn" @click="destination = pointCard.place; goTo(); mapOpen = false">Ves-hi caminant</button>
             </article>
             <p v-if="points.length" class="atlas-hint">Toca un indret per fixar-ne la fitxa. Arrossega el mapa per explorar-lo.</p>
+            <small>Relleu adaptat de l’<a href="https://www.icgc.cat/ca/Geoinformacio-i-mapes/Dades-i-productes/Elevacions/Elevacions-territorial/Models-delevacions" target="_blank" rel="noopener">ICGC</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
             <p class="atlas-key"><span>◆ Excursió</span><span>▲ Cim</span><span>▣ Estació</span></p>
           </aside>
         </div>
@@ -740,6 +741,7 @@ import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
+import { coast } from "~/lib/game/hydrography";
 import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { restWood, woodpile } from "~/lib/game/looseWood";
@@ -1800,6 +1802,10 @@ function mapLinework() {
   }
   const paths = worldPaths().map(c => ({ ...line(c.points), track: c.track, summit: c.points === summitTrail }));
   const streams = rivers().map(line);
+  const shore = line([...Array.from({ length: 146 }, (_,i)=>{
+    const x=140+8*i;
+    return {x,y:coast(x)};
+  }),{x:1300,y:1100},{x:140,y:1100}]);
   const pools = POOLS.map(([x, z, radius]) => line(Array.from({ length: 64 }, (_, i) => {
     const a = i * Math.PI / 32, r = lakeRadius(radius, a);
     return { x: x + Math.cos(a) * r, y: z + Math.sin(a) * r };
@@ -1835,6 +1841,7 @@ function mapLinework() {
     });
     ctx.fillStyle = "#237a99";
     for (const p of pools) if (visible(p)) ctx.fill(p.path);
+    if (visible(shore)) ctx.fill(shore.path);
     ctx.restore();
   };
 }

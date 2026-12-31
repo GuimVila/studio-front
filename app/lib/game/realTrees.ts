@@ -1,6 +1,7 @@
 // Realistic trees for the realistic style: EZ-Tree (MIT, Daniel Greenheck) generates beeches, holm oaks and firs
 // with trunk, branches and leaves. Near trees are full models (instanced); far ones are
 // upright cards with views of the same branches from around the trunk.
+import { fixedDielectric } from "./surfacePbr";
 import { groundLook } from "./groundLook";
 import { trunkSection } from "./trunkSection";
 import { treeModel } from "./treeModel";
@@ -84,15 +85,27 @@ function cleanEdges(tex: THREE.Texture) {
     const base = new THREE.Matrix4().makeScale(scl, scl, scl);
     const items = forests[speciesKey];
 
-    // full trees up close
-    const branches = new THREE.InstancedMesh(t.branchesMesh.geometry, t.branchesMesh.material as THREE.Material, NEARBY);
-    // The two bark variants share the weather response.
-    if (speciesKey === "beech") {
-      const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
-      bark.normalScale.set(.46, .46);
-      bark.aoMapIntensity = .48;
-    }
-    const leavesMat = t.leavesMesh.material as THREE.MeshPhongMaterial;
+    // The generator attaches a linear roughness texture to a Phong
+    // material. Use it with its matching albedo, normal and occlusion.
+    const original = t.branchesMesh.material as THREE.MeshPhongMaterial & { roughnessMap: THREE.Texture };
+    const smooth = speciesKey === "beech";
+    const bark = new THREE.MeshStandardMaterial({
+      name: "branches", color: original.color, map: original.map, roughnessMap: original.roughnessMap,
+      normalMap: original.normalMap, aoMap: original.aoMap, aoMapIntensity: smooth ? .5 : .84,
+      roughness: 1, metalness: 0,
+    });
+    bark.normalScale.setScalar(smooth ? .36 : .83);
+    t.branchesMesh.material = bark;
+    original.dispose();
+    const branches = new THREE.InstancedMesh(t.branchesMesh.geometry, bark, NEARBY);
+    const sourceLeaf = t.leavesMesh.material as THREE.MeshPhongMaterial;
+    const leavesMat = new THREE.MeshStandardMaterial({
+      name: "leaves", side: THREE.DoubleSide, map: sourceLeaf.map, color: sourceLeaf.color,
+      roughness: speciesKey === "holmOak" ? .69 : .8, metalness: 0,
+      alphaTest: sourceLeaf.alphaTest,
+    });
+    t.leavesMesh.material = leavesMat;
+    sourceLeaf.dispose();
     // the leaf texture comes premultiplied and leaves reddish edges: we use it as it is
     if (leavesMat.map) cleanEdges(leavesMat.map);
     // leaf edges fade over the 4 samples of each pixel (no sparkle, no staircase)
@@ -119,7 +132,10 @@ function cleanEdges(tex: THREE.Texture) {
           #include <beginnormal_vertex>
           #ifdef USE_INSTANCING
             vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
-            float fold = smoothstep(uCanopyBand.z, uCanopyBand.w, dot(offset,offset));
+            // Phase each crown by its fixed root, never by its position
+            // in the culled buffer. Finish before the second quad retires.
+            float onset = fract(dot(instanceMatrix[3].xz, vec2(.197,.391))) * .22;
+            float fold = smoothstep(mix(uCanopyBand.z,uCanopyBand.w,onset), uCanopyBand.w, dot(offset,offset));
             if (sprayFold.w > .5) {
               // Once the planes coincide, avoid another texture sample
               // and depth write at every fragment of the same leaf.
@@ -142,15 +158,16 @@ function cleanEdges(tex: THREE.Texture) {
     };
     leavesMat.customProgramCacheKey = () => "valley-canopy";
     lightPlant(leavesMat, { leaf: true, grey: 0.42 });
-    const bark = t.branchesMesh.material as THREE.MeshPhongMaterial;
     const branch = (t.options as {branch:{sections:Record<number, number>}}).branch;
-    barkCoordinates(branches.geometry, scl, branch.sections[0]!);
-    for (const map of [bark.map, bark.normalMap, bark.aoMap, bark.specularMap]) if (map) {
+    barkCoordinates(branches.geometry, scl);
+    for (const map of [bark.map, bark.normalMap, bark.aoMap, bark.roughnessMap]) if (map) {
       map.repeat.set(1,1);
       map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     }
-    weatherBark(bark, detail);
+    weatherBark(bark, detail, smooth);
     lightPlant(bark, { grey: .21 });
+    fixedDielectric(bark);
+    fixedDielectric(leavesMat);
     const radius = (t.options as { branch: { radius: Record<number, number> } }).branch.radius[0]! * scl;
     const roots = treeRoots(group, bark, radius, variant, NEARBY);
     const leaves = new THREE.InstancedMesh(t.leavesMesh.geometry, leavesMat, NEARBY);
@@ -249,7 +266,7 @@ function cleanEdges(tex: THREE.Texture) {
     photographs.push(photograph);
     // Refresh only when source images arrive. Do not redraw all six
     // silhouettes at arbitrary times while the player is already walking.
-    const maps = [leavesMat.map, bark.map, bark.normalMap, bark.aoMap, bark.specularMap].filter((m): m is THREE.Texture => !!m);
+    const maps = [leavesMat.map, bark.map, bark.normalMap, bark.aoMap, bark.roughnessMap].filter((m): m is THREE.Texture => !!m);
     let loaded = -1;
     const prepare = () => {
       let count = 0;
@@ -298,8 +315,13 @@ function cleanEdges(tex: THREE.Texture) {
     const pos = sources.map(m => new THREE.Vector3().setFromMatrixPosition(m));
     const keys = pos.map((_, j) => `${speciesKey}:${j * 2 + variant}`);
     const colors = pos.map(({ x, z }) => {
-      const hue = Math.sin(.042 * x + .087 * z) * .1 + Math.cos(x + z) * .07;
-      return new THREE.Color(1 + hue, .97 + hue * .31, .96 - hue * .42);
+      // The same tint goes to near foliage and distant views. A grove
+      // varies slowly with exposure, with smaller differences per tree.
+      const stand = Math.sin(.062 * x + .087 * z + Math.cos(.083 * x));
+      const hue = stand * .13 + Math.cos(x * 13.7 + z * 9.3) * .082;
+      const light = 1 + .095 * Math.sin(.15*x - .08*z);
+      const russet = speciesKey === "beech" && (station === "winter" || station === "autumn");
+      return new THREE.Color(1 + hue, .99 + hue * (russet ? -.68 : .34), .97 - hue * .68).multiplyScalar(light);
     });
     const index = spatialIndex(count, (i) => pos[i]!.x, (i) => pos[i]!.z, 64);
     const cards = distantTrees(far, sources, colors);
@@ -326,7 +348,7 @@ function cleanEdges(tex: THREE.Texture) {
   function update(x: number, z: number, time: number, visibility = FAR_R) {
     clock.value = time;
     const finish = Math.min(nearR * .81, 26);
-    transition.value.set(x,z,(finish*.68)**2,finish**2);
+    transition.value.set(x,z,(finish*.54)**2,finish**2);
     const move = Math.hypot(x - lastX, z - lastZ);
     const progress = Math.max(move / TREE_GUARD, (time - last) / .4);
     for (const sys of systems) sys.follower.advance(x, z, progress);

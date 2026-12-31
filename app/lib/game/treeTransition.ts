@@ -3,7 +3,7 @@ import type { Material, Vector4 } from "three";
 // Trees can travel this far relative to the viewer between selection passes.
 // Include both sets of instances early enough to cover the full crossfade.
 export const TREE_GUARD = 3;
-export const TREE_HALF_FADE = 4;
+export const TREE_HALF_FADE = 6;
 export const treeQueryRadius = (reach: number) => reach + TREE_HALF_FADE + TREE_GUARD;
 
 export function treeBand(reach: number, overflow = Infinity) {
@@ -51,7 +51,11 @@ varying float vTreeFar;`)
       .replace(/void main\s*\(\s*\)\s*\{/, `void main() {
 #ifdef USE_INSTANCING
   vec2 rootDelta = instanceMatrix[3].xz - uTreeBand.xy;
-  vTreeFar = smoothstep(uTreeBand.z, uTreeBand.w, dot(rootDelta, rootDelta));
+  // Use the identical origin in the card, branches and canopy. Vary only
+  // the start, preserving the common upper bound for the instance budget.
+  float stagger = .24 * fract(dot(instanceMatrix[3].xz, vec2(.073,.139)));
+  float startTree = mix(uTreeBand.z, uTreeBand.w, stagger);
+  vTreeFar = smoothstep(startTree, uTreeBand.w, dot(rootDelta, rootDelta));
   if (${card ? "vTreeFar <= 0." : "vTreeFar >= 1."}) {
     gl_Position = vec4(2.,2.,2.,1.);
     return;
