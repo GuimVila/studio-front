@@ -60,7 +60,7 @@ try {
         group = g.scene().getObjectByName("Feeding pools");
       return {
         visible: group.visible,
-        kind: group.children.find((c) => c.isGroup)?.children[0]?.name,
+        kind: group.children.find((c) => c.isInstancedMesh)?.name,
         spot: g.fish.spot()?.float.toArray(),
       };
     });
@@ -69,8 +69,8 @@ try {
     await page.waitForFunction(
       () => {
         const group = window.__game.scene().getObjectByName("Feeding pools");
-        const lead = group.children.find((c) => c.isGroup).children[0];
-        return lead.rotation.x > 0.04 && lead.rotation.x < 0.68;
+        const lead = group.children.find((c) => c.isInstancedMesh).instanceMatrix.array;
+        return lead[13] > 0.58 && lead[6] > 0;
       },
       null,
       { timeout: 15000 },

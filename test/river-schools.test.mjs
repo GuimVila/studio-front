@@ -82,20 +82,26 @@ test("each school has an accessible bank, a cast over the fish and a continuous 
     }
     shoal.update(0.32, x, z, false, false);
     assert.ok(shoal.group.visible);
-    const fish = shoal.group.children.find((c) => c.isGroup).children;
-    assert.ok(fish.length === 3 && fish.every((f) => f.name === kind));
+    const fish = shoal.group.children.filter((c) => c.isInstancedMesh);
+    assert.ok(fish.length === 2 && fish.every((m) => m.name === kind && m.count === 3));
+    const poses = () => fish[0].instanceMatrix.array.slice();
+    assert.ok(poses()[13] > 0.4);
+    assert.deepEqual(poses(), fish[1].instanceMatrix.array);
+    const ring = shoal.group.children.find((c) => !c.isInstancedMesh);
+    const prevX = ring.position.x;
+    shoal.update(0.55, x, z, false, false);
+    assert.notEqual(ring.position.x, prevX);
     shoal.update(0.1, x, z, true, false);
-    const previous = fish.map((f) => f.position.toArray());
+    const previous = poses();
     shoal.update(0.6, x, z, true, false);
-    assert.deepEqual(
-      fish.map((f) => f.position.toArray()),
-      previous,
-    );
+    assert.deepEqual(poses(), previous);
     shoal.update(0.1, x, z, false, true);
     assert.ok(!shoal.group.visible);
   }
   shoal.update(0.1, -17, 284, false, false);
   assert.ok(!shoal.group.visible);
+  shoal.dispose();
+  assert.ok(shoal.group.children.every((c) => !c.isInstancedMesh));
 });
 
 test("only landed personal bests survive the save, by species", () => {

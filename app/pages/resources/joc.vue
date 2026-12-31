@@ -8990,6 +8990,7 @@ onBeforeUnmount(() => {
   }
   courseScenery.clear();
   cancelAnimationFrame(raf);
+  schools?.dispose();
   gamepads?.dispose();
   window.removeEventListener("resize", onResize);
   window.removeEventListener("keydown", onKey);

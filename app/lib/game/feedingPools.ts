@@ -44,23 +44,28 @@ export function feedingPools(
     if (start === null || end === null) return [];
     return [{ x, z, kind, start, end, yaw: Math.atan2(fx, fz) }];
   });
-  const shoal = new T.Group();
-  const geometry = new T.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2);
-  const wakes = Array.from({ length: 3 }, () => {
-    const wake = new T.Mesh(
-      geometry,
-      new T.MeshBasicMaterial({
-        color: 0xd9f4ed,
-        transparent: true,
-        opacity: 0.6,
-        depthWrite: false,
-        side: T.DoubleSide,
-      }),
-    );
-    group.add(wake);
-    return wake;
-  });
-  group.add(shoal);
+  // The three swimmers share two draws (flanks and fins). Only the
+  // latest impact generates a wave, centred on that fish's landing.
+  const batches: T.InstancedMesh[] = [];
+  const fish = new T.Object3D();
+  const wake = new T.Mesh(
+    new T.RingGeometry(0.95, 1, 44, 1, 0.18, Math.PI * 1.82).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: 0xd9f4ed, transparent: true, depthWrite: false }),
+  );
+  group.add(wake);
+  function clearFish() {
+    for (const batch of batches) {
+      batch.removeFromParent();
+      batch.dispose(); // geometry and materials belong to the shared fish templates
+    }
+    batches.length = 0;
+  }
+  function dispose() {
+    clearFish();
+    wake.material.dispose();
+    wake.geometry.dispose();
+    group.removeFromParent();
+  }
   let current: (typeof sites)[number] | undefined;
   let age = 0;
   function update(dt: number, px: number, pz: number, still: boolean, hidden: boolean) {
@@ -75,17 +80,19 @@ export function feedingPools(
     }
     if (!site) return;
     if (current !== site) {
-      group.position.set(site.x, 0, site.z);
+      group.position.set(site.x, site.start, site.z);
       group.rotation.y = site.yaw;
       if (current?.kind !== site.kind) {
-        shoal.clear();
-        for (let i = 0; i < 3; i++) {
-          const fish = riverFish(site.kind);
-          fish.scale.setScalar(i === 0 ? 1.26 : 0.85);
-          fish.traverse((m) => {
-            m.castShadow = false;
-          });
-          shoal.add(fish);
+        clearFish();
+        for (const part of riverFish(site.kind).children) {
+          if (!(part instanceof T.Mesh)) continue;
+          const batch = new T.InstancedMesh(part.geometry, part.material, 3);
+          batch.name = site.kind;
+          batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+          // Local bounds include the full leap and the downstream return.
+          batch.boundingSphere = new T.Sphere(new T.Vector3(), 2.6);
+          batches.push(batch);
+          group.add(batch);
         }
       }
       current = site;
@@ -95,8 +102,7 @@ export function feedingPools(
     age = (age + dt) % 6;
     const fade = 1 - T.MathUtils.smoothstep(Math.hypot(site.x - px, site.z - pz), 32, 45);
     for (let i = 0; i < 3; i++) {
-      const fish = shoal.children[i]!,
-        wake = wakes[i]!;
+      fish.scale.setScalar(i === 0 ? 1.26 : 0.85);
       const t = still ? i * 2 : (age + 6 - i * 2) % 6;
       const jump = t < 0.74 && !still;
       const swim = ((t - 0.74) * Math.PI) / 5.26;
@@ -104,7 +110,7 @@ export function feedingPools(
       const x = (i - 1) * 0.52 + (jump ? 0 : 0.32 * Math.sin(2 * swim));
       const rise = (i === 0 ? 3.35 : 2.13) * fade;
       const offset = (i - 1) * 0.62;
-      const depth = T.MathUtils.lerp(site.start, site.end, u);
+      const depth = (site.end - site.start) * u;
       fish.position.set(x, depth + (jump ? rise * u * (1 - u) - 0.09 : -0.11), 1 - 2 * u + offset);
       fish.rotation.set(
         jump ? Math.atan2(rise * (1 - 2 * u), 2) : 0,
@@ -112,12 +118,18 @@ export function feedingPools(
         0,
         "YXZ",
       );
-      const phase = still ? 0.45 : ((t + 1.26) % 2) / 2;
-      wake.position.set((i - 1) * 0.52, site.end + 0.035, -1 + offset);
-      const size = 0.13 + phase * (i === 0 ? 1.2 : 0.88);
-      wake.scale.set(size, 1, size * 0.83);
-      wake.material.opacity = 0.72 * (1 - phase) ** 2 * fade;
+      fish.updateMatrix();
+      for (const batch of batches) batch.setMatrixAt(i, fish.matrix);
     }
+    for (const batch of batches) batch.instanceMatrix.needsUpdate = true;
+    const sinceImpact = still ? 0.62 : (age + 6 - 0.74) % 6;
+    const landed = Math.floor(sinceImpact / 2);
+    const phase = (sinceImpact % 2) / 2;
+    const size = 0.13 + phase * (landed === 0 ? 1.42 : 1.04);
+    wake.position.set((landed - 1) * 0.52, site.end - site.start + 0.035, -1 + (landed - 1) * 0.62);
+    wake.rotation.y = landed * 2.39;
+    wake.scale.set(size, 1, size * 0.83);
+    wake.material.opacity = 0.79 * (1 - phase) ** 2 * fade;
   }
-  return { group, update };
+  return { group, update, dispose };
 }
