@@ -61,6 +61,22 @@ export function clearTerrain(camera:Position, player:Position, height:(x:number,
   camera.y=Math.max(eye+rise*length,height(camera.x,camera.z)+.4);
 }
 
+// Even a clear centre ray can leave the corners of the near plane
+// inside a cliff. At the foot of a wall the normal orbit would be
+// almost vertical. Look out from the player's side until the arm clears.
+// Check the actual, eased arm. Walking off a ledge must not trigger it.
+export function cliffLens(eye:Position, player:Position, height:(x:number,z:number)=>number, wasClose:boolean) {
+  const dx=eye.x-player.x, dz=eye.z-player.z, rise=eye.y-player.y;
+  const length=Math.hypot(dx,dz);
+  if (length<.01 || rise<length*(wasClose ? 1.95 : 2.45)) return false;
+  const probe=(wasClose ? 3 : 2.5)/length;
+  if (height(player.x+dx*probe,player.z+dz*probe)<player.y+4) return false;
+  eye.x=player.x;
+  eye.z=player.z;
+  eye.y=player.y+1.57;
+  return true;
+}
+
 // Keep the camera inside a narrow shelter when its boom crosses
 // the side or rear. The open doorway still frames the landscape.
 export function clearWalls(walls: readonly [number,number,number,number?][], px:number,pz:number,dx:number,dz:number,limit:number) {

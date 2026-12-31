@@ -200,3 +200,69 @@ test("all seven rock shelters have a walkable recess under a real overhang",asyn
     assert.ok(back && back.distance>2.8 && back.distance<6,"back wall "+back?.distance+label);
   }
 });
+
+test("shelter walls protect the shoulders and leave a clear view while turning",async()=>{
+  const {caves}=await loader.import("../app/lib/game/world3d.ts");
+  const {rockShelter,shelterLens}=await loader.import("../app/lib/game/rockShelter.ts");
+  const {Raycaster,Vector3,DoubleSide}=await import("three");
+  const ray=new Raycaster();
+  for (const c of caves()) {
+    const {group,solids}=rockShelter(c,height);
+    group.updateMatrixWorld(true);
+    const mesh=group.children[0];
+    mesh.material.side=DoubleSide;
+    const point=(u,v)=>{
+      const x=c.x+c.fz*u+c.fx*v,z=c.z-c.fx*u+c.fz*v;
+      return new Vector3(x,height(x,z),z);
+    };
+    const free=p=>solids.every(([x,z,r])=>Math.hypot(p.x-x,p.z-z)>=r+.55);
+    for(const side of [-1,1]) {
+      // Walk from the centre along the back wall until the foot circle stops.
+      const player=point(0,-1.96);
+      assert.ok(free(player));
+      for(let step=1;step<=45;step++) {
+        const next=point(side*step*.05,-1.96);
+        if (!free(next)) break;
+        player.copy(next);
+      }
+      const u=(player.x-c.x)*c.fz-(player.z-c.z)*c.fx;
+      assert.ok(Math.abs(u)>.67 && Math.abs(u)<1.55);
+      for(const angle of [0,.62,1.56,Math.PI,4.2,5.6]) {
+        const eye=point(u+6.3*Math.sin(angle),-1.96+6.3*Math.cos(angle));
+        eye.y=Math.max(eye.y+1,player.y+1.88);
+        const close=shelterLens([c],eye,player,false,0);
+        const label=[c.x,side,angle].join("/");
+        if(angle===0) assert.equal(close,false,"looking inside "+label);
+        if(angle===Math.PI) assert.equal(close,true,"looking out "+label);
+        if(close) {
+          assert.equal(eye.x,player.x);
+          assert.equal(eye.z,player.z);
+          assert.ok(eye.y>player.y+1.4 && eye.y<c.floor+3.2);
+          continue;
+        }
+        const normal=new Vector3(eye.x-player.x,0,eye.z-player.z).normalize();
+        for(const offset of [-.54,0,.54]) {
+          const direction=new Vector3(player.x+offset*normal.z,player.y+1.08,player.z-offset*normal.x).sub(eye);
+          ray.far=direction.length();
+          ray.set(eye,direction.normalize());
+          assert.equal(ray.intersectObject(mesh).length,0,"blocked view "+label);
+        }
+      }
+    }
+  }
+});
+
+test("shelter camera holds its view near the transition and leaves the exterior alone",async()=>{
+  const {shelterLens}=await loader.import("../app/lib/game/rockShelter.ts");
+  const rooms=[{x:0,z:0,fx:0,fz:1,dir:0,floor:0}];
+  const player={x:0,y:.1,z:0};
+  const eye=()=>({x:0,y:2,z:2.48});
+  assert.equal(shelterLens(rooms,eye(),player,false,0),false);
+  assert.equal(shelterLens(rooms,eye(),player,true,0),true);
+  assert.equal(shelterLens(rooms,eye(),player,false,1),true);
+  for(const away of [{x:0,y:7,z:0},{x:0,y:0,z:16},{x:6,y:0,z:0}]) {
+    const lens={x:3,y:9,z:5};
+    assert.equal(shelterLens(rooms,lens,away,false,0),undefined);
+    assert.deepEqual(lens,{x:3,y:9,z:5});
+  }
+});

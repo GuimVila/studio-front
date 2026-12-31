@@ -668,7 +668,7 @@ const meadowsA = (x: number, z: number) => 0.5 + 0.5 * Math.sin(x * 0.02 + Math.
 // height in metres without rivers: the valley at 130 m and the peaks, which blend into each other
 export const summits = PEAKS.slice(0, 3);
 const peaksAt = peakField(PEAKS, WORLD.W, WORLD.D);
-function mountainMetres(x: number, z: number) {
+function mountainMetres(x: number, z: number, apron: boolean) {
   let m = peaksAt(x, z, 130 + 90 * smooth(350, -350, z));
   // ridges and gullies: the relief isn't smooth
   const mountainness = smooth(200, 900, m);
@@ -679,15 +679,20 @@ function mountainMetres(x: number, z: number) {
   let dm = Math.hypot(x - wf.x, z - wf.z);
   // Recesses and buttresses around the rim, preserving the waterfall lip.
   if (Math.abs(dm - wf.r) < 17) {
-    const cut = 2.9 * Math.sin(x * .17 + z * .29) + 1.46 * Math.sin(x * .46 - z * .53) + .57 * Math.cos(x * .93 + z);
+    // Carry the outline of each southern spur down to the meadow.
+    // Continuing the high frequencies radially can reverse the slope
+    // and raise isolated cones several metres above the grass.
+    const toe = apron && dm > wf.r+1 ? (1-(wf.r+1)/dm) * smooth(40,60,z-wf.z) : 0;
+    const u = x - toe*(x-wf.x), v = z - toe*(z-wf.z);
+    const cut = 2.9 * Math.sin(u * .17 + v * .29) + 1.46 * Math.sin(u * .46 - v * .53) + .57 * Math.cos(u * .93 + v);
     dm += cut * smooth(4, 17, Math.hypot(x - wf.x - wf.r, z - wf.z));
   }
   if (dm < wf.r + 10) m = Math.max(m, THREE.MathUtils.lerp(m, wf.top + 25 * Math.sin(x * 0.09) * Math.cos(z * 0.08), 1 - smooth(wf.r - 3, wf.r + 7, dm)));
   return m;
 }
-function baseRelief(x: number, z: number) {
+function baseRelief(x: number, z: number, apron=false) {
   prepareRiver();
-  let h = mountainMetres(x, z) * M;
+  let h = mountainMetres(x, z, apron) * M;
   // rivers cut their way: near them the ground drops to the bed
   const dr = sampleGrid(gRiver!, x, z);
   if (dr < 70) {
@@ -770,7 +775,8 @@ export function atShelter(x:number, z:number) {
 const besideSummitTrail=(x:number,z:number)=>x < -482 && x > -680 && z > 94 && z < 243;
 function terrainRelief(x: number, z: number, forestSeed=false) {
   prepare();
-  let h = baseRelief(x, z);
+  // Keep the original distribution for the forest seed.
+  let h = baseRelief(x, z, !forestSeed);
   const approach = !forestSeed && besideSummitTrail(x,z);
   if(approach) {
     const ridge=ridgeHeight(x,z);
@@ -987,6 +993,49 @@ export function groundedRocks(candidates: [number, number, number][]) {
     if (face.slopeSquared <= 4) sites.push([x, z, r, seed, y]);
   }
   return sites;
+}
+
+// Inspect the whole root flare. A centre on a flat triangle is not
+// enough at the edge of a cell next to the waterfall's vertical wall.
+function ledgeRoot(x:number,z:number) {
+  const y=surfaceHeight(x,z);
+  if (steepFace(x,z,.85)) return true;
+  for(let i=0;i<8;i++) {
+    const a=i*Math.PI/4;
+    if (Math.abs(surfaceHeight(x+.85*Math.cos(a),z+.85*Math.sin(a))-y)>.9) return true;
+  }
+  return false;
+}
+
+// Only the trees in the waterfall neighbourhood take part. Move the
+// existing matrices onto a shelf without consuming any forest RNG or
+// changing indices used for chopping, stumps and saved games.
+export function seatRimTrees(nearby:THREE.Matrix4[]) {
+  const moved=new Map<number,[number,number]>();
+  const rim=WONDERS.waterfall;
+  for(const tree of nearby) {
+    const x=tree.elements[12]!, z=tree.elements[14]!;
+    const distance=Math.hypot(x-rim.x,z-rim.z);
+    if(Math.abs(distance-rim.r)>15) continue;
+    if(z>rim.z+40 && distance>rim.r+1) tree.elements[13]=surfaceHeight(x,z);
+    if(!ledgeRoot(x,z)) continue;
+    const inward=Math.atan2(rim.z-z,rim.x-x);
+    search: for(let r=4;r<=28;r+=2) {
+      for(let j=0;j<13;j++) {
+        const a=inward+(j%2 ? 1 : -1)*Math.ceil(j/2)*Math.PI/14;
+        const px=x+r*Math.cos(a), pz=z+r*Math.sin(a);
+        if(Math.hypot(px-rim.x,pz-rim.z)>rim.r-7 || pathDistance(px,pz)<5 ||
+           riverDistance(px,pz)<7 || ledgeRoot(px,pz)) continue;
+        // Keep the overlook and both banks of the headstream clear.
+        if(px>-549 && Math.abs(pz-(232+.39*(px+547)))<6) continue;
+        if(nearby.some(({elements:e})=>(px-e[12]!)**2+(pz-e[14]!)**2<9)) continue;
+        moved.set(x,[px,pz]);
+        tree.setPosition(px,surfaceHeight(px,pz),pz);
+        break search;
+      }
+    }
+  }
+  return moved;
 }
 
 export type World = {
@@ -1415,8 +1464,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // Shift only the trees within the old courtyard to its edge. Preserve
   // instance indices (save games identify each felled tree by species:index).
   const shifted = new Map<number, [number, number]>();
+  const rimTrees: THREE.Matrix4[] = [];
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
+    if (Math.abs(x-WONDERS.waterfall.x)<100 && Math.abs(z-WONDERS.waterfall.z)<100) rimTrees.push(tree);
     // Retain a pair of flanking beeches, with a window onto the valley
     // along the last twenty metres of the trail. Move trunks, never indices.
     if(x>-548 && x<-523 && Math.abs(z-(232+.39*(x+547)))<5.3) {
@@ -1474,8 +1525,10 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     shifted.set(x,[rx,rz]);
     tree.setPosition(rx,surfaceHeight(rx,rz),rz);
   }
+  const rimMoves=seatRimTrees(rimTrees);
   for(const entry of treePositions) {
-    const moved=shifted.get(entry[0]);
+    const shiftedTree=shifted.get(entry[0]);
+    const moved=rimMoves.get(shiftedTree?.[0] ?? entry[0]) ?? shiftedTree;
     if(moved) { entry[0]=moved[0]; entry[1]=moved[1]; }
   }
   const trunk = new THREE.MeshStandardMaterial({ color: "#6b5444", flatShading: true });

@@ -447,3 +447,76 @@ test("each hillside lookout has a dry approach across walkable terrain triangles
     assert.ok(ways >= 8, [id,ways].join(", "));
   }
 });
+
+test("trees on the waterfall wall keep their index, scale and orientation on dry ground", async()=>{
+  const {seatRimTrees,pathDistance,steepFace}=await loader.import("../app/lib/game/world3d.ts");
+  const {Matrix4}=await import("three");
+  // Actual trunks from the southern face plus an unaffected neighbour.
+  const sites=[[-630.7276,323.023],[-634.36,323.25],[-634.353,323.652],[-627.961,325.035],[-625.633,328.195]];
+  const trees=sites.map(([x,z],i)=>new Matrix4().makeRotationY(.13*i).multiply(new Matrix4().makeScale(1+i*.1,1+i*.1,1+i*.1)).setPosition(x,height(x,z),z));
+  const saved=trees.map(m=>m.clone());
+  const moves=seatRimTrees(trees);
+  assert.equal(moves.size,4);
+  assert.deepEqual(trees[4],saved[4]);
+  for(let i=0;i<4;i++) {
+    const e=trees[i].elements, x=e[12],z=e[14];
+    assert.deepEqual(e.slice(0,12),saved[i].elements.slice(0,12));
+    assert.deepEqual(moves.get(sites[i][0]),[x,z]);
+    assert.equal(e[13],height(x,z));
+    assert.equal(steepFace(x,z,.85),false);
+    assert.equal(waterSurfaceAt(x,z),null);
+    assert.ok(pathDistance(x,z)>=5);
+    for(let j=0;j<trees.length;j++) if(i!==j)
+      assert.ok(Math.hypot(x-trees[j].elements[12],z-trees[j].elements[14])>=3);
+  }
+  assert.equal(seatRimTrees(trees).size,0);
+  assert.deepEqual(seatRimTrees(saved),moves);
+});
+
+test("the two southern cliff approaches stop on foot and allow a deliberate climb",()=>{
+  for (const [px,pz] of [[-588,339],[-630,337]]) {
+    let x=px,z=pz;
+    for(let i=0;i<230;i++) [x,z]=terrainStep(x,z,x,z-6.5/60,height(x,z),height);
+    const start=height(x,z);
+    assert.ok(start<10 && z>325.7);
+    let spent=0;
+    for(let i=0;i<180;i++) {
+      const step=climbStep(x,z,x,z-6.5/60,1/60,100-spent,height);
+      assert.ok(step);
+      x=step.x;
+      z=step.z;
+      spent+=step.cost;
+    }
+    const climbed=height(x,z)-start;
+    assert.ok(climbed>7.5 && climbed<=7.8001);
+    assert.ok(Math.abs(climbed*1.15-spent)<1e-6);
+  }
+});
+
+test("turning against a sheer cliff looks out over the meadow without clipping the wall",async()=>{
+  const {clearTerrain,cliffLens}=await loader.import("../app/lib/game/surfaceGrid.ts");
+  for (const [x,z] of [[-587.413,329.873],[-631.585,327.908],[-630.7,325.994],[-588.17,327.944]]) {
+    const player={x,y:height(x,z),z};
+    const eye={x,y:player.y+2.6,z:z-8.4};
+    clearTerrain(eye,player,height,12);
+    assert.equal(cliffLens(eye,player,height,false),true);
+    assert.deepEqual(eye,{x,y:player.y+1.57,z});
+    const free={x,y:player.y+2.6,z:z+8.4};
+    const original={...free};
+    assert.equal(cliffLens(free,player,height,true),false);
+    assert.deepEqual(free,original);
+    assert.equal(cliffLens({x,y:player.y+17,z:z-2},player,()=>player.y,false),false);
+  }
+});
+
+test("the south meadow stays clear of detached cones beyond the cliff's foot",()=>{
+  // The spur at (-580,330) rose 3.8 m above the grass and the one
+  // at (-570,326) left a deep ditch between its peak and the wall.
+  for(let x=-580;x<=-564;x+=2) {
+    for(let z=326;z<=334;z+=2) {
+      const h=height(x,z);
+      assert.ok(h<=height(x,z-2)+.32,[x,z,h]);
+      if(z>=328) assert.ok(h<9.5,[x,z,h]);
+    }
+  }
+});

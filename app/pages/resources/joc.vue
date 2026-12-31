@@ -742,7 +742,8 @@ import { classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
-import { clearTerrain, clearWalls } from "~/lib/game/surfaceGrid";
+import { shelterLens } from "~/lib/game/rockShelter";
+import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight } from "~/lib/game/sole";
 import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, terrainStep, traversable, jumpBoost, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
@@ -5866,6 +5867,8 @@ let refillX = Infinity, refillZ = Infinity;
 let camDist = camDistance;
 const travelEye = new THREE.Vector3();
 let planCamera = false;
+let rockFirstPerson = false;
+const rockOrbit = new THREE.Vector3();
 const woods = new ForestCamera();
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
 function takeCamera(allowClearance = true) {
@@ -7978,7 +7981,8 @@ function loop(now: number, manual = false) {
       castView.focus.lerpVectors(castView.target,castView.nearTarget,zoom);
     }
   }
-  if (planCamera) camera.position.copy(travelEye);
+  if (rockFirstPerson) camera.position.copy(rockOrbit);
+  else if (planCamera) camera.position.copy(travelEye);
   // A fast-travel jump can put the old camera on the other side of a hill.
   if (reduced || camera.position.distanceToSquared(camTarget) > 45 * 45) camera.position.copy(camTarget);
   else {
@@ -8061,6 +8065,18 @@ function loop(now: number, manual = false) {
   }
   if (!inside.value && !ride && !editor.value && !closeView && !cameraRock) {
     clearTerrain(camera.position,player,surfaceHeight,castView ? Infinity : Math.hypot(camDist,alt+1.6)+2);
+  }
+  // Keep the travelling pose while looking from eye level. Easing
+  // from a zero-length arm would trap the player in first person.
+  const atEye = rockFirstPerson;
+  rockFirstPerson = false;
+  if (!inside.value && !ride && !editor.value && !closeView && !castView && !roofOf) {
+    rockOrbit.copy(camera.position);
+    const cave = shelterLens(caves(),camera.position,player,atEye,narrow);
+    if (cave ?? (player.grounded && cliffLens(camera.position,player,surfaceHeight,atEye))) {
+      closeView = rockFirstPerson = true;
+      if (character) character.group.visible = false;
+    }
   }
   const pan = reduced ? 1 : perFrame(.1);
   offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;

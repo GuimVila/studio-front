@@ -22,6 +22,55 @@ export function sheltered(c:Alcove,x:number,z:number) {
   return v>=-3.1 && v<2.8 && Math.abs((x-c.x)*c.fz-(z-c.z)*c.fx)<2.4;
 }
 
+type Point = { x:number; y:number; z:number };
+
+// The seven recesses share an open passage. Keep the smoothed lens
+// inside it, including on the way round a corner. Project sideways
+// rather than shortening the boom when looking through the opening.
+export function shelterLens(rooms:readonly Alcove[], eye:Point, player:Point, wasClose:boolean, narrow:number) {
+  for (const c of rooms) {
+    if (Math.abs(player.x-c.x)>10 || Math.abs(player.z-c.z)>10 || player.y>c.floor+2.6) continue;
+    const u=(player.x-c.x)*c.fz-(player.z-c.z)*c.fx;
+    const v=(player.x-c.x)*c.fx+(player.z-c.z)*c.fz;
+    if (Math.abs(u)>2.38 || v< -3.1 || v>8) continue;
+    const x=(eye.x-c.x)*c.fz-(eye.z-c.z)*c.fx;
+    const z=(eye.x-c.x)*c.fx+(eye.z-c.z)*c.fz;
+    // The broken windbreak runs a little beyond the roof. Only let
+    // the arm swing wide once both ends have cleared the entrance.
+    const outside=blend(Math.min(v,z),5.5,7.8);
+    if (outside===1) continue;
+    // A dry stone wall may project into either side of the opening.
+    // Aim through the centre as we cross it, releasing beyond the last stone.
+    const porch=blend(v,2.4,4.6);
+    const reach=1.46-.96*porch;
+    const side=THREE.MathUtils.lerp(THREE.MathUtils.clamp(x,-reach,reach),x,outside);
+    // When leaving downhill, bring the arm through the mouth before
+    // the slope drops out of sight behind the sill.
+    const depth=Math.max(-2.39,z,v-3.4);
+    const arm=Math.hypot(side-u,depth-v);
+    // Avoid looking along the wall while moving into it. If the
+    // offset would twist the view too far, look out at eye height.
+    const skew=Math.abs((side-u)*(z-v)-(depth-v)*(x-u));
+    const close=arm < 2.3 + .6*narrow + (wasClose ? .32 : 0) ||
+      skew > arm*Math.hypot(x-u,z-v)*(wasClose ? .57 : .69);
+    if (close) {
+      eye.x=player.x;
+      eye.z=player.z;
+      eye.y=Math.min(player.y+1.57,c.floor+3.12);
+    } else {
+      eye.x=c.x+c.fz*side+c.fx*depth;
+      eye.z=c.z-c.fx*side+c.fz*depth;
+      // The floor can be metres above the path outside. Keep the
+      // eye between it and the stone lintel when looking downhill.
+      const level=THREE.MathUtils.clamp(eye.y,c.floor+1.35+porch*1.35,c.floor+3.12);
+      const clear=blend(Math.min(depth,v),4.8,8);
+      eye.y=THREE.MathUtils.lerp(level,eye.y,clear);
+    }
+    return close;
+  }
+  return undefined;
+}
+
 export function rockShelter(c:Alcove,ground:Ground) {
   const group = new THREE.Group();
   group.position.set(c.x,c.floor,c.z);
@@ -77,12 +126,15 @@ export function rockShelter(c:Alcove,ground:Ground) {
   // to its back, including around the player's feet and the camera.
   const ledge=4.2+random()*.6;
   bed(0,-5.7,-1,6.6,5.75,2.38,.05,.79);
-  for(let i=-2;i<=2;i++) solids.push([X(1.71*i,-4.75),Z(1.71*i,-4.75),1.52]);
+  // The cut stones in front of the rear bed project past its face.
+  // Leave room for the full width of the fur, not just the foot circle.
+  for(let i=-4;i<=4;i++) solids.push([X(.88*i,-4.12),Z(.88*i,-4.12),1.57]);
   for (const side of [-1,1]) {
     const spur=side===lean;
     const lip = spur ? .16+random()*.66 : -1.65+random()*1.28;
     const u=side*(5.32+random()*.32);
     const twist=side*(.08+random()*.17);
+    const flank=pos.length;
     // Tilted, thinner shelves on the exposed flank. A much larger
     // undercut boulder holds up the other side of the roof.
     if(spur) {
@@ -99,9 +151,13 @@ export function rockShelter(c:Alcove,ground:Ground) {
         bed(u+side*.38,1.57+lip,y-.6,y+ledge/layers+.41,3.04,1.44+random()*.76,twist,.8+random()*.46);
       }
     }
-    for(let j=-1;j<3;j++) {
-      const a=side*(3.92+.19*j), b=j*1.62-1;
-      solids.push([X(a,b),Z(a,b),1.39]);
+    // Fit a row of overlapping supports to the innermost lip. Their
+    // spacing keeps the walkable edge almost straight between supports.
+    let limit=2.38;
+    for(let k=flank;k<pos.length;k+=3) limit=Math.min(limit,Math.abs(pos[k]!));
+    for(let j=-3;j<=3;j++) {
+      const a=side*(limit+1.18), b=j*.8;
+      solids.push([X(a,b),Z(a,b),1.6]);
     }
     // A fan of fallen slabs frames one side without mirroring the other.
     for(let j=0;j<6;j++){
@@ -132,7 +188,7 @@ export function rockShelter(c:Alcove,ground:Ground) {
         const level=y+.251*j;
         bed(x+.06*(random()-.5),z+(j%2)*.193,level-(j===0?.73:.075),level+.27,.37,.391,.16*lean,.87+.51*random());
       }
-      solids.push([X(x,z),Z(x,z),.4,.251*count]);
+      solids.push([X(x,z),Z(x,z),.54,.251*count]);
     }
   }
   bed(random()*2-1,-2.35,ledge+.9,ledge+3.1,7.01,4.72,-dip,.91);
