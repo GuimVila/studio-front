@@ -744,6 +744,7 @@ import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { restWood, woodpile } from "~/lib/game/looseWood";
 import { shelterLens } from "~/lib/game/rockShelter";
+import { nearPlaneLift } from "~/lib/game/nearPlane";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
@@ -782,7 +783,7 @@ import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/g
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, SADDLE_LENS, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
+import { slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, SADDLE_LENS, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -5877,7 +5878,10 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
   const faceHeight = mount && character ? character.group.position.y - player.y + .53 : 1.18;
   forestFace.set(px, py + faceHeight, pz);
   highEye.set(px + sx*canopyDistance, py + lensHeight + tilt*canopyDistance, pz + sz*canopyDistance);
-  if (mount) highEye.y = Math.max(highEye.y, heightAt(highEye.x, highEye.z) + 1.2);
+  // The travelling camera rises over the terrain on foot too. Looking
+  // from inside a slope misses the branches above the chosen sightline.
+  const lift = Math.max(0, heightAt(highEye.x, highEye.z) + 1.2 - highEye.y);
+  highEye.y += lift;
   const midX = (px + highEye.x)*.5, midZ = (pz + highEye.z)*.5;
   const radius = canopyDistance*.5 + 8;
   let high = 0, limit = Infinity;
@@ -5901,8 +5905,8 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
     return low;
   }
   const low = sample(reach);
-  const view = canopyView(high, low, reach, sample);
-  if (mount) return riderView(view, limit);
+  if (mount) return riderView(canopyView(high, low, reach, sample), limit);
+  const view = slopeView(high, low, lift, reach, sample);
   if (limit < reach) {
     view.score = Math.max(view.score, 8);
     view.reach = Math.min(view.reach, limit);
@@ -8088,6 +8092,17 @@ function loop(now: number, manual = false) {
   const framing = castView || mount ? 0 : roomOffset || (.07 + narrow * .105) * woods.framing;
   roomPitch += (framing - roomPitch) * (reduced ? 1 : perFrame(.12));
   if (roomPitch > .0001) camera.rotateX(-roomPitch);
+  if (!inside.value && !ride && !editor.value && !closeView && !cameraRock && !roofOf && !castView) {
+    // The centre ray can clear a rock while a wide corner still cuts
+    // through it. Reframe after lifting, then clear the new pitch too.
+    const extra = nearPlaneLift(camera, surfaceHeight);
+    if (extra > 0) {
+      camera.position.y += extra;
+      camera.lookAt(player.x+offerFrame.x, frameY + focusHeight + lookUp * camDist * 1.5, player.z+offerFrame.y);
+      if (roomPitch > .0001) camera.rotateX(-roomPitch);
+      camera.position.y += nearPlaneLift(camera, surfaceHeight);
+    }
+  }
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train
   if (ride && ride.phase !== "fade") {
     camera.position.copy(ride.cam);

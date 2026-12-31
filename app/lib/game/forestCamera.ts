@@ -89,6 +89,20 @@ export function canopyView(high: number, low: number, reach: number, sample: (di
   return { score: low < high * .7 ? high : 0, reach, clear: low < .35 };
 }
 
+// On a bank the ground lifts the long arm into a crown, while a short
+// arm can stay below it. A small screen at that angle can still cover
+// the face. Only intervene if coming in removes most of the obstruction.
+export function slopeView(high: number, low: number, lift: number, reach: number,
+  sample: (distance: number) => number): View {
+  const view = canopyView(high, low, reach, sample);
+  if (lift > .65 && high > 3 && low < high * .45) {
+    // Includes the higher threshold after a manual orbit. The normal
+    // entry delay, easing and explicit zoom override still apply.
+    view.score = Math.max(12, view.score);
+  }
+  return view;
+}
+
 export const SADDLE_LENS = 1.08;
 
 // A rider sits well above the walking probe. A trunk that fills the

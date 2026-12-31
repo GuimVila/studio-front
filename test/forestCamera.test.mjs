@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, trunkLimit } from "../app/lib/game/forestCamera.ts";
+import { slopeView, canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, trunkLimit } from "../app/lib/game/forestCamera.ts";
 
 test("the canopy probe uses model and instance transforms, ignoring leaves on the far side of the player", () => {
   const geo = new THREE.BufferGeometry();
@@ -307,4 +307,34 @@ test("portrait framing follows the snout only across the view", () => {
     assert.equal(riderOffset(yaw - Math.PI/2, yaw, 1), -.38);
     assert.equal(riderOffset(yaw + Math.PI/2, yaw, 0), 0);
   }
+});
+
+test("an uphill camera settles below the crown after walking or turning, even when the nominal ray would run inside the hill", () => {
+  const spot = { x: -641.55, z: 323.63 };
+  for (const fps of [20, 60, 120]) for (const turning of [false, true]) {
+    const cam = new ForestCamera();
+    const probe = () => slopeView(4.81, 1.12, 3.61, 4.85, () => assert.fail());
+    if (turning) cam.steer(spot, true);
+    for (let i=0; i<fps; i++) {
+      const amount = cam.update(spot, 1/fps, true, probe);
+      if (i < fps * .1) assert.equal(amount, 0);
+    }
+    assert.equal(cam.framing, 1);
+    assert.equal(cam.distance(8), 4.85);
+    cam.invalidate();
+    for (let i=0; i<2*fps; i++) cam.update(spot, 1/fps, true, () => 0);
+    assert.equal(cam.framing, 0);
+  }
+});
+
+test("a slope alone, a single bough or an equally obscured lower view never force the lens in", () => {
+  for (const [upper, lower, lift] of [[4.81,1.12,0],[4.81,1.12,.36],[0,0,9],[2.5,0,4],[4.81,3.8,4]]) {
+    const probe = () => slopeView(upper, lower, lift, 4.85, () => assert.fail());
+    const cam = new ForestCamera();
+    for (let i=0; i<60; i++) assert.equal(cam.update({x:0,z:0}, 1/60, true, probe), 0);
+  }
+  const cam = new ForestCamera();
+  const spot = { x: 1, z: 2 };
+  cam.steer(spot);
+  for (let i=0; i<60; i++) assert.equal(cam.update(spot, 1/60, true, () => assert.fail()), 0);
 });

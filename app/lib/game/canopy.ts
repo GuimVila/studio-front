@@ -116,3 +116,16 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
   medium.computeBoundingSphere();
   return medium;
 }
+
+// At grazing angles a close leaf card can collapse to an opaque green
+// line. Use its geometric plane (including the current wind displacement),
+// not the smoothed normal used to light the crown. Leave distant trees
+// and the orthographic views used to bake their silhouettes untouched.
+export const leafCoverage = `
+vec3 sprayPlane = cross(dFdx(vViewPosition), dFdy(vViewPosition));
+if (!isOrthographic && vViewPosition.z < 20.) {
+  float facing = abs(dot(normalize(sprayPlane), normalize(vViewPosition)));
+  float edge = smoothstep(.04, .18, facing);
+  diffuseColor.a *= mix(edge, 1., smoothstep(8., 20., vViewPosition.z));
+}
+#include <alphatest_fragment>`;
