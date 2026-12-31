@@ -711,8 +711,9 @@ function foundationRadius(zone: string) {
   const extent = Math.max(...size.solids.map(([x,z,r]) => Math.hypot(x,z) + r));
   return Math.min(9.5, Math.max(6.6, extent + 1.8));
 }
-let _flats: { x: number; z: number; h: number; radius: number; landing?: number }[] | null = null;
-const flats = () => (_flats ||= [
+type Foundation = { x: number; z: number; h: number; radius: number; landing?: number };
+let _flats: Foundation[] | null = null;
+const flats = (): Foundation[] => (_flats ||= [
   ...PLACES.map((l) => ({ x: l.pos[0], z: l.pos[1], h: baseRelief(l.pos[0], l.pos[1]), radius: foundationRadius(l.zone), landing: l.zone === "disseny-de-so" ? 2.3 : 0 })),
   // Markers may have moved away from a river. Level their actual footprint.
   ...MARKERS.map(({x,z}) => ({x,z,h:baseRelief(x,z),radius:9.5})),
