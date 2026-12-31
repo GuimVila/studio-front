@@ -55,8 +55,10 @@ function meadowMaterial(color: string, uniforms: Record<string, THREE.IUniform>,
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>\n${SHARED}`)
-      .replace("#include <begin_vertex>", vertexBody)
-      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(vec3(-.32 * sin(aOff.w), 1.0, .32 * cos(aOff.w)));");
+      // Resolve visibility before the normal transform, then reuse the
+      // same rotation for the normal and the bent blade.
+      .replace("#include <begin_vertex>", "")
+      .replace("#include <beginnormal_vertex>", vertexBody + "\nvec3 objectNormal = vec3(-.32 * s, 1., .32 * c) * inversesqrt(1.1024);");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <lights_fragment_begin>", landscapeLights)
       .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
@@ -84,9 +86,14 @@ function instanced(base: THREE.BufferGeometry, n: number) {
 }
 
 // placement common to blades, heads and flowers: wrap around the character, tuft, patch density, height map
-const PLACE = (pull: string) => `
+const PLACE = (pull: string, flower = false) => `
 float span = mix(${SIDE.toFixed(1)}, 36.0, step(.72, fract(aOff.z * 11.83)));
 vec2 wxz0 = uCenter + mod(aOff.xy * (span / ${SIDE.toFixed(1)}) - uCenter + span * .5, span) - span * .5;
+// Even a root pulled directly toward the viewer cannot reach the fade
+// from beyond this radius. Reject before the two tuft hashes.
+float range = span * .48 + ${(.975 * 1.7 * Number(pull) * Math.SQRT2 + .005).toFixed(4)};
+vec2 raw = wxz0-uCenter;
+if (dot(raw,raw)>range*range) { gl_Position = vec4(0.,0.,2.,1.); return; }
 vec2 wxz = placeIn(wxz0, ${pull});
 // Only density changes with range. Never stretch a root as the camera moves.
 // At .48 of the span smoothstep is one, so even the last strand is
@@ -113,6 +120,7 @@ if (uPlotScale>0. && texture2D(uPlots,(wxz-uPlotOrigin)*uPlotScale).r > .5) {
 }
 float patchy = noise(wxz * 0.07) * 0.65 + noise(wxz * 0.31) * 0.35;
 vDamp = smoothstep(0.45, 0.75, patchy);
+${flower ? "if (vDamp + .2 < .35) { gl_Position = vec4(0.,0.,2.,1.); return; }" : ""}
 float c = cos(aOff.w), s = sin(aOff.w);
 float wide = max(1.0, dist / 16.0);
 float gust = .56 + .4 * sin(uTime * .95 - dot(wxz, vec2(.15, .12)));
@@ -211,9 +219,9 @@ diffuseColor.rgb *= mix(0.6, 1.1, vHeight) * (0.85 + vVar * 0.3);`, "meadow-head
   flower.setAttribute("uv", new THREE.Float32BufferAttribute(fuv, 2));
   flower.setIndex(fi);
   const flowers = new THREE.Mesh(instanced(flower, winter ? 0 : FLOWERS), meadowMaterial("#ffffff", u, `
-${PLACE("0.75")}
+${PLACE("0.75", true)}
 vVar = aOff.z; vDry = 0.0;
-size *= (0.8 + aOff.z * 0.5) * step(0.35, vDamp + 0.2);
+size *= (0.8 + aOff.z * 0.5);
 vec3 transformed = vec3(position.x * c - position.z * s, position.y * size, position.x * s + position.z * c);
 transformed.xz = transformed.xz * size + (press * .48 + vec2(wind * .3, 0.)) * position.y * size;
 transformed += vec3(wxz.x, m.r, wxz.y);

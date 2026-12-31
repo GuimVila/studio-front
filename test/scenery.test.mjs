@@ -2208,11 +2208,14 @@ test("blades, seed heads and flowers reject distant roots before the first map s
   const {mesh}=createGrass("spring");
   assert.equal(mesh.children.length,3);
   for(const {geometry,material} of mesh.children) {
-    const sh={uniforms:{},vertexShader:"#include <common>\n#include <begin_vertex>",fragmentShader:""};
+    const sh={uniforms:{},vertexShader:THREE.ShaderLib.lambert.vertexShader,fragmentShader:""};
     material.onBeforeCompile(sh,{});
     const density=sh.vertexShader.indexOf("smoothstep(span * .354,span * .48,dist)");
     const exit=sh.vertexShader.indexOf("return;",density);
-    assert.ok(density>sh.vertexShader.indexOf("placeIn(wxz0") && density>0);
+    const tuft=sh.vertexShader.indexOf("placeIn(wxz0");
+    assert.ok(sh.vertexShader.indexOf("dot(raw,raw)")>0 && tuft>sh.vertexShader.indexOf("dot(raw,raw)"));
+    assert.ok(density>tuft && density>0);
+    assert.ok(sh.vertexShader.indexOf("vec3 objectNormal")>exit);
     assert.ok(exit>density && exit<sh.vertexShader.indexOf("texture2D(uMap"));
     geometry.dispose();
     material.dispose();
