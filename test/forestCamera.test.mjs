@@ -259,6 +259,9 @@ test("prediction ignores teleports, manual zoom and reduced motion",()=>{
 test("the moving lens stays before nearby trunks without reacting to trees behind or beside it",()=>{
   assert.equal(trunkLimit(4,.25,1,0),2.92);
   assert.equal(trunkLimit(-3,0,-1,0),2.85);
+  assert.equal(trunkLimit(-3,.38,-1,0,true),2.45);
+  assert.equal(trunkLimit(-3,.9,-1,0,true),Infinity);
+  assert.equal(trunkLimit(-4,0,-1,0,true),2.92);
   assert.equal(trunkLimit(0,-4,0,-1),2.92);
   for(const [x,z] of [[-4,.1],[2,0],[4,.86],[7,0]])assert.equal(trunkLimit(x,z,1,0),Infinity);
 });
@@ -285,7 +288,7 @@ test("mounted turns keep the camera in front of a trunk even when the hooves sto
 });
 
 test("in a close mounted view the camera keeps the top of the rider and the broadside in frame", () => {
-  for (const d of [2.85, 3.4, 4.25, 4.85, 8.3]) {
+  for (const d of [2.45, 2.85, 3.4, 4.25, 4.85, 8.3]) {
     const height = d * Math.tan(riderFov(d, 0) * Math.PI / 360);
     const width = d * Math.tan(riderFov(d, 1) * Math.PI / 360) * 390 / 844;
     assert.ok(height >= 1.93);
@@ -293,7 +296,7 @@ test("in a close mounted view the camera keeps the top of the rider and the broa
   }
   assert.equal(riderFov(8.4, 0), 50);
   assert.equal(riderFov(10.1, 1), 55);
-  assert.equal(riderFov(0, 1), 112);
+  assert.equal(riderFov(0, 1), 120);
 });
 
 test("portrait framing follows the snout only across the view", () => {

@@ -178,15 +178,14 @@ export function mountedStep(
   for (let i = 1; i <= steps; i++) {
     const px = x + (i * (tx - x)) / steps,
       pz = z + (i * (tz - z)) / steps;
-    const reach = blockedAt(px, pz, dx, dz, feet, height, lowHead);
-    if (!reach) {
+    const hit = blockedAt(px, pz, dx, dz, feet, height, lowHead);
+    if (!hit) {
       u = px;
       v = pz;
       continue;
     }
 
-    const cx = px + reach * dx,
-      cz = pz + reach * dz;
+    const { x: cx, z: cz } = hit;
     const a = height(cx + 0.16, cz) - height(cx - 0.16, cz);
     const b = height(cx, cz + 0.16) - height(cx, cz - 0.16);
     const into = dx * a + dz * b;
@@ -279,18 +278,31 @@ function blockedAt(
     previous = 0,
     incline = 0;
   for (const reach of mountProbes) {
-    const ground = height(tx + reach * dx, tz + reach * dz);
-    if (ground > base + (reach - previous) * MAX_GRADE + 1e-6) return reach;
+    const x = tx + reach * dx, z = tz + reach * dz;
+    const ground = height(x, z);
+    if (ground > base + (reach - previous) * MAX_GRADE + 1e-6) return { x, z };
+    if (!previous) {
+      // The centre line can run along the base of a cliff while the
+      // uphill forefoot is already inside it. Allow a regular climb,
+      // but slide along the face touched by that hoof on a cross slope.
+      const width = lowHead ? .34 : .22;
+      // The short-legged boar has less room to fold the uphill leg.
+      const limit = Math.max(floor, ground) + width * (lowHead ? .8 : MAX_GRADE);
+      for (let sign = -1; sign <= 1; sign += 2) {
+        const fx = x + sign * width * dz, fz = z - sign * width * dx;
+        if (height(fx, fz) > limit) return { x: fx, z: fz };
+      }
+    }
     if (lowHead) {
       // The boar carries its nose much lower than the deer. Distinguish a
       // bank under the snout from a continuous climb under the forelegs.
       if (!previous) incline = Math.max(0, (ground - floor) / reach);
-      else if (ground > floor + incline * reach + 0.36) return reach;
+      else if (ground > floor + incline * reach + 0.36) return { x, z };
     }
     base = Math.max(feet, ground);
     previous = reach;
   }
-  return 0;
+  return null;
 }
 
 // A climb is explicit. Cap both vertical speed and the energy spent on

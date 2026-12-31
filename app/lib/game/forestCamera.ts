@@ -63,10 +63,10 @@ type Probe = (dx?: number, dz?: number, moving?: boolean) => View | number;
 
 // Only trunks large enough to fill the centre of a moving shot need
 // clearance. A tree beside the walker stays in the foreground naturally.
-export function trunkLimit(x: number, z: number, sx: number, sz: number) {
+export function trunkLimit(x: number, z: number, sx: number, sz: number, riding = false) {
   const depth = x*sx + z*sz;
   return depth >= 2.85 && depth < UNDER_BRANCHES + .85 && Math.abs(x*sz-z*sx) < .85
-    ? Math.max(2.85,depth-1.08) : Infinity;
+    ? Math.max(riding ? 2.45 : 2.85,depth-1.08) : Infinity;
 }
 
 // Shorten the boom only if a second, lower branch is still in the way.
@@ -110,7 +110,7 @@ export function riderOffset(heading: number, azimuth: number, narrow: number) {
 export function riderFov(distance: number, narrow: number) {
   const ordinary = 50 + 5 * narrow;
   const halfHeight = 1.94 + narrow * 2.30;
-  return Math.max(ordinary, Math.min(112, 2 * THREE.MathUtils.radToDeg(Math.atan2(halfHeight, distance))));
+  return Math.max(ordinary, Math.min(120, 2 * THREE.MathUtils.radToDeg(Math.atan2(halfHeight, distance))));
 }
 
 // Always probe the player's chosen view, even when looking from below

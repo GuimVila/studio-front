@@ -320,3 +320,57 @@ test("the ridden boar raises its snout across the hollow at the foot of the fall
   boar.animate(time + 1, true, false, true);
   assert.ok(Math.abs(snout.parent.rotation.x - 0.32) < 0.001);
 });
+
+test("a boar shortens an extended stride at the rock beside the southern falls", () => {
+  const {group, ride, animate} = buildAnimal("boar");
+  ride.on = true;
+  const soles = [];
+  group.traverse(o => {
+    if (o.name !== "Forefoot" && o.name !== "Hind foot") return;
+    const mesh = o.children[0];
+    mesh.geometry.computeBoundingBox();
+    soles.push([mesh, mesh.geometry.boundingBox.min.y]);
+  });
+  assert.equal(soles.length, 4);
+  // Same turn, different phases of the gait. The shoulder itself has
+  // room but the extended hoof previously landed inside the rock.
+  let t = 0;
+  for (let i = 0; i < 32; i++) {
+    group.rotation.y = Math.PI;
+    group.position.set(-639.724, height(-639.724,324.30), 324.30);
+    animate(t += .5, false, false);
+    group.rotation.y = 2.942;
+    const z = 324.15 - i * .005;
+    group.position.set(-639.577, height(-639.577,z), z);
+    animate(t += .05, true, true);
+    group.updateMatrixWorld();
+    for (const [mesh, y] of soles) {
+      const p = new THREE.Vector3(0, y, 0).applyMatrix4(mesh.matrixWorld);
+      const gap = p.y - height(p.x, p.z);
+      assert.ok(gap > -.035, [i, p.x, p.z, gap].join(" "));
+    }
+  }
+});
+
+test("backing off a bank keeps the uphill shoulder up during short drops without a false hoof strike", () => {
+  const {group, ride, animate} = buildAnimal("boar");
+  ride.on = true;
+  group.rotation.y = 2.942;
+  group.position.set(-639.526, height(-639.526,323.956), 323.956);
+  animate(1, false, false);
+  assert.ok(ride.pitch < -.5);
+  ride.airborne = true;
+  for (const [i,z] of [323.975, 324.011, 324.061].entries()) {
+    group.position.z = z;
+    group.position.y = height(group.position.x,z) + .025;
+    ride.vy = -(i + 1) * 32 / 60;
+    animate(1 + (i + 1) / 60, true, false);
+    assert.ok(ride.pitch < -.45);
+    assert.equal(ride.strikes.length, 0);
+  }
+  group.position.y += 1;
+  ride.vy = -7;
+  animate(1.5, true, false);
+  assert.ok(ride.pitch > 0);
+  assert.equal(ride.strikes.length, 0);
+});

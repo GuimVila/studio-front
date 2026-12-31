@@ -53,3 +53,32 @@ test("a boar can turn out of a bad save, climb a continuous slope and clear a lo
   const angle = mountedTurn(-1, 0, 0, Math.PI, 4, ledge);
   assert.ok(ledge(-1 + MOUNT_REACH * Math.sin(angle)) < 4.55);
 });
+
+test("the uphill forefoot clears an off-centre shelf without blocking a jump or retreat", () => {
+  for (const boar of [false, true]) {
+    for (const side of [-1, 1]) {
+      const wall = (x, z) => x > 0.72 && z * side > 0.16 ? 2 : 0;
+      for (const fps of [15, 30, 60, 120]) {
+        const d = 3 / fps;
+        // The narrow animal can glide diagonally off the corner.
+        const [x, z] = mountedStep(0, 0, d, 0, 0, wall, boar);
+        assert.ok(x <= d / 2 && side * z <= 0);
+        assert.ok(Math.hypot(x, z) <= d);
+        if (boar) assert.deepEqual([x,z], [0,0]);
+        assert.deepEqual(mountedStep(0, 0, -d, 0, 0, wall, boar), [-d, 0]);
+        assert.deepEqual(mountedStep(0, 0, d, 0, 2, wall, boar), [d, 0]);
+        const hill = (x, z) => x * 0.65 + z * side * 0.55;
+        assert.deepEqual(mountedStep(0, 0, d, 0, 0, hill, boar), [d, 0]);
+      }
+    }
+  }
+});
+
+test("a pivot sweeps the width of both forelegs even with the muzzle clear", () => {
+  for (const boar of [false, true]) {
+    const shelf = (x, z) => x > 0.63 && x < 0.8 && z > 0.17 ? 2 : 0;
+    const turn = mountedTurn(0, 0, Math.PI, Math.PI / 2, 0, shelf, boar);
+    assert.ok(turn > Math.PI / 2 && turn < Math.PI);
+    assert.equal(mountedTurn(0, 0, turn, Math.PI, 0, shelf, boar), Math.PI);
+  }
+});

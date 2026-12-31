@@ -5867,7 +5867,7 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
       const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
       if (distance === reach) {
         high += crownCover(leaves, transform, model.base, forestFace, highEye);
-        if (moving || mount) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz));
+        if (moving || mount) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz,!!mount));
       }
       low += crownCover(leaves, transform, model.base, forestFace, lowEye);
     });

@@ -3332,8 +3332,14 @@ function rigAnimal(a: Animal): Animal["animate"] {
       ride.seat = tack.seat;
     }
     if(tack) tack.saddle.visible=ride.on;
-    const air = ride.on && ride.airborne;
-    const gait = advance(t,g.position.x,g.position.z,reach,air);
+    const airborne = ride.on && ride.airborne;
+    const gait = advance(t,g.position.x,g.position.z,reach,airborne);
+    // A few centimetres of free fall while backing off a bank shouldn't
+    // fold the legs and dip the muzzle into the uphill face. Keep the
+    // physical fall, and withhold hoof strikes until actual contact.
+    const steppingDown = airborne && ride.vy < 0 && ride.vy > -3 &&
+      Math.abs(g.position.y - surfaceHeight(g.position.x,g.position.z)) < .14;
+    const air = airborne && !steppingDown;
     const cycle = gait.phase;
     if (legs.length) {
       const h=reach/bigger;
@@ -3341,7 +3347,8 @@ function rigAnimal(a: Animal): Animal["animate"] {
       const yVelocity=THREE.MathUtils.clamp(ride.vy/9.2,-1,1);
       const bounce = -Math.cos(cycle*4*Math.PI);
       const bob = moving ? h*(-.043+bounce*(.019+.077*run)) : Math.sin(t*1.5)*.004;
-      const followsGround=nearby && !air && !a.aquatic && Math.abs(surfaceHeight(g.position.x,g.position.z)-g.position.y)<.06;
+      const followsGround=nearby && !a.aquatic && (steppingDown ||
+        (!airborne && Math.abs(surfaceHeight(g.position.x,g.position.z)-g.position.y)<.06));
       const s=followsGround ? Math.sin(g.rotation.y) : 0, c=followsGround ? Math.cos(g.rotation.y) : 1;
       // Read the grade between the fore and hind legs, independently of
       // the swinging hooves. Pitch about the hips so the saddle and legs
@@ -3403,13 +3410,29 @@ function rigAnimal(a: Animal): Animal["animate"] {
             fold=Math.max(fold,.66*plant.lift);
             lift=Math.max(lift,h*.21*plant.lift);
           }
-          const ground=hooved ? footSurface(px,pz,true) : surfaceHeight(px,pz);
+          let ground=hooved ? footSurface(px,pz,true) : surfaceHeight(px,pz);
           const offset=-grade*leg.z;
           // A ledge must never pull a limb all the way down a cliff.
           const limit=h*(hooved ? .55 : .19);
+          // A swinging hoof can extend past the shoulder probes into a
+          // steep bank. Shorten just this step until the joint can reach
+          // the ground, without pulling the saddle up or stretching the leg.
+          const ceiling=g.position.y + bigger*(offset+limit);
+          if (ride.on && moving && ground>ceiling) {
+            const stride=z;
+            for (let i=1;i<=4 && ground>ceiling;i++) {
+              const retreat=stride*i*.25;
+              const y=footSurface(px-bigger*s*retreat,pz-bigger*c*retreat,true);
+              if (y<ground) {
+                ground=y;
+                z=stride-retreat;
+              }
+            }
+            if (z!==stride) leg.plant.reset();
+          }
           terrain=THREE.MathUtils.clamp((ground-g.position.y)/bigger,offset-limit,offset+limit);
         }
-        const planted=ride.on && moving && !air && fold===0;
+        const planted=ride.on && moving && !airborne && fold===0;
         if(planted && !leg.planted) ride.strikes.push(leg.foot);
         leg.planted=planted;
         const down=leg.y+rise-leg.sole-lift-terrain;
