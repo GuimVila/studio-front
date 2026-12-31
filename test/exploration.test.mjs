@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { climbStep, MOUNT_REACH, mountedStep, terrainStep, traversable } from "../app/lib/game/movement.ts";
 
 const loader = createJiti(import.meta.url, { alias: { "~": fileURLToPath(new URL("../app", import.meta.url)) } });
-const { summits, riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
+const { heightAt, treelineScale, summits, riverCourses, surfaceHeight: height, waterSurfaceAt, summitTrail, POOLS, lakeRadius } = await loader.import("../app/lib/game/world3d.ts");
 
 test("walking, riding and boost steps cannot tunnel into low cliffs", () => {
   const bank = x => 9 + Math.max(0, Math.min(7, x)) * 5;
@@ -549,5 +549,50 @@ test("the south meadow stays clear of detached cones beyond the cliff's foot",()
       assert.ok(h<=height(x,z-2)+.32,[x,z,h]);
       if(z>=328) assert.ok(h<9.5,[x,z,h]);
     }
+  }
+});
+
+test("the upper forest tapers continuously below the skyline without shrinking valley trees", () => {
+  for (const [x,z] of summits) {
+    let last = 1;
+    for (let h=0;h<=87;h++) {
+      const t=treelineScale(x,z,h);
+      if (h<=43) assert.equal(t,1);
+      assert.ok(t<=last && last-t<.03 && t>=.36);
+      last=t;
+    }
+    assert.equal(last,.36);
+  }
+  assert.equal(treelineScale(300,220,72),1);
+  assert.notEqual(treelineScale(-140,-100,62),treelineScale(-160,-100,62));
+});
+
+test("the upper slopes leave each crest visible from its valley and accessible on foot", () => {
+  for (const [i,[u,v]] of summits.entries()) {
+    const [x,z] = i === 2 ? [-334,372] : [82,180];
+    const y = height(x,z)+1.6, top = height(u,v);
+    // Trace sightlines over the last 200 m including a tall crown at
+    // every possible tree site. Foreground trunks can still mask a view.
+    for (let r=40;r<200;r+=2) {
+      const t=r/Math.hypot(x-u,z-v), a=u+(x-u)*t, b=v+(z-v)*t;
+      const h=height(a,b), crown=h>88 ? 0 : 18*treelineScale(a,b,h);
+      assert.ok(h+crown < top+(y-top)*t, [i,r,h,crown]);
+    }
+    // A broad choice of gradients rather than a single pixel-wide route.
+    let open=0;
+    for (let deg=0;deg<360;deg+=10) {
+      const a=deg*Math.PI/180, startX=u+45*Math.sin(a), startZ=v+45*Math.cos(a);
+      if (traversable(startX,startZ,u,v,height(startX,startZ),height)) open++;
+    }
+    assert.ok(open>=10, [i,open]);
+  }
+});
+
+test("the two overlapping crests form a continuous pass on the survey grid", () => {
+  const [x,z]=summits[0];
+  for (let a=2.2;a<=3.3;a+=.01) {
+    const sample=r=>heightAt(x+r*Math.sin(a),z+r*Math.cos(a));
+    const delta=Math.abs(sample(39.0001)-sample(38.9999));
+    assert.ok(delta<.001, [a,delta]);
   }
 });

@@ -107,6 +107,20 @@ export function loadRealistic(renderer: THREE.WebGLRenderer, highRes = false, re
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFace = normal; vWeights = weights;\nvPath = weightsB.x;\nvBeech = weightsB.y;\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <lights_fragment_begin>", groundLights)
+        .replace("#include <fog_fragment>", `
+#if defined(USE_FOG) && !defined(FOG_EXP2)
+  // Valley haze gathers below the ridgeline. Keep the same near and far
+  // endpoints and leave the short weather and woodland fog unchanged.
+  float mist = smoothstep(fogNear, fogFar, vFogDepth);
+  if (fogFar > 380. && vFogDepth > 95.) {
+    float altitude = smoothstep(36.,92.,vWorldPos.y);
+    float clearAir = smoothstep(380.,860.,fogFar)*smoothstep(95.,240.,vFogDepth);
+    mist += mist*(1.-mist)*clearAir*(.38-1.20*altitude);
+  }
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, mist);
+#else
+  #include <fog_fragment>
+#endif`)
         .replace("#include <lights_fragment_maps>", groundMaps)
         .replace("#include <shadowmap_pars_fragment>", landscapeShadows)
         .replace("#include <common>", `#include <common>
@@ -160,6 +174,12 @@ bool hiddenByFog = false;
 // affects both distant path edges and the colour that shows through water.
 float grain = texture2D(tLeaf, p * .61).g;
 float macro = texture2D(tRock, p * .011).r * 0.6 + texture2D(tLeaf, p * .047).g * 0.4;
+// Broken outcrops on wind-scoured faces. Reuse the two scales already
+// sampled above and retain full cover on the flatter walking surfaces.
+if (wSnow > 0. && vFace.y < .91) {
+  float drift = (macro-.18)*.59+(grain-.19)*.26;
+  wSnow *= .13+.87*smoothstep(.57,.87,vFace.y+drift);
+}
 // The packed surface stores normal XY, roughness and height. Offset the
 // colour lookup along the viewing ray close to the camera. The moisture
 // mask follows hollows in the scan, so raised gravel stays matte in rain.
@@ -248,6 +268,13 @@ if (tread < 1. && wSnow < 1. && !hiddenByFog) {
     wetFilm = max(wetFilm, cliff*stain*.64);
     faceRelief = cliff * (1.-smoothstep(2304.,14400.,viewDistance2));
   }
+  // The rock scan is pale at distance. Keep darker slate on the flanks
+  // and a warmer edge on the shelves, using the existing slope and grain.
+  if (vWorldPos.y > 44. && wRock > 0.) {
+    float highRock = smoothstep(44.,80.,vWorldPos.y)*wRock*(1.-tread);
+    float shelf = smoothstep(.67,1.08,vFace.y-.29*vFace.x+.38*(macro-.19));
+    c *= mix(vec3(1.),mix(vec3(.29,.39,.51),vec3(.84,.80,.74),shelf),highRock);
+  }
 }
 wetFilm = max(wetFilm,wWet*(.21+.53*uRain));
 wetFilm *= 1.-max(wSnow,uSnowCover);
@@ -258,6 +285,10 @@ if (closeDetail > 0. && wSnow < 1. && !hiddenByFog) {
 }
 if (!hiddenByFog && (wSnow > 0.0 || uSnowCover > 0.0)) {
   vec3 snow = sampleGrid(tSnow, p, 1.0);
+  if (wSnow > 0.) {
+    float windward = smoothstep(.74,1.04,vFace.y-.36*vFace.x+.19*(macro-.2));
+    snow *= mix(vec3(.41,.55,.72),vec3(1.),windward);
+  }
   c = mix(c, snow, wSnow);
   // snow that has fallen: it settles in patches first, then covers everything; thinner on paths, under trees and by the water
   if (uSnowCover > 0.0) {

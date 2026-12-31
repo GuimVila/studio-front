@@ -45,6 +45,15 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+// Trees on exposed slopes become shorter before the last stands thin out.
+// Use the final position, without consuming forest randomness or renumbering
+// felled trees. A sheltered fold can keep taller trees at the same elevation.
+export function treelineScale(x:number, z:number, height:number) {
+  if (height <= 43 || z >= 135) return 1;
+  const shelter = 3*Math.sin(.047*x+.031*z)+2*Math.cos(.067*z-.026*x);
+  return 1-.64*smooth(48+shelter,81+shelter,height)*(1-smooth(5,135,z));
+}
+
 // Shared by the ground colour, the footprints and the blueprint above it.
 export const snowElevation = (x: number, h: number) => h + Math.sin(x * .13) * 3.5;
 export const winterSnow = (x: number, h: number) => smooth(87, 96, snowElevation(x, h));
@@ -729,6 +738,9 @@ const levels = new Map<Line,number>();
 // Keep the original survey for seeded forest generation.
 function summitProfile(x: number, z: number, ground: number) {
   if (ground < 85 || x < -392 || x > -92 || z > -78 || z < -312) return ground;
+  // Two profiles meet at the pass. Let both taper out instead of
+  // switching to the second one at the boundary of the first.
+  let height=ground;
   for (let i=0; i<summits.length; i++) {
     const [cx,cz,metres] = summits[i]!;
     const dx = x-cx, dz = z-cz, distance = Math.hypot(dx,dz);
@@ -738,13 +750,23 @@ function summitProfile(x: number, z: number, ground: number) {
     // Broad, sloping saddle, toothed rock spine and a rounded western dome.
     const loss = i === 0 ? .051 * Math.max(0, shoulder - 2) ** 1.42 :
       i === 1 ? .35 * Math.abs(across) + .162 * Math.abs(along) +
-        .93 * (1 - Math.cos(along * .86)) * smooth(0, 5, distance) :
+        .79 * (1 - Math.cos(along * .77)) * smooth(0, 5, distance) * (1-.7*smooth(8,19,distance)) :
         .023 * distance ** 1.58;
     const cap = metres * M - loss;
     const blend = smooth(16, 39, distance);
-    return THREE.MathUtils.lerp(ground, cap, (1-blend)*smooth(85,92,ground));
+    // Continue the map's vertical exaggeration only across the open
+    // crests. The three accents end before any path, stream or tree.
+    // The saddle, the narrow spine and the dome read differently from
+    // the valley. Keep the camera, feet, map and shadows on one surface.
+    const spur = across + 2.8*Math.sin(.16*along);
+    const radius = i === 0 ? Math.hypot(.84*along,1.14*spur) :
+      i === 1 ? Math.hypot(.94*along,1.3*across) :
+      Math.hypot(.94*along, across);
+    const crest = 12.5 * (1-smooth(0,39,radius)) * (1-smooth(28,39,distance));
+    height += (cap-ground)*(1-blend)*smooth(85,92,ground)
+      + crest*smooth(88,94,ground);
   }
-  return ground;
+  return height;
 }
 export function heightAt(x: number, z: number) {
   const h = summitProfile(x,z,terrainRelief(x,z));
@@ -1526,6 +1548,11 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     tree.setPosition(rx,surfaceHeight(rx,rz),rz);
   }
   const rimMoves=seatRimTrees(rimTrees);
+  for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
+    const e=tree.elements;
+    const factor=treelineScale(e[12]!,e[14]!,e[13]!);
+    if (factor < 1) tree.scale(s.setScalar(factor));
+  }
   for(const entry of treePositions) {
     const shiftedTree=shifted.get(entry[0]);
     const moved=rimMoves.get(shiftedTree?.[0] ?? entry[0]) ?? shiftedTree;
@@ -1654,7 +1681,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // Use the same species and index as the rendered tree and save file.
   // Some lower firs also supply branches. They used to get two colliders.
   const trunkSolids = (list: THREE.Matrix4[], fir = false) => list.map(({elements: e}): Solid =>
-    [e[12]!, e[14]!, fir && e[13]! > 78 ? .3 : .35]);
+    [e[12]!, e[14]!, (fir && e[13]! > 78 ? .3 : .35) * treelineScale(e[12]!,e[14]!,e[13]!)]);
   const trunks = { beech: trunkSolids(beeches), holmOak: trunkSolids(holmOaks), fir: trunkSolids(firs, true) };
   const solids: Solid[] = [
     ...trunks.beech, ...trunks.holmOak, ...trunks.fir,

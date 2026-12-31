@@ -789,6 +789,7 @@ import { flightPath } from "~/lib/game/wildlife";
 import { animalGround } from "~/lib/game/animalGround";
 import { landscapeRanges, type TerrainCover } from "~/lib/game/terrainView";
 import { FarmOcclusion } from "~/lib/game/farmOcclusion";
+import { farmViews } from "~/lib/game/farmViews";
 import { dressRoom } from "~/lib/game/hearthRoom";
 import { followLight, outdoorLight, setSunShadow } from "~/lib/game/outdoorLight";
 import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, type Daylight } from "~/lib/game/sky";
@@ -2083,6 +2084,7 @@ let lastMap = 0;
 // the game has a single style, the realistic one (the low-poly and painterly styles were removed)
 let realistic: Realistic | null = null;
 const farmCover = new FarmOcclusion();
+const farmCamera = farmViews(PLACES);
 const occlusion = { height: 0, terrain: undefined as TerrainCover | undefined, shadows: new ShadowFootprint(), depth: undefined as ForestDepth | undefined };
 let realForest: import("~/lib/game/realTrees").RealForest | null = null;
 let realRocks: import("~/lib/game/realRocks").RealRocks | null = null;
@@ -8036,7 +8038,8 @@ function loop(now: number, manual = false) {
   if (!inside.value && !ride && !editor.value && !closeView && !castView && !roofOf) {
     rockOrbit.copy(camera.position);
     const cave = shelterLens(caves(),camera.position,player,atEye,narrow);
-    if (cave ?? (player.grounded && cliffLens(camera.position,player,surfaceHeight,atEye,mount ? MOUNT_REACH : 0))) {
+    if (cave ?? (farmCamera.lens(camera.position,player,surfaceHeight,atEye) ||
+        (player.grounded && cliffLens(camera.position,player,surfaceHeight,atEye,mount ? MOUNT_REACH : 0)))) {
       closeView = true;
       rockFirstPerson = true;
       // The walking eye sits inside the saddle. Use the rider's seat
@@ -8344,6 +8347,7 @@ onMounted(() => {
     }
   } catch { /* start again */ }
   if (!player.x && !player.z) { const l = placeById["fonaments/0"]!; player.x = l.pos[0] + 1; player.z = l.pos[1] + MASIA.frontZ + 6.6; } // on the open ground in front of the door
+  farmCamera.restore(player);
   if (reduced) calm.value = true;
 
   player.y = heightAt(player.x, player.z);

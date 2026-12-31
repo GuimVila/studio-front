@@ -11,11 +11,47 @@ try {
   await page.waitForFunction(() => window.__game?.build && !window.__game.loading.value, null, { timeout: 180000 });
   await page.locator(".game__editor .game__btn--primary").click();
   await page.waitForFunction(() => window.__game.pp());
+  // Walk up to the solid facade and turn away. The outdoor mesh is
+  // hollow, so a camera that slips through the wall used to see black.
+  const [fx,fz] = await page.evaluate(() => {
+    const g=window.__game;
+    const [x,z]=g.places().find(p => p.id==="fonaments/0").pos;
+    Object.assign(g.player,{x,z:z+10,y:g.heightAt(x,z+10),vy:0,grounded:true});
+    g.cam(0,.09,7.6);
+    return [x,z];
+  });
+  await page.keyboard.down("w");
+  try {
+    await page.waitForFunction(z => window.__game.player.z < z+6.15, fz);
+  } finally {
+    await page.keyboard.up("w");
+  }
+  await page.waitForFunction(z => window.__game.camera().position.z > z+10, fz);
+  const orbit=await page.evaluate(async ([x,z]) => {
+    const g=window.__game, c=g.camera().position;
+    const frames=[];
+    for (let i=0;i<140;i++) {
+      g.cam(Math.PI*Math.min(1,i/100),.09,7.6);
+      await new Promise(requestAnimationFrame);
+      frames.push({x:c.x-x,z:c.z-z,visible:g.state().vis});
+    }
+    return frames;
+  },[fx,fz]);
+  assert.ok(orbit[0].visible);
+  assert.ok(orbit.every(({x,z}) => Math.abs(x)>6.7 || Math.abs(z)>5.7));
+  assert.equal(orbit.at(-1).visible,false);
+  await page.keyboard.down("w");
+  try {
+    await page.waitForFunction(z => window.__game.player.z>z+9 && window.__game.state().vis, fz);
+  } finally {
+    await page.keyboard.up("w");
+  }
   // Force a loose branch into the interaction radius at the front steps.
   const before = await page.evaluate(() => {
     const g = window.__game;
     const [x, z] = g.places().find(p => p.id === "fonaments/0").pos;
     Object.assign(g.player, { x, z: z+6.8, y: g.heightAt(x,z+6.8), dir: 0, vy: 0, grounded: true });
+    g.cam(0,.09,7.6);
     g.hour(0);
     g.sky();
     g.drop("branch");
@@ -54,7 +90,7 @@ try {
   }
   assert.equal(await page.evaluate(() => window.__game.gl().getContext().getError()), 0);
   assert.deepEqual(errors, []);
-  console.log("Entered past a pickup, slept till dawn, and walked back outside");
+  console.log("Turned clear of the wall, entered past a pickup, slept till dawn, and walked back outside");
 } finally {
   await browser.close();
 }
