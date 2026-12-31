@@ -99,3 +99,15 @@ test("foam cannot bridge the dry tip at the southern confluence", async () => {
   }
   assert.equal(s.r,4);
 });
+
+test("right and left move to the corresponding side of the downstream camera even through bends", () => {
+  const centre={...origin, u:0, v:9};
+  for(let i=0;i<120;i++) {
+    const left={...centre},right={...centre};
+    assert.ok(rideRiver(left,1/60,0,-1));
+    assert.ok(rideRiver(right,1/60,0,1));
+    assert.ok(rideRiver(centre,1/60,0,0));
+    const across=s=>(s.x-centre.x)*-centre.fz+(s.z-centre.z)*centre.fx;
+    assert.ok(across(left)<0 && across(right)>0);
+  }
+});

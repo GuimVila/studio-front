@@ -58,22 +58,27 @@ export function makeChestnut(ground:Ground,season:Station) {
   // The cut edges face the entrance. A visitor can stand inside the bole.
   const profile:Sample[]=[
     [-.98,2.77,1.87,.71],[.14,2.64,1.88,.695],[.65,2.42,1.82,.73],
-    [1.32,2.27,1.81,.736],[2.12,2.22,1.75,.672],[2.61,2.16,1.75,.538],
-    [3.03,2.12,1.69,.351],[3.39,2.14,1.62,.212],[3.76,2.06,1.61,.088],
-    [4.27,2.23,1.6,.052],[4.77,2.29,1.52,.092],[5.16,2.37,1.64,.18],
+    [1.32,2.27,1.81,.736],[2.12,2.22,1.75,.672],[2.46,2.19,1.75,.571],
+    [2.83,2.13,1.68,.434],[3.14,2.15,1.61,.364],[3.33,2.13,1.58,.286],
+    [3.65,2.08,1.56,.163],[3.99,2.15,1.52,.118],[4.3,2.21,1.5,.052],
+    [4.68,2.28,1.52,.082],[5.27,2.31,1.64,.18],
   ];
-  const n=80;
+  const n=128;
   for(let j=0;j<profile.length;j++){
     const [h,o,inside,gap]=profile[j]!;
     for(let s=0;s<2;s++){
       for(let i=0;i<=n;i++){
         const k=i/n, a=gap+(tau-2*gap)*k+.051*Math.sin(h*3);
-        const grain=.091*Math.cos(12*a-.52*h)+.047*Math.sin(22*a-.72*h)+.082*Math.cos(a*4+.4*h);
+        // Twisting furrows run from the root flares into the branch collars.
+        const spiral=a-.111*h+.034*Math.sin(4*a+h);
+        const grain=.113*Math.cos(12*spiral)+.055*Math.sin(23*spiral)+.116*Math.cos(a*4+.4*h);
+        const groove=Math.max(0,Math.cos(31*spiral+.46*Math.sin(h*2+a)))**4;
         const root=Math.max(0,1.2-h)*.31*Math.max(0,Math.sin(9*a+.46));
-        const radius=s?inside+grain*.29:o+grain+root;
-        const top=j===profile.length-1 ? .63*Math.sin(8*a)+.24*Math.cos(13*a) : .064*Math.cos(a*6.4);
+        const radius=s?inside+grain*.29:o+grain+root-.086*groove;
+        const crown=THREE.MathUtils.smoothstep(h,3.8,5.27);
+        const top=.091*Math.cos(a*6.4)+crown*(.51*Math.sin(8*a)+.22*Math.cos(13*a));
         const p=new V(radius*Math.sin(a)-.028*h,h+top,radius*Math.cos(a)+.11*Math.sin(h));
-        const shade=s ? .46+.14*Math.cos(a)+.13*Math.sin(h) : (.91+grain*1.17)*(.84+.16*THREE.MathUtils.smoothstep(h,0,1.6));
+        const shade=s ? .46+.14*Math.cos(a)+.13*Math.sin(h) : (.91+grain*1.05-.33*groove)*(.7+.3*THREE.MathUtils.smoothstep(h,0,1.6));
         bark(p,k*6+s*(radius-o)*.43,h*.418,shade);
         if(j && i){
           const d=pos.length/3-1,t=d-2*(n+1);
@@ -82,10 +87,20 @@ export function makeChestnut(ground:Ground,season:Station) {
       }
     }
   }
+  // Give the exposed split an independent band of UVs. Sharing the
+  // same U across both rims used to stretch bark across the whole cut.
   for(const end of [0,n]){
-    for(let j=1;j<profile.length;j++){
-      const lo=(j-1)*2*(n+1)+end, hi=lo+2*(n+1);
-      quad(lo,lo+n+1,hi,hi+n+1,end===0);
+    for(let j=0;j<profile.length;j++){
+      const lo=j*2*(n+1)+end, hi=lo+n+1;
+      const at=(i:number)=>new V().fromArray(pos,3*i);
+      const outside=at(lo),inside=at(hi);
+      const mid=outside.clone().lerp(inside,.53);
+      mid.x+=(end===0 ? -1:1)*(.065+.042*Math.sin(j*4));
+      const strip=pos.length/3, h=outside.y*.418;
+      bark(outside,0,h,.71);
+      bark(mid,.138,h+.03,.53);
+      bark(inside,.24,h,.39);
+      if(j) for(let k=strip;k<strip+2;k++)quad(k-3,k-2,k,k+1,end===0);
     }
   }
   const last=(profile.length-1)*2*(n+1);
@@ -161,19 +176,25 @@ export function makeChestnut(ground:Ground,season:Station) {
 
   for(let i=0;i<8;i++){
     const a=tau*(i+.33+.12*R())/8;
-    const spread=i===4?3.7:5.82+R()*2.13;
+    const spread=[7.9,6.1,8.35,5.3,3.7,7.88,8.3,5.5][i]!+.8*R();
     const crown=i===4?14.1:i===6?8.5:9.6+R()*3.24;
     const position=(d:number,angle:number,h:number,r:number):Sample=>[Math.sin(angle)*d,h,Math.cos(angle)*d,r];
+    // Start *inside* the trunk wall. Stagger the forks, taper their
+    // sockets and let the oldest arms bend under their own weight.
+    const fork=3.12+.55*Math.sin(a*3.1)+.26*R();
+    const bend=.26*Math.sin(a*5.7);
     const main:Sample[]=[
-      position(1.71,a,3.8,.64),position(1.92,a,5.21,.86),
-      position(2.84,a-.147,6.45,.64),position(spread*.76,a+.131,crown*.74,.411),
-      position(spread*.78,a+.051,crown*.917,.224),position(spread,a,crown,.036),
+      position(1.91,a,fork,.035),position(1.88,a+.041,fork+.63,.46),
+      position(1.94,a,4.91+.28*Math.sin(a*3),.817),
+      position(2.94,a+bend,5.98+.46*R(),.61),
+      position(spread*.68,a+.143,crown*.74,.419),
+      position(spread*.78,a+.051,crown*.89,.204),position(spread,a,crown,.011),
     ];
-    limb(main,16,19);
+    limb(main,17,25);
     for(let k=0;k<6;k++){
-      const origin=main[2+Math.floor(k*.5)]!,sign=k%2?-1:1;
+      const origin=main[3+Math.floor(k*.5)]!,sign=k%2?-1:1;
       const turn=a+sign*(.44+R()*.83),dx=Math.sin(turn),dz=Math.cos(turn);
-      const length=2.26+R()*1.75, rise=.94+R()*2.63;
+      const length=1.6+R()*2.6, rise=(k<2 ? -.65 : 1.07)+R()*2.65;
       const arm:Sample[]=[
         [origin[0],origin[1],origin[2],.247],
         [origin[0]+dx*length*.46,origin[1]+rise*.25,origin[2]+dz*length*.46,.159],
@@ -183,21 +204,28 @@ export function makeChestnut(ground:Ground,season:Station) {
       limb(arm,7,8);
       for(let j=0;j<6;j++){
         const base=arm[1+Math.floor(j/2)]!, az=turn+((j%2)?-1:1)*(.65+.9*R());
-        const l=.8+R()*1.32, height=.54+R()*1.46, wx=Math.sin(az)*l,wz=Math.cos(az)*l;
+        const l=.59+R()*1.28, height=.27+R()*1.54, wx=Math.sin(az)*l,wz=Math.cos(az)*l;
         const knot=new V(base[0]+wx*.43,base[1]+height*.38,base[2]+wz*.43);
         const tip=new V(base[0]+wx,base[1]+height,base[2]+wz);
         limb([[base[0],base[1],base[2],.069],[knot.x,knot.y,knot.z,.039],[tip.x,tip.y,tip.z,.004]],5,4);
         for(let k=0;k<4;k++){
           const a0=az+1.91*k, from=knot.clone().lerp(tip,k*.26);
-          const out=new V(Math.sin(a0)*.81,.16+.52*R(),Math.cos(a0)*.81);
+          const reach=.42+R()*.61;
+          const out=new V(Math.sin(a0)*reach,-.21+.89*R(),Math.cos(a0)*reach);
           const dest=from.clone().add(out);
-          limb([[from.x,from.y,from.z,.026],[dest.x,dest.y,dest.z,.004]],3,1);
+          limb([[from.x,from.y,from.z,.023],[dest.x,dest.y,dest.z,.002]],3,1);
+          // A finer fork breaks the straight radial silhouette in winter.
+          if ((k+j)%2===0) {
+            const bud=from.clone().lerp(dest,.52);
+            limb([[bud.x,bud.y,bud.z,.012],
+              [dest.x+.32*Math.cos(a0),dest.y+.21,dest.z-.32*Math.sin(a0),.002]],3,1);
+          }
           // Keep the branch structure deterministic as the seasons change.
           const hold=R();
           for(let t=0;t<14;t++){
-            const angle=a0+((t%2)?1:-1)*(.6+R()*1.03),droop=R()*.97-.47,len=.3+.24*R();
+            const angle=a0+((t%2)?1:-1)*(.6+R()*1.03),droop=R()*.97-.47,len=.235+.215*R();
             const p=from.clone().addScaledVector(out,t/14);
-            if(season!=="winter" || (hold<.083 && t>7))leaf(p,angle,droop,len,.68+.037*p.y);
+            if(season!=="winter" || (hold<.17 && t>6))leaf(p,angle,droop,len,.68+.037*p.y);
             else R();
           }
         }

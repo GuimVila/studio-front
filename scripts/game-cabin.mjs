@@ -53,6 +53,30 @@ try {
     return [g.pantry.roastedChestnuts,g.pantry.grilledTrout,g.sites.find(s=>s.id==="work").built,g.place.mats().l];
   }),[2,1,0,22]);
   console.log("The walls block bed, fire and table actions. Slept and cooked without advancing the table.");
+  await page.evaluate(()=>{
+    const g=window.__game,x=-384.864,z=211.303;
+    Object.assign(g.player,{x,z,y:g.heightAt(x,z),vy:0,grounded:true});
+    g.cam(0,.54,9);
+  });
+  const reach=d=>page.waitForFunction(n=>{
+    const g=window.__game, c=g.camera().position, p=g.player;
+    return Math.abs(Math.hypot(c.x-p.x,c.z-p.z)-n)<.035;
+  },d);
+  await reach(9);
+  const cdp=await page.context().newCDPSession(page);
+  const pinch=(type,spread)=>cdp.send("Input.dispatchTouchEvent",{
+    type, touchPoints: spread ? [{x:195-spread,y:385,id:1},{x:195+spread,y:385,id:2}]:[]
+  });
+  await pinch("touchStart",60);
+  for(const delta of [65,70,75,80,85,90]) await pinch("touchMove",delta);
+  await pinch("touchEnd",0);
+  await reach(6);
+  await page.waitForTimeout(1000);
+  await reach(6);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
+  const saved=await page.evaluate(()=>Number(localStorage.getItem("game-camera-distance")));
+  console.log("Touch pinch and saved zoom",saved);
+  assert.ok(Math.abs(saved-6)<.01);
 } finally {
   await browser.close();
 }

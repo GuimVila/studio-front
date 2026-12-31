@@ -256,3 +256,21 @@ test("plot suggestions are bounded, start at the requested pose and scan along t
     }
   }
 });
+
+test("the cutaway opens progressively on the steps, never behind the house", async()=>{
+  const {doorwayMix}=await import("../app/lib/game/placement.ts");
+  for (const rot of [0,1.2,-2.62]) for(const size of [{w:6.75,d:8.1},{w:9.45,d:10.8}]) {
+    const room={x:22,z:7,rot};
+    const mix=(u,v)=>doorwayMix(room,size,room.x+u*Math.cos(rot)+v*Math.sin(rot),room.z-u*Math.sin(rot)+v*Math.cos(rot));
+    let last=0;
+    for(let i=30;i>=-10;i--){
+      const m=mix(0,size.d/2+i/10);
+      assert.ok(m>=last && m-last<.07);
+      last=m;
+    }
+    assert.equal(last,1);
+    assert.equal(mix(0,-size.d/2-.2),0);
+    assert.equal(mix(2,size.d/2+.1),0);
+    assert.equal(mix(size.w/2+.07,0),0);
+  }
+});

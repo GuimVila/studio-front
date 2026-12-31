@@ -173,3 +173,17 @@ export function suggestFurniture(
   }
   return null;
 }
+
+// Only start revealing a room on the approach to its front door. A
+// walk past the back wall or either gable must leave the roof intact.
+export function doorwayMix(room: Pose, size: { w:number; d:number }, x:number, z:number) {
+  const dx=x-room.x, dz=z-room.z;
+  const c=Math.cos(room.rot), s=Math.sin(room.rot);
+  const u=Math.abs(c*dx-s*dz), v=s*dx+c*dz;
+  const edge=v-size.d/2;
+  if (u>size.w/2 || v < -size.d/2 || edge>=2.45) return 0;
+  if (edge<=0) return 1;
+  const t=Math.max(0, 1-edge/2.45);
+  const lane=Math.max(0, Math.min(1,(1.48-u)/.78));
+  return t*t*(3-2*t)*lane*lane*(3-2*lane);
+}
