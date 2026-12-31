@@ -199,3 +199,8 @@ export function harvestBush(root: THREE.Object3D) {
   fruit.visible = false;
   return berry;
 }
+
+// The picked berry in flight shares the wild berries' seed and calyx detail.
+export function looseStrawberry() {
+  return new THREE.Mesh(crops.strawberry.shape,crops.strawberry.mat);
+}

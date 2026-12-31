@@ -585,7 +585,8 @@
       <div v-else class="game__row">
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
-        <button v-if="canFeed" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ atDoor ? "" : hint(" (E)") }}</button>
+        <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed">Cull les maduixes{{ hint(" (E)") }}</button>
+        <button v-else-if="canFeed" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canPick" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="cull">Recull{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canFind" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="takeFind">Agafa-ho{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canStation && !atDoor" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
@@ -873,7 +874,9 @@ import { courses, setObstacleTest, buildGate, buildFlags, through, gateLine, clo
 import { feedingRun, riverPennant } from "~/lib/game/riverSigns";
 import { makeFishingRack, rackPlot, besideRack, bankView, poolView } from "~/lib/game/fishingRack";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
-import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/game/fruitBushes";
+import { berryWings } from "~/lib/game/berryWings";
+import { cropStage, displayCrop, ripeningTime, seatGarden, RIPEN_MS, YIELD, type CropStage } from "~/lib/game/strawberries";
+import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail, looseStrawberry } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
@@ -2495,6 +2498,7 @@ const gatheredWeek: number[] = chestnut.nuts.map(() => -1);
 const groveWeek = () => Math.floor((Date.parse(editorialDay(new Date())) / 86400000 + 3) / 7);
 type Pickup = { picked?: boolean; grove?: number; m: THREE.Object3D; kind: PickupType; x: number; z: number; flies?: number; y0?: number };
 const pickups: Pickup[] = [];
+let butterflies: ReturnType<typeof berryWings> | undefined;
 let nearestPickup: Pickup | null = null;
 let crouchKey = 0; // crouch-to-pick-up animation
 // chopping trees: hold E (or the button) next to a tree
@@ -4090,8 +4094,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt">;
 const sites: Site[] = [];
 // These queries run several times per step (including both paws).
 // Furnishings and decorations never enter either set.
@@ -4401,6 +4405,7 @@ function refreshSite(st: Site) {
     }
   }
   if (st.bp === "shelf") stockShelf(st);
+  if (st.bp === "gardenBed") refreshCrop(st,Date.now());
   if (roofOf === st) resetRoof();
   showPieces(st.s, st.built, "site", shown);
   prepareRoof(st);
@@ -4461,6 +4466,7 @@ function refreshSite(st: Site) {
 function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
   g.rotation.order = "YXZ";
   if (bp === "pen") return seatPen(g,x,z,rot,heightAt);
+  if (bp === "gardenBed") return seatGarden(g,x,z,rot,heightAt);
   if (bp === "chute") {
     const s = Math.sin(rot), c = Math.cos(rot), half = CHUTE.l / 2;
     const a = heightAt(x + s * half, z + c * half), b = heightAt(x - s * half, z - c * half);
@@ -4895,7 +4901,7 @@ function moveSite(st: Site) {
   const why = blocked(st);
   if (why) { say(why); return; }
   stopWork();
-  const from: SiteLite = { id: st.id, bp: st.bp, x: st.x, z: st.z, rot: st.rot, built: st.built };
+  const from = siteRecord(st);
   dropSite(st);
   doneNear.value = null;
   startPlacing(from.bp, true);
@@ -5333,6 +5339,7 @@ function confirmPlace() {
 function dropSite(st: Site) {
   homes.delete(st);
   pens.delete(st);
+  gardens.delete(st);
   decks.delete(st);
   if (roofOf === st) resetRoof();
   cutaways.get(st)?.dispose();
@@ -5360,8 +5367,11 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
+function siteRecord({id,bp,x,z,rot,built,ripeAt}: Site): SiteLite {
+  return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt} : {id,bp,x,z,rot,built};
+}
 function ownSites(): SiteLite[] {
-  const saved = sites.filter((st) => !st.owner).map(({ id, bp, x, z, rot, built }) => ({ id, bp, x, z, rot, built }));
+  const saved = sites.filter((st) => !st.owner).map(siteRecord);
   // A move is a preview until confirmed. Autosaves must keep the original.
   if (movingFrom) saved.push({ ...movingFrom });
   return saved;
@@ -5379,6 +5389,10 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
+    if (st?.bp==="gardenBed" && l.ripeAt !== undefined && st.ripeAt!==l.ripeAt) {
+      st.ripeAt=l.ripeAt;
+      refreshCrop(st,Date.now());
+    }
     if (!st) { const ns: Site = { ...l, s: null, solids: [], fire: null, owner: from }; sites.push(ns); addSite(ns); }
     else if (st.x !== l.x || st.z !== l.z || st.rot !== l.rot) {
       st.x = l.x; st.z = l.z; st.rot = l.rot; st.built = l.built;
@@ -5427,6 +5441,48 @@ function updateGates(dt: number) {
     }
   }
 }
+const gardens = new Map<Site, CropStage>();
+const nearbyCrop = ref<CropStage | null>(null);
+let nextCropCheck = 0;
+function refreshCrop(st: Site, now: number) {
+  if (!st.s || !siteDone(st)) { gardens.delete(st); return; }
+  st.ripeAt = ripeningTime(st.ripeAt,now);
+  const phase = cropStage(st.ripeAt,now);
+  if (gardens.get(st) === phase) return;
+  displayCrop(st.s.group,phase);
+  gardens.set(st,phase);
+}
+function updateCrops() {
+  if (gardens.size && time >= nextCropCheck) {
+    const now=Date.now();
+    for (const [st,stage] of gardens) if (stage !== "ripe") refreshCrop(st,now);
+    nextCropCheck = time+.5;
+  }
+  const st=doneNear.value;
+  nearbyCrop.value = st?.bp === "gardenBed" && !mount && canHandlePet() ? gardens.get(st) ?? null : null;
+}
+function harvestBed() {
+  const st=doneNear.value, now=Date.now();
+  if (!st?.s || st.bp!=="gardenBed" || st.owner || !siteDone(st) || !canHandlePet() || mount ||
+      Math.hypot(st.x-player.x,st.z-player.z) >= blueprintById.gardenBed.radius+1.6 ||
+      !st.ripeAt || st.ripeAt>now || gardens.get(st)!=="ripe") return;
+  st.ripeAt=now+RIPEN_MS;
+  refreshCrop(st,now);
+  nearbyCrop.value="flower";
+  pantry.strawberry+=YIELD;
+  player.dir=Math.atan2(st.x-player.x,st.z-player.z);
+  crouchKey=.45;
+  for (const side of [-1,1]) {
+    const m=looseStrawberry();
+    const x=st.x+side*.49*Math.cos(st.rot), z=st.z-side*.49*Math.sin(st.rot);
+    m.position.set(x,st.s.group.position.y+.43,z);
+    scene.add(m);
+    pickups.push({m,kind:"strawberry",x,z,y0:m.position.y,flies:.001});
+  }
+  say("Dues maduixes a la motxilla.");
+  saveGame();
+  shareSites();
+}
 function updateBuilding(dt: number) {
   if (selectedWork && (siteDone(selectedWork) || Math.hypot(player.x-selectedAt.x,player.z-selectedAt.y)>1.5)) selectedWork = null;
   // Never reach through a wall to work on furniture. Share the player's
@@ -5459,6 +5515,7 @@ function updateBuilding(dt: number) {
     if (d < dd) { dd = d; done = st; }
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
+  updateCrops();
   for (let i = fittingPieces.length - 1; i >= 0; i--) {
     const q = fittingPieces[i]!;
     q.phase = Math.min(1, q.phase + dt / .61);
@@ -5540,6 +5597,8 @@ const buildLine = computed(() => {
   void siteTick.value;
   if (placing.value && movingFrom) return placeWhy.value || "Arrossega la peça. Cancel·la per tornar-la al lloc inicial.";
   if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
+  if (nearbyCrop.value==="flower") return "Maduixeres en flor";
+  if (nearbyCrop.value==="green") return "Maduixes verdes";
   const st = siteNear.value;
   if (!st || !st.s) return "";
   const p = st.s.pieces[st.built];
@@ -6284,6 +6343,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
+      else if (nearbyCrop.value==="ripe") harvestBed();
       else if (canFeed.value) feedAnimal();
       else if (nearestPickup) cull();
       else if (canFind.value) takeFind();
@@ -7690,7 +7750,7 @@ function finishCooking(chestnuts: number, trout: number) {
   say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
   saveGame();
 }
-const cookShortcut = computed(() => !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
+const cookShortcut = computed(() => nearbyCrop.value!=="ripe" && !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
 const cookLabel = computed(() => pantry.chestnut > 0 && pantry.trout > 0
   ? "Cuina al foc" : pantry.trout > 0 ? "Fes les truites a la brasa" : "Torra les castanyes");
 function eat() {
@@ -7913,7 +7973,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -8595,6 +8655,9 @@ function loop(now: number, manual = false) {
   schools?.update(dt,player.x,player.z,reduced || calm.value,!!fishing || !!inside.value);
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
+  butterflies?.update(time, player, pickups,
+    !inside.value && sky.sun > .38 && (weather?.rain ?? 0) < .35 &&
+    !(forcedSnow ?? weather?.snow) && groundLook.snowCover.value < .25, reduced || calm.value);
   // the beech wood is always misty: the view closes in and goes pale (every frame, as you walk in)
   if (scene.fog) {
     const f = scene.fog as THREE.Fog, mist = mistAt(player.x, player.z);
@@ -9139,7 +9202,7 @@ onMounted(() => {
       Object.assign(valley, readValley(d.valley));
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
       for (const [k, t] of (d.chopped || []) as [string, number][]) if (Date.now() - t < 3 * 864e5) chopped.set(k, t);
-      for (const b of (d.builds || []) as Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built">[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
+      for (const b of (d.builds || []) as SiteLite[]) if (blueprintById[b.bp]) sites.push({ ...b, s: null, solids: [], fire: null });
       keepOpened = d.keepOpened === true;
       if (Array.isArray(d.gatheredWeek)) {
         const week = groveWeek();
@@ -9253,6 +9316,8 @@ onMounted(() => {
   chart.clouds();
   prepareLight();
   prepareFruitBushes();
+  butterflies = berryWings();
+  scene.add(butterflies.mesh);
   refillPickups(true);
   prepareTrees();
   for (const [x, z] of shelters.value) addShelter(x, z);
@@ -9402,6 +9467,7 @@ onBeforeUnmount(() => {
   }
   courseScenery.clear();
   cancelAnimationFrame(raf);
+  butterflies?.dispose();
   schools?.dispose();
   gamepads?.dispose();
   window.removeEventListener("resize", onResize);
