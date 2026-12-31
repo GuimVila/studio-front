@@ -149,6 +149,7 @@ const switchLocalePath = useSwitchLocalePath();
 // menu: Música, Estudi, Serveis, Recursos, Sobre mi (Serveis back on 2026-12-18, at the owner's request)
 const links = computed(() => [
   { to: "/music", label: t("nav.music") },
+  { to: "/poetry", label: t("nav.poetry") },
   { to: "/studio", label: t("nav.studio") },
   { to: "/services", label: t("nav.services") },
   { to: "/resources", label: t("nav.resources") },
@@ -392,7 +393,7 @@ async function changeLocale(code) {
   color: var(--surface-page);
 }
 
-@media (max-width: 899px) {
+@media (max-width: 1139px) {
   .site-nav,
   .site-tools__desktop {
     display: none;
@@ -407,7 +408,7 @@ async function changeLocale(code) {
   }
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1140px) {
   .mobile-menu {
     display: none;
   }
