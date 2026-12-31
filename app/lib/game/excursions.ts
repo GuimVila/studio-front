@@ -1,3 +1,4 @@
+import { sils, tenes } from "./hydrography";
 // Optional field trips, one per topic. Locations are independent of article
 // release dates and of the settlement anchors used by saved games.
 export const excursions = [
@@ -6,8 +7,8 @@ export const excursions = [
   { zone:"mescla", name:"La fageda de la boira", x:480, z:-360, story:"Endinsa’t a la fageda fins que la boira envolti el sender.", kit:[0,0,4] },
   { zone:"edicio", name:"L’arc de pedra", x:470, z:360, story:"Busca el pas entre les agulles de roca que s’alcen a llevant.", kit:[0,10,0] },
   { zone:"llenguatge-musical", name:"La clariana de les cuques de llum", x:-470, z:400, story:"Ves a la clariana del sud. De nit hi veuràs les cuques de llum.", kit:[8,3,0] },
-  { zone:"harmonia", name:"El gorg de ponent", x:-941, z:504, story:"Ressegueix el torrent fins a la riba de ponent de l’estany.", kit:[0,5,3] },
-  { zone:"gravacio", name:"El torrent del nord-est", x:988, z:-475, story:"Busca el punt on el torrent surt del bosc i alimenta l’estany.", kit:[6,0,3] },
+  { zone:"harmonia", name:"El gorg de ponent", x:tenes[0]+25, z:tenes[1]-5, story:"Ressegueix el torrent fins al gorg.", kit:[0,5,3] },
+  { zone:"gravacio", name:"El torrent del nord-est", x:sils[0]+26, z:sils[1]-28, story:"Busca el punt on el torrent surt del bosc i alimenta l’estany.", kit:[6,0,3] },
   { zone:"produccio", name:"La via del nord", x:220, z:-760, story:"Explora les carenes del nord fins a la parada del tren.", kit:[4,4,2] },
 ] as const;
 export type Excursion = typeof excursions[number];

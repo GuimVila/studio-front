@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { earnedHats, hats, trailHat } from "../app/lib/game/hats.ts";
-import { explored } from "../app/lib/game/excursions.ts";
+import { createJiti } from "jiti";
+const { explored } = await createJiti(import.meta.url).import("../app/lib/game/excursions.ts");
 
 test("past trips unlock the same hats as new ones, with a default for legacy looks", () => {
   const available = trips => earnedHats(explored(trips)).map(h => h.id);
