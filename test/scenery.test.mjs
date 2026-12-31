@@ -393,6 +393,14 @@ test("canopy has nonuniform light, finite normals and a cheaper middle distance"
         const a = new THREE.Vector3().fromBufferAttribute(g.attributes.sprayEnd, j*8+side+k);
         const b = new THREE.Vector3().fromBufferAttribute(mid.attributes.position, j*4+k);
         assert.ok(a.equals(b));
+        const vertex = j * 8 + side + k;
+        const fold = g.attributes.sprayFold;
+        const retained = side === (j%2) * 4;
+        assert.equal(fold.getW(vertex), retained ? 0 : 1);
+        assert.equal(mid.attributes.sprayFold.getW(j*4+k), 0);
+        const dst = new THREE.Vector3().fromBufferAttribute(mid.attributes.normal, j*4+k);
+        const end = new THREE.Vector3().fromBufferAttribute(retained ? g.attributes.normal : fold, vertex);
+        assert.ok(end.distanceTo(dst) < .007);
       }
       assert.equal(mid.attributes.uv.getX(j*4+k),g.attributes.uv.getX(i));
       assert.equal(mid.attributes.color.getZ(j*4+k),g.attributes.color.getZ(i));

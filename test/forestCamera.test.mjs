@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { canopyView, crownCover, ForestCamera, trunkLimit } from "../app/lib/game/forestCamera.ts";
+import { canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, trunkLimit } from "../app/lib/game/forestCamera.ts";
 
 test("the canopy probe uses model and instance transforms, ignoring leaves on the far side of the player", () => {
   const geo = new THREE.BufferGeometry();
@@ -261,4 +261,47 @@ test("the moving lens stays before nearby trunks without reacting to trees behin
   assert.equal(trunkLimit(-3,0,-1,0),2.85);
   assert.equal(trunkLimit(0,-4,0,-1),2.92);
   for(const [x,z] of [[-4,.1],[2,0],[4,.86],[7,0]])assert.equal(trunkLimit(x,z,1,0),Infinity);
+});
+
+test("mounted turns keep the camera in front of a trunk even when the hooves stop", () => {
+  for (const fps of [20, 60, 120]) {
+    const cam = new ForestCamera();
+    const spot = {x: -639.65, z: 322.17};
+    const trunk = trunkLimit(3.92, -.32, 1, 0);
+    const branch = { score: 6.49, reach: 4.25 };
+    const screen = () => riderView(branch, trunk);
+    cam.steer(spot, true);
+    for (let i=0; i<fps; i++) cam.update(spot, 1/fps, true, screen);
+    assert.equal(cam.framing, 1);
+    assert.equal(cam.distance(8.4), 2.85);
+    assert.equal(cam.distance(2.6), 2.6);
+    // Felling the tree releases the view without changing the saved zoom.
+    cam.invalidate();
+    const open = () => riderView({ score: 0, reach: 4.85 }, Infinity);
+    for (let i=0; i<fps; i++) cam.update(spot, 1/fps, true, open);
+    assert.equal(cam.framing, 0);
+    assert.equal(riderView(branch, Infinity), branch);
+  }
+});
+
+test("in a close mounted view the camera keeps the top of the rider and the broadside in frame", () => {
+  for (const d of [2.85, 3.4, 4.25, 4.85, 8.3]) {
+    const height = d * Math.tan(riderFov(d, 0) * Math.PI / 360);
+    const width = d * Math.tan(riderFov(d, 1) * Math.PI / 360) * 390 / 844;
+    assert.ok(height >= 1.93);
+    assert.ok(width >= 1.93);
+  }
+  assert.equal(riderFov(8.4, 0), 50);
+  assert.equal(riderFov(10.1, 1), 55);
+  assert.equal(riderFov(0, 1), 112);
+});
+
+test("portrait framing follows the snout only across the view", () => {
+  for (const yaw of [0, 1.7, -3.09]) {
+    assert.equal(riderOffset(yaw, yaw, 1), 0);
+    assert.ok(Math.abs(riderOffset(yaw + Math.PI, yaw, 1)) < 1e-8);
+    assert.equal(riderOffset(yaw + Math.PI/2, yaw, 1), .38);
+    assert.equal(riderOffset(yaw - Math.PI/2, yaw, 1), -.38);
+    assert.equal(riderOffset(yaw + Math.PI/2, yaw, 0), 0);
+  }
 });

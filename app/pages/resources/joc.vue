@@ -782,7 +782,7 @@ import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail } from "~/lib/g
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
 import { ShadowFootprint } from "~/lib/game/shadowFootprint";
 import { geometryWarmup } from "~/lib/game/geometryWarmup";
-import { canopyView, crownCover, ForestCamera, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
+import { canopyView, crownCover, ForestCamera, riderFov, riderOffset, riderView, SADDLE_LENS, trunkLimit, UNDER_BRANCHES } from "~/lib/game/forestCamera";
 import { ForestDepth } from "~/lib/game/forestDepth";
 import { frameScenery, releaseInstanceBuffers, SUN_LAYER } from "~/lib/game/frameScenery";
 import { flightPath } from "~/lib/game/wildlife";
@@ -5833,6 +5833,7 @@ let planCamera = false;
 let rockFirstPerson = false;
 const rockOrbit = new THREE.Vector3();
 const woods = new ForestCamera();
+let canopyDistance = camDistance;
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
 function takeCamera(allowClearance = true) {
   const low = woods.steer(player, allowClearance);
@@ -5844,15 +5845,19 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
   const px = player.x + dx, pz = player.z + dz;
   const py = dx || dz ? surfaceHeight(px,pz) : player.y;
   const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
-  const reach = Math.min(UNDER_BRANCHES, camDistance);
-  forestFace.set(px, py + 1.18, pz);
-  highEye.set(px + sx*camDistance, py + 1.5 + tilt*camDistance, pz + sz*camDistance);
+  const reach = Math.min(UNDER_BRANCHES, canopyDistance);
+  const lensHeight = mount ? 1.67 : 1.5;
+  const faceHeight = mount && character ? character.group.position.y - player.y + .53 : 1.18;
+  forestFace.set(px, py + faceHeight, pz);
+  highEye.set(px + sx*canopyDistance, py + lensHeight + tilt*canopyDistance, pz + sz*canopyDistance);
+  if (mount) highEye.y = Math.max(highEye.y, heightAt(highEye.x, highEye.z) + 1.2);
   const midX = (px + highEye.x)*.5, midZ = (pz + highEye.z)*.5;
-  const radius = camDistance*.5 + 8;
+  const radius = canopyDistance*.5 + 8;
   let high = 0, limit = Infinity;
   function sample(distance: number) {
     const x = px + sx*distance, z = pz + sz*distance;
-    lowEye.set(x, Math.max(py + 1.5 + .06*distance, heightAt(x,z) + 1.2), z);
+    lowEye.set(x, mount ? Math.max(py + SADDLE_LENS, heightAt(x,z) + 1)
+      : Math.max(py + lensHeight + .06*distance, heightAt(x,z) + 1.2), z);
     let low = 0;
     treeIndex?.near(midX, midZ, radius, i => {
       const tree = worldTrees[i]!;
@@ -5862,7 +5867,7 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
       const leaves = model.t.leavesMesh.geometry, transform = model.items[tree.i]!;
       if (distance === reach) {
         high += crownCover(leaves, transform, model.base, forestFace, highEye);
-        if (moving) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz));
+        if (moving || mount) limit = Math.min(limit, trunkLimit(tree.x-px,tree.z-pz,sx,sz));
       }
       low += crownCover(leaves, transform, model.base, forestFace, lowEye);
     });
@@ -5870,6 +5875,7 @@ function canopyInView(dx = 0, dz = 0, moving = false) {
   }
   const low = sample(reach);
   const view = canopyView(high, low, reach, sample);
+  if (mount) return riderView(view, limit);
   if (limit < reach) {
     view.score = Math.max(view.score, 8);
     view.reach = Math.min(view.reach, limit);
@@ -6599,6 +6605,7 @@ function mountOrDismount() {
     animal.a.ride.on = animal.a.ride.airborne = false;
     animal.a.animate(time,false,false);
     mount = null;
+    woods.invalidate();
     mounted.value = false;
     player.goal = null;
     say("Has baixat.");
@@ -6611,6 +6618,7 @@ function mountOrDismount() {
     return;
   }
   mount = f;
+  woods.invalidate();
   canMount.value = null; canFeed.value = null;
   player.x=f.x; player.z=f.z; player.dir=f.a.group.rotation.y;
   player.goal=null; stepVelocity.x=stepVelocity.z=airJump.vx=airJump.vz=0;
@@ -7891,6 +7899,7 @@ function loop(now: number, manual = false) {
   portraitFocus += ((offering ? narrow : 0) - portraitFocus) * (reduced ? 1 : perFrame(.09));
   if (mount) dCam = Math.max(dCam, 5.1 + 3.2 * narrow);
   else if (offering) dCam = Math.max(dCam, 5.1 + 4.3 * narrow);
+  canopyDistance = dCam;
   {
     const sx = Math.sin(azimuth), sz = Math.cos(azimuth);
     // Never look at the back of a wall.
@@ -7913,9 +7922,9 @@ function loop(now: number, manual = false) {
   // The overview renders from its own position. Keep the travelling
   // view ready underneath it, also when a player cancels construction.
   const underBranches = woods.update(player, dt, !!realForest?.group.visible &&
-    !inside.value && !roofOf && !ride && !editor.value && !mount && !offering &&
+    !inside.value && !roofOf && !ride && !editor.value && !offering &&
     !surf && !roll && !raceV && !fainting && !sleeping.value && !focusHeld &&
-    tilt >= .06 && dCam === camDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced,
+    tilt >= .06 && dCam === canopyDistance && dCam >= 4 && dCam <= 15, canopyInView, reduced,
     walking ? player.x - walkX : 0, walking ? player.z - walkZ : 0);
   if (underBranches) dCam = THREE.MathUtils.lerp(dCam, woods.distance(dCam), underBranches);
   camDist = THREE.MathUtils.lerp(camDist, dCam * (1 - lookUp * 0.45), perFrame(dCam < camDist ? 0.35 : 0.05));
@@ -7930,12 +7939,18 @@ function loop(now: number, manual = false) {
   const jumpHeight = player.grounded || ride || surf || roll || fainting || inside.value
     ? 0 : THREE.MathUtils.clamp(player.y - takeoffY, 0, Math.min(1.45, camDist * .25));
   const frameY = player.y - jumpHeight * .82 + (mount ? .17 : 0);
+  // On a mount the camera can pass below the boughs without making
+  // the rider crouch. Match the sightline sampled in canopyInView.
+  const saddle = mount ? underBranches : 0;
   const camTarget = inside.value
     ? new THREE.Vector3(
         Math.max(INTERIOR.x - INTERIOR.wide / 2 + 0.3, Math.min(INTERIOR.x + INTERIOR.wide / 2 - 0.3, cx)),
         Math.min(INTERIOR.y + INTERIOR.alt - 0.35, player.y + Math.max(camera.aspect < .8 ? 1.73 : 1.3, alt) + 1.1),
         Math.max(INTERIOR.z - INTERIOR.backdrop / 2 + 0.3, Math.min(INTERIOR.z + INTERIOR.backdrop / 2 - 0.1, cz)))
-    : new THREE.Vector3(cx, Math.max(frameY + alt + 1.5, heightAt(cx, cz) + 1.2), cz);
+    : new THREE.Vector3(cx, Math.max(
+      THREE.MathUtils.lerp(frameY + alt + 1.5, frameY + SADDLE_LENS - .17, saddle),
+      heightAt(cx, cz) + 1.2 - .2*saddle,
+    ), cz);
   const cameraRock = !inside.value && atShelter(cx,cz);
   if (cameraRock) camTarget.y = Math.min(camTarget.y, cameraRock.floor+3.12);
   // The overhead plan borrows the lens for rendering only. Continue
@@ -7977,7 +7992,7 @@ function loop(now: number, manual = false) {
     // A close branch can bring the lens to 2.85 m. At phone aspect
     // ratios preserve the width of the usual 4.85 m view as it moves in.
     const forestFov = 27 * narrow * woods.framing * THREE.MathUtils.clamp((UNDER_BRANCHES - camDist) / 2, 0, 1);
-    const widen = mount ? 5 * narrow : Math.max(14 * portraitFocus, forestFov);
+    const widen = mount ? THREE.MathUtils.lerp(5*narrow, riderFov(camDist, narrow) - 50, saddle) : Math.max(14 * portraitFocus, forestFov);
     const fov = inside.value ? roomFov : 50 + widen + Math.min(24, Math.max(0, v - 6) * 1.1);
     if (raceV && !reduced) {
       const k = Math.max(0, raceV - 14) * 0.0025;
@@ -7993,7 +8008,7 @@ function loop(now: number, manual = false) {
     // lines at the edges of the screen from 15 m/s
     const lines = reduced ? 0 : Math.round(Math.min(1, Math.max(0, (rollV - 15) / 9)) * 10) / 10;
     if (speedLines.value !== lines) speedLines.value = lines;
-    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * perFrame(0.06); camera.updateProjectionMatrix(); }
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * perFrame(mount && fov > camera.fov ? .38 : .06); camera.updateProjectionMatrix(); }
     if (surf && !reduced) {
       const k = Math.max(0, v - 10) * 0.004;
       camera.position.x += Math.sin(time * 31) * k; camera.position.y += Math.sin(time * 27 + 1) * k;
@@ -8055,9 +8070,10 @@ function loop(now: number, manual = false) {
       if (character) character.group.visible = false;
     }
   }
-  const pan = reduced ? 1 : perFrame(.1);
-  offerFrame.x += ((offering ? (offering.x-player.x)*.46 : 0) - offerFrame.x)*pan;
-  offerFrame.y += ((offering ? (offering.z-player.z)*.46 : 0) - offerFrame.y)*pan;
+  const pan = reduced ? 1 : perFrame(mount ? .18 : .1);
+  const nose = mount && !closeView ? riderOffset(player.dir, azimuth, narrow) : 0;
+  offerFrame.x += ((offering ? (offering.x-player.x)*.46 : nose * Math.cos(azimuth)) - offerFrame.x)*pan;
+  offerFrame.y += ((offering ? (offering.z-player.z)*.46 : -nose * Math.sin(azimuth)) - offerFrame.y)*pan;
   const focusHeight = THREE.MathUtils.lerp(gaze, 1.2, portraitFocus);
   if (castView) camera.lookAt(castView.focus);
   else if (closeView) camera.lookAt(camera.position.x-Math.sin(azimuth), camera.position.y-inc, camera.position.z-Math.cos(azimuth));
@@ -8065,7 +8081,7 @@ function loop(now: number, manual = false) {
   // Keep the face and the hearth above the touch actions at short
   // distances, both under a roof and below low branches.
   const roomOffset = touch.value && roofOf && !ride && !closeView && !mount ? narrow * (cooking.value ? .06 : .125) : 0;
-  const framing = castView ? 0 : roomOffset || (.07 + narrow * .105) * woods.framing;
+  const framing = castView || mount ? 0 : roomOffset || (.07 + narrow * .105) * woods.framing;
   roomPitch += (framing - roomPitch) * (reduced ? 1 : perFrame(.12));
   if (roomPitch > .0001) camera.rotateX(-roomPitch);
   // on the platform, seeing the little one off: the camera stays put and watches the door, then the train

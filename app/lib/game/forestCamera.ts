@@ -89,6 +89,30 @@ export function canopyView(high: number, low: number, reach: number, sample: (di
   return { score: low < high * .7 ? high : 0, reach, clear: low < .35 };
 }
 
+export const SADDLE_LENS = 1.08;
+
+// A rider sits well above the walking probe. A trunk that fills the
+// centre of the frame stays there after the animal has come to a stop.
+// Return to the regular assist only when both the lens and trunk are clear.
+export function riderView(view: View, trunk: number): View {
+  if (!Number.isFinite(trunk)) return view;
+  return { score: Math.max(view.score, 12), reach: Math.min(view.reach, trunk) };
+}
+
+export function riderOffset(heading: number, azimuth: number, narrow: number) {
+  // The saddle is behind the centre of the animal's silhouette. Looking
+  // along its back needs no correction and must not change the orbit.
+  return .38 * narrow * Math.sin(heading - azimuth);
+}
+
+// Preserve vertical room for the hooves and the rider's head when the
+// boom shortens. In portrait, allow more room for the animal broadside.
+export function riderFov(distance: number, narrow: number) {
+  const ordinary = 50 + 5 * narrow;
+  const halfHeight = 1.94 + narrow * 2.30;
+  return Math.max(ordinary, Math.min(112, 2 * THREE.MathUtils.radToDeg(Math.atan2(halfHeight, distance))));
+}
+
 // Always probe the player's chosen view, even when looking from below
 // the branches. Otherwise every clear frame sends the lens back into them.
 export class ForestCamera {

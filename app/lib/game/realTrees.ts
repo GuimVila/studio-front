@@ -113,12 +113,26 @@ function cleanEdges(tex: THREE.Texture) {
       // together, with faster flutter at the tips. Keep Three's instancing,
       // shadow projection and world coordinates on the same displaced branch.
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime; uniform vec4 uCanopyBand; attribute vec3 sprayEnd;")
+        .replace("#include <common>", "#include <common>\nuniform float uCanopyTime; uniform vec4 uCanopyBand; attribute vec3 sprayEnd; attribute vec4 sprayFold;")
+        .replace("#include <beginnormal_vertex>", `
+          #include <beginnormal_vertex>
+          #ifdef USE_INSTANCING
+            vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
+            float fold = smoothstep(uCanopyBand.z, uCanopyBand.w, dot(offset,offset));
+            if (sprayFold.w > .5) {
+              // Once the planes coincide, avoid another texture sample
+              // and depth write at every fragment of the same leaf.
+              if (fold >= 1.) {
+                gl_Position = vec4(2.,2.,2.,1.);
+                return;
+              }
+              objectNormal = mix(objectNormal, sprayFold.xyz, fold);
+            }
+          #endif`)
         .replace("#include <begin_vertex>", `
           #include <begin_vertex>
           #ifdef USE_INSTANCING
-            vec2 offset = instanceMatrix[3].xz - uCanopyBand.xy;
-            transformed = mix(transformed, sprayEnd, smoothstep(uCanopyBand.z, uCanopyBand.w, dot(offset,offset)));
+            transformed = mix(transformed, sprayEnd, fold);
             float wind = uCanopyTime * 1.41 - dot(instanceMatrix[3].xz, vec2(.155,.12));
             float tip = .056 * sin(wind*3.4 + dot(transformed,vec3(.39,.17,.21)));
             float gust = sin(wind+transformed.y*.076) * .16 + .078*sin(1.87*wind + transformed.z*.11);

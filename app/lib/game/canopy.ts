@@ -97,12 +97,21 @@ export function shapeCanopy(geo: THREE.BufferGeometry, pine: boolean, copper: bo
   // Fold each pair into its retained spray before swapping index
   // buffers. Identical destinations preserve texture and gust phase.
   const end = new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3);
+  // Only the folding quad needs a second normal. The fourth component
+  // distinguishes it from the plane that remains at middle distance.
+  const close = new THREE.Int8BufferAttribute(new Int8Array(pos.count*4),4,true);
+  const target = medium.getAttribute("normal");
   for (let j = 0; j < sprays.length; j++) for (let k = 0; k < 8; k++) {
     const dst = j * 4 + k % 4;
     end.setXYZ(j*8+k, p.getX(dst), p.getY(dst), p.getZ(dst));
+    if (Math.floor(k/4) !== j%2) {
+      close.setXYZW(j*8+k,target.getX(dst),target.getY(dst),target.getZ(dst),1);
+    }
   }
   geo.setAttribute("sprayEnd", end);
   medium.setAttribute("sprayEnd",p);
+  geo.setAttribute("sprayFold",close);
+  medium.setAttribute("sprayFold",new THREE.Int8BufferAttribute(new Int8Array(p.count*4),4,true));
   medium.setIndex(indices);
   medium.computeBoundingSphere();
   return medium;
