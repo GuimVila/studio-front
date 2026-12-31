@@ -12,7 +12,7 @@ export interface Poem {
 export const poems: Poem[] = [
   {
     number: 1,
-    title: "1 Gener 2026",
+    title: "Gener",
     stanzas: [
       [
         "L’aire és fred",
