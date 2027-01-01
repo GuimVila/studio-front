@@ -220,7 +220,7 @@
       "title": "About | Guillem Vila · Artist, music producer and audio engineer",
       "description": "My name is Guillem Vila and I am an artist, music producer, and audio engineer. I have experience in recording, mixing, and production for artists and professional projects."
     },
-    "photoPlaceholder": "[Photo]"
+    "photoAlt": "Me, in the studio."
   },
   "subscribe": {
     "title": "Newsletter",
