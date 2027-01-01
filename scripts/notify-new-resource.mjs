@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const DEFAULT_API_BASE = "https://api.guillemvila.com/api";
 const DEFAULT_SITE_URL = "https://guillemvila.com";
+// The API refuses a longer text
+const MAX_EXCERPT = 5000;
 
 async function loadEnvFile(fileName) {
   const filePath = path.resolve(fileName);
@@ -45,8 +48,14 @@ function printUsage() {
 Usage:
   npm run notify:resource -- content/resources/fonaments/ft-01-example.md
   npm run notify:resource -- content/resources/fonaments/ft-01-example.md --send
+  npm run notify:poem -- 1
+  npm run notify:poem -- 1 --send
+  npm run notify:song
+  npm run notify:song -- --send
 
 Options:
+  --poem N    Avisa del poema número N (app/data/poems.ts).
+  --song      Avisa de l'última cançó (data/music.ts).
   --send      Envia el correu realment. Sense aquest flag només fa dry-run.
   --force     Permet enviar encara que el recurs tingui draft: true o newsletter: false.
 
@@ -64,12 +73,21 @@ Alternative auth:
 function parseArgs(argv) {
   const args = {
     file: "",
+    poem: "",
+    song: false,
     send: false,
     force: false,
   };
 
-  for (const arg of argv) {
-    if (arg === "--send") {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+
+    if (arg === "--poem") {
+      args.poem = argv[i + 1] || "";
+      i += 1;
+    } else if (arg === "--song") {
+      args.song = true;
+    } else if (arg === "--send") {
       args.send = true;
     } else if (arg === "--force") {
       args.force = true;
@@ -83,9 +101,13 @@ function parseArgs(argv) {
     }
   }
 
-  if (!args.file) {
+  if (argv.includes("--poem") && !/^\d+$/.test(args.poem)) {
+    throw new Error("Falta el número del poema: --poem 1");
+  }
+
+  if (!args.file && !args.poem && !args.song) {
     printUsage();
-    throw new Error("Falta el fitxer markdown del recurs.");
+    throw new Error("Falta el fitxer markdown del recurs, --poem N o --song.");
   }
 
   return args;
@@ -212,6 +234,68 @@ function buildPayload(filePath, data, body) {
   };
 }
 
+function siteUrl() {
+  return (process.env.PUBLIC_SITE_URL || DEFAULT_SITE_URL).replace(/\/$/, "");
+}
+
+// The data files are TypeScript with plain data: Node strips the types on import
+async function loadData(relativePath) {
+  try {
+    return await import(pathToFileURL(path.resolve(relativePath)).href);
+  } catch (error) {
+    throw new Error(`No s'ha pogut llegir ${relativePath} (cal Node 22.18 o superior): ${error.message}`);
+  }
+}
+
+// The mail carries the whole poem: one line per line, a blank line between stanzas
+async function buildPoemPayload(number) {
+  const { poems } = await loadData("app/data/poems.ts");
+  const poem = poems.find((item) => String(item.number) === String(number));
+
+  if (!poem) {
+    throw new Error(`No hi ha cap poema amb el número ${number}.`);
+  }
+
+  const text = poem.stanzas.map((stanza) => stanza.join("\n")).join("\n\n");
+
+  if (text.length > MAX_EXCERPT) {
+    throw new Error(`El poema fa ${text.length} caràcters i el correu n'admet ${MAX_EXCERPT}.`);
+  }
+
+  return {
+    kind: "poem",
+    resource_key: `poem-${poem.number}`,
+    title: poem.title,
+    excerpt: text,
+    url: `${siteUrl()}/poetry/${poem.number}`,
+  };
+}
+
+function slugify(text) {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+async function buildSongPayload() {
+  const { latest } = await loadData("data/music.ts");
+
+  if (!latest) {
+    throw new Error("No hi ha cap cançó a data/music.ts.");
+  }
+
+  return {
+    kind: "song",
+    resource_key: `song-${slugify(latest.title)}`,
+    title: latest.title,
+    excerpt: String(latest.meta.ca || "").slice(0, MAX_EXCERPT),
+    url: `${siteUrl()}/music`,
+  };
+}
+
 async function getToken(apiBase) {
   const directToken = process.env.NEWSLETTER_NOTIFY_TOKEN;
 
@@ -283,11 +367,7 @@ async function revokeToken(apiBase, token) {
   }).catch(() => {});
 }
 
-async function main() {
-  await loadEnvFile(".env");
-  await loadEnvFile(".env.local");
-
-  const args = parseArgs(process.argv.slice(2));
+async function buildResourcePayload(args) {
   const filePath = path.resolve(args.file);
   const source = await fs.readFile(filePath, "utf8");
   const { data, body } = parseFrontmatter(source);
@@ -304,8 +384,24 @@ async function main() {
     throw new Error("Per enviar, afegeix newsletter: true al frontmatter del recurs.");
   }
 
+  return buildPayload(filePath, data, body);
+}
+
+async function main() {
+  await loadEnvFile(".env");
+  await loadEnvFile(".env.local");
+
+  const args = parseArgs(process.argv.slice(2));
   const apiBase = (process.env.NUXT_PUBLIC_API_BASE || DEFAULT_API_BASE).replace(/\/$/, "");
-  const payload = buildPayload(filePath, data, body);
+  let payload;
+
+  if (args.poem) {
+    payload = await buildPoemPayload(args.poem);
+  } else if (args.song) {
+    payload = await buildSongPayload();
+  } else {
+    payload = await buildResourcePayload(args);
+  }
 
   console.log("Newsletter resource payload:");
   console.log(JSON.stringify(payload, null, 2));
