@@ -47,6 +47,8 @@ try {
       const previous = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
       for (const k of keys) {
         const m = make(k);
+        // Studio lighting already illuminates the wood in the catalogue.
+        if (k === "lanternPost") m.getObjectByProperty("isPointLight",true).visible = false;
         scl.add(m);
         m.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(m);
@@ -65,8 +67,8 @@ try {
         cam.lookAt(c);
         // Long, angled items have an off-centre silhouette in perspective.
         // Frame their projected vertices with seven percent padding per side.
-        const timber = k === "trunk" || k === "branch";
-        if (timber) {
+        const fitSilhouette = k === "trunk" || k === "branch" || k === "lanternPost";
+        if (fitSilhouette) {
           cam.updateMatrixWorld();
           const bounds = new THREE.Box2(), v = new THREE.Vector3(), xy = new THREE.Vector2();
           m.traverse(o => {
@@ -86,7 +88,7 @@ try {
         renderer.setClearColor(0x000000, 0);
         renderer.clear();
         renderer.render(scl, cam);
-        if (timber) cam.clearViewOffset();
+        if (fitSilhouette) cam.clearViewOffset();
         renderer.clippingPlanes=planes;
         renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
         const img = cx.createImageData(w, h);

@@ -1,3 +1,4 @@
+import { lightPost } from "./lantern";
 import * as THREE from "three";
 import { buildCharacter, heightAt, MASIA } from "./world3d";
 import { buildStructure } from "./building";
@@ -63,6 +64,7 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
   anchor.add(porch.spill, lampRig);
   lampRig.add(lamp);
   const light = lamp.getObjectByProperty("isPointLight", true) as THREE.PointLight | undefined;
+  const glass = lamp.getObjectByName("Lantern glass") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   if (light) lampRig.attach(light);
   const flags = new THREE.Group();
   root.add(flags);
@@ -100,7 +102,7 @@ export function makeFarmstead(origin: [number, number], materials: Parameters<ty
       const elapsed = time - strikeTime;
       swinging.rotation.z = quiet ? 0 : elapsed < 3 ? .61 * Math.sin(elapsed * 8) * Math.exp(-elapsed) : .016 * Math.sin(time);
       porch.update(sun, time, quiet, state.repaired);
-      if (light) light.intensity = 30 * (1 - .89 * sun);
+      if (light) lightPost(light, glass.material, sun, false);
       flags.visible = state.festival;
       const door = state.lantern === "door";
       lampRig.position.set(door ? 2.45 : -4.5, 0, door ? 6.8 : 9.5);

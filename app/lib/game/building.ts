@@ -1,3 +1,4 @@
+import { lanternParts } from "./lantern";
 // Building, Medieval Dynasty style: you pick a blueprint, a ghost of it appears on the ground and it
 // fills up piece by piece with the materials you carry. Each piece costs real materials.
 // Sizes are real: the character is about 1.6 m tall and 1.5 m wide, so doors are 1.8 m wide.
@@ -57,7 +58,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
   { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
   { id: "torch", name: "Torxa de peu", what: "Un pal clavat a terra amb una torxa encesa a dalt. Fa llum de nit.", radius: 0.5, shelters: false },
-  { id: "lanternPost", name: "Fanal de fusta", what: "Un pal amb un braç i un fanal penjat.", radius: 0.6, shelters: false },
+  { id: "lanternPost", name: "Fanal de fusta", what: "S’encén al capvespre i s’apaga amb la claror del dia.", radius: 0.6, shelters: false },
   { id: "trough", name: "Abeurador", what: "Un tronc buidat ple d'aigua, sobre dos peus.", radius: 1.1, shelters: false },
   { id: "well", name: "Pou", what: "Treu aigua per regar els bancals sense haver d’anar al riu.", clears: [1.01,1.1], radius: 1.3, shelters: false },
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
@@ -121,7 +122,6 @@ export function defaultBuildMaterials(): BuildMaterials {
 const CLAY = new THREE.MeshStandardMaterial({ color: "#b0653c", roughness: 0.85 });
 const POND = new THREE.MeshStandardMaterial({ color: "#3f6f7d", roughness: 0.15, metalness: 0.1 });
 const IRON = new THREE.MeshStandardMaterial({ color: "#2e2c2a", roughness: 0.6, metalness: 0.6 });
-const GLOW = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 1.6, roughness: 0.6 });
 // Build a small plant as one coloured mesh. Each strip has a central vein,
 // a cupped cross section and a changing pitch from petiole to tip.
 const BOTANICAL = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.84, side:THREE.DoubleSide });
@@ -804,25 +804,10 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
     add(head, "branch", 2);
   }
   if (id === "lanternPost") {
-    const stand = new THREE.Group();
-    stand.add(box(m.planks, 0.13, 2.5, 0.13, 0, 1.25, 0), box(m.planks, 0.34, 0.1, 0.34, 0, 0.05, 0));
-    stand.add(box(m.planks, 0.75, 0.1, 0.1, 0.33, 2.36, 0));
-    const brace = box(m.planks, 0.55, 0.07, 0.07, 0.24, 2.12, 0);
-    brace.rotation.z = 0.8;
-    stand.add(brace);
+    const { stand, cage, pane } = lanternParts(m);
+    owned.add(pane);
     add(stand, "log", 2, [[-0.1, 0, 0.1, 0]]);
-    const lamp = new THREE.Group(), lx = 0.6, ly = 1.92;
-    lamp.add(box(IRON, 0.015, 0.2, 0.015, lx, ly + 0.26, 0)); // the hook it hangs from
-    lamp.add(box(IRON, 0.24, 0.03, 0.24, lx, ly + 0.16, 0), box(IRON, 0.22, 0.03, 0.22, lx, ly - 0.16, 0));
-    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) lamp.add(box(IRON, 0.022, 0.32, 0.022, lx + dx * 0.1, ly, dz * 0.1));
-    lamp.add(box(GLOW, 0.17, 0.27, 0.17, lx, ly, 0));
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.12, 4), IRON);
-    cap.position.set(lx, ly + 0.23, 0); cap.rotation.y = Math.PI / 4;
-    lamp.add(cap);
-    const light = new THREE.PointLight("#ffb04a", 30, 10, 1.6);
-    light.position.set(lx, ly, 0);
-    lamp.add(light);
-    add(lamp, "stone", 2);
+    add(cage, "stone", 2);
   }
   if (id === "trough") {
     // a hollowed log on two cradles

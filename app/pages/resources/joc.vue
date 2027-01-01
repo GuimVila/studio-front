@@ -546,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -634,6 +634,8 @@
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="benefit" type="button" class="game__btn" @click="villageAction">{{ benefit.bp==='woodshed'?'Recull la llenya':benefit.bp==='table'?'Para taula':restingSeat?'Aixeca’t':'Seu i descansa' }}</button>
         <button v-if="chaseNear" type="button" class="game__btn" @click="runChase">Atrapa l’esquirol</button>
+        <button v-if="canFlight" type="button" class="game__btn game__btn--primary" @click="startFlight">Segueix les cuques de llum{{ hint(" (E)") }}</button>
+        <button v-if="canTint" type="button" class="game__btn" @click="changePane">{{ doneNear?.aqua ? "Posa-hi vidre ambre" : "Posa-hi vidre turquesa" }}</button>
         <button v-if="canRelay" type="button" class="game__btn" @click="startRelay">Encén els tres fanals</button>
         <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
         <button v-if="canFish && !fishView && !competition" type="button" class="game__btn" @click="cupInvite ? joinCup() : startCup()">{{ cupInvite ? 'Uneix-te al concurs' : 'Concurs · 3 min' }}</button>
@@ -831,7 +833,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, triggerRef, watch } from "vue";
 import * as THREE from "three";
 import { fitPiece, strokeDuration, CONTACT } from "~/lib/game/craftMotion";
 import { settlements } from "~/lib/game/settlements";
@@ -847,6 +849,8 @@ import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import FieldPlanner from "~/components/FieldPlanner.vue";
 import { apiary, approachComb, takeHoney } from "~/lib/game/apiary";
 import { foragers, wildComb, honeyJar } from "~/lib/game/hiveModel";
+import { FLIGHT_SECONDS, glowCircuit, inSwarm, nextSwarm, readFlight, flightTime, glowTrail } from "~/lib/game/fireflyFlight";
+import { lightPost } from "~/lib/game/lantern";
 import { siteReach, workExtent } from "~/lib/game/siteReach";
 import { fieldSurvey, readField, readGranary, produce, fieldHalf, fieldDistance, rowCost, type Field } from "~/lib/game/field";
 import { loaf, seatField, paintField } from "~/lib/game/fieldModel";
@@ -1001,6 +1005,7 @@ function wearHat(id: Hat, immediate = false) {
 }
 const granary=reactive(readGranary());
 const beeLore=ref(false);
+const flightBest=ref(0);
 const wardrobe = computed(()=>[
   ...(granary.linen ? [{zone:linen.id, ...linen}] : []),
   {zone:"", ...classic},
@@ -1295,7 +1300,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), granary, beeLore:beeLore.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -4071,6 +4076,7 @@ function updateSky(force = false) {
   cloudCover = overcast;
   groundLook.rain.value = w?.rain ?? 0;
   for (const st of sites) {
+    if (st.lamp) lightPost(st.lamp.source, st.lamp.pane, sky.sun, st.aqua === true);
     if (st.s?.plan && !siteDone(st) && !blueprintById[st.bp].furniture) shadeOutdoorPlan(st.s);
   }
   const hemi = world.group.children.find((o): o is THREE.HemisphereLight => !!(o as THREE.HemisphereLight).isHemisphereLight);
@@ -4130,8 +4136,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field; aqua?: boolean; lamp?: { source: THREE.PointLight; pane: THREE.MeshStandardMaterial } };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field" | "aqua">;
 const sites: Site[] = [];
 const bees = apiary<Site>();
 const workArea = siteReach(sites, st => {
@@ -4713,7 +4719,13 @@ function addSite(st: Site, s?: Structure) {
   dressFishStand(st);
   if (st.bp === "lanternPost") {
     const lamp = st.s.group.getObjectByProperty("isPointLight", true);
-    if (lamp instanceof THREE.PointLight) siteLights.add(lamp);
+    const lens = st.s.group.getObjectByName("Lantern glass");
+    if (lamp instanceof THREE.PointLight && lens instanceof THREE.Mesh) {
+      // The material currently worn by a moving preview may be a ghost.
+      st.lamp = { source: lamp, pane: lens.userData.real };
+      lightPost(lamp, st.lamp.pane, sky.sun, st.aqua === true);
+      siteLights.add(lamp);
+    }
   }
   dressBed(st);
   seat(st.s.group, st.bp, st.x, st.z, st.rot);
@@ -5444,10 +5456,7 @@ function dropSite(st: Site) {
   cutaways.get(st)?.dispose();
   cutaways.delete(st);
   bridges.delete(st);
-  if (st.bp === "lanternPost" && st.s) {
-    const lamp = st.s.group.getObjectByProperty("isPointLight", true);
-    if (lamp instanceof THREE.PointLight) siteLights.remove(lamp);
-  }
+  if (st.lamp) siteLights.remove(st.lamp.source);
   if (st.fire) siteLights.remove(st.fire.light);
   if (st.s) { scene.remove(st.s.group); st.s.dispose(); }
   for (const o of st.solids) removeSolid(o);
@@ -5466,7 +5475,8 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field}: Site): SiteLite {
+function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field,aqua}: Site): SiteLite {
+  if (bp==="lanternPost" && aqua===true) return {id,bp,x,z,rot,built,aqua};
   if(bp==="hive")return {id,bp,x,z,rot,built,ripeAt};
   if(bp==="field") return {id,bp,x,z,rot,built,ripeAt,watered,field:readField(field)};
   return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt,watered} : {id,bp,x,z,rot,built};
@@ -5490,6 +5500,10 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
+    if (st?.lamp && l.bp==="lanternPost" && !!st.aqua !== (l.aqua===true)) {
+      st.aqua = l.aqua===true;
+      lightPost(st.lamp.source, st.lamp.pane, sky.sun, st.aqua);
+    }
     if(st?.bp==="hive" && l.bp==="hive" && l.ripeAt!==st.ripeAt && l.ripeAt!==undefined){
       const now=Date.now();
       st.ripeAt=ripeningTime(l.ripeAt,now);
@@ -5864,7 +5878,25 @@ const buildList = computed(() => {
     };
   });
 });
+const canTint = computed(() => {
+  void siteTick.value;
+  const st = doneNear.value;
+  return !!(flightBest.value && st?.lamp && st.owner===undefined && siteDone(st) && !placing.value);
+});
+function changePane() {
+  const st = doneNear.value;
+  if (!canTint.value || !st?.lamp || !sites.includes(st) || !inReach(st)) return;
+  st.aqua = !st.aqua;
+  lightPost(st.lamp.source, st.lamp.pane, sky.sun, st.aqua);
+  // Site objects are raw, so also refresh the text on the button.
+  triggerRef(doneNear);
+  saveGame();
+  shareSites();
+}
 const buildLine = computed(() => {
+  if (canFlight.value && !placing.value)
+    return flightBest.value ? "Millor volta · "+flightTime(flightBest.value) : "Passa pels quatre eixams en 45 s per guanyar el vidre turquesa.";
+  if (canTint.value) return doneNear.value?.aqua ? "Fanal · Vidre turquesa" : "Fanal · Vidre ambre";
   void siteTick.value;
   if ((placing.value==="hive" || placing.value==="gardenBed") && beeLore.value) {
     return placeWhy.value || (linksBed.value ? "A l’abast de les abelles · 3 maduixes per collita" : "Acosta el rusc i el bancal a 6 m per tenir una maduixa més.");
@@ -5958,11 +5990,79 @@ function spawnFauna() {
 
 let chase:{target:Beast;x:number;z:number;start:number;next:number}|undefined;
 const chaseNear=ref(false),canRelay=ref(false);
-let relay:{stations:ReturnType<typeof lightRoute>;model:ReturnType<typeof lights>;seen:Set<number>;start:number}|undefined;
+type TorchRelay = {kind:"torch"; stations:ReturnType<typeof lightRoute>;model:ReturnType<typeof lights>;seen:Set<number>;start:number};
+type Flight = {kind:"flight"; target:number; start:number};
+let relay:TorchRelay|Flight|undefined;
+let flightArt:ReturnType<typeof glowTrail>|undefined;
+let circuit:ReturnType<typeof glowCircuit>=[];
+let pathRevision=-1;
+const canFlight=ref(false);
+const meadow=WONDERS.clearing;
+function startFlight(){
+  if(!canFlight.value || relay || race || chase || hide || competition.value || !player.grounded ||
+    !circuit[0] || !inSwarm(player,circuit[0]) || sky.night<.3 || pathRevision!==siteTick.value)return;
+  canFlight.value=false;
+  canRelay.value=false;
+  relay={kind:"flight",target:1,start:time};
+}
+function updateFlight(){
+  const run=relay?.kind==="flight"?relay:undefined;
+  const d2=(player.x-meadow.x)**2+(player.z-meadow.z)**2;
+  if(inside.value || d2>130**2 || sky.night<.16 || editor.value || loading.value){
+    if(flightArt)flightArt.points.visible=false;
+    if(run)leaveTrial();
+    canFlight.value=false;
+    return;
+  }
+  if(!flightArt){
+    flightArt=glowTrail(surfaceHeight);
+    scene.add(flightArt.points);
+  }
+  if(!run && pathRevision!==siteTick.value){
+    pathRevision=siteTick.value;
+    circuit=glowCircuit(meadow,(x,z)=>{
+      if(waterSurfaceAt(x,z)!==null || sites.some(st=>(st.x-x)**2+(st.z-z)**2<(blueprintById[st.bp].radius+1.4)**2))return null;
+      const [u,v]=staticCollision(x,z,0);
+      return (x-u)**2+(z-v)**2<.01 ? surfaceHeight(x,z) : null;
+    });
+  }
+  const first=circuit[0];
+  if(!first){canFlight.value=false;flightArt.points.visible=false;return;}
+  canFlight.value=!relay && !race && !hide && !chase && !competition.value && !placing.value && !siteNear.value &&
+    !sleeping.value && !cooking.value && !mount && !ride && !fainting && !surf && !roll && !fishing &&
+    player.grounded && sky.night>=.3 && inSwarm(player,first);
+  if(run){
+    const elapsed=time-run.start;
+    const target=nextSwarm(circuit,run.target,elapsed,player);
+    if(target<0 || ride || mount || surf || fainting || sleeping.value || placing.value){
+      leaveTrial();
+      if(target<0)say("S’ha acabat el temps. Torna a l’eixam central per repetir.");
+    } else {
+      if(target!==run.target)void bellSound();
+      if(target===circuit.length){
+        const ms=Math.max(1,Math.round(elapsed*1000));
+        const firstWin=!flightBest.value, won=firstWin || ms<flightBest.value;
+        if(won)flightBest.value=ms;
+        leaveTrial();
+        if(won)saveGame();
+        say(flightTime(ms)+" · "+(firstWin ? "Ja pots posar vidre turquesa als teus fanals." :
+          won ? "Nou rècord de la clariana!" : "Millor volta "+flightTime(flightBest.value)));
+      }else{
+        run.target=target;
+        courseStatus.value="Cuques de llum · "+(target-1)+"/4 · "+Math.ceil(FLIGHT_SECONDS-elapsed)+" s";
+      }
+    }
+  }
+  const i=relay?.kind==="flight"?relay.target:0;
+  const fade=Math.min(1,(130-Math.sqrt(d2))/28,(sky.night-.16)*5);
+  flightArt.show(circuit[Math.max(0,i-1)]!,circuit[i]!,time,fade,reduced || calm.value);
+}
 function leaveTrial(){
   competition.value=undefined;roundLabel.value="";
   if(chase)chase.target.fleeing=false;
-  chase=undefined;relay?.model.dispose();relay=undefined;courseStatus.value="";
+  chase=undefined;
+  if(relay?.kind==="torch")relay.model.dispose();
+  relay=undefined;courseStatus.value="";
 }
 function runChase(){
   if(chase || relay || competition.value || mount || inside.value)return;
@@ -5985,7 +6085,7 @@ function startRelay(){
   });
   if(!stations.length){say("Busca un terreny més obert per encendre els fanals.");return;}
   const model=lights(stations,buildMaterials().wood);
-  scene.add(model.root);relay={stations,model,seen:new Set(),start:time};
+  scene.add(model.root);relay={kind:"torch",stations,model,seen:new Set(),start:time};
 }
 const benefit=shallowRef<Site|null>(null);
 const restingSeat=shallowRef<Site|null>(null);
@@ -6007,7 +6107,8 @@ function villageAction(){
 }
 function tickTrials(){
   tickCup(performance.now());
-  if(relay){
+  updateFlight();
+  if(relay?.kind==="torch"){
     if(!torch || sky.night<.15 || time-relay.start>90){leaveTrial();say("S’ha apagat la flama del camí.");return;}
     const r=relay;
     for(const [i,p] of r.stations.entries()){
@@ -6655,6 +6756,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
+      else if (canFlight.value) startFlight();
       else if (nearbyCrop.value==="ripe") harvestBed();
       else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
@@ -8286,7 +8388,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -8925,7 +9027,7 @@ function loop(now: number, manual = false) {
         (st.bp==="woodshed" && journal.issues.length>journal.restored)) && Math.abs(st.s!.group.position.y-player.y)<1.1 &&
         Math.hypot(st.x-player.x,st.z-player.z)<2.7).sort((a,b)=>Math.hypot(a.x-player.x,a.z-player.z)-Math.hypot(b.x-player.x,b.z-player.z))[0]??null:null;
     const freeTrial=free && !race && !chase && !relay && !hide && !competition.value;
-    canRelay.value=freeTrial && !!torch && sky.night>=.3;
+    canRelay.value=freeTrial && !canFlight.value && !!torch && sky.night>=.3;
     chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     const pen = free && player.grounded && !placing.value && !feedAnim ? nearbyPen(player.x,player.z,PEN_R+3) : null;
@@ -9526,6 +9628,7 @@ onMounted(() => {
     if (d) {
       Object.assign(granary,readGranary(d.granary));
       beeLore.value=d.beeLore===true;
+      flightBest.value=readFlight(d.flightBest);
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
@@ -9706,7 +9809,7 @@ onMounted(() => {
   indexTimer = setInterval(checkCalendar, 60_000);
   document.addEventListener("visibilitychange", checkCalendar);
   if (import.meta.dev) (window as unknown as Record<string, unknown>).__game = {
-    challenges:{stage,journal,competition,cupInvite,startCup,joinCup,tickCup,leaveTrial,canFish,canRelay,startRelay,runChase,hasRod,stopFishing},
+    challenges:{flight:()=>({circuit,target:relay?.kind==="flight"?relay.target:0,ms:flightBest.value}),stage,journal,competition,cupInvite,startCup,joinCup,tickCup,leaveTrial,canFish,canRelay,startRelay,runChase,hasRod,stopFishing},
     // scripts/game-previews.mjs runs these factories in an isolated dev session.
     previews: { THREE, pickup: pickupMesh, items: ["branch", "stone", "trunk", ...ALL_FOODS], plans: BLUEPRINTS.map(b => b.id) },
     siteLights, houseTrees: () => [...houseTrees], missingTrees, shadeLift, place: { at: () => ({ ...placeAt, snapped: snapped.value, why: placeWhy.value, dist: placeDist }), push: pushPlacing, snap: snapOn, near: () => doneNear.value && doneNear.value.bp, move: () => doneNear.value && moveSite(doneNear.value), undo: () => doneNear.value && undoSite(doneNear.value), footprint, cancel: cancelPlace, mats: () => ({ b: branches.value, s: stones.value, l: logs.value }) }, bedState: () => ({ bedKey, together: together.value, sleeping: sleeping.value, nest: character!.nest }), devLook: (o: Partial<typeof look>) => { Object.assign(look, o); rebuildCharacter(); }, armRace, feedNow: () => feedAnim && { t: feedAnim.t, eaten: feedAnim.eaten }, devAnimal: (species: Species, x: number, z: number, rot = 0) => { const an = buildAnimal(species); an.group.position.set(x, heightAt(x, z), z); an.group.rotation.y = rot; scene.add(an.group); return an; }, places: () => PLACES, markers: () => MARKERS, worldPaths, stationList: () => stations, devPut: (bp: BlueprintId, x: number, z: number, rot = 0) => { const st: Site = { id: `dev${sites.length}`, bp, x, z, rot, built: 0, s: null, solids: [], fire: null, owner: 1 }; st.s = buildStructure(bp, buildMaterials()); st.built = st.s.pieces.length; sites.push(st); addSite(st, st.s); }, rollNow: () => roll && { v: Math.hypot(roll.vx, roll.vz), charge: roll.charge, grounded: player.grounded }, lines: () => speedLines.value, courses, hit: (x: number, z: number) => { const [a, b] = resolveCollision(x, z); return Math.hypot(a - x, b - z) > 0.01; }, woodedAt, waterSurfaceAt, pathDistance, raceNow: () => race && { next: race.next, penalty: race.penalty, missed: race.missed, t: time - race.t0, v: roll ? Math.hypot(roll.vx, roll.vz) : 0, rolling: !!roll }, sleep, fauna, pantry, gl: () => renderer, quality: (n: number) => governor?.set(n), tire: (n: number) => { bodyEnergy.value = n; }, hour: (h?: number) => { if (typeof h === "number") gameHour = h; return gameHour; }, night: () => night, surfing: () => surf && { v: surf.v, u: surf.u, deck: surfDeck }, snow: (n: number | null) => { forcedSnow = n; return groundLook.snowCover.value; }, network, startHide, callGroupRace, hideView, raceView, hideState: () => hide && { found: [...hide.found], hiders: hide.hiders.size }, groupState: () => group && { racers: [...group.racers.entries()], wait: Math.round(group.startAt - performance.now()) }, stations, diveBest, flocks: () => FLOCKS.map((_, k) => fauna.filter((f) => f.flock === k).map((f) => [Math.round(f.x), Math.round(f.z), f.pen || ""])), skip: { last: () => skipLast, start: skipStart, release: skipRelease, charge: skipCharge, best: skipBest, can: canSkip, stones: flyingStones }, finds: () => finds, found, sites, give: (n: number) => { branches.value += n; stones.value += n; logs.value += n; }, startPlacing, confirmPlace, placeWhy, canPen, usePen, canRace, startRoll, refreshSite, ownCourses, raceBest, turnPlace: (a: number) => { placeTurnGoal = a; placeAt.turn = a; }, water: waterSurfaceAt, level: () => governor?.level(), loading, stick, setQuality, scene: () => scene, camera: () => camera, heightAt, waitForTrain, trainArrives, openStationChoice, pickStation, ride: () => ride, train: () => train, state: () => ({ fainting: !!fainting, spin: airJump.spin, roll: !!roll, energy: bodyEnergy.value, health: health.value, body: bodyEnergy.value, asleep: sleeping.value, dazed: dazed.value, crash: !!crash, vis: character?.group.visible }), canStation, feedAnimal, mountOrDismount, canFeed, canMount, pets, player, enter: (id: string) => enter(placeById[id]!), forest: () => realForest, pp: () => postProcess, faint: () => { health.value = 0; }, cam: (az: number, inc: number, d: number) => { azimuth = az; tilt = inc; camDistance = d; }, torch: () => lightTorch(true), drop: (kind: PickupType) => newPickup(kind, player.x + Math.sin(player.dir) * 1.2, player.z + Math.cos(player.dir) * 1.2), fish: { cast: castLine, key: fishKey, state: () => fishing, view: fishView, spot: fishingSpot }, build: { structure: (id: BlueprintId) => buildStructure(id, buildMaterials()), renderer: () => renderer, sites, startPlacing, confirmPlace, placeWhy, buildLine, siteNear, working, give: (b: number, st: number, l: number) => { branches.value += b; stones.value += st; logs.value += l; }, learn: (ids: string[]) => { completed.value = new Set([...completed.value, ...ids]); }, nodes }, surf: { start: startSurf, stop: stopSurf, state: () => surf, canSurf, fishLeap, obstacles: riverObstacles, nextObstacle: (t: number) => { nextObstacle = t; }, jump: () => { jumpRequested = true; } }, roll: { start: startRoll, stop: stopRoll, state: () => roll }, shelter: addShelter, axe: { surfaceHeight, hold: (on: boolean) => { chopping.value = on; }, trees: () => worldTrees, near: () => nearestTree, progress: chopProgress, fallings, pickups, phase: () => chopPhase }, race: { courses, arm: armRace, end: endRace, state: () => race, view: raceView, best: raceBest }, sky: (h?: number) => { skyHour = h; updateSky(true); return sky; }, weather: (w: Weather | null) => { weather = w; updateSky(true); } };
@@ -9805,6 +9908,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
   gardenSpray?.dispose();
   irises?.dispose();
+  flightArt?.dispose();
   swarm?.dispose();
   comb?.geometry.dispose();
   butterflies?.dispose();
