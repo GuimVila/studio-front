@@ -39,50 +39,44 @@
     <section class="row" aria-labelledby="releases-title">
       <h2 id="releases-title" class="row__title">{{ t("musicPage.releasesTitle") }}</h2>
       <ol class="releases" role="list">
-        <li v-for="(r, i) in shownReleases" :key="i" class="releases__item" :class="{ 'is-open': openSpotify === i }">
+        <li v-for="(r, i) in shownReleases" :key="i" class="releases__item">
           <span class="releases__year">{{ r ? r.year : t("musicPage.pending.year") }}</span>
           <span class="releases__main">
             <span class="releases__title">{{ r ? r.title : t("musicPage.pending.release") }}</span>
             <span v-if="r?.by" class="releases__by">{{ r.by }}</span>
             <span v-if="r?.credit" class="releases__by">{{ r.credit[locale] ?? r.credit.ca }}</span>
           </span>
-          <span class="releases__kind">{{ r ? r.kind : t("musicPage.pending.kind") }}</span>
-          <!-- a recording we do not own: Spotify's own player, loaded only when asked for -->
-          <button
-            v-if="r?.spotifyTrack"
-            type="button"
-            class="play play--small"
-            :aria-label="`${t('musicPage.playSpotify')}: ${r.title}`"
-            :aria-expanded="openSpotify === i"
-            :aria-controls="`spotify-${i}`"
-            @click="openSpotify = openSpotify === i ? null : i"
-          >
-            <svg v-if="openSpotify !== i" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-            <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>
-          <button
-            v-else
-            type="button"
-            class="play play--small"
-            :disabled="!r?.audio"
-            :aria-label="r ? `${t('musicPage.play')}: ${r.title}` : t('musicPage.play')"
-            :aria-pressed="playing === `r${i}`"
-            @click="r?.audio && toggle(`r${i}`, r.audio)"
-          >
-            <svg v-if="playing !== `r${i}`" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-            <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
-          </button>
-          <div v-if="r?.spotifyTrack" :id="`spotify-${i}`" class="releases__spotify">
-            <p v-if="openSpotify !== i" class="releases__note">{{ t("musicPage.spotifyNote") }}</p>
+          <!-- a recording we do not own: Spotify's own player, unaltered, in the row itself.
+               It stores cookies, so it loads at once only for visitors who accepted them; the others load it with one press. -->
+          <div v-if="r?.spotifyTrack" class="releases__spotify">
             <iframe
-              v-else
+              v-if="isAccepted || openSpotify === i"
               :src="`https://open.spotify.com/embed/track/${r.spotifyTrack}`"
               :title="`Spotify: ${r.title}`"
               width="100%"
-              height="152"
+              height="80"
               allow="encrypted-media; clipboard-write"
             />
+            <button v-else type="button" class="releases__load" @click="openSpotify = i">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+              <span>{{ t("musicPage.playSpotify") }}<span class="sr-only">: {{ r.title }}</span></span>
+              <small>{{ t("musicPage.spotifyNote") }}</small>
+            </button>
           </div>
+          <template v-else>
+            <span class="releases__kind">{{ r ? r.kind : t("musicPage.pending.kind") }}</span>
+            <button
+              type="button"
+              class="play play--small"
+              :disabled="!r?.audio"
+              :aria-label="r ? `${t('musicPage.play')}: ${r.title}` : t('musicPage.play')"
+              :aria-pressed="playing === `r${i}`"
+              @click="r?.audio && toggle(`r${i}`, r.audio)"
+            >
+              <svg v-if="playing !== `r${i}`" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+              <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+            </button>
+          </template>
         </li>
       </ol>
     </section>
@@ -126,7 +120,8 @@ useSeoMeta({
 const shownReleases = computed<(Release | null)[]>(() => (releases.length ? releases : [null, null, null]));
 
 const playing = ref<string | null>(null);
-// which Spotify player is loaded (none until the visitor asks for one)
+// visitors who accepted cookies get Spotify's player at once; the others load it themselves
+const { isAccepted } = useCookieConsent();
 const openSpotify = ref<number | null>(null);
 const progress = ref(0);
 const current = ref(0);
@@ -345,10 +340,11 @@ onBeforeUnmount(() => audio?.pause());
   font-size: 0.95rem;
 }
 
-/* the Spotify player, or the line that says what pressing play loads */
+/* Spotify's compact player sits at the end of the row, where the other rows have their kind and play button */
 .releases__spotify {
-  grid-column: 2 / -1;
-  padding-bottom: 0.9rem;
+  grid-column: 3 / -1;
+  width: 20rem;
+  padding-block: 0.6rem;
 }
 
 .releases__spotify iframe {
@@ -357,9 +353,39 @@ onBeforeUnmount(() => audio?.pause());
   border-radius: 12px;
 }
 
-.releases__note {
-  color: var(--content-tertiary);
-  font-size: 0.875rem;
+/* before cookies are accepted: one press loads the player */
+.releases__load {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.1rem 0.75rem;
+  width: 100%;
+  height: 5rem;
+  padding: 0 1rem;
+  align-content: center;
+  line-height: 1.3;
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--content-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.releases__load:hover {
+  border-color: var(--content-primary);
+}
+
+.releases__load svg {
+  grid-row: span 2;
+}
+
+.releases__load small {
+  color: var(--content-secondary);
+  font-size: 0.8rem;
+  font-weight: 400;
 }
 
 .videos {
@@ -401,6 +427,8 @@ onBeforeUnmount(() => audio?.pause());
   /* on a narrow screen the Spotify player takes the whole row: it needs 280px */
   .releases__spotify {
     grid-column: 1 / -1;
+    width: 100%;
+    padding-top: 0;
   }
 
   .videos {
