@@ -4,7 +4,11 @@ import * as THREE from "three";
 // Flame sheets curl around a hot core. Height, cross-section and sway
 // vary along each plume so it stays rooted at the wick as the tip lifts.
 function tongues(size: number) {
-  const shape = new THREE.CylinderGeometry(1, 1, 1, 10, 16, true).translate(0, 0.5, 0);
+  const shape = new THREE.CylinderGeometry(1, 1, 1, 10, 16, true).translate(
+    0,
+    0.5,
+    0,
+  );
   const geo = new THREE.InstancedBufferGeometry();
   geo.setIndex(shape.index);
   geo.setAttribute("position", shape.attributes.position!);
@@ -65,119 +69,121 @@ function particleTexture(): THREE.Texture {
 }
 let tex: THREE.Texture | null = null;
 
-type Particle = {
-  life: number;
-  hard: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  size: number;
-};
+// A spark and a wisp both travel in a straight line. Keep their emitter
+// seeds on the GPU and start a fresh trajectory on each turn of the clock.
+// Smoke still uses normal alpha blending, sparks still add light.
+export function fireParticles(
+  size: number,
+  texture: THREE.Texture,
+  clock: { value: number },
+  spark: boolean,
+) {
+  const count = spark ? 24 : 21;
+  const phase = Math.random();
+  const geometry = new THREE.BufferGeometry();
+  const seeds = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    seeds[i * 3] = i + phase;
+    seeds[i * 3 + 1] = (i + Math.random()) / count;
+    seeds[i * 3 + 2] = spark
+      ? 0.8 + Math.random() * 1.2
+      : 2.2 + Math.random() * 1.5;
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(seeds, 3));
+  // position is (seed, phase, lifetime). The renderer can't infer bounds.
+  // Max height = (.2 + 3*2)*size for a spark, (.7 + .45*3.7)*size for smoke.
+  geometry.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(0, (spark ? 3.2 : 1.55) * size, 0),
+    spark ? 3.3 * size + 1 : 2.9 * size + 0.55,
+  );
+  const material = new THREE.ShaderMaterial({
+    uniforms: { map: { value: texture }, uSize: { value: size }, uTime: clock },
+    defines: spark ? { SPARK: 1 } : {},
+    vertexShader: `
+      uniform float uSize, uTime;
+      varying float vAlpha;
+      vec3 random3(vec3 p) {
+        p = fract(p * vec3(.1031,.1030,.0973));
+        p += dot(p,p.yxz+33.33);
+        return fract((p.xxy+p.yxx)*p.zyx);
+      }
+      void main() {
+        float cycle = uTime / position.z + position.y;
+        float k = fract(cycle);
+        float age = k * position.z;
+        vec3 seed=vec3(position.x, floor(cycle),position.z);
+        vec3 base=random3(seed);
+        vec3 fly=random3(seed+17.52);
+        float a=base.x*6.2831853;
+        vec2 origin=vec2(cos(a),sin(a))*base.y*uSize;
+        #ifdef SPARK
+          vec2 offset=origin*.11 + (fly.xz-.5)*.6*age;
+          float y=(.2+(1.4+1.6*fly.y)*age)*uSize;
+          float diameter=.05*uSize;
+          vAlpha=(1.-k)*(random3(vec3(position.x, floor(uTime*36.),position.y)).x<.15?.2:1.);
+        #else
+          vec2 offset=origin*.088 + (fly.xz-.5)*.15*age;
+          float y=(.7+.45*age)*uSize;
+          float diameter=(.4+base.z*.3)*uSize*(1.+k*1.8);
+          vAlpha=.126*sin(k*3.14159265);
+        #endif
+        vec4 mv=modelViewMatrix*vec4(offset.x,y,offset.y,1.);
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=diameter*340.*uSize/max(.001,-mv.z);
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      varying float vAlpha;
+      void main(){
+        vec4 t=texture2D(map,gl_PointCoord);
+        #ifdef SPARK
+          vec3 tone=vec3(1.,.6,.2);
+        #else
+          vec3 tone=vec3(.32);
+        #endif
+        gl_FragColor=vec4(tone*t.rgb,t.a*vAlpha);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: spark ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  const points = new THREE.Points(geometry, material);
+  points.name = spark ? "Sparks" : "Smoke";
+  points.userData.noAO = true;
+  return points;
+}
 
-export type Fire = { group: THREE.Group; light: THREE.PointLight; update: (dt: number, t: number) => void };
+export type Fire = {
+  group: THREE.Group;
+  light: THREE.PointLight;
+  update: (dt: number, t: number) => void;
+};
 
 export function createFire(size = 1): Fire {
   tex ||= particleTexture();
   const group = new THREE.Group();
-  const layer = (n: number, blending: THREE.Blending, opacity: number) => {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    geo.setAttribute("size", new THREE.BufferAttribute(new Float32Array(n), 1));
-    geo.setAttribute("alpha", new THREE.BufferAttribute(new Float32Array(n), 1));
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, scale: { value: 340 * size }, opacity: { value: opacity } },
-      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float scale;
-        void main(){ vC = color; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D map; uniform float opacity; varying vec3 vC; varying float vA;
-        void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC * t.rgb, t.a * vA * opacity); }`,
-      transparent: true,
-      depthWrite: false,
-      blending,
-    });
-    const pts = new THREE.Points(geo, mat);
-    pts.frustumCulled = false;
-    group.add(pts);
-    return { geo, n, parts: [] as Particle[] };
-  };
   const flames = tongues(size);
-  group.add(flames.mesh);
-  const sparks = layer(24, THREE.AdditiveBlending, 1);
-  const smoke = layer(21, THREE.NormalBlending, 0.21);
-
+  const elapsed = { value: 0 };
   const light = new THREE.PointLight("#ff8a3a", 8 * size, 10 * size, 1.8);
   light.position.y = 0.4 * size;
-  group.add(light);
-
-  const spawn = (kind: "spark" | "smoke") => {
-    const r = 0.22 * size;
-    const a = Math.random() * Math.PI * 2,
-      d = Math.random() * r;
-    if (kind === "spark")
-      return {
-        life: 0,
-        hard: 0.8 + Math.random() * 1.2,
-        x: Math.cos(a) * d * 0.5,
-        y: 0.2 * size,
-        z: Math.sin(a) * d * 0.5,
-        vx: (Math.random() - 0.5) * 0.6,
-        vy: (1.4 + Math.random() * 1.6) * size,
-        vz: (Math.random() - 0.5) * 0.6,
-        size: 0.05 * size,
-      };
-    return {
-      life: 0,
-      hard: 2.2 + Math.random() * 1.5,
-      x: Math.cos(a) * d * 0.4,
-      y: 0.7 * size,
-      z: Math.sin(a) * d * 0.4,
-      vx: (Math.random() - 0.5) * 0.15,
-      vy: 0.45 * size,
-      vz: (Math.random() - 0.5) * 0.15,
-      size: (0.4 + Math.random() * 0.3) * size,
-    };
-  };
-  const paint = (c: ReturnType<typeof layer>, kind: "spark" | "smoke", dt: number) => {
-    while (c.parts.length < c.n) c.parts.push({ ...spawn(kind), life: Math.random() * 1.5 });
-    const pos = c.geo.attributes.position!.array as Float32Array,
-      col = c.geo.attributes.color!.array as Float32Array;
-    const sizes = c.geo.attributes.size!.array as Float32Array,
-      al = c.geo.attributes.alpha!.array as Float32Array;
-    c.parts.forEach((p, i) => {
-      p.life += dt;
-      if (p.life > p.hard) Object.assign(p, spawn(kind));
-      const k = p.life / p.hard;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      pos[i * 3] = p.x;
-      pos[i * 3 + 1] = p.y;
-      pos[i * 3 + 2] = p.z;
-      if (kind === "spark") {
-        col[i * 3] = 1;
-        col[i * 3 + 1] = 0.6;
-        col[i * 3 + 2] = 0.2;
-        sizes[i] = p.size;
-        al[i] = (1 - k) * (Math.random() > 0.15 ? 1 : 0.2);
-      } else {
-        col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = 0.32;
-        sizes[i] = p.size * (1 + k * 1.8);
-        al[i] = Math.sin(k * Math.PI) * 0.6;
-      }
-    });
-    for (const n of ["position", "color", "size", "alpha"]) c.geo.attributes[n]!.needsUpdate = true;
-  };
+  group.add(
+    flames.mesh,
+    fireParticles(size, tex, elapsed, true),
+    fireParticles(size, tex, elapsed, false),
+    light,
+  );
   return {
     group,
     light,
-    update: (dt, t) => {
+    update(dt, t) {
       flames.clock.value = t;
-      paint(sparks, "spark", dt);
-      paint(smoke, "smoke", dt);
-      light.intensity = (7 + Math.sin(t * 9) * 1.3 + Math.sin(t * 23) * 0.8 + Math.random() * 0.6) * size;
+      elapsed.value += dt;
+      light.intensity =
+        (7 +
+          Math.sin(t * 9) * 1.3 +
+          Math.sin(t * 23) * 0.8 +
+          Math.random() * 0.6) *
+        size;
     },
   };
 }

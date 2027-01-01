@@ -5,7 +5,7 @@ import { ankleRig, ankleShape } from "./ankles";
 import { footRadius, footHeight, footLength, footRest } from "./sole";
 import { snowWell, wellTree } from "./snowWell";
 import { classic, fabric, weaveWidth, weaveHeight, type Textile } from "./weaves";
-import { camp, campTree } from "./charcoalCamp";
+import { camp, campTree, campTrail } from "./charcoalCamp";
 import { bankTree } from "./fishingRack";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
@@ -338,7 +338,7 @@ export function millApproach(x: number, z: number, shrub = false) {
 
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
-  if (snowWell.clear(x,z) || camp.clear(x,z) || rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
+  if (snowWell.clear(x,z) || camp.clear(x,z) || campTrail(x,z) || rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
   // Leave the dry floor and the approach clear of shrubs and fallen logs.
   if (x > -430 && x < 430 && z > -330 && z < 330) {
     for (const c of caves()) {
@@ -1686,7 +1686,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   }
   for(const rock of rockPositions) {
     if(snowWell.clear(rock[0],rock[1])) rock[0]+=15;
-    if(Math.hypot(rock[0]-camp.x,rock[1]-camp.z)<10.3) rock[0]-=21;
+    if(campTrail(rock[0],rock[1],rock[2]) || Math.hypot(rock[0]-camp.x,rock[1]-camp.z)<10.3) rock[0]-=21;
     if(Math.hypot(rock[0]-chestnut.x,rock[1]-chestnut.z)<7) rock[0]-=13;
     const line = lineAt(rock[0],rock[1]);
     if (line) {

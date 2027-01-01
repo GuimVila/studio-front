@@ -65,6 +65,16 @@ El trineu i els blocs de gel són una interpretació del [transport de neu al Mo
 
 Amb Nuxt i Playwright, `node scripts/game-snow-ice.mjs 4373` prova a peu l'últim tram del camí, el torn, les interrupcions, la construcció, la recepta i la persistència. La prova reposiciona el personatge entre escenaris. Per mesurar la fageda a les 13 h i a les 22 h des del mateix punt, executa `node scripts/game-lantern-cost.mjs 4373 /tmp/fageda --trail`. La paret de la versió anterior ocultava el bosc. Per aïllar l'efecte d'agrupar la boira cal comparar dues escenes amb el camí ja obert.
 
+## Els focs de guaita
+
+Des del camí del nord, busca el fum que puja darrere la barraca de la carbonera. Els dos brasers amb banderoles vermelles i daurades marquen la clariana. Al foc de la barraca, prem E o toca «Agafa una torxa». També pots arribar-hi amb una torxa encesa. Encén els dos brasers en l’ordre que vulguis. Si perds la flama, recupera-la al primer braser encès. Quan plou fort cal esperar que afluixi. Cada foc encès queda desat i no hi ha límit de temps per acabar el recorregut.
+
+Amb els dos focs encesos aprens a fer un «Foc de guaita» a «Construeix → Obres». Calen quatre pedres i dos troncs. Col·loca’l en terreny obert perquè puguis reconèixer el teu poblat pel fum de dia i les espurnes de nit. El pots apagar o tornar a encendre amb E. Si el mous, conserva l’estat.
+
+La barraca i la pila s’inspiren en el [carboneig del Montseny](https://parcs.diba.cat/ca/web/el-patrimoni-cultural-immaterial-del-montseny/inventari/detall/-/contingut/29193465/coneixements-i-practiques-sobre-el-medi-natural-carboneig). Els brasers són una invenció per al joc. Les referències de jugabilitat són [la recuperació de la flama als fanals de Hateno](https://www.zeldadungeon.net/breath-of-the-wild-walkthrough/hateno-village/) i [el fum de senyalització de Minecraft](https://www.minecraft.net/ko-kr/article/taking-inventory--campfire).
+
+Amb Nuxt al port 4374 i Playwright, executa `node scripts/game-watch-fire.mjs 4374`. La prova camina des de la barraca, recarrega la partida al primer braser i continua fins al segon. Reposiciona el personatge per comprovar el poblat. Per comparar el mateix tram de dia i de nit, fes servir `node scripts/game-lantern-cost.mjs 4374 /tmp/carbonera --camp`. L’opció `--fires` col·loca sis torxes a la mateixa parcel·la i compta els canvis de versió dels atributs de partícules durant el mostreig. Aquest recompte mesura les actualitzacions sol·licitades a Three.js, no el temps que tarda la GPU a dibuixar-les.
+
 ## Què acredita la prova
 
 Les proves de Node cobreixen les regles, les quatre curses, els costos, les miniatures, els pendents i el calendari. La prova local de dues sessions de Chromium a `scripts/game-network-live.mjs` utilitza dos usuaris temporals independents de Sanctum, Laravel i Reverb. Comprova l’accés, el xat, sortir i tornar, el descans, el concurs, l’absència i la cursa. S’automatitza el pas per les portes per provar la sincronització. Els temps obtinguts no serveixen per equilibrar el circuit.

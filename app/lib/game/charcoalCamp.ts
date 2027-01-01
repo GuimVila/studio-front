@@ -8,6 +8,16 @@ const X=166, Z=-620, Y=48.2;
 const hx=-3.48, hz=-1.63;
 const fireU=-1.52, fireV=4;
 const point=(u:number,v:number):[number,number] => [X+hx+.6*u+.8*v,Z+hz-.8*u+.6*v];
+// Two fire baskets flank the opening from the hut to the north path.
+// Use the hut frame for planting, collisions, rendering and interactions.
+export const signalPosts = [point(1.7,15.5),point(-1.7,30.5)] as const;
+export function campTrail(x:number,z:number,extra=0) {
+  if(x<X-2-extra || x>X+30+extra || z<Z-4-extra || z>Z+23+extra)return false;
+  const dx=x-X-hx,dz=z-Z-hz;
+  const u=dx*.6-dz*.8,v=dx*.8+dz*.6;
+  return v>4 && v<37 && (Math.abs(u)<1.17+extra ||
+    signalPosts.some(([px,pz])=>(x-px)**2+(z-pz)**2<(1.05+extra)**2));
+}
 export const camp = {
   x:X,z:Z,y:Y,point,
   hearth:point(fireU,fireV),
@@ -34,6 +44,10 @@ export const camp = {
 // Move the few encroaching trunks out of the earthen yard. Leave its
 // south and east sides open to the two sight lines along the trail.
 export function campTree(x:number,z:number):[number,number] | undefined {
+  if(campTrail(x,z,.92) && (x-X)**2+(z-Z)**2>11.6**2) {
+    const dx=x-X-hx,dz=z-Z-hz;
+    return point((dx*.6-dz*.8>0?1:-1)*(3.92+.83*Math.sin(z*1.1)),dx*.8+dz*.6);
+  }
   if(Math.abs(x-X)>16 || Math.abs(z-Z)>16) return;
   if((x-X)**2+(z-Z)**2>11.6**2) return [x,z];
   const a=Math.sin(x*5+z*2)*1.22-.66;
