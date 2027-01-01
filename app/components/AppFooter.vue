@@ -3,11 +3,10 @@
     <div class="container">
       <!-- Proposta B aprovada: la newsletter al davant (ja no és al navbar) -->
       <section class="footer-newsletter" aria-labelledby="footer-newsletter-title">
-        <div>
+        <div class="footer-newsletter__intro">
           <h2 id="footer-newsletter-title" class="footer-newsletter__title">
             {{ $t("footer.sections.newsletter") }}
           </h2>
-          <p class="footer-text">{{ $t("footer.newsletter.text") }}</p>
         </div>
 
         <form class="newsletter" novalidate @submit.prevent="handleNewsletterSubmit">
@@ -21,6 +20,7 @@
               v-model="email"
               type="email"
               autocomplete="email"
+              @focus="consentOpen = true"
               :placeholder="$t('footer.newsletter.placeholderEmail')"
               :aria-invalid="message && !success ? 'true' : undefined"
               aria-describedby="footer-newsletter-message"
@@ -28,7 +28,7 @@
             >
             <button
               type="submit"
-              class="button button--primary"
+              class="button button--secondary"
               :disabled="isSubmitting"
             >
               {{
@@ -51,7 +51,8 @@
             >
           </div>
 
-          <label class="checkbox-label">
+          <!-- The consent line appears when the person starts to subscribe, and then stays -->
+          <label v-show="consentOpen" class="checkbox-label">
             <input v-model="newsletterPrivacyAccepted" type="checkbox">
             <span>
               {{ $t("footer.newsletter.privacyPrefix") }}
@@ -145,6 +146,7 @@ const { email, honeypot, isSubmitting, message, success, subscribe } =
   useNewsletter();
 const year = new Date().getFullYear();
 const newsletterPrivacyAccepted = ref(false);
+const consentOpen = ref(false);
 
 const socialLinks = [
   { name: "Instagram", href: "https://instagram.com/guim.vila", icon: InstagramIcon },
@@ -159,6 +161,7 @@ const socialLinks = [
 ];
 
 async function handleNewsletterSubmit() {
+  consentOpen.value = true;
   if (!newsletterPrivacyAccepted.value) {
     success.value = false;
     message.value = t("footer.newsletter.privacyError");
@@ -169,27 +172,30 @@ async function handleNewsletterSubmit() {
 </script>
 
 <style scoped>
+/* One quiet footer for every page: same surface as the page, a single rule above it */
 .site-footer {
   margin-top: var(--section-gap);
-  padding-block: var(--space-800) 0;
-  background: var(--surface-footer);
+  padding-block: var(--space-400) 0;
   border-top: 1px solid var(--border-default);
 }
 
-/* Banda de la newsletter: títol gran a l'esquerra, formulari ample a la dreta */
+/* Newsletter: what arrives on the left, the form on the right. No headline. */
 .footer-newsletter {
   display: grid;
   grid-template-columns: 1fr 1.3fr;
-  gap: var(--space-600);
+  gap: var(--space-300) var(--space-600);
   align-items: start;
-  padding-bottom: var(--space-600);
+  padding-bottom: var(--space-400);
   border-bottom: 1px solid var(--border-default);
 }
 
 .footer-newsletter__title {
-  margin-bottom: var(--space-150);
-  font-size: clamp(1.75rem, 3vw, 2.4rem);
-  letter-spacing: -0.02em;
+  margin-bottom: 0;
+  /* the label sits on the field's line */
+  line-height: 2.75rem;
+  font-size: 1rem;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0;
 }
 
 .site-footer__line {
@@ -234,6 +240,10 @@ async function handleNewsletterSubmit() {
 }
 
 .footer-contact a {
+  /* at least 24 px tall, so each contact link is a fair pointer target on desktop too */
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
   color: var(--content-secondary);
   text-decoration: none;
 }
@@ -271,16 +281,11 @@ async function handleNewsletterSubmit() {
   display: block;
 }
 
-.footer-text {
-  max-width: 36ch;
-  font-size: var(--font-size-sm);
-  color: var(--content-secondary);
-}
-
 .socials {
   display: flex;
   flex-wrap: wrap;
-  margin: 0 calc(-1 * var(--space-150)) 0 0;
+  /* the icons carry their own padding: pull both edges so they align left when the row wraps and right when it does not */
+  margin: 0 calc(-1 * var(--space-150));
   padding: 0;
   list-style: none;
 }
@@ -299,12 +304,12 @@ async function handleNewsletterSubmit() {
 .newsletter__row input {
   flex: 1;
   min-width: 0;
-  min-height: 3rem;
-  background: var(--surface-page);
+  min-height: 2.75rem;
+  background: transparent;
 }
 
 .newsletter__row .button {
-  min-height: 3rem;
+  min-height: 2.75rem;
 }
 
 .newsletter__row .button {
@@ -357,10 +362,15 @@ async function handleNewsletterSubmit() {
   color: var(--content-primary);
 }
 
-@media (max-width: 899px) {
+/* the footer only stacks on phones; tablets keep the desktop rows */
+@media (max-width: 699px) {
   .footer-newsletter {
     grid-template-columns: 1fr;
-    gap: var(--space-400);
+    gap: 0;
+  }
+
+  .footer-newsletter__title {
+    line-height: 2.25rem;
   }
 
   .site-footer__line,
@@ -389,7 +399,8 @@ async function handleNewsletterSubmit() {
   }
 }
 
-@media (max-width: 599px) {
+/* only the narrowest phones stack the field and the button */
+@media (max-width: 359px) {
   .newsletter__row {
     flex-direction: column;
   }

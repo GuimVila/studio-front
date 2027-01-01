@@ -159,7 +159,6 @@
       "location": "Riells i Viabrea, Baix Montseny"
     },
     "newsletter": {
-      "text": "Subscribe to receive the latest updates, tutorials, and special offers",
       "placeholderEmail": "Email address",
       "button": "Subscribe",
       "sending": "Sending...",
