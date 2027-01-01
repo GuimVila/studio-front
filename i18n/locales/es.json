@@ -1357,6 +1357,8 @@
     "releasesTitle": "Publicaciones",
     "videosTitle": "Vídeos",
     "play": "Reproduce",
+    "playSpotify": "Reproduce en Spotify",
+    "spotifyNote": "El reproductor es de Spotify y guarda cookies al abrirlo.",
     "pending": {
       "cover": "[Portada]",
       "title": "[Título de la última canción]",
