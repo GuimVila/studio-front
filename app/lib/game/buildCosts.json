@@ -243,5 +243,10 @@
     "branch": 2,
     "stone": 4,
     "log": 0
+  },
+  "field": {
+    "branch": 6,
+    "stone": 0,
+    "log": 0
   }
 }

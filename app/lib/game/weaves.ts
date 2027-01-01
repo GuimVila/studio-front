@@ -68,6 +68,12 @@ export const textiles:Record<Zone,Textile>={
   }),
 };
 
+export const linen=textile("linen","Lli de ribera",["#ede3c3","#427685","#233f59","#ba7926"],(x,y)=>{
+  const d=Math.abs(x%12-6)+Math.abs(y-6);
+  return y===1||y===11?2:d===4?1:d<=1?3:0;
+});
+
 export function fabric(zone?:string) {
+  if(zone===linen.id) return linen;
   return typeof zone==="string" && Object.hasOwn(textiles,zone) ? textiles[zone as Zone] : classic;
 }

@@ -284,6 +284,7 @@
         <div class="game__build-bar">
           <div class="game__tabs" role="tablist" aria-label="Què vols fer">
             <button type="button" role="tab" :aria-selected="buildTab === 'works'" @click="pickTab('works')">Obres</button>
+            <button type="button" role="tab" :aria-selected="buildTab === 'field'" @click="pickTab('field')">Camps</button>
             <button type="button" role="tab" :aria-selected="buildTab === 'move'" @click="pickTab('move')">Moviment</button>
             <button type="button" role="tab" :aria-selected="buildTab === 'furniture'" @click="pickTab('furniture')">Mobles</button>
           </div>
@@ -294,7 +295,8 @@
           </p>
         </div>
         <button v-if="buildTab === 'furniture' && roomFurniture.length" type="button" class="game__btn game__move-room" @click="chooseFurniture">Mou els mobles</button>
-        <ul class="game__plans-grid" role="list">
+        <FieldPlanner v-if="buildTab==='field'" ref="planner" :initial="replant?.field ?? draftField" :seed="granary.seed" :branches="branches" :replant="!!replant" @confirm="submitField"/>
+        <ul v-else class="game__plans-grid" role="list">
           <li v-for="b in buildShown" :key="b.id">
             <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
               <span class="game__plan-pic"><img :src="previewUrl('plans/' + b.id)" alt="" width="288" height="216" decoding="async"></span>
@@ -308,7 +310,7 @@
             </button>
           </li>
         </ul>
-        <div v-if="buildChosen" class="game__plan-detail">
+        <div v-if="buildChosen && buildTab!=='field'" class="game__plan-detail">
           <div>
             <h3>{{ buildChosen.name }}</h3>
             <p>{{ buildChosen.what }}</p>
@@ -337,6 +339,12 @@
         </div>
         <template v-if="!animalPage">
         <p v-if="bucketFull" class="game__line">Galleda plena · Per regar els bancals</p>
+        <template v-if="granary.wheat || granary.carrot || granary.flax || granary.seed">
+          <h3>Collita</h3>
+          <p v-if="granary.wheat" class="game__note">Blat × {{ granary.wheat }} · Amb 2 mesures pots fer pa al foc.</p>
+          <p v-if="granary.carrot" class="game__note">Pastanagues × {{ granary.carrot }} · Acosta’t a un ramat per guiar-lo.</p>
+          <p v-if="granary.seed || granary.flax" class="game__note">Lli × {{ granary.flax }} · {{ granary.linen ? "Bufanda de lli al vestidor." : "Amb 3 feixos pots teixir una bufanda al teler." }}</p>
+        </template>
         <h3>Materials</h3>
         <ul class="game__slots">
           <li v-for="o in materials" :key="o.k">
@@ -538,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (waterAction || benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -578,7 +586,7 @@
           @keyup.enter="working = false"
         >
           <span class="game__chop-progress" :style="{ width: workProgress * 100 + '%' }" />
-          <span class="game__chop-text">Construeix{{ hint(" (E)") }}</span>
+          <span class="game__chop-text">{{ siteNear?.field ? "Sembra" : "Construeix" }}{{ hint(" (E)") }}</span>
         </button>
         <button v-if="canFish && !working && !workProgress" type="button" class="game__btn" @click="castLine">{{ fishLabel }}</button>
         <button v-if="!siteNear.owner" type="button" class="game__btn" @click="moveSite(siteNear)">Mou l’obra</button>
@@ -587,7 +595,7 @@
       <div v-else class="game__row">
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
-        <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed">Cull les maduixes{{ hint(" (E)") }}</button>
+        <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed()">{{ doneNear?.field ? "Cull el camp" : "Cull les maduixes" }}{{ hint(" (E)") }}</button>
         <button v-else-if="waterAction" type="button" class="game__btn game__btn--primary" @click="useWater">
           {{ waterAction === "garden" ? "Rega l’hort" : waterAction === "well" ? "Treu aigua" : "Omple la galleda" }}{{ hint(" (E)") }}
         </button>
@@ -612,6 +620,10 @@
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="canRace && !canPick && !canStation && playingFriends.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
+        <button v-if="canBake" type="button" class="game__btn" @click="bake">Fes pa · 2 de blat</button>
+        <button v-if="canLure" type="button" class="game__btn" @click="lureHerd">Guia el ramat · 1 pastanaga</button>
+        <button v-if="doneNear?.bp==='loom' && granary.flax>=3 && !granary.linen" type="button" class="game__btn" @click="weaveLinen">Teixeix una bufanda · 3 de lli</button>
+        <button v-if="doneNear?.field && nearbyCrop==='ripe'" type="button" class="game__btn" @click="planHarvest(doneNear)">Canvia la sembra</button>
         <button v-if="canPen && !placing" type="button" class="game__btn" @click="usePen">Gestiona el tancat{{ hint(" (K)") }}</button>
         <button v-if="doneNear?.bp === 'shelf' && !placing" type="button" class="game__btn game__btn--primary" @click="collectionOpen = true">Obre la col·lecció{{ hint(" (L)") }}</button>
         <button v-if="doneNear && !placing" type="button" class="game__btn" @click="moveSite(doneNear)">Mou: {{ blueprintById[doneNear.bp].name.toLowerCase() }}</button>
@@ -831,7 +843,10 @@ function previewUrl(key: string) {
 import { specialty, restoreCompanions, petName, findTrail, type Trail } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
-import { classic, textiles, fabric } from "~/lib/game/weaves";
+import FieldPlanner from "~/components/FieldPlanner.vue";
+import { fieldSurvey, readField, readGranary, produce, fieldHalf, fieldDistance, rowCost, type Field } from "~/lib/game/field";
+import { loaf, seatField, paintField } from "~/lib/game/fieldModel";
+import { linen, classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
@@ -980,7 +995,9 @@ function wearHat(id: Hat, immediate = false) {
   rebuildCharacter();
   if (immediate) saveLook();
 }
+const granary=reactive(readGranary());
 const wardrobe = computed(()=>[
+  ...(granary.linen ? [{zone:linen.id, ...linen}] : []),
   {zone:"", ...classic},
   ...excursions.filter(t=>visited.value.has(t.zone)).map(t=>({zone:t.zone,...textiles[t.zone]})),
 ]);
@@ -1273,7 +1290,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -1327,7 +1344,7 @@ function syncPlots() {
       }
     }
     if(bp.furniture || bp.inWater || !st.built) continue;
-    const size=bp.wallHalf || bp.clears || bp.half;
+    const size=st.field ? fieldHalf(st.field) : bp.wallHalf || bp.clears || bp.half;
     if(size) {
       const area: Clearing = [st.x,st.z,st.rot,...size];
       next.push(area);
@@ -2469,14 +2486,15 @@ const nearby = ref("");
 // No hunting: animals are fed, not eaten.
 type Food = "mushroom" | "strawberryTree" | "chestnut" | "blackberry" | "strawberry" | "hazelnut";
 type PickupType = "branch" | "stone" | "trunk" | Food;
-type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout"; // everything you can eat
+type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread"; // everything you can eat
 const FOODS: Food[] = ["mushroom", "strawberryTree", "chestnut", "blackberry", "strawberry", "hazelnut"];
 const canPick = ref<null | PickupType>(null);
-const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0 });
+const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0 });
 const FOOD_NAME: Record<Dish, [string, string]> = {
   mushroom: ["Bolet", "Bolets"], strawberryTree: ["Cirera d'arboç", "Cireres d'arboç"], chestnut: ["Castanya", "Castanyes"],
   blackberry: ["Mora", "Mores"], strawberry: ["Maduixa de bosc", "Maduixes de bosc"], hazelnut: ["Avellana", "Avellanes"],
   roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
+  bread: ["Pa de pagès", "Pans de pagès"],
   trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
 };
 const PICKUP_NAME: Record<PickupType, string> = {
@@ -2490,12 +2508,13 @@ const SEASON: Record<string, [Food, number][]> = {
   autumn: [["chestnut", 0.14], ["mushroom", 0.14], ["strawberryTree", 0.08], ["hazelnut", 0.07], ["blackberry", 0.04]],
   winter: [["strawberryTree", 0.14], ["mushroom", 0.05], ["chestnut", 0.03]],
 };
-const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout"];
+const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread"];
 const SEASON_NOTE: Record<Dish, string> = {
   mushroom: "Surten sobretot a la tardor, sota els arbres.", strawberryTree: "Les cireres d'arboç maduren a la tardor i a l'hivern.",
   chestnut: "Cauen a la tardor, sota els arbres.", blackberry: "Les mores surten a l'estiu, a les bardisses.",
   strawberry: "A la primavera i a l'estiu, als prats.", hazelnut: "Al final de l'estiu i a la tardor, sota els arbres.",
   roastedChestnuts: "Torra les castanyes al foc de casa, d'un refugi o d'una foguera.",
+  bread: "Cou dues mesures de blat al foc per fer un pa.",
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
 };
 const foodList = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0).map((k) => `${FOOD_NAME[k][pantry[k] === 1 ? 0 : 1]} ${pantry[k]}`).join(" · "));
@@ -2988,9 +3007,10 @@ function bagTarget() {
   return bagSpot.set(0, 1.5, -1.1).applyMatrix4(character.group.matrixWorld);
 }
 // the model of each thing you can pick up (also used for the backpack pictures)
-function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout"): THREE.Object3D {
+function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread"): THREE.Object3D {
   let m: THREE.Object3D;
   if (kind === "trunk" || kind === "branch") return looseWood.make(kind);
+  if (kind === "bread")return loaf();
   if (kind === "trout" || kind === "grilledTrout") {
     const f = riverFish("Truita");
     if (kind === "grilledTrout") f.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.color) { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.multiplyScalar(0.55).lerp(new THREE.Color("#6b3a1a"), 0.35); } });
@@ -4102,8 +4122,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field">;
 const sites: Site[] = [];
 // These queries run several times per step (including both paws).
 // Furnishings and decorations never enter either set.
@@ -4122,6 +4142,25 @@ function savedBridgeId() {
   }
 }
 const buildOpen = ref(false);
+const planner=ref<InstanceType<typeof FieldPlanner>|null>(null);
+let draftField=readField(null);
+const replant=shallowRef<Site|null>(null);
+function planHarvest(st:Site) {
+  buildOpen.value=true;
+  pickTab("field");
+  replant.value=st;
+}
+function submitField(plan:Field){
+  if(plan.rows.includes("flax")&&!granary.seed)return;
+  if(replant.value){
+    const target=replant.value;
+    if(target===doneNear.value) harvestBed(plan);
+    buildOpen.value=false;
+    return;
+  }
+  draftField=readField(plan);
+  startPlacing("field");
+}
 // Movement is imperative. Refresh the reactive catalogue on EVERY opening,
 // including when no materials or building stages have changed since outside.
 const buildHome = shallowRef<Site | null>(null);
@@ -4136,15 +4175,15 @@ const roomFurniture = computed(() => {
 watch(buildOpen, open => {
   choosingFurniture.value = false;
   buildHome.value = open ? homeAt(player.x, player.z, 0, true) : null;
-  if (!open) return;
+  if (!open) {replant.value=null;return;}
   if (canFurnish.value) pickTab("furniture");
   else if (buildTab.value === "furniture") pickTab("works");
 }, {flush:"sync"});
-const buildTab = ref<"works" | "move" | "furniture">("works");
+const buildTab = ref<"works" | "move" | "furniture" | "field">("works");
 const buildPick = ref<BlueprintId>("campfire");
-const buildShown = computed(() => buildList.value.filter((b) => (b.furniture ? "furniture" : b.move ? "move" : "works") === buildTab.value));
+const buildShown = computed(() => buildList.value.filter((b) => (b.id==="field" ? "field" : b.furniture ? "furniture" : b.move ? "move" : "works") === buildTab.value));
 const buildChosen = computed(() => buildShown.value.find((b) => b.id === buildPick.value) || buildShown.value[0]);
-function pickTab(t: "works" | "move" | "furniture") { buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
+function pickTab(t: typeof buildTab.value) { replant.value=null; buildTab.value = t; buildPick.value = buildShown.value[0]!.id; }
 const placing = ref<BlueprintId | null>(null);
 const arrangingFurniture=computed(()=>!!placing.value && !!blueprintById[placing.value].furniture);
 const overheadSite = ref(false);
@@ -4413,7 +4452,7 @@ function refreshSite(st: Site) {
     }
   }
   if (st.bp === "shelf") stockShelf(st);
-  if (st.bp === "gardenBed") refreshCrop(st,Date.now());
+  if (st.bp === "gardenBed" || st.bp === "field") refreshCrop(st,Date.now());
   if (roofOf === st) resetRoof();
   showPieces(st.s, st.built, "site", shown);
   prepareRoof(st);
@@ -4474,6 +4513,7 @@ function refreshSite(st: Site) {
 function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
   g.rotation.order = "YXZ";
   if (bp === "pen") return seatPen(g,x,z,rot,heightAt);
+  if (bp === "field") return seatField(g,x,z,rot,heightAt);
   if (bp === "well") return seatWell(g,x,z,rot,heightAt);
   if (bp === "gardenBed") return seatGarden(g,x,z,rot,heightAt);
   if (bp === "chute") {
@@ -4634,7 +4674,10 @@ function dressFishStand(st: Site) {
 }
 watch(()=>journal.specimens.length,()=>{for(const st of sites)dressFishStand(st);});
 function addSite(st: Site, s?: Structure) {
-  st.s = s || buildStructure(st.bp, buildMaterials());
+  if(st.bp==="field")st.field=readField(st.field);
+  else delete st.field;
+  st.s = s || buildStructure(st.bp, buildMaterials(),st.field);
+  if(st.field && !siteDone(st)) paintField(st.s.group,st.field,"flower",false);
   if (blueprintById[st.bp].home) homes.add(st);
   if (st.bp === "pen") pens.add(st);
   if (SURFACES[st.bp]) decks.add(st);
@@ -4755,6 +4798,7 @@ function pushPlacing(d: number) {
 // Bridge lengths depend on the banks. Only cache dimensions shared by all sites.
 const halfOf = new Map<BlueprintId, [number, number]>();
 function footprint(id: BlueprintId, built?: Structure): [number, number] {
+  if(id==="field")return fieldHalf(built?.group.userData.field || draftField);
   const bridge = blueprintById[id].bridge;
   if (bridge) return [(built?.group.userData.banks?.l ?? bridge.l) / 2, bridge.w / 2];
   let h = halfOf.get(id) ?? blueprintById[id].half;
@@ -4913,6 +4957,7 @@ function moveSite(st: Site) {
   const from = siteRecord(st);
   dropSite(st);
   doneNear.value = null;
+  if(from.field)draftField=readField(from.field);
   startPlacing(from.bp, true);
   movingFrom = from;
   // Moving an existing site starts at its saved pose, including outdoors.
@@ -5014,6 +5059,7 @@ function guidePlacement(group: THREE.Group, half: [number, number], blocked: boo
 watch(arrangingFurniture, active => { if (!active) roomGuide?.removeFromParent(); }, {flush:"sync"});
 watch(siteOverview, active => {
   if (!active) {
+    if(!arrangingFurniture.value)roomGuide?.removeFromParent();
     plotGuide?.removeFromParent();
     bridgeGuide?.removeFromParent();
     plotRings?.removeFromParent();
@@ -5099,7 +5145,7 @@ function startPlacing(id: BlueprintId, moving = false) {
   aim.set(NaN,NaN);
   roomEdit = blueprintById[id].furniture ? homeAt(player.x,player.z,-.2,true) : null;
   placeAt.turn = 0; placeTurnGoal = 0; placeDist = 0;
-  placeStruct = buildStructure(id, buildMaterials());
+  placeStruct = buildStructure(id, buildMaterials(),draftField);
   if (id === "bed") dressBlanket(placeStruct);
   footprint(id, placeStruct);
   scene.add(placeStruct.group);
@@ -5119,7 +5165,7 @@ function startPlacing(id: BlueprintId, moving = false) {
     return;
   }
   updatePlacing();
-  viewSite(!!blueprintById[id].home);
+  viewSite(!!blueprintById[id].home || id==="field");
 }
 function viewSite(active: boolean) {
   overheadSite.value = active;
@@ -5169,6 +5215,7 @@ function siteBoxes(bp: BlueprintId, x: number, z: number, rot: number, half: [nu
   if (home) boxes.push(stairArea(x, z, rot, treads ?? home.minSteps, home));
   return boxes;
 }
+const surveyField=fieldSurvey((x,z)=>heightAt(x,z),waterSurfaceAt);
 function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, trialRot?: number): string {
   const trial = trialRot !== undefined, rot = trialRot ?? placeAt.rot;
   const obstacles: Solid[] = trial ? [] : blockers;
@@ -5186,6 +5233,11 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, tri
     if (entryBlocked(room.d,fit.lx,fit.lz,rot-home.rot,fp)) return "Deixa lliure la porta.";
     if (sites.some(o => blueprintById[o.bp].furniture && boxesOverlap(x,z,rot,fp,o.x,o.z,o.rot,footprint(o.bp),.016))) return "Hi ha un altre moble al mig.";
     return "";
+  }
+  if(bp.id==="field"){
+    if(fieldDistance(draftField,player.x-x,player.z-z,rot)<.38)return "Deixa una mica més d’espai al teu voltant.";
+    const why=surveyField(draftField,x,z,rot);
+    if(why)return why;
   }
   if ((trial || Number.isFinite(aim.x)) && !bp.flat && !bp.bridge && !bp.overWater && !bp.inWater && !bp.attaches) {
     const [w,d]=bp.wallHalf || footprint(bp.id);
@@ -5214,7 +5266,7 @@ function placeProblem(bp: (typeof BLUEPRINTS)[number], x: number, z: number, tri
   if (bp.home) {
     ground = trial ? homeGround(bp.home, x, z, rot, heightAt) : placeStruct!.group.userData.ground;
     if (!ground || !supportedHome(bp.home, ground)) return "Aquí fa massa pendent.";
-  } else if (bp.id !== "chute" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent.";
+  } else if (bp.id !== "chute" && bp.id !== "field" && !host && siteGround(x, z, bp.radius).slope > 0.5 + bp.radius * 0.22) return "Aquí fa massa pendent.";
   if (riverDistance(x, z) < bp.radius + 1.2) return "Massa a prop de l'aigua.";
   if (bp.id === "chute") {
     // the chute is straight: the ground under it must be about straight too
@@ -5281,7 +5333,7 @@ function updatePlacing(dt = 0.016) {
   }
   placeAt.turn += reduced ? placeTurnGoal - placeAt.turn : (placeTurnGoal - placeAt.turn) * Math.min(1, dt * 12);
   const bp = blueprintById[placing.value];
-  const d = bp.radius + (bp.furniture ? 0.7 : 1.4) + placeDist;
+  const d = (bp.id==="field"?fieldHalf(draftField)[1]:bp.radius) + (bp.furniture ? 0.7 : 1.4) + placeDist;
   const direct = Number.isFinite(aim.x);
   const x = direct ? aim.x : player.x + Math.sin(player.dir) * d;
   const z = direct ? aim.y : player.z + Math.cos(player.dir) * d;
@@ -5300,6 +5352,7 @@ function updatePlacing(dt = 0.016) {
   if (siteOverview.value) markBlockers();
   if (bp.furniture && host) guidePlacement(placeStruct.group, footprint(bp.id), !!why, false);
   else if (siteOverview.value && bp.bridge) guideBridge(placeStruct.group, bp.bridge, !!why);
+  else if(siteOverview.value && bp.id==="field")guidePlacement(placeStruct.group,fieldHalf(draftField),!!why,false);
   else if (siteOverview.value && bp.wallHalf) guidePlacement(placeStruct.group, bp.wallHalf, !!why, true);
   if (why !== placeWhy.value) {
     placeWhy.value = why;
@@ -5332,14 +5385,18 @@ function confirmPlace() {
     return;
   }
   const st: Site = { id: Date.now().toString(36), bp: placing.value, x: placeAt.x, z: placeAt.z, rot: placeAt.rot, built: 0, s: null, solids: [], fire: null };
+  if(st.bp==="field")st.field=readField(draftField);
   sites.push(st);
   addSite(st, placeStruct);
   selectWork(st);
   placeStruct = null;
   placing.value = null; roomEdit = null; placePointer = -1;
   const bp = blueprintById[st.bp];
-  if (!bp.furniture && Math.hypot(player.x-st.x,player.z-st.z) >= bp.radius + 2.2)
+  const dist = st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot) :
+    Math.hypot(player.x-st.x,player.z-st.z) - bp.radius;
+  if (!bp.furniture && dist >= 2.2)
     say("Acosta’t a l’obra per construir.");
+  else if(st.field) say(touch.value ? "Mantén premut «Sembra» per sembrar els rengles." : "Prem E per sembrar un rengle o mantén-la per sembrar tot el camp.");
   else say(touch.value ? "Mantén premut «Construeix» per muntar les peces." : "Prem E per posar una peça o mantén-la per continuar.");
   workHintTimer = noticeTimer;
   saveGame();
@@ -5377,7 +5434,8 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-function siteRecord({id,bp,x,z,rot,built,ripeAt,watered}: Site): SiteLite {
+function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field}: Site): SiteLite {
+  if(bp==="field") return {id,bp,x,z,rot,built,ripeAt,watered,field:readField(field)};
   return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt,watered} : {id,bp,x,z,rot,built};
 }
 function ownSites(): SiteLite[] {
@@ -5399,7 +5457,17 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
-    if (st?.bp==="gardenBed" && l.ripeAt !== undefined && (st.ripeAt!==l.ripeAt || !!st.watered!==!!l.watered)) {
+    if(st?.bp==="field" && l.bp==="field"){
+      const f=readField(l.field);
+      if(f.width!==st.field?.width || f.rows.join()!==st.field.rows.join()){
+        dropSite(st);
+        const replacement:Site={...l,field:f,s:null,solids:[],fire:null,owner:from};
+        sites.push(replacement);
+        addSite(replacement);
+        continue;
+      }
+    }
+    if ((st?.bp==="gardenBed" || st?.bp==="field") && l.ripeAt !== undefined && (st.ripeAt!==l.ripeAt || !!st.watered!==!!l.watered)) {
       st.watered = l.watered === true;
       st.ripeAt=l.ripeAt;
       refreshCrop(st,Date.now());
@@ -5465,7 +5533,7 @@ function irrigationAction() {
       race || chase || relay || hide || torch || competition.value) return null;
   const st = doneNear.value;
   if (bucketFull.value) {
-    return st?.bp === "gardenBed" && gardens.has(st) && !st.watered && gardens.get(st) !== "ripe"
+    return st && gardens.has(st) && !st.watered && gardens.get(st) !== "ripe"
       ? "garden" : null;
   }
   if (st?.bp === "well" && st.s && siteDone(st) && Math.abs(st.s.group.position.y - player.y) < 1.15)
@@ -5478,7 +5546,7 @@ function irrigationAction() {
 function useWater() {
   const action = irrigationAction(), st = doneNear.value;
   if (!action || action !== waterAction.value) return;
-  if (st && Math.hypot(st.x-player.x,st.z-player.z) >= blueprintById[st.bp].radius+1.6) return;
+  if (st && !inReach(st)) return;
   if (action === "garden") {
     if (!st?.s) return;
     const now = Date.now();
@@ -5487,7 +5555,8 @@ function useWater() {
     for (const bed of beds) refreshCrop(bed, now);
     if (!reduced && !calm.value) gardenSpray?.pour(player, st.s.group);
     bucketFull.value = false;
-    say((beds.length === 1 ? "Bancal regat." : beds.length+" bancals regats.") + " La collita trigarà la meitat.");
+    const msg = beds.length > 1 ? "Has regat "+beds.length+" parcel·les." : st.field ? "Camp regat." : "Bancal regat.";
+    say(msg + " La collita trigarà la meitat.");
     shareSites();
   } else {
     if (action === "river" && !bucketReach(player, nearestRiver(player.x,player.z,9), waterSurfaceAt, surfaceHeight)) return;
@@ -5514,6 +5583,11 @@ function refreshCrop(st: Site, now: number) {
   if (!st.s || !siteDone(st)) { gardens.delete(st); return; }
   st.ripeAt = ripeningTime(st.ripeAt,now);
   const phase = cropStage(st.ripeAt,now);
+  if(st.field){
+    paintField(st.s.group,st.field,phase,!!st.watered && phase!=="ripe");
+    gardens.set(st,phase);
+    return;
+  }
   shadeSoil(st.s.group, !!st.watered && phase!=="ripe");
   if (gardens.get(st) === phase) return;
   displayCrop(st.s.group,phase);
@@ -5526,17 +5600,32 @@ function updateCrops() {
     nextCropCheck = time+.5;
   }
   const st=doneNear.value;
-  nearbyCrop.value = st?.bp === "gardenBed" && !mount && canHandlePet() ? gardens.get(st) ?? null : null;
+  nearbyCrop.value = st && !mount && canHandlePet() ? gardens.get(st) ?? null : null;
 }
-function harvestBed() {
+function inReach(st:Site){
+  return st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot)<1.6 :
+    Math.hypot(st.x-player.x,st.z-player.z)<blueprintById[st.bp].radius+1.6;
+}
+function harvestBed(plan?:Field) {
   const st=doneNear.value, now=Date.now();
-  if (!st?.s || st.bp!=="gardenBed" || st.owner || !siteDone(st) || !canHandlePet() || mount ||
-      Math.hypot(st.x-player.x,st.z-player.z) >= blueprintById.gardenBed.radius+1.6 ||
+  if (!st?.s || (st.bp!=="gardenBed" && st.bp!=="field") || st.owner || !siteDone(st) || !canHandlePet() || mount ||
+      !inReach(st) ||
       !st.ripeAt || st.ripeAt>now || gardens.get(st)!=="ripe") return;
+  if(st.field){
+    const gain=produce(st.field);
+    granary.wheat+=gain.wheat;
+    granary.carrot+=gain.carrot;
+    granary.flax+=gain.flax;
+    if(plan && plan.width===st.field.width && plan.rows.length===st.field.rows.length)st.field=readField(plan);
+    const take=[gain.wheat && "Blat ×"+gain.wheat,gain.carrot && "Pastanagues ×"+gain.carrot,gain.flax && "Lli ×"+gain.flax];
+    say(take.filter(Boolean).join(" · ")+" · Camp sembrat.");
+    siteTick.value++;
+  }
   st.watered = false;
   st.ripeAt=now+RIPEN_MS;
   refreshCrop(st,now);
   nearbyCrop.value="flower";
+  if(st.field){crouchKey=.45; saveGame(); shareSites();return;}
   pantry.strawberry+=YIELD;
   player.dir=Math.atan2(st.x-player.x,st.z-player.z);
   crouchKey=.45;
@@ -5561,7 +5650,8 @@ function updateBuilding(dt: number) {
     if (!st.s || st.built >= st.s.pieces.length) continue;
     const room = blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0);
     if (room && room !== currentRoom) continue;
-    const d = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (room ? 12 : 0);
+    const d = st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot) :
+      Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius - (room ? 12 : 0);
     if (d >= (blueprintById[st.bp].furniture ? 1.2 : 2.2)) continue;
     if (st === selectedWork) { best = st; break; }
     if (d < bd) { bd = d; best = st; }
@@ -5572,7 +5662,8 @@ function updateBuilding(dt: number) {
   if (!best && !placing.value) for (const st of sites) {
     if (!st.s || st.owner || st.built < st.s.pieces.length) continue;
     const furniture = !!blueprintById[st.bp].furniture;
-    const gap = Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
+    const gap = st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot) :
+      Math.hypot(st.x - player.x, st.z - player.z) - blueprintById[st.bp].radius;
     if (furniture) {
       if (gap >= 1.2) continue;
       const room = homeAt(st.x, st.z, 0, true);
@@ -5639,7 +5730,7 @@ function updateBuilding(dt: number) {
     impact(piece, complete);
     if (complete) {
       working.value = queuedPiece = false;
-      say("Obra acabada. " + blueprintById[site.bp].name + ".");
+      say(site.field ? "Camp sembrat. Madurarà en tres minuts." : "Obra acabada. " + blueprintById[site.bp].name + ".");
       updateSafety();
     }
     saveGame();
@@ -5671,6 +5762,8 @@ const buildList = computed(() => {
 const buildLine = computed(() => {
   void siteTick.value;
   if (placing.value && movingFrom) return placeWhy.value || "Arrossega la peça. Cancel·la per tornar-la al lloc inicial.";
+  if(placing.value==="field")return placeWhy.value || (draftField.width+" × "+draftField.rows.length+" m · "+(movingFrom?"Mou el camp":matText("branch",rowCost(draftField.width)*draftField.rows.length)));
+  if(doneNear.value?.field && nearbyCrop.value && !placing.value)return nearbyCrop.value==="ripe"?"Camp a punt de collir":doneNear.value.watered?"Camp regat":"Camp en creixement";
   if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
   if (nearbyCrop.value==="flower") return "Maduixeres en flor";
   if (nearbyCrop.value==="green") return "Maduixes verdes";
@@ -5679,6 +5772,7 @@ const buildLine = computed(() => {
   const p = st.s.pieces[st.built];
   if (!p) return "";
   const have = haveOf(p.needs).value;
+  if(st.field) return `Rengle ${st.built + 1} de ${st.s.pieces.length} · ${matText(p.needs,p.qty)}${have<p.qty ? " · En tens "+have : ""}`;
   return `${blueprintById[st.bp].name} · ${visibleBuilt(st)} de ${st.s.pieces.length} ${st.s.pieces.length===1 ? "peça" : "peces"}. Ara ${p.qty === 1 ? "cal" : "calen"} ${matText(p.needs, p.qty)}${have < p.qty ? ` i en tens ${have}` : ""}.`;
 });
 
@@ -5824,6 +5918,33 @@ function tickTrials(){
     }
   }
 }
+const canLure=ref(false),canBake=ref(false);
+let lureUntil=0;
+function lureHerd(){
+  if(!canLure.value || !canHandlePet() || !granary.carrot)return;
+  granary.carrot--;
+  lureUntil=time+26;
+  canLure.value=false;
+  say("Les cabres et segueixen. Porta-les al tancat.");
+  saveGame();
+}
+function bake(){
+  if(granary.wheat<2 || cooking.value || !fireNearby() || !canBake.value)return;
+  granary.wheat-=2;
+  pantry.bread++;
+  crouchKey=.55;
+  say("Pa de pagès a la motxilla.");
+  saveGame();
+}
+function weaveLinen(){
+  const st=doneNear.value;
+  if(st?.bp!=="loom" || st.owner || !siteDone(st) || !inReach(st) || granary.flax<3 || granary.linen)return;
+  granary.linen=true;
+  granary.flax-=3;
+  wearScarf(linen.id,true);
+  say("Ja portes la bufanda de lli de ribera.");
+  saveGame();
+}
 function moveFauna(dt: number) {
   const route = trail.value;
   if (route && (route.pet !== companion.value || mount || inside.value || roll || ride || surf || placing.value ||
@@ -5879,8 +6000,12 @@ function moveFauna(dt: number) {
         if (Math.hypot(f.obj[0]-f.x,f.obj[1]-f.z)<.2 || time>exit.start+14) f.exitPen = undefined;
       }
     } else if (f.flock !== undefined && !f.pen) {
-      // a goat steps away when you walk up to it, and grazes wherever you have driven it
-      if (dPlayer < 7 && dPlayer > 0.01 && !inside.value && !fainting) {
+      if (time<lureUntil && dPlayer<12 && !inside.value && !fainting){
+        const scale=1.65/Math.max(1.65,dPlayer);
+        f.obj=[player.x+(f.x-player.x)*scale,player.z+(f.z-player.z)*scale];
+        f.house=[...f.obj]; f.radius=4;
+        f.fleeing=dPlayer>3;
+      } else if (dPlayer < 7 && dPlayer > 0.01 && !inside.value && !fainting) {
         const away = 7.5 - dPlayer;
         f.obj = [f.x + ((f.x - player.x) / dPlayer) * away, f.z + ((f.z - player.z) / dPlayer) * away];
         f.house = [f.obj[0], f.obj[1]]; f.radius = 5;
@@ -6323,7 +6448,8 @@ function dialogKey(k: string) {
       else if (k === "b") buildOpen.value = false;
       return;
     }
-    if (k === "e" && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
+    if(k==="e" && buildTab.value==="field")planner.value?.confirm();
+    else if (k === "e" && buildChosen.value && !buildChosen.value.locked) startPlacing(buildChosen.value.id);
     else if (close || k === "b") buildOpen.value = false;
   } else if (friendsOpen.value) {
     if (close) friendsOpen.value = false;
@@ -8503,6 +8629,9 @@ function loop(now: number, manual = false) {
     const ps = !!inside.value && Math.hypot(player.x - INTERIOR.x, player.z - (INTERIOR.z + INTERIOR.backdrop / 2)) < 2.2;
     if (canExit.value !== ps) canExit.value = ps;
     const byFire = !fishing && fireNearby();
+    canBake.value=byFire && granary.wheat>=2 && !mount && !ride && !fainting && !placing.value && !surf && !roll && !sleeping.value;
+    canLure.value=granary.carrot>0 && time>=lureUntil && canHandlePet() && !mount &&
+      fauna.some(f=>f.flock!==undefined && !f.pen && !f.exitPen && (f.x-player.x)**2+(f.z-player.z)**2<81);
     const tc = !torch && !inside.value && byFire;
     if (canTorch.value !== tc) canTorch.value = tc;
     const cu = !sleeping.value && !fainting && !surf && !roll && !mount && byFire && (pantry.chestnut > 0 || pantry.trout > 0);
@@ -8735,6 +8864,11 @@ function loop(now: number, manual = false) {
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   irises?.update(player.x, player.z, plots);
+  if(!granary.seed && player.grounded && !inside.value && !loading.value && irises?.seedAt(player.x,player.y,player.z)){
+    granary.seed=true;
+    say("Has trobat llavors de lli. Ja en pots sembrar als camps.");
+    saveGame();
+  }
   butterflies?.update(time, player, pickups,
     !inside.value && sky.sun > .38 && (weather?.rain ?? 0) < .35 &&
     !(forcedSnow ?? weather?.snow) && groundLook.snowCover.value < .25, reduced || calm.value);
@@ -9278,6 +9412,7 @@ onMounted(() => {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
+      Object.assign(granary,readGranary(d.granary));
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
@@ -9399,7 +9534,7 @@ onMounted(() => {
   prepareFruitBushes();
   irises = riverIris();
   gardenSpray = wateringArc();
-  scene.add(irises.mesh, gardenSpray.mesh);
+  scene.add(irises.mesh,irises.flax,gardenSpray.mesh);
   butterflies = berryWings();
   scene.add(butterflies.mesh);
   refillPickups(true);
@@ -9719,7 +9854,7 @@ onBeforeUnmount(() => {
 .game__backpack { width: min(27rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.1rem 1.2rem 1.3rem; align-self: center; }
 .game__build { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 1.1rem 1.2rem 1.3rem; align-self: center; }
 .game__build-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; margin-top: 0.8rem; }
-.game__tabs { display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 0.8rem; background: rgb(0 0 0 / 0.25); }
+.game__tabs { flex-wrap:wrap; display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 0.8rem; background: rgb(0 0 0 / 0.25); }
 .game__tabs button { min-height: 2.4rem; padding: 0 0.95rem; border: 0; border-radius: 0.6rem; background: none; color: var(--muted); font: 700 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; }
 .game__tabs button[aria-selected="true"] { background: rgb(255 255 255 / 0.1); color: var(--text); }
 .game__carry { display: flex; align-items: center; gap: 0.8rem; margin: 0; font-size: 0.9rem; color: var(--muted); }

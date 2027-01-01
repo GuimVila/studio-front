@@ -91,6 +91,7 @@ export const meals = {
   roastedChestnuts: [16, 7],
   trout: [6, 2],
   grilledTrout: [22, 12],
+  bread: [18, 5],
 } as const;
 type Food = keyof typeof meals;
 export function serving(food: Food, energy: number, health: number) {
