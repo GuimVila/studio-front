@@ -1,11 +1,14 @@
 {
   "items/blackberry": "35439f950c1d",
   "items/branch": "d5bca0e6ffbe",
+  "items/bread": "9979e6ef092f",
   "items/chestnut": "6ee9d6e31798",
   "items/grilledTrout": "e84f4ab846d4",
   "items/hazelnut": "6eae11445ef8",
+  "items/honey": "7b5bd91d7cac",
   "items/mushroom": "514bc6576a1a",
   "items/roastedChestnuts": "703c3ddae303",
+  "items/sorbet": "c4ad6d00a5c3",
   "items/stone": "578555f6845c",
   "items/strawberry": "85a07e5d49ec",
   "items/strawberryTree": "9906fea322c1",
@@ -23,6 +26,7 @@
   "plans/fenceBranch": "340e37f1dc89",
   "plans/fencePlank": "53f2b334d0d0",
   "plans/fenceTurned": "9647f36188cc",
+  "plans/field": "e69a88414879",
   "plans/finishGate": "bf8c9c05f8ec",
   "plans/fishStand": "7a312cb0b775",
   "plans/fountain": "0d523a9e969d",
@@ -30,7 +34,9 @@
   "plans/gateStone": "898d72c9eaf9",
   "plans/gateWood": "9869cf187d78",
   "plans/hearth": "d841675367ad",
+  "plans/hive": "61f9e5cb7570",
   "plans/house": "d9b9648464f2",
+  "plans/icebox": "edd0d918385a",
   "plans/jetty": "790a726d95e2",
   "plans/lanternPost": "f4f7ffc1a46f",
   "plans/loom": "21a4819fd9fb",
@@ -60,9 +66,5 @@
   "plans/wallMortar": "f29445ce8931",
   "plans/waterRamp": "f8e82cffb5ff",
   "plans/well": "e66742904a17",
-  "plans/woodshed": "1f4436bc2662",
-  "plans/field": "e69a88414879",
-  "items/bread": "9979e6ef092f",
-  "plans/hive": "61f9e5cb7570",
-  "items/honey": "7b5bd91d7cac"
+  "plans/woodshed": "1f4436bc2662"
 }

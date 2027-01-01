@@ -5,6 +5,7 @@
 // - the clearing: a meadow full of flowers, and fireflies at night
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { beechMist, type Puff } from "./beechMist";
 import { makeSnowWell } from "./snowWell";
 import { makeCamp } from "./charcoalCamp";
 import { windTerrace } from "./windTerrace";
@@ -139,6 +140,7 @@ function waterfallSheet(width: number, out: number, seed: number) {
 export type Wonders = {
   group: THREE.Group;
   puff: THREE.Texture;
+  well: ReturnType<typeof makeSnowWell>;
   camp: ReturnType<typeof makeCamp>;
   hillfort: ReturnType<typeof makeKeep>;
   solids: [number, number, number, number?][];
@@ -178,19 +180,16 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   {
     const w = WONDERS.beechFog, R = rng(11);
     const fog = new THREE.Group();
-    const items: { s: THREE.Sprite; x: number; z: number; y: number; ph: number }[] = [];
+    const items: Puff[] = [];
     for (let i = 0; i < 110; i++) {
       const a = R() * Math.PI * 2, rr = Math.sqrt(R()) * w.r * 0.95;
       const x = w.x + Math.cos(a) * rr, z = w.z + Math.sin(a) * rr;
-      const mat = new THREE.SpriteMaterial({ map: puff, color: "#e9eeec", transparent: true, opacity: 0.2, depthWrite: false });
-      const s = new THREE.Sprite(mat);
       const size = 24 + R() * 26;
-      s.scale.set(size, size * 0.42, 1);
       const y = heightAt(x, z) + 0.8 + R() * 3.2;
-      s.position.set(x, y, z);
-      fog.add(s);
-      items.push({ s, x, z, y, ph: R() * 10 });
+      items.push({ x, z, y, size, phase: R() * 10 });
     }
+    const mist=beechMist(puff,items);
+    fog.add(mist.group);
     // shafts of light slanting through the canopy (by day)
     const shaftMat = new THREE.MeshBasicMaterial({ map: shaftTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
     const shafts: THREE.Mesh[] = [];
@@ -210,14 +209,7 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
       const near = Math.hypot(cam.x - w.x, cam.z - w.z) < w.r + 420;
       fog.visible = near;
       if (!near) return;
-      for (const it of items) {
-        it.s.position.set(it.x + Math.sin(t * 0.05 + it.ph) * 6, it.y + Math.sin(t * 0.13 + it.ph) * 0.6, it.z + Math.cos(t * 0.04 + it.ph) * 6);
-        const m = it.s.material as THREE.SpriteMaterial;
-        // Do not flatten the character and the nearest trees with a fog sprite in front of the lens.
-        const distance = Math.hypot(cam.x-it.s.position.x,cam.z-it.s.position.z);
-        m.opacity = (.13 + .15 * sun) * THREE.MathUtils.smoothstep(distance, 9, 30);
-        m.color.setRGB(0.55 + 0.4 * sun, 0.58 + 0.4 * sun, 0.62 + 0.37 * sun);
-      }
+      mist.update(t,sun);
       shaftMat.opacity = 0.22 * sun * (1 - night);
       for (const m of shafts) { m.rotation.y = Math.atan2(cam.x - m.position.x, cam.z - m.position.z); m.rotation.z = m.userData.lean as number; }
     });
@@ -360,5 +352,5 @@ export function buildWonders(player: {x:number; y:number; z:number}): Wonders {
   // see-through things (spray, foam, falling water, mist, light shafts, the rainbow, fireflies) must stay out of the
   // ambient-occlusion pass, or it draws them as dark blocks
   group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m && !Array.isArray(m) && m.transparent) o.userData.noAO = true; });
-  return { group, camp, hillfort, puff, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
+  return { group, well, camp, hillfort, puff, solids, update: (t, dt, cam, night, sun, dir) => { for (const u of updates) u(t, dt, cam, night, sun, dir); } };
 }

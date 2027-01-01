@@ -55,6 +55,16 @@ A la serradora, prem E o toca «Serra el tauló». Pots tallar al pas de la full
 
 Amb Nuxt en local i Playwright, `node scripts/game-sawmill.mjs 4372` comprova el bloqueig del plànol, la cancel·lació, la puntuació, la construcció i la recàrrega. Per mesurar el rendiment a la riba amb la mateixa càmera, fes servir `node scripts/game-lantern-cost.mjs 4372 /tmp/serradora --mill`. Cada hora del joc té sis sèries de 128 intervals després de 120 fotogrames d’escalfament.
 
+## Del pou de neu a la gelera
+
+Segueix el camí de la fageda fins al trineu. Al costat de la maneta del pou, prem E o toca «Acciona el torn». Quan la galleda arriba a dalt, aprens a fer una gelera. El plànol queda desat i el pots obrir al pou o des del catàleg de construcció. Al poblat, posa-hi una base de tres pedres i acaba-la amb dos troncs.
+
+Amb dues maduixes i un pot de mel, prem E o toca «Fes un sorbet» al costat de la gelera. Si te n'allunyes abans d'acabar, conserves els ingredients. El sorbet va a la motxilla i, quan te'l menges, recuperes fins a 28 punts d'energia i 9 de salut. Pots tornar a fer-ne sense repetir l'excursió.
+
+El trineu i els blocs de gel són una interpretació del [transport de neu al Montseny](https://parcs.diba.cat/documents/155678/44550c0f-a0eb-4153-9865-58e878f79e98). Les [receptes d'hivern d'Animal Crossing](https://nookipedia.com/wiki/DIY_recipes/Winter) inspiren el plànol que s'aprèn explorant. La [macedònia de Stardew Valley](https://stardewvalleywiki.com/Fruit_Salad) inspira l'ús de la fruita per recuperar energia i salut.
+
+Amb Nuxt i Playwright, `node scripts/game-snow-ice.mjs 4373` prova a peu l'últim tram del camí, el torn, les interrupcions, la construcció, la recepta i la persistència. La prova reposiciona el personatge entre escenaris. Per mesurar la fageda a les 13 h i a les 22 h des del mateix punt, executa `node scripts/game-lantern-cost.mjs 4373 /tmp/fageda --trail`. La paret de la versió anterior ocultava el bosc. Per aïllar l'efecte d'agrupar la boira cal comparar dues escenes amb el camí ja obert.
+
 ## Què acredita la prova
 
 Les proves de Node cobreixen les regles, les quatre curses, els costos, les miniatures, els pendents i el calendari. La prova local de dues sessions de Chromium a `scripts/game-network-live.mjs` utilitza dos usuaris temporals independents de Sanctum, Laravel i Reverb. Comprova l’accés, el xat, sortir i tornar, el descans, el concurs, l’absència i la cursa. S’automatitza el pas per les portes per provar la sincronització. Els temps obtinguts no serveixen per equilibrar el circuit.

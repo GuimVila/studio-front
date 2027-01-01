@@ -43,3 +43,47 @@ test("approach stops at the stonework, the jump clears it and snow takes footpri
   update(2,480,-360,0);
   assert.equal(root.visible,true);
 });
+
+test("the approach to the snow store stays walkable on the actual terrain triangles",()=>{
+  for(const u of [-.7,0,.7]){
+    let last=surfaceHeight(...well.point(u,6));
+    for(let i=1;i<=26;i++){
+      const [x,z]=well.point(u,6+i*.5);
+      const h=surfaceHeight(x,z);
+      assert.ok(Math.abs(last-h)<.21, "half metre at "+i+" rises by "+Math.abs(last-h));
+      assert.equal(waterSurfaceAt(x,z),null);
+      last=h;
+    }
+  }
+});
+
+test("only the winch and bucket are interactive, with no long reach across the snow or through the floor",()=>{
+  const near=(u,v,h=0)=>{const [x,z]=well.point(u,v);return well.atWinch(x,well.y+h,z);};
+  assert.ok(near(-5.95,1.5));
+  assert.ok(near(-2,1,.72));
+  assert.ok(!near(3.1,0,.72));
+  assert.ok(!near(-5.95,1.5,2));
+  assert.ok(!near(-5.95,1.5,-3));
+  assert.ok(!near(-5.95,4));
+});
+
+test("the ropes meet the handle throughout the lift and cancellation returns an empty bucket",()=>{
+  const {root,update,lift}=makeSnowWell(new THREE.Texture());
+  const bucket=root.getObjectByName("Snow bucket");
+  const lines=root.getObjectByName("Hoist ropes");
+  const contents=root.getObjectByName("Lifted snow");
+  const sample=(t,loaded=false)=>{
+    lift(t,loaded);update(1,well.x,well.z,0);
+    assert.ok(Math.abs(lines.position.y-lines.scale.y-bucket.position.y)<1e-6);
+    assert.ok(bucket.position.y-1.41>=.72);
+    return bucket.position.y;
+  };
+  const top=sample(0);
+  assert.ok(sample(.48)<top-1.5);
+  assert.ok(contents.visible);
+  assert.equal(sample(0),top);
+  assert.ok(!contents.visible);
+  assert.equal(sample(1,true),top);
+  assert.ok(contents.visible);
+  assert.ok(root.getObjectByName("Sledge cargo"));
+});

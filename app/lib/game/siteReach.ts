@@ -37,3 +37,37 @@ export function siteReach<T extends Location>(
     return nearby;
   };
 }
+
+// A chair or table may be in reach from further away than its building
+// prompt. All three village queries reuse the same broad phase.
+export const amenityRange = 2.7;
+export function closestAmenity<
+  T extends Location & { owner?: number; bp: string },
+>(
+  candidates: T[],
+  player: Location & { y: number },
+  woodReady: boolean,
+  floor: (st: T) => number | undefined,
+) {
+  let nearest: T | null = null,
+    best = amenityRange ** 2;
+  for (const st of candidates) {
+    if (
+      st.owner ||
+      !(
+        st.bp === "bench" ||
+        st.bp === "stool" ||
+        st.bp === "table" ||
+        (st.bp === "woodshed" && woodReady)
+      )
+    )
+      continue;
+    const d = (st.x - player.x) ** 2 + (st.z - player.z) ** 2;
+    if (d >= best) continue;
+    const y = floor(st);
+    if (y === undefined || Math.abs(y - player.y) >= 1.1) continue;
+    nearest = st;
+    best = d;
+  }
+  return nearest;
+}

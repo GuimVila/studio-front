@@ -481,7 +481,7 @@ export function ridgeVerge(x: number, z: number, allowed: (x: number,z: number)=
 // Keep an adult bush clear of the path, including the soft verge and
 // the apron in front of each farm. Small loose finds still belong there.
 export function fruitBushSite(x: number, z: number) {
-  return pathDistance(x, z) >= 3.2 && yardDistance(x, z) >= 3.2 && !steepFace(x, z, .85);
+  return !snowWell.clear(x,z) && pathDistance(x, z) >= 3.2 && yardDistance(x, z) >= 3.2 && !steepFace(x, z, .85);
 }
 
 /* ---------- rocks and bushes: rounded, irregular shapes, not polygons ---------- */
@@ -749,7 +749,7 @@ function summitProfile(x: number, z: number, ground: number) {
 }
 export function heightAt(x: number, z: number) {
   const h = summitProfile(x,z,terrainRelief(x,z));
-  if(Math.abs(x-snowWell.x)<12 && Math.abs(z-snowWell.z)<12) return snowWell.ground(x,z,h);
+  if(Math.abs(x-snowWell.x)<snowWell.skirt && Math.abs(z-snowWell.z)<snowWell.skirt) return snowWell.ground(x,z,h);
   if(Math.abs(x-camp.x)<18 && Math.abs(z-camp.z)<18) return camp.ground(x,z,h);
   if(x < -523 && x > -537 && z > 235 && z < 245) return terrace(x,z,h);
   const line = lineAt(x,z);

@@ -4,14 +4,22 @@ import type { Solid } from "./world3d";
 
 // A filled snow store in a clearing. Local +v faces the last bend of
 // the trail. The capstones, packed snow and deck share one walking level.
-const X=488, Z=-357, Y=52.37, top=.72;
+// The last 12 m of the surveyed trail are at 23.4–23.8 m. The former
+// 52.37 m pad left a 29 m cliff between those final trees and the well.
+const X=488, Z=-357, Y=23.45, top=.72, skirt=17;
+export const liftSeconds=2.65;
 const yaw=Math.atan2(-12,-5), c=Math.cos(yaw), s=Math.sin(yaw);
 const point=(u:number,v:number):[number,number] => [X+c*u+s*v,Z-s*u+c*v];
 const d2=(x:number,z:number)=>(x-X)**2+(z-Z)**2;
 export const snowWell = {
-  x:X,z:Z,y:Y,point,
+  x:X,z:Z,y:Y,point,skirt,
+  atWinch(x:number,y:number,z:number){
+    const u=(x-X)*c-(z-Z)*s, v=(x-X)*s+(z-Z)*c;
+    return Math.abs(y-Y-.34)<.91 && u<-.6 && u> -7.35 && v> -1.65 && v<3 &&
+      (Math.hypot(u+5,v)<2.55 || Math.hypot(u+2.56,v)<2.24);
+  },
   ground(x:number,z:number,h:number) {
-    return THREE.MathUtils.lerp(Y,h,THREE.MathUtils.smoothstep(d2(x,z),8**2,12**2));
+    return THREE.MathUtils.lerp(Y,h,THREE.MathUtils.smoothstep(Math.sqrt(d2(x,z)),8,skirt));
   },
   clear(x:number,z:number) { return d2(x,z)<6.2**2; },
   floor(x:number,z:number) { return d2(x,z)<5.22**2 ? Y+top : -Infinity; },
@@ -33,6 +41,10 @@ export function makeSnowWell(puff:THREE.Texture) {
   root.position.set(X,Y,Z);
   root.rotation.y=yaw;
   root.name="Pou de neu";
+  // The bucket descends to the snow, fills and returns. Its two ropes
+  // shorten from the pulley, without stretching the handle.
+  let progress=0;
+  let loaded=false;
   let seed=814;
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const wood:Stock=[],stone:Stock=[],rope:Stock=[],iron:Stock=[],staves:Stock=[];
@@ -125,6 +137,15 @@ export function makeSnowWell(puff:THREE.Texture) {
     for (const dx of [-.44,.44]) solids.push([...point(x+dx,z),.39,1.28]);
   }
   batch(straw,0xc29854);
+  // Rope wound around a solid spindle has no visible inner half.
+  // Keep the same four samples on the exposed arc and the same silhouette.
+  function winding(radius:number,thickness:number,segments:number){
+    const geo=new THREE.TorusGeometry(radius,thickness,6,segments);
+    const idx=geo.getIndex()!;
+    const band=segments*6;
+    geo.setIndex([...Array.from(idx.array.slice(0,band*2)), ...Array.from(idx.array.slice(4*band))]);
+    return geo;
+  }
   // Two timber trestles with iron straps. The lifting block hangs
   // above the edge of the snow, leaving the central crossing free.
   for(const sign of [-1,1]){
@@ -144,20 +165,35 @@ export function makeSnowWell(puff:THREE.Texture) {
   }
   pole(wood,new V(-5.1,6.1,0),new V(5.1,6.1,0),.245,.19);
   const u=-2.56;
+  const drop:Stock=[], wheelParts:Stock=[];
   for(const x of [u-.1,u+.1]){
     pole(iron,new V(x,6.22,0),new V(x,5.51,0),.055);
-    pole(rope,new V(x,5.51,0),new V(x,3.73,0),.034);
+    pole(drop,new V(x,0,0),new V(x,-1,0),.034);
   }
   pole(iron,new V(u-.14,5.51,0),new V(u+.14,5.51,0),.22);
   pole(rope,new V(u,5.7,0),new V(-4.52,2.1,0),.037);
-  pole(wood,new V(-5.03,2,0),new V(-3.85,2,0),.22);
-  for(let j=0;j<12;j++) rope.push(new THREE.TorusGeometry(.239,.031,6,18).rotateY(Math.PI/2).translate(-4.77+j*.06,2,0));
-  iron.push(new THREE.TorusGeometry(.74,.055,7,32).rotateY(Math.PI/2).translate(-5,2,0));
-  for(let i=0;i<6;i++) pole(wood,new V(-5,2,0),new V(-5,2+.93*Math.sin(tau*i/6),.93*Math.cos(tau*i/6)),.05);
+  pole(wood,new V(-5.03,2,0),new V(-3.85,2,0),.225);
+  for(let j=0;j<12;j++) rope.push(winding(.239,.031,18).rotateY(Math.PI/2).translate(-4.77+j*.06,2,0));
+  wheelParts.push(new THREE.TorusGeometry(.74,.055,7,32).rotateY(Math.PI/2));
+  for(let i=0;i<6;i++) pole(wheelParts,new V(),new V(0,.93*Math.sin(tau*i/6),.93*Math.cos(tau*i/6)),.05);
+  pole(wheelParts,new V(-.36,.74,0),new V(0,.74,0),.067);
+  const wheel=batch(wheelParts,0x684934,"",.42);
+  wheel.position.set(-5,2,0);
+  const lines=batch(drop,0xb58a5b);
+  lines.name="Hoist ropes";
+  lines.position.set(0,5.51,0);
+  lines.scale.y=1.77;
   // Bent iron handle and individual oak slats of the suspended bucket.
   const sling=new THREE.Group();
   sling.position.set(u,3.74,0);
+  sling.name="Snow bucket";
   root.add(sling);
+  const fill=new THREE.Mesh(new THREE.SphereGeometry(.49,16,8,0,tau,0,Math.PI/2),
+    new THREE.MeshStandardMaterial({color:0xe6faff,roughness:.65}));
+  fill.position.y=-.55;
+  fill.name="Lifted snow";
+  fill.visible=false;
+  sling.add(fill);
   for(let i=0;i<20;i++) {
     const a=tau*i/20;
     staves.push(new THREE.BoxGeometry(.158,.88,.055).translate(0,-.96,.52).rotateY(a));
@@ -168,6 +204,50 @@ export function makeSnowWell(puff:THREE.Texture) {
   for(const y of [-.61,-1.28]) hoops.push(new THREE.CylinderGeometry(.56,.56,.089,20,1,true).translate(0,y,0));
   sling.add(batch(hoops,0x554338,"",.7));
   solids.push([...point(u,0),.53]);
+  // Planks and upturned runners with two blocks lashed to the sledge.
+  // Leave the central crossing and the left-hand crank accessible.
+  const blocks:Stock=[];
+  const glints:number[]=[];
+  // Chipped faces and frost on top of the blocks. Keep both lashings taut.
+  function pack(z:number) {
+    const g=new THREE.BoxGeometry(1.055,.46,.839,4,3,3);
+    const pos=g.getAttribute("position");
+    for(let i=0;i<pos.count;i++) {
+      const x=pos.getX(i), y=pos.getY(i), depth=pos.getZ(i);
+      const n=Math.sin(47*x+31*y+depth*27+z*13);
+      const edge=Number(Math.abs(x)>.51)+Number(Math.abs(depth)>.4)+Number(Math.abs(y)>.22);
+      const k=edge>1 ? .961+.018*n : 1;
+      pos.setXYZ(i,x*k,y*k+.004*n,depth*k);
+      const frost=THREE.MathUtils.smoothstep(y+n*.04,-.2,.26);
+      glints.push(.25+.54*frost+.04*n,.54+.37*frost+.05*n,.68+.31*frost);
+    }
+    g.computeVertexNormals();
+    blocks.push(g.translate(2.53,1.39,z));
+  }
+  const block=(list:Stock,w:number,h:number,d:number,x:number,y:number,z:number,angle=0)=>
+    list.push(new THREE.BoxGeometry(w,h,d).rotateX(angle).translate(x,y,z));
+  for (const sign of [-1,1]) {
+    const x=2.53+sign*.44;
+    block(wood,.103,.154,1.99,x,.795,1.6);
+    block(wood,.103,.144,.49,x,.932,2.739,-.65);
+    block(iron,.108,.028,2.01,x,.734,1.59);
+    for(const z of [.94,2.22]) block(wood,.11,.235,.17,x,.982,z);
+  }
+  for(let i=0;i<7;i++)block(wood,1.26,.084,.257,2.53,1.119,.783+i*.274);
+  for(const z of [1.13,2.04]){
+    pack(z);
+    for(const x of [2.26,2.8]){
+      block(rope,.05,.034,.873,x,1.638,z);
+      for(const sign of [-1,1]) block(rope,.05,.54,.035,x,1.379,z+sign*.431);
+    }
+    solids.push([...point(2.53,z),.676,1.67]);
+  }
+  const cargo=batch(blocks,0xffffff);
+  cargo.geometry.setAttribute("color",new THREE.Float32BufferAttribute(glints,3));
+  cargo.material.vertexColors=true;
+  cargo.name="Sledge cargo";
+  cargo.material.roughness=.26;
+  for(const x of [2.08,2.98]) pole(rope,new V(x,1.07,2.89),new V(2.53,.735,3.6),.026);
   batch(stone,0xffffff,"outcrop");
   batch(wood,0x775338,"movingWood");
   batch(iron,0x493932,"",.65);
@@ -192,10 +272,22 @@ export function makeSnowWell(puff:THREE.Texture) {
   function update(t:number,x:number,z:number,night:number) {
     root.visible=d2(x,z)<220**2;
     if(!root.visible) return;
-    sling.rotation.x=.061*Math.sin(t*2.6)*(.58+.4*Math.sin(.51*t));
+    const fall=THREE.MathUtils.smoothstep(progress,0,.37);
+    const rise=THREE.MathUtils.smoothstep(progress,.52,1);
+    const travel=1.605*(fall-rise);
+    wheel.rotation.x=travel/.239;
+    sling.position.y=3.74-travel;
+    lines.scale.y=5.51-sling.position.y;
+    fill.visible=loaded || progress>.39;
+    fill.scale.y=.48*(loaded?1:THREE.MathUtils.smoothstep(progress,.39,.52));
+    sling.rotation.x=(1-fall+rise)*.061*Math.sin(t*2.6)*(.58+.4*Math.sin(.51*t));
     sling.rotation.z=.021*Math.cos(t*2.3);
     glow.material.opacity=.09+night*.61;
     lamp.material.emissiveIntensity=.33+night*2.4;
   }
-  return {root,solids,update};
+  function lift(fraction:number, full:boolean) {
+    progress=THREE.MathUtils.clamp(fraction,0,1);
+    loaded=full;
+  }
+  return {root,solids,update,lift};
 }
