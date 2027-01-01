@@ -9,6 +9,8 @@
     "build": "npm run sync:roadmap && nuxt build",
     "generate": "npm run sync:roadmap && nuxt generate",
     "notify:resource": "node scripts/notify-new-resource.mjs",
+    "notify:poem": "node scripts/notify-new-resource.mjs --poem",
+    "notify:song": "node scripts/notify-new-resource.mjs --song",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "test": "vitest",
