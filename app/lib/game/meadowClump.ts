@@ -11,9 +11,9 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
     rgb: number[] = [],
     indices: number[] = [];
   const green = new T.Color(
-    bush ? (dry ? 0x757038 : 0x5d762b) : dry ? 0x948350 : 0x839447,
+    bush ? (dry ? 0x757038 : 0x5d762b) : dry ? 0x999451 : 0x839447,
   );
-  const straw = new T.Color(dry ? 0xb69b5c : 0xa39d59);
+  const straw = new T.Color(dry ? 0xbfa564 : 0xa39d59);
   const gold = new T.Color(0xe1cc88);
   const wood = new T.Color(0x714a2b);
   function point(
@@ -74,7 +74,9 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
     const u = Math.cos(a),
       v = Math.sin(a);
     const reach = r * (.31 + .15 * random()),
-      h = (0.7 + 0.31 * random()) * (1 - 0.5 * r * r);
+      // Woody shrubs branch from the centre. Meadow stems keep an open,
+      // irregular skyline with a few tall seed heads among shorter leaves.
+      h = (0.7 + 0.31 * random()) * (bush ? 1 - .5*r*r : .84 + .14*u - .24*r*r + .13*v);
     const start = reach * (bush ? 0.14 : 0.55);
     const tone = 0.64 + 0.48 * random();
     blade(

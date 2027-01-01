@@ -1,10 +1,13 @@
 import * as T from "three";
+import { sunflowerStand } from "./sunflower";
+import { releaseField } from "./fieldBatch";
 import { readField, rowCost, type Field, type Crop } from "./field";
 import type { CropStage } from "./strawberries";
 
 // One square metre of each variety, repeated along a furrow. Each stage
 // reuses the same rooted stems so germination never changes the layout.
 export function shoots(crop: Crop, stage: CropStage) {
+  if (crop === "sunflower") return sunflowerStand(stage);
   const pos: number[] = [],
     rgb: number[] = [],
     indices: number[] = [];
@@ -221,7 +224,9 @@ export function paintField(
   stage: CropStage,
   wet: boolean,
 ) {
-  for (const [i, row] of root.children.entries()) {
+  root.userData.field = field;
+  for (let i = 0; i < field.rows.length; i++) {
+    const row = root.children[i]!;
     const soil = row.children[0] as T.Mesh,
       plants = row.children[1] as T.InstancedMesh;
     const m = wet ? root.userData.wet : root.userData.dry;
@@ -248,6 +253,7 @@ export function seatField(
     rot === root.rotation.y
   )
     return;
+  releaseField(root);
   const field: Field = root.userData.field;
   const y = height(x, z),
     c = Math.cos(rot),

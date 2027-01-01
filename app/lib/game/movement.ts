@@ -93,6 +93,7 @@ export const meals = {
   grilledTrout: [22, 12],
   bread: [18, 5],
   honey: [14, 2],
+  pips: [9, 2],
   sorbet: [28, 9],
 } as const;
 type Food = keyof typeof meals;
@@ -122,9 +123,24 @@ export function chooseMeal(pantry: Partial<Record<Food, number>>, energy: number
 }
 
 // A stride is 2.48 m walking and 3.46 m running (pawGait).
-// Around 130 and 220 footfalls/minute, respectively.
-export const WALK_SPEED = 2.7;
+// Around 145 and 220 footfalls/minute, respectively.
+export const WALK_SPEED = 3;
 export const RUN_SPEED = 6.4;
+
+// Slow drawing must not slow a sustained walk. Never repay a pause,
+// a freshly pressed direction or time spent airborne with a long stride.
+export function strideTime(elapsed: number, sustained: boolean) {
+  return sustained && elapsed <= .21 ? elapsed : Math.min(.066, elapsed);
+}
+
+// A glancing impact can skip once. A slow roll or a steep plunge just
+// breaks the surface. The roll is consumed in both cases.
+export function skimWater(vx: number, vz: number, vy: number) {
+  const speed = Math.hypot(vx, vz);
+  if (speed < 7 || vy < -Math.min(10, speed * .9)) return null;
+  const scale = Math.min(.52, 5.8 / speed);
+  return { vx: vx * scale, vz: vz * scale, vy: Math.min(5.5, 3.8 + (speed - 7) * .17) };
+}
 
 export function pace(current: number, target: number, dt: number) {
   // A mode change while moving cannot inject a frame of full sprint.

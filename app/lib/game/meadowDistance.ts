@@ -30,7 +30,7 @@ function sheet(models: T.BufferGeometry[]) {
   canvas.width = SIDE * TILE;
   canvas.height = 2 * TILE;
   const g = canvas.getContext("2d")!;
-  const color = new T.Color();
+  const color = new T.Color(), vertex = new T.Color();
   for (const [kind, model] of models.entries()) {
     const pos = model.getAttribute("position"), rgb = model.getAttribute("color");
     const indices = model.getIndex()!;
@@ -48,11 +48,17 @@ function sheet(models: T.BufferGeometry[]) {
     const faces = Array.from({length: indices.count / 3}, (_,i) => i*3);
     faces.sort((a,b) => pos.getZ(indices.getX(a))-pos.getZ(indices.getX(b)));
     g.lineJoin = "round";
-    g.lineWidth = kind === GRASS || kind === OATS ? 1.65 : .89;
+    const fine = kind === GRASS || kind === OATS;
+    g.lineWidth = fine ? .47 : .74;
     for (const f of faces) {
       const first = indices.getX(f);
-      const h = Math.max(0, pos.getY(first) / model.boundingBox!.max.y);
-      color.fromBufferAttribute(rgb, first).multiplyScalar(.42 + .65*h);
+      // Each blade already includes occlusion at the root. Painting the
+      // whole face with its darkest vertex and outlining every edge twice
+      // turned overlapping stalks into brown discs in the first few mips.
+      color.fromBufferAttribute(rgb, first);
+      color.add(vertex.fromBufferAttribute(rgb, indices.getX(f+1)));
+      color.add(vertex.fromBufferAttribute(rgb, indices.getX(f+2)));
+      color.multiplyScalar((fine ? 1.42 : 1.12) / 3);
       g.fillStyle = g.strokeStyle = color.getStyle();
       g.beginPath();
       for (let j = 0; j < 3; j++) {
@@ -107,7 +113,12 @@ function stand(i: number, j: number, land: Habitat) {
     const stature = .96 + .11 * thick - .09 * exposure + .07 * Math.cos(px * .42 + pz * .19);
     const w = kind === THICKET ? 1.24 + rand() * 1.08 : 0.88 + rand() * 1.1;
     const h = (kind === THICKET ? 0.69 : 0.33) + rand() * (kind === THICKET ? 0.78 : 0.4);
-    roots.push({ x: px, y, z: pz, turn: a, w, h: h * stature, kind });
+    // Give both levels of detail the same aspect ratio. Short grass
+    // should not span two metres when it is only a handspan tall.
+    const height = h * stature;
+    const fine = kind === GRASS || kind === OATS;
+    const width = fine ? Math.min(w, height * (1.18 + .55 * (w-.88)/1.1)) : w;
+    roots.push({ x: px, y, z: pz, turn: a, w: width, h: height, kind });
   }
   return roots;
 }
@@ -145,7 +156,7 @@ export function distantMeadow(parent: T.Group, models: T.BufferGeometry[], land:
       ${plantCoverageGLSL}
       attribute vec4 aRoot, aStyle;
       uniform vec2 uCenter;
-      varying float vCover, vTip;`,
+      varying float vCover, vTip, vFine;`,
       )
       .replace(
         "#include <uv_vertex>",
@@ -170,13 +181,14 @@ export function distantMeadow(parent: T.Group, models: T.BufferGeometry[], land:
       vec3 transformed=aRoot.xyz;
       transformed.xz+=mat2(c,s,-s,c)*position.xz*aStyle.x;
       transformed.y+=position.y*aStyle.y-(aStyle.w<0. ? .012 : 0.);
-      vTip=position.y;`,
+      vTip=position.y;
+      vFine = (aStyle.z==5. || aStyle.z==6.) ? smoothstep(13.,52.,dist) : 0.;`,
       );
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-      varying float vCover,vTip; uniform float uSnow;`,
+      varying float vCover,vTip,vFine; uniform float uSnow;`,
       )
       .replace(
         "#include <map_fragment>",
@@ -184,6 +196,9 @@ export function distantMeadow(parent: T.Group, models: T.BufferGeometry[], land:
       float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
       if(vCover<=dither) discard;
       #include <map_fragment>
+      // Mip filtering joins neighbouring stems. Convert that coverage
+      // back to scattered samples, without a second texture lookup.
+      if (vFine>0. && diffuseColor.a < .22 + dither*.63*vFine) discard;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.8,.86)*diffuse, uSnow*smoothstep(.15,.83,vTip));`,
       );
   };

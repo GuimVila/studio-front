@@ -279,7 +279,12 @@ export function drawHive(
   jar.scale.setScalar(0.66);
   jar.position.set(0.281, 0.573, 0.632);
   jar.visible = false;
-  body.add(jar);
+  // The opposite side of the landing board shows the extra yield.
+  // Both share the same glass, cloth and twine buffers.
+  const second=jar.clone();
+  second.name="Sunflower honey";
+  second.position.x=-jar.position.x;
+  body.add(jar,second);
   add(base, "stone", 2, [[-0.38, 0, 0.38, 0]]);
   add(body, "log", 1);
   add(lid, "branch", 3);
