@@ -1,3 +1,4 @@
+import { icebox } from "./icebox";
 import { boardwalkHalf } from "./boardwalk";
 import { lanternParts } from "./lantern";
 // Building, Medieval Dynasty style: you pick a blueprint, a ghost of it appears on the ground and it
@@ -20,7 +21,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "icebox" | "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -65,6 +66,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
+  { id:"icebox",name:"Gelera",what:"Amb dues maduixes i un pot de mel, fes un sorbet per endur-te a la motxilla.",plinth:true,clears:[1,.57], radius:1.04,shelters:false },
   { id:"hive",name:"Rusc",what:"Les abelles fan un pot de mel cada tres minuts. Busca la bresca del castanyer buit per aprendre a pol·linitzar les maduixeres.",plinth:true,radius:.9,half:[.72,.75],clears:[.81,.85],shelters:false },
   { id: "field", name: "Camp de cultiu", what: "Tria la mida i combina un conreu diferent a cada rengle.", radius: 2, shelters: false },
   { id: "gardenBed", name: "Bancal d'hort", what: "Maduixeres en tres rengles. Cull dues maduixes cada tres minuts. Regar amb aigua del pou o del riu redueix a la meitat el temps que queda.", radius: 1.5, clears: [1.38,.8], shelters: false },
@@ -408,6 +410,11 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
   const owned = new Set<{ dispose(): void }>();
   const add = (obj: THREE.Object3D, needs: Material, qty = 1, solid?: Piece["solid"]) => { g.add(obj); pieces.push({ obj, needs, qty, solid }); };
 
+  if(id==="icebox"){
+    const {base,chest}=icebox(m);
+    add(base,"stone",3,[-.67,0,.67,0]);
+    add(chest,"log",2);
+  }
   if(id==="woodshed"){
     const frame=new THREE.Group(), pile=new THREE.Group(), roof=new THREE.Group();
     for(const side of [-1,1]){

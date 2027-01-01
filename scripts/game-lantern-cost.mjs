@@ -1,18 +1,21 @@
-// Fixed 6-post or mill scene, same quality, camera position and hour on both revisions.
-// node scripts/game-lantern-cost.mjs PORT [output-file-prefix] [--mill]
+// Fixed 6-post, snow well or mill scene, same quality, camera position and hour on both revisions.
+// node scripts/game-lantern-cost.mjs PORT [output-file-prefix] [--mill|--well|--trail]
 import { createRequire } from "node:module";
 import { writeFile } from "node:fs/promises";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
+const trail = process.argv.includes("--trail");
+const atWell = trail || process.argv.includes("--well");
+const station = trail ? [471.5,-363.9] : [482,-359.5];
 const atMill = process.argv.includes("--mill");
-const dest = process.argv.slice(3).find(a=>a!=="--mill");
+const dest = process.argv.slice(3).find((arg) => !arg.startsWith("--"));
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   p.on("pageerror", (e) => console.log("error", e.message.slice(0, 200)));
   p.setDefaultTimeout(280000);
-  await p.addInitScript((mill) => {
+  await p.addInitScript(([mill,well,station]) => {
     localStorage.setItem("game-graphics", "high");
-    const builds = mill ? [] : Array.from({ length: 6 }, (_, i) => ({
+    const builds = mill || well ? [] : Array.from({ length: 6 }, (_, i) => ({
       id: "lamp" + i,
       bp: "lanternPost",
       x: -102.5 + (i % 2 === 0 ? -2 : 2),
@@ -25,13 +28,13 @@ try {
       JSON.stringify({
         pets: [],
         builds,
-        pos: mill ? [16,338.3] : [-102.5, 249.6],
+        pos: well ? station : mill ? [16,338.3] : [-102.5, 249.6],
         following: -1,
         health: 100,
         bodyEnergy: 100,
       }),
     );
-  },atMill);
+  },[atMill,atWell,station]);
   await p.goto(
     "http://127.0.0.1:" + (process.argv[2] || 3100) + "/resources/joc",
     { waitUntil: "domcontentloaded" },
@@ -46,10 +49,10 @@ try {
   await p.waitForTimeout(1400);
   const measures = {};
   for (const hour of [13, 22]) {
-    let data = await p.evaluate(async ([h,mill]) => {
+    let data = await p.evaluate(async ([h,mill,well,station]) => {
       const g = window.__game,
-        x = mill ? 16 : -102.5,
-        z = mill ? 338.3 : 249.6;
+        x = well ? station[0] : mill ? 16 : -102.5,
+        z = well ? station[1] : mill ? 338.3 : 249.6;
       g.sky(h);
       g.hour(h);
       g.weather(null);
@@ -62,7 +65,8 @@ try {
         grounded: true,
         dir: Math.PI,
       });
-      if(mill) g.cam(-1.08,0.16,5.3);
+      if(well) g.cam(Math.atan2(-12,-5),.22,7);
+      else if(mill) g.cam(-1.08,0.16,5.3);
       else g.cam(0.06, 0.24, 5.3);
       const wait = () =>
         new Promise((resolve) =>
@@ -84,7 +88,7 @@ try {
       let meshes = 0,
         tris = 0,
         lit = 0;
-      const roots = mill ? [g.scene().getObjectByName("Water-powered sawmill")] : g.build.sites.map(s=>s.s.group);
+      const roots = well ? [g.scene().getObjectByName("Pou de neu")] : mill ? [g.scene().getObjectByName("Water-powered sawmill")] : g.build.sites.map(s=>s.s.group);
       let sprayVersion;
       for (const obj of roots)
         obj.traverseVisible((o) => {
@@ -119,7 +123,7 @@ try {
         night: g.sky(h).night,
         frameSamples,
       };
-    }, [hour,atMill]);
+    }, [hour,atMill,atWell,station]);
     const { frameSamples, ...result } = data;
     console.log(hour, result);
     if (frameSamples.length !== 768 || data.level !== 0 || !data.meshes || (atMill && data.sprayVersion===undefined))

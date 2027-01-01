@@ -546,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || canLift || canMix || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -595,7 +595,15 @@
       <div v-else class="game__row">
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
-        <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed()">{{ doneNear?.field ? "Cull el camp" : "Cull les maduixes" }}{{ hint(" (E)") }}</button>
+        <button v-if="canLift" type="button" class="game__btn game__btn--primary game__chop" :disabled="!!lifting" @click="useWinch">
+          <span v-if="lifting" class="game__chop-progress" :style="{width: lifting*100+'%'}" />
+          <span class="game__chop-text">{{ lifting ? 'Traient neu…' : (icePlan ? 'Veure el plànol de la gelera' : 'Acciona el torn') + hint(" (E)") }}</span>
+        </button>
+        <button v-else-if="canMix" type="button" class="game__btn game__btn--primary game__chop" :disabled="!!mixing || !canChurn(pantry)" @click="mixSorbet">
+          <span v-if="mixing" class="game__chop-progress" :style="{width: mixing*100+'%'}" />
+          <span class="game__chop-text">{{ mixing ? 'Fent el sorbet…' : 'Fes un sorbet' + (canChurn(pantry) ? hint(" (E)") : '') }}</span>
+        </button>
+        <button v-else-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed()">{{ doneNear?.field ? "Cull el camp" : "Cull les maduixes" }}{{ hint(" (E)") }}</button>
         <button v-else-if="honeyReady && !atDoor" type="button" class="game__btn game__btn--primary" @click="collectHoney">Recull la mel{{ hint(" (E)") }}</button>
         <button v-else-if="waterAction" type="button" class="game__btn game__btn--primary" @click="useWater">
           {{ waterAction === "garden" ? "Rega l’hort" : waterAction === "well" ? "Treu aigua" : "Omple la galleda" }}{{ hint(" (E)") }}
@@ -607,7 +615,7 @@
         <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
-          v-if="canChop && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
+          v-if="canChop && !canLift && !canMix && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
           class="game__btn game__btn--primary game__chop"
           @pointerdown="chopping = true"
@@ -858,12 +866,13 @@ import { apiary, approachComb, takeHoney } from "~/lib/game/apiary";
 import { foragers, wildComb, honeyJar } from "~/lib/game/hiveModel";
 import { FLIGHT_SECONDS, glowCircuit, inSwarm, nextSwarm, readFlight, flightTime, glowTrail } from "~/lib/game/fireflyFlight";
 import { lightPost } from "~/lib/game/lantern";
-import { siteReach, workExtent } from "~/lib/game/siteReach";
+import { siteReach, workExtent, amenityRange, closestAmenity } from "~/lib/game/siteReach";
 import { fieldSurvey, readField, readGranary, produce, fieldHalf, fieldDistance, rowCost, type Field } from "~/lib/game/field";
 import { loaf, seatField, paintField } from "~/lib/game/fieldModel";
 import { linen, classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
-import { snowWell } from "~/lib/game/snowWell";
+import { canChurn, churn, sorbetCup } from "~/lib/game/icebox";
+import { liftSeconds, snowWell } from "~/lib/game/snowWell";
 import { camp } from "~/lib/game/charcoalCamp";
 import { restWood, woodpile } from "~/lib/game/looseWood";
 import { shelterLens } from "~/lib/game/rockShelter";
@@ -1013,6 +1022,9 @@ function wearHat(id: Hat, immediate = false) {
 const granary=reactive(readGranary());
 const beeLore=ref(false);
 const flightBest=ref(0);
+const icePlan=ref(false), canLift=ref(false), lifting=ref(0);
+const canMix=ref(false), mixing=ref(0);
+let churning: Site | null = null;
 const sawBest=ref(0);
 const canSaw=ref(false), sawOpen=ref(false);
 const workshop=ref<InstanceType<typeof Sawmill> | null>(null);
@@ -1310,7 +1322,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, sawBest:sawBest.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, sawBest:sawBest.value, icePlan:icePlan.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -2507,14 +2519,15 @@ const nearby = ref("");
 // No hunting: animals are fed, not eaten.
 type Food = "mushroom" | "strawberryTree" | "chestnut" | "blackberry" | "strawberry" | "hazelnut";
 type PickupType = "branch" | "stone" | "trunk" | Food;
-type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey"; // everything you can eat
+type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet"; // everything you can eat
 const FOODS: Food[] = ["mushroom", "strawberryTree", "chestnut", "blackberry", "strawberry", "hazelnut"];
 const canPick = ref<null | PickupType>(null);
-const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0, honey: 0 });
+const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0, honey: 0, sorbet: 0 });
 const FOOD_NAME: Record<Dish, [string, string]> = {
   mushroom: ["Bolet", "Bolets"], strawberryTree: ["Cirera d'arboç", "Cireres d'arboç"], chestnut: ["Castanya", "Castanyes"],
   blackberry: ["Mora", "Mores"], strawberry: ["Maduixa de bosc", "Maduixes de bosc"], hazelnut: ["Avellana", "Avellanes"],
   roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
+  sorbet: ["Sorbet de maduixa","Sorbets de maduixa"],
   honey: ["Pot de mel","Pots de mel"],
   bread: ["Pa de pagès", "Pans de pagès"],
   trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
@@ -2530,12 +2543,13 @@ const SEASON: Record<string, [Food, number][]> = {
   autumn: [["chestnut", 0.14], ["mushroom", 0.14], ["strawberryTree", 0.08], ["hazelnut", 0.07], ["blackberry", 0.04]],
   winter: [["strawberryTree", 0.14], ["mushroom", 0.05], ["chestnut", 0.03]],
 };
-const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread", "honey"];
+const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread", "honey", "sorbet"];
 const SEASON_NOTE: Record<Dish, string> = {
   mushroom: "Surten sobretot a la tardor, sota els arbres.", strawberryTree: "Les cireres d'arboç maduren a la tardor i a l'hivern.",
   chestnut: "Cauen a la tardor, sota els arbres.", blackberry: "Les mores surten a l'estiu, a les bardisses.",
   strawberry: "A la primavera i a l'estiu, als prats.", hazelnut: "Al final de l'estiu i a la tardor, sota els arbres.",
   roastedChestnuts: "Torra les castanyes al foc de casa, d'un refugi o d'una foguera.",
+  sorbet: "Barreja dues maduixes i un pot de mel a la gelera del poblat.",
   honey: "Recull-la al rusc quan vegis el pot al costat de l’entrada.",
   bread: "Cou dues mesures de blat al foc per fer un pa.",
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
@@ -3030,9 +3044,10 @@ function bagTarget() {
   return bagSpot.set(0, 1.5, -1.1).applyMatrix4(character.group.matrixWorld);
 }
 // the model of each thing you can pick up (also used for the backpack pictures)
-function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey"): THREE.Object3D {
+function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet"): THREE.Object3D {
   let m: THREE.Object3D;
   if (kind === "trunk" || kind === "branch") return looseWood.make(kind);
+  if (kind === "sorbet")return sorbetCup();
   if (kind === "honey")return honeyJar();
   if (kind === "bread")return loaf();
   if (kind === "trout" || kind === "grilledTrout") {
@@ -4153,7 +4168,7 @@ const sites: Site[] = [];
 const bees = apiary<Site>();
 const workArea = siteReach(sites, st => {
   const bp = blueprintById[st.bp];
-  return workExtent(bp.radius, !!st.field, bp.furniture && !siteDone(st));
+  return Math.max(amenityRange, workExtent(bp.radius, !!st.field, bp.furniture && !siteDone(st)));
 });
 let swarm: ReturnType<typeof foragers> | undefined;
 let comb: THREE.Mesh | undefined;
@@ -4331,9 +4346,15 @@ const matText = (m: BuildMaterial, n: number) => `${n} ${MATERIAL_NAME[m][n === 
 const learnedHere = (zone: string) => learned.value.filter((n) => n.categorySlug === zone ).length;
 const visibleBuilt = (st: Site) => st.built;
 const siteDone = (st: Site) => !!st.s && visibleBuilt(st) >= st.s.pieces.length;
-// shelters, old and new: places with a roof where you can sleep
-function shelterSpots(): [number, number][] {
-  return [...shelters.value, ...sites.filter((st) => st.bp === "shelter" && siteDone(st)).map((st) => [st.x, st.z] as [number, number])];
+function shelterInReach(x:number,z:number,range:number) {
+  for (const [rx,rz] of shelters.value)
+    if ((x-rx)**2+(z-rz)**2 < range**2) return true;
+  for (const st of workArea(x,z,siteTick.value))
+    if (st.bp==="shelter" && (x-st.x)**2+(z-st.z)**2 < range**2 && siteDone(st)) return true;
+  return false;
+}
+function amenityFloor(st:Site) {
+  return siteDone(st) ? st.s!.group.position.y : undefined;
 }
 function siteGround(x: number, z: number, r: number) {
   const hs = [heightAt(x, z), ...[0, 1, 2, 3].map((k) => heightAt(x + Math.cos((k * Math.PI) / 2) * r, z + Math.sin((k * Math.PI) / 2) * r))];
@@ -5172,6 +5193,7 @@ async function findPlot() {
 }
 let workHintTimer: typeof noticeTimer;
 function startPlacing(id: BlueprintId, moving = false) {
+  if (id==="icebox" && !icePlan.value && !moving) return;
   if (id==="boardwalk" && !sawBest.value && !moving) return;
   // A hint for the previous site can point to controls that are now hidden.
   if (workHintTimer !== undefined && noticeTimer === workHintTimer) {
@@ -5878,8 +5900,10 @@ const buildList = computed(() => {
       what: b.id==="hive" && beeLore.value
         ? "Un pot de mel cada tres minuts. A sis metres o menys del rusc, cada bancal dona tres maduixes en lloc de dues."
         : b.what,
-      lockTag: b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
-      locked: b.id==="boardwalk" && !sawBest.value
+      lockTag: b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
+      locked: b.id==="icebox" && !icePlan.value
+        ? "Acciona el torn del pou de neu. Segueix el camí de la fageda fins al trineu carregat de gel."
+        : b.id==="boardwalk" && !sawBest.value
         ? "Fes tres talls a la serradora del riu. Busca el banderí de color mel al costat de la roda."
         : b.furniture && !atHome ? "Entra a una cabana o casa teva acabada per posar-hi mobles." : "",
     };
@@ -5901,6 +5925,10 @@ function changePane() {
   shareSites();
 }
 const buildLine = computed(() => {
+  if (canLift.value && !placing.value)
+    return icePlan.value ? "Pou de neu · Gelera desbloquejada" : "Treu neu per aprendre a construir una gelera.";
+  if (canMix.value && !placing.value)
+    return "Gelera · Maduixes "+Math.min(pantry.strawberry,2)+"/2 · Mel "+Math.min(pantry.honey,1)+"/1";
   if (canSaw.value && !placing.value)
     return sawBest.value ? "Serradora · Rècord "+sawBest.value+" / 300" : "Tres talls per aprendre a fer un camí de taulons.";
   if (canFlight.value && !placing.value)
@@ -6015,12 +6043,61 @@ function finishSaw(score:number) {
   }
   void bellSound();
 }
+function atIcebox(st:Site|null) {
+  return !!st && st.bp==="icebox" && !st.owner && siteDone(st) && inReach(st) &&
+    Math.abs(player.y-st.s!.group.position.y)<1.12 && !homeAt(player.x,player.z,0);
+}
+function useWinch() {
+  if (!canLift.value || lifting.value || dialogOpen.value || !canHandlePet() || mount ||
+      !snowWell.atWinch(player.x,player.y,player.z)) return;
+  if (icePlan.value) { showPlan("icebox"); return; }
+  lifting.value=.001;
+  player.goal=null;
+}
+function mixSorbet() {
+  if (!canMix.value || churning || dialogOpen.value || !canHandlePet() || mount ||
+      !atIcebox(doneNear.value) || !canChurn(pantry)) return;
+  churning=doneNear.value;
+  player.goal=null;
+  mixing.value=.001;
+}
+function updateIce(dt:number) {
+  if (dialogOpen.value) return;
+  if (lifting.value) {
+    const near=canLift.value && canHandlePet() && !mount && snowWell.atWinch(player.x,player.y,player.z);
+    lifting.value=near ? Math.min(1,lifting.value+dt/liftSeconds) : 0;
+    if (lifting.value===1) {
+      icePlan.value=true;
+      lifting.value=0;
+      say("Ja pots construir la gelera. La trobaràs a Construeix.");
+      saveGame();
+    }
+    wonders?.well.lift(lifting.value,icePlan.value);
+  }
+  if (!churning) return;
+  const lid=churning.s?.group.getObjectByName("Icebox lid");
+  const valid=canMix.value && churning===doneNear.value && canHandlePet() && !mount &&
+    atIcebox(churning) && canChurn(pantry);
+  const t=valid ? Math.min(1,mixing.value+dt/1.65) : 0;
+  if (lid) lid.rotation.x=-1.24*THREE.MathUtils.smoothstep(t,0,.24)*(1-THREE.MathUtils.smoothstep(t,.75,1));
+  mixing.value=t;
+  if (t>0 && t<1) return;
+  churning=null;
+  mixing.value=0;
+  if (t===1 && churn(pantry)) {
+    say("Sorbet de maduixa a la motxilla.");
+    saveGame();
+  }
+}
 function seeBoardwalk() {
   if (!sawBest.value) return;
   sawOpen.value=false;
+  showPlan("boardwalk");
+}
+function showPlan(id:"boardwalk"|"icebox") {
   buildOpen.value=true;
   pickTab("works");
-  buildPick.value="boardwalk";
+  buildPick.value=id;
   void nextTick(()=>document.querySelector<HTMLElement>(".game__plan-card[aria-pressed=true]")?.scrollIntoView({block:"nearest"}));
 }
 type TorchRelay = {kind:"torch"; stations:ReturnType<typeof lightRoute>;model:ReturnType<typeof lights>;seen:Set<number>;start:number};
@@ -6329,7 +6406,7 @@ function safePlace(x: number, z: number): { kind: "destination"; place: Place } 
     const st = placeState.value[l.id];
     if ((st === "open" || st === "complete") && Math.hypot(x - l.pos[0], z - l.pos[1]) < SAFE_PLACE) return { kind: "destination", place: l };
   }
-  for (const [rx, rz] of shelterSpots()) if (Math.hypot(x - rx, z - rz) < SAFE_SHELTER) return { kind: "shelter" };
+  if (shelterInReach(x,z,SAFE_SHELTER)) return { kind: "shelter" };
   if (homeAt(x, z, -0.2)) return { kind: "shelter" };
   if (atShelter(x,z) || camp.indoors(x,z) || chestnut.inside(x,z)) return { kind: "shelter" };
   return null;
@@ -6796,7 +6873,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
-      else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
+      else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
       else if (nearbyCrop.value==="ripe") harvestBed();
       else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
@@ -8227,7 +8304,7 @@ function eatOne(k: Dish) {
 }
 function nearestBed() {
   let nearest: Site | null = null, best = 2.3 ** 2;
-  for (const st of sites) {
+  for (const st of workArea(player.x,player.z,siteTick.value)) {
     if (st.bp !== "bed" || !siteDone(st)) continue;
     const d = (player.x - st.x) ** 2 + (player.z - st.z) ** 2;
     if (d >= best || homeAt(st.x, st.z, 0) !== homeAt(player.x, player.z, 0)) continue;
@@ -8238,7 +8315,7 @@ function nearestBed() {
 }
 function bedNearby(): boolean {
   if (inside.value) return Math.hypot(player.x - INTERIOR_BED.x, player.z - INTERIOR_BED.z) < 2.8;
-  return camp.indoors(player.x,player.z) || chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterSpots().some(([rx, rz]) => Math.hypot(player.x - rx, player.z - rz) < 2.5)
+  return camp.indoors(player.x,player.z) || chestnut.inside(player.x,player.z) || !!atShelter(player.x,player.z) || shelterInReach(player.x,player.z,2.5)
     || !!nearestBed();
 }
 // where you lie down: on the mattress, head on the pillow (null in a shelter: there you sleep on the ground)
@@ -8442,7 +8519,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -9077,12 +9154,13 @@ function loop(now: number, manual = false) {
     if (!canSkip.value && skipCharge.value!==null) cancelSkip();
     if (time > rewardUntil && tripReward.value) tripReward.value = null;
     benefit.value=free && !placing.value && !race && !chase && !relay && player.grounded
-      ? sites.filter(st=>!st.owner && siteDone(st) && (st.bp==="bench" || st.bp==="stool" || st.bp==="table" ||
-        (st.bp==="woodshed" && journal.issues.length>journal.restored)) && Math.abs(st.s!.group.position.y-player.y)<1.1 &&
-        Math.hypot(st.x-player.x,st.z-player.z)<2.7).sort((a,b)=>Math.hypot(a.x-player.x,a.z-player.z)-Math.hypot(b.x-player.x,b.z-player.z))[0]??null:null;
+      ? closestAmenity(workArea(player.x,player.z,siteTick.value),player,journal.issues.length>journal.restored,amenityFloor) : null;
     const freeTrial=free && !race && !chase && !relay && !hide && !competition.value;
-    canSaw.value=freeTrial && !placing.value && !siteNear.value && !atDoor.value && !cooking.value && !chopping.value &&
-      !feeding.value && !working.value && !choosingStation.value && player.grounded && !swimming && atSaw();
+    const workshopFree=freeTrial && !placing.value && !siteNear.value && !atDoor.value && !cooking.value && !chopping.value &&
+      !feeding.value && !working.value && !choosingStation.value && player.grounded && !swimming;
+    canSaw.value=workshopFree && atSaw();
+    canLift.value=workshopFree && snowWell.atWinch(player.x,player.y,player.z);
+    canMix.value=workshopFree && atIcebox(doneNear.value);
     if (sawOpen.value && !canSaw.value) sawOpen.value=false;
     canRelay.value=freeTrial && !canFlight.value && !!torch && sky.night>=.3;
     chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
@@ -9124,6 +9202,7 @@ function loop(now: number, manual = false) {
   visitKeep();
   if(mast)mast.root.rotation.y=.18*Math.sin(time*1.6);
   if(homePennants)homePennants.root.rotation.y=.12*Math.sin(time*1.7);
+  if (lifting.value || churning) updateIce(dt);
   wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
   rack?.update(camera.position.x,camera.position.z,sky.night);
   if (rack?.root.visible && pennant) {
@@ -9692,6 +9771,7 @@ onMounted(() => {
       beeLore.value=d.beeLore===true;
       flightBest.value=readFlight(d.flightBest);
       sawBest.value=sawRecord(d.sawBest);
+      icePlan.value=d.icePlan===true;
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
@@ -9773,6 +9853,7 @@ onMounted(() => {
   scene.add(hearth.group);
   world.solids.push(...house.solids);
   wonders = buildWonders(player);
+  wonders.well.lift(0,icePlan.value);
   charcoalFire = createFire(.67);
   charcoalFire.group.remove(charcoalFire.light);
   charcoalFire.group.position.set(camp.hearth[0]-camp.x,.16,camp.hearth[1]-camp.z);

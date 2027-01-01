@@ -54,7 +54,7 @@ try {
         const box = new THREE.Box3().setFromObject(m);
         // Home foundations extend underground to meet a slope. Frame just
         // the part visible on level ground, including the entrance steps.
-        const clipped=k==="house" || k==="cabin" || k==="tileCabin" || k==="woodshed";
+        const clipped=k==="house" || k==="cabin" || k==="tileCabin" || k==="woodshed" || k==="icebox";
         const planes=renderer.clippingPlanes;
         if(clipped) {
           box.min.y=0;
