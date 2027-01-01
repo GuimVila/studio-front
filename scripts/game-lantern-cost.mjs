@@ -1,17 +1,18 @@
-// Fixed 6-post scene, same quality, camera position and hour on both revisions.
-// node scripts/game-lantern-cost.mjs PORT [output-file-prefix]
+// Fixed 6-post or mill scene, same quality, camera position and hour on both revisions.
+// node scripts/game-lantern-cost.mjs PORT [output-file-prefix] [--mill]
 import { createRequire } from "node:module";
 import { writeFile } from "node:fs/promises";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const dest = process.argv[3];
+const atMill = process.argv.includes("--mill");
+const dest = process.argv.slice(3).find(a=>a!=="--mill");
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   p.on("pageerror", (e) => console.log("error", e.message.slice(0, 200)));
   p.setDefaultTimeout(280000);
-  await p.addInitScript(() => {
+  await p.addInitScript((mill) => {
     localStorage.setItem("game-graphics", "high");
-    const builds = Array.from({ length: 6 }, (_, i) => ({
+    const builds = mill ? [] : Array.from({ length: 6 }, (_, i) => ({
       id: "lamp" + i,
       bp: "lanternPost",
       x: -102.5 + (i % 2 === 0 ? -2 : 2),
@@ -24,13 +25,13 @@ try {
       JSON.stringify({
         pets: [],
         builds,
-        pos: [-102.5, 249.6],
+        pos: mill ? [16,338.3] : [-102.5, 249.6],
         following: -1,
         health: 100,
         bodyEnergy: 100,
       }),
     );
-  });
+  },atMill);
   await p.goto(
     "http://127.0.0.1:" + (process.argv[2] || 3100) + "/resources/joc",
     { waitUntil: "domcontentloaded" },
@@ -45,10 +46,10 @@ try {
   await p.waitForTimeout(1400);
   const measures = {};
   for (const hour of [13, 22]) {
-    let data = await p.evaluate(async (h) => {
+    let data = await p.evaluate(async ([h,mill]) => {
       const g = window.__game,
-        x = -102.5,
-        z = 249.6;
+        x = mill ? 16 : -102.5,
+        z = mill ? 338.3 : 249.6;
       g.sky(h);
       g.hour(h);
       g.weather(null);
@@ -61,7 +62,8 @@ try {
         grounded: true,
         dir: Math.PI,
       });
-      g.cam(0.06, 0.24, 5.3);
+      if(mill) g.cam(-1.08,0.16,5.3);
+      else g.cam(0.06, 0.24, 5.3);
       const wait = () =>
         new Promise((resolve) =>
           requestAnimationFrame(() => resolve(performance.now())),
@@ -82,8 +84,12 @@ try {
       let meshes = 0,
         tris = 0,
         lit = 0;
-      for (const st of g.build.sites)
-        st.s.group.traverseVisible((o) => {
+      const roots = mill ? [g.scene().getObjectByName("Water-powered sawmill")] : g.build.sites.map(s=>s.s.group);
+      let sprayVersion;
+      for (const obj of roots)
+        obj.traverseVisible((o) => {
+          if (mill && o.isPoints && o.geometry.attributes.position.count===84)
+            sprayVersion = o.geometry.attributes.position.version;
           if (o.isMesh) {
             meshes++;
             tris +=
@@ -103,6 +109,7 @@ try {
         ).toFixed(2),
         medianMs: +frameSamples[384].toFixed(2),
         p95: +frameSamples[729].toFixed(2),
+        sprayVersion,
         meshes,
         lit,
         tris,
@@ -112,10 +119,10 @@ try {
         night: g.sky(h).night,
         frameSamples,
       };
-    }, hour);
+    }, [hour,atMill]);
     const { frameSamples, ...result } = data;
     console.log(hour, result);
-    if (frameSamples.length !== 768 || data.level !== 0 || !data.meshes)
+    if (frameSamples.length !== 768 || data.level !== 0 || !data.meshes || (atMill && data.sprayVersion===undefined))
       throw new Error("Unexpected sampling configuration");
     measures[hour] = data;
     if (!dest) continue;

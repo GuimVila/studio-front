@@ -5,7 +5,37 @@ import type { Solid } from "./world3d";
 // A fictional undershot sawmill. Local +X is downstream, +Z is the
 // mill side of the channel. The upstream shore stays open to board riders.
 export const mill={x:28,z:328.7,riverZ:323.3,radius:3.26,shaft:2.83};
+// A workbench on the dry west bank, outside the solid mill platform.
+export const sawBench = {x: mill.x-6.65, z: mill.z+6.45};
+export function bySawBench(x:number,y:number,z:number,ground:number) {
+  const dx=x-sawBench.x, dz=Math.max(0,Math.abs(z-sawBench.z)-1.12);
+  return dx<1.6 && dx*dx+dz*dz<=2.45**2 && Math.abs(y-ground)<.86;
+}
 const tau=2*Math.PI;
+// A woven tool emblem, legible from either side. UVs follow the folds.
+function sawPennant() {
+  const size=128, pixels=new Uint8Array(size*size*4);
+  for(let row=0;row<size;row++)for(let col=0;col<size;col++){
+    const u=(col+.5)/size, v=(row+.5)/size;
+    const edge=Math.min(u,v,1-u,1-v);
+    const x=u-.5, y=v-.45;
+    const radius=Math.hypot(x,y), tooth=Math.atan2(y,x)*8/Math.PI;
+    const rim=radius<.255+.054*(tooth-Math.floor(tooth)) && radius>.065;
+    const ivory=rim || edge>.042 && edge<.057 || edge>.08 && edge<.09;
+    const dye=ivory ? [255,238,180] : edge<.025 ? [133,54,23] : [238,134,30];
+    const weave=.91+.047*(row%2)+.04*(col%2);
+    const i=4*(row*size+col);
+    for(let k=0;k<3;k++)pixels[i+k]=dye[k]!*weave;
+    pixels[i+3]=255;
+  }
+  const map=new THREE.DataTexture(pixels,size,size);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;
+  map.needsUpdate=true;
+  return map;
+}
 type Stock=THREE.BufferGeometry[];
 
 export function makeMill(water:number,ground:(x:number,z:number)=>number, halo?: THREE.Texture) {
@@ -112,6 +142,54 @@ export function makeMill(water:number,ground:(x:number,z:number)=>number, halo?:
     for(const v of [3.18,9.14]) cylinder(cut,u,y,v,.267,.025);
   }
   for(let i=0;i<12;i++)box(timber,2.54,2.49+.12*i,6.9,1.23,.113,5.45+.2*Math.cos(i));
+  // Two trestles, a split trunk and a bow saw. Share existing material
+  // batches with the mill. Keep the two open ends of the bench clear.
+  const bx=sawBench.x-x, bz=sawBench.z-z, by=base(bx,bz);
+  for (const sign of [-1,1]) {
+    const v=bz+sign*.94;
+    const floor=base(bx,v)-.15;
+    for(const dir of [-1,1]) {
+      box(timber,bx+dir*.22,(by+.97+floor)/2,v,.112,by+1.04-floor,.13,dir*.44);
+      cylinder(iron,bx,by+.93,v,.048,.213);
+    }
+    box(timber,bx,by+.34,v,.71,.095,.15);
+    solids.push([x+bx,z+v,.53,1.38]);
+  }
+  solids.push([sawBench.x,sawBench.z,.51,1.45]);
+  cylinder(log,bx,by+1.15,bz,.21,2.77);
+  for(const sign of [-1,1]) {
+    cylinder(cut,bx,by+1.15,bz+sign*1.389,.189,.012);
+    box(timber,bx,by+1.58,bz+sign*.59,.086,.59,.078);
+    box(iron,bx,by+1.401,bz+sign*.59,.104,.09,.094);
+  }
+  box(timber,bx,by+1.68,bz,.075,.078,1.24);
+  box(iron,bx,by+1.39,bz,.015,.109,1.12);
+  for(let i=0;i<25;i++)box(iron,bx,by+1.331,bz+i*.043-.516,.019,.036,.035,0,.2);
+  // A forked ochre pennant above the saw catches the light from the river.
+  box(timber,bx+.27,by+1.7,bz-1.52,.092,3.8,.092);
+  box(timber,bx+.27,by+3.45,bz-.92,.101,.083,1.54);
+  solids.push([sawBench.x+.27,sawBench.z-1.52,.16,3.6]);
+  const cloth=new THREE.BufferGeometry(), vertices:number[]=[], uv:number[]=[], triangles:number[]=[];
+  for(let i=0;i<=12;i++){
+    const u=i/12, fall=1.16+.37*Math.abs(u*2-1);
+    for(let j=0;j<=5;j++){
+      const v=j/5;
+      uv.push(u,v);
+      vertices.push(bx+.27+(.038+.093*v)*Math.sin(11*u+v),by+3.45-v*fall,bz-1.39+u*1.13);
+      if(i && j) {
+        const a=i*6+j;
+        triangles.push(a-7,a-6,a,a,a-1,a-7);
+      }
+    }
+  }
+  cloth.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  cloth.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  cloth.setIndex(triangles);
+  cloth.computeVertexNormals();
+  const flag=new THREE.Mesh(cloth,new THREE.MeshStandardMaterial({map:sawPennant(),roughness:.97,side:THREE.DoubleSide}));
+  flag.name="Sawmill pennant";
+  flag.receiveShadow=true;
+  root.add(flag);
   // Oil lamps on iron brackets. Share a single material for the glass.
   const glass: Stock = [];
   for (const sign of [-1,1]) {
@@ -160,14 +238,31 @@ export function makeMill(water:number,ground:(x:number,z:number)=>number, halo?:
   for(const y of [-.81,.81])box(blade,0,y,0,1.19,.11,.1);
   box(blade,0,0,0,.05,1.59,.18);
   batch(carriage,blade,"","#87847c",true);
-  // Droplets follow a ballistic arc from the rising paddles.
-  const geo=new THREE.BufferGeometry(), drops=new THREE.BufferAttribute(new Float32Array(84*3),3).setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute("position",drops);
+  // The initial velocity and launch phase are fixed per droplet. Send
+  // them once, then advance one uniform instead of uploading 84 positions.
+  const geo=new THREE.BufferGeometry(), launches=new THREE.BufferAttribute(new Float32Array(84*3),3);
+  const phases=new THREE.BufferAttribute(new Float32Array(84),1);
+  for(let i=0;i<launches.count;i++) {
+    launches.setXYZ(i,1.36+1.23*Math.sin(722.71*i),.99+2.2*(.5+.5*Math.sin(i*3.431)),.64*Math.sin(i*34.8));
+    phases.setX(i,(i*.12719)%.73);
+  }
+  geo.setAttribute("position",launches);
+  geo.setAttribute("launchPhase",phases);
   geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(1.8,.7,0),2.6);
-  const spray=new THREE.Points(geo,new THREE.PointsMaterial({color:"#e1f4ef",size:.047,transparent:true,opacity:.76,depthWrite:false}));
+  const sprayTime={value:0};
+  const mist=new THREE.PointsMaterial({color:"#e1f4ef",size:.047,transparent:true,opacity:.76,depthWrite:false});
+  mist.onBeforeCompile=shader=>{
+    shader.uniforms.sprayTime=sprayTime;
+    shader.vertexShader="uniform float sprayTime;\nattribute float launchPhase;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      float t = mod(sprayTime + launchPhase, 0.73);
+      vec3 transformed = vec3(1.54 + position.x*t, 0.03 + position.y*t - 4.91*t*t, position.z + 0.13*t);
+    `);
+  };
+  const spray=new THREE.Points(geo,mist);
+  spray.name="Mill spray";
   spray.userData.noAO=true;
   root.add(spray);
-  let angle=0, sprayTime=0;
+  let angle=0;
   function update(dt:number,px:number,pz:number,night=0) {
     const r2=(px-x)**2+(pz-z)**2;
     root.visible=r2<345*345;
@@ -181,18 +276,12 @@ export function makeMill(water:number,ground:(x:number,z:number)=>number, halo?:
     angle=(angle+dt*.69)%tau;
     wheel.rotation.z=angle;
     if(!close)return;
-    sprayTime = (sprayTime + dt) % .73;
+    sprayTime.value = (sprayTime.value + dt) % .73;
     const dx=.5*Math.sin(angle), y=shaft+.5*Math.cos(angle);
     const rise=Math.sqrt(1.84**2-dx**2);
     rod.position.set(-dx*.5,y+rise*.5,6.25);
     rod.rotation.z=-Math.asin(dx/1.84);
     carriage.position.set(0,y+rise-.81,6.25);
-    for(let i=0;i<drops.count;i++){
-      const t=(sprayTime+i*.12719)%.73;
-      const speed=1.36+1.23*Math.sin(722.71*i);
-      drops.setXYZ(i,1.54+speed*t,.03+(.99+2.2*(.5+.5*Math.sin(i*3.431)))*t-4.91*t*t,.64*Math.sin(i*34.8)+t*.13);
-    }
-    drops.needsUpdate=true;
   }
   return {root,solids,update,wheel,carriage,rod};
 }

@@ -109,6 +109,11 @@
     "stone": 12,
     "log": 0
   },
+  "boardwalk": {
+    "branch": 0,
+    "stone": 0,
+    "log": 2
+  },
   "pathDirt": {
     "branch": 0,
     "stone": 2,

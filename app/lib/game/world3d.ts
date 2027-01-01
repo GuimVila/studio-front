@@ -10,7 +10,7 @@ import { bankTree } from "./fishingRack";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
-import { mill } from "./riverMill";
+import { mill, sawBench } from "./riverMill";
 import { rimClearing, terrace } from "./windTerrace";
 import { soundBench } from "./soundBench";
 import { lookoutTower } from "./lookoutTower";
@@ -325,6 +325,17 @@ const WORLD_PATHS: Path[] = (() => {
 })();
 export const worldPaths = () => village.paths;
 export const lookoutRoutes = () => village.routes;
+// The river trail approaches the bench diagonally. Reserve a narrow path
+// for walkers and extra space for the crown spread of full-sized trees.
+export function millApproach(x: number, z: number, shrub = false) {
+  if (x < sawBench.x - 17 || x > sawBench.x + 3 || Math.abs(z - sawBench.z) > 12) return false;
+  const west = sawBench.x - x, south = z - sawBench.z;
+  const along = Math.min(1, Math.max(0, (west * 11 + south * 6) / 157));
+  const dist2 = (west - along * 11) ** 2 + (south - along * 6) ** 2;
+  if (shrub) return dist2 < 2.35 ** 2;
+  return dist2 < 5.4 ** 2 || (west - 4) ** 2 + (south - 1) ** 2 < 6.45 ** 2;
+}
+
 /** Whether a building stands here or right next to it: nothing grows against its walls or in front of its door. */
 export function builtNear(x: number, z: number) {
   if (snowWell.clear(x,z) || camp.clear(x,z) || rimClearing(x,z) || railwayClearing(x,z) || ((x-chestnut.x)**2+(z-chestnut.z)**2)<4.4**2) return true;
@@ -1480,6 +1491,21 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // Shift only the trees within the old courtyard to its edge. Preserve
   // instance indices (save games identify each felled tree by species:index).
   const shifted = new Map<number, [number, number]>();
+  // The old mill clearance pushed west-bank trunks right onto the bench.
+  // Leave a sightline behind the player and space the same trees around it.
+  const westTrees=treePositions.filter(([x,z])=>Math.abs(x-sawBench.x)<26 && Math.abs(z-sawBench.z)<24);
+  function frameBench(x:number,z:number):[number,number] {
+    for(let i=0;i<80;i++){
+      const angle=x*1.72+i*2.39996, r=6.7+i*.16;
+      const xx=sawBench.x-4+r*Math.cos(angle), zz=sawBench.z+1+r*Math.sin(angle);
+      if(xx>sawBench.x-2 || zz<sawBench.z-3 || millApproach(xx,zz)) continue;
+      if(waterSurfaceAt(xx,zz)!==null || seededPath(xx,zz)<2) continue;
+      if(westTrees.some(([tx,tz])=>(tx-xx)**2+(tz-zz)**2<2.8**2)) continue;
+      westTrees.push([xx,zz]);
+      return [xx,zz];
+    }
+    return [x,z];
+  }
   const rimTrees: THREE.Matrix4[] = [];
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
@@ -1528,8 +1554,15 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
         }
       }
     }
-    if(Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14) {
-      const px=mill.x+(x<mill.x?-1:1)*(9.3+Math.abs(x-mill.x)*.86);
+    const millYard=Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14;
+    if ((millYard && x<mill.x) || millApproach(x,z)) {
+      const [px,pz]=frameBench(x,z);
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
+    }
+    if (millYard) {
+      const px=mill.x+9.3+Math.abs(x-mill.x)*.86;
       const pz=Math.max(z,mill.z+1)+Math.sin(4*x);
       shifted.set(x,[px,pz]);
       tree.setPosition(px,surfaceHeight(px,pz),pz);
