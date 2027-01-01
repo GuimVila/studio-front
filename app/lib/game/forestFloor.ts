@@ -3,7 +3,7 @@
 // so the same fern is always in the same spot.
 import * as THREE from "three";
 import { boundScenery } from "./frameScenery";
-import { builtNear, surfaceHeight, steepFace, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
+import { builtNear, millApproach, surfaceHeight, steepFace, riverDistance, waterSurfaceAt, woodedAt, type Station } from "./world3d";
 import { cleared, type Clearing } from "./plantPatches";
 import { hash, plantScatter } from "./plantScatter";
 import { understory } from "./understory";
@@ -174,7 +174,7 @@ export async function createForestFloor(station: Station): Promise<ForestFloor> 
   let lastX = Infinity, lastZ = Infinity;
 
   // lays one kind of plant around (x, z): one candidate per cell of a grid, kept or not by the place itself
-  const inWood = (px: number, pz: number) => woodedAt(px, pz);
+  const inWood = (px: number, pz: number) => millApproach(px, pz, true) ? 0 : woodedAt(px, pz);
   // ferns grow in patches, with bare litter between them
   const fernPatch = (px: number, pz: number) => { const w = woodedAt(px, pz); return w < 0.25 ? 0 : w * Math.min(1, Math.max(0, (noise(px * 0.11, pz * 0.11) - 0.34) * 3.2)); };
   // the bank: a strip on both sides of every river, thickest right at the water

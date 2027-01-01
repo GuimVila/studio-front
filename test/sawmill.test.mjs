@@ -44,6 +44,19 @@ test("the building reward needs a complete record", () => {
   for (const v of [150, 234, 300]) assert.equal(sawRecord(v), v);
 });
 
+test("the mill approach keeps a walking lane, with shrubs closer than trees on the verge", async () => {
+  const { millApproach } = await loader.import("../app/lib/game/world3d.ts");
+  const { x, z } = sawBench;
+  for (const step of [0, 0.25, 0.5, 0.75, 1]) {
+    assert.ok(millApproach(x - step * 11, z + step * 6, true));
+    assert.ok(millApproach(x - step * 11, z + step * 6));
+  }
+  assert.ok(millApproach(16, 338.3, true));
+  assert.equal(millApproach(x - 5.5, z + 7, true), false);
+  assert.ok(millApproach(x - 5.5, z + 7));
+  assert.equal(millApproach(x - 24, z + 12), false);
+});
+
 test("the bench is dry, reachable on foot, and cannot be used from the river or the roof", async () => {
   const { waterSurfaceAt, surfaceHeight } = await loader.import(
     "../app/lib/game/world3d.ts",
