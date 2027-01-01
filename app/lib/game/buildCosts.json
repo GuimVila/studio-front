@@ -244,6 +244,11 @@
     "stone": 4,
     "log": 0
   },
+  "hive": {
+    "branch": 3,
+    "stone": 2,
+    "log": 1
+  },
   "field": {
     "branch": 6,
     "stone": 0,
