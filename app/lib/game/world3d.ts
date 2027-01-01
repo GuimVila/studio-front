@@ -10,7 +10,7 @@ import { bankTree } from "./fishingRack";
 import { chestnut, groveTree } from "./chestnut";
 import { besideRail, lineAt, railGrade, railwayClearing, type Line } from "./railway";
 import { rockShelter, cutShelter, sheltered, type Alcove } from "./rockShelter";
-import { mill } from "./riverMill";
+import { mill, sawBench } from "./riverMill";
 import { rimClearing, terrace } from "./windTerrace";
 import { soundBench } from "./soundBench";
 import { lookoutTower } from "./lookoutTower";
@@ -1480,6 +1480,20 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // Shift only the trees within the old courtyard to its edge. Preserve
   // instance indices (save games identify each felled tree by species:index).
   const shifted = new Map<number, [number, number]>();
+  // The old mill clearance pushed west-bank trunks right onto the bench.
+  // Leave a sightline behind the player and space the same trees around it.
+  const westTrees=treePositions.filter(([x,z])=>Math.abs(x-sawBench.x)<26 && Math.abs(z-sawBench.z)<24);
+  function frameBench(x:number,z:number):[number,number] {
+    for(let i=0;i<64;i++){
+      const angle=x*1.72+i*2.39996, r=6.7+i*.16;
+      const xx=sawBench.x-4+r*Math.cos(angle), zz=sawBench.z+1+r*Math.sin(angle);
+      if(xx>sawBench.x-2 || zz<sawBench.z-3 || waterSurfaceAt(xx,zz)!==null || seededPath(xx,zz)<2) continue;
+      if(westTrees.some(([tx,tz])=>(tx-xx)**2+(tz-zz)**2<2.8**2)) continue;
+      westTrees.push([xx,zz]);
+      return [xx,zz];
+    }
+    return [x,z];
+  }
   const rimTrees: THREE.Matrix4[] = [];
   for (const list of [beeches,holmOaks,firs]) for (const tree of list) {
     const x=tree.elements[12]!, z=tree.elements[14]!;
@@ -1527,6 +1541,13 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
           continue;
         }
       }
+    }
+    if (x<mill.x && (Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14 ||
+        (x-sawBench.x+4)**2+(z-sawBench.z-1)**2<6.45**2)) {
+      const [px,pz]=frameBench(x,z);
+      shifted.set(x,[px,pz]);
+      tree.setPosition(px,surfaceHeight(px,pz),pz);
+      continue;
     }
     if(Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14) {
       const px=mill.x+(x<mill.x?-1:1)*(9.3+Math.abs(x-mill.x)*.86);

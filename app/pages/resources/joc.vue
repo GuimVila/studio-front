@@ -546,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -607,7 +607,7 @@
         <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
-          v-if="canChop && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
+          v-if="canChop && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
           class="game__btn game__btn--primary game__chop"
           @pointerdown="chopping = true"
@@ -634,6 +634,7 @@
         <button v-else-if="canSurf" type="button" class="game__btn" @click="startSurf">Surfeja{{ hint(" (V)") }}</button>
         <button v-if="benefit" type="button" class="game__btn" @click="villageAction">{{ benefit.bp==='woodshed'?'Recull la llenya':benefit.bp==='table'?'Para taula':restingSeat?'Aixeca’t':'Seu i descansa' }}</button>
         <button v-if="chaseNear" type="button" class="game__btn" @click="runChase">Atrapa l’esquirol</button>
+        <button v-if="canSaw" type="button" class="game__btn game__btn--primary" @click="startSaw">Serra el tauló{{ hint(" (E)") }}</button>
         <button v-if="canFlight" type="button" class="game__btn game__btn--primary" @click="startFlight">Segueix les cuques de llum{{ hint(" (E)") }}</button>
         <button v-if="canTint" type="button" class="game__btn" @click="changePane">{{ doneNear?.aqua ? "Posa-hi vidre ambre" : "Posa-hi vidre turquesa" }}</button>
         <button v-if="canRelay" type="button" class="game__btn" @click="startRelay">Encén els tres fanals</button>
@@ -765,6 +766,8 @@
 
     <RoomChat v-if="network.state.value==='inside' && !editor && !storyOpen && (chatOpen || !dialogOpen)"
       v-model="chatOpen" :lines="network.messages.value" :submit="network.sendChat" :me="network.me()" />
+    <Sawmill v-if="sawOpen" ref="workshop" :touch="touch" :still="reduced || calm" :best="sawBest"
+      @score="finishSaw" @close="sawOpen=false" @plan="seeBoardwalk" />
     <ValleyBell v-if="storyOpen" :stage="stage" :strides="strides" :ghost="showGhost"
       @toggle-ghost="showGhost=!showGhost;saveGame()" :valley="valley" :gathering="life.gathering" :article="bellArticle"
       @close="storyOpen = false" @defer="deferStory" @repair="repairBell" @delay="previewDelay"
@@ -846,6 +849,10 @@ function previewUrl(key: string) {
 import { specialty, restoreCompanions, petName, findTrail, type Trail } from "~/lib/game/companions";
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
+import Sawmill from "~/components/game/Sawmill.vue";
+import { sawRecord } from "~/lib/game/sawCuts";
+import { sawBench, bySawBench } from "~/lib/game/riverMill";
+import { drapePath } from "~/lib/game/pathSurface";
 import FieldPlanner from "~/components/FieldPlanner.vue";
 import { apiary, approachComb, takeHoney } from "~/lib/game/apiary";
 import { foragers, wildComb, honeyJar } from "~/lib/game/hiveModel";
@@ -1006,6 +1013,9 @@ function wearHat(id: Hat, immediate = false) {
 const granary=reactive(readGranary());
 const beeLore=ref(false);
 const flightBest=ref(0);
+const sawBest=ref(0);
+const canSaw=ref(false), sawOpen=ref(false);
+const workshop=ref<InstanceType<typeof Sawmill> | null>(null);
 const wardrobe = computed(()=>[
   ...(granary.linen ? [{zone:linen.id, ...linen}] : []),
   {zone:"", ...classic},
@@ -1300,7 +1310,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, sawBest:sawBest.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -1340,6 +1350,7 @@ function syncPlots() {
   plotRevision=siteTick.value;
   const next:Clearing[]=coffer ? [coffer.clearing] : [], foundations:Clearing[]=[];
   if (rack) next.push(rackPlot);
+  next.push([sawBench.x,sawBench.z,0,.68,1.63]);
   for(const st of sites) {
     const bp=blueprintById[st.bp];
     if (bp.bridge && st.built) {
@@ -4571,14 +4582,7 @@ function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number
     g.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.userData.drape) return;
-      const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-      const base = (mesh.userData.base ||= Float32Array.from(pos.array as Float32Array)) as Float32Array;
-      for (let i = 0; i < pos.count; i++) {
-        const lx = base[i * 3]!, lz = base[i * 3 + 2]!;
-        pos.setY(i, base[i * 3 + 1]! + heightAt(x + lx * c + lz * s, z - lx * s + lz * c) - gy);
-      }
-      pos.needsUpdate = true;
-      mesh.geometry.computeBoundingSphere();
+      drapePath(mesh,x,z,rot,gy,heightAt);
     });
     return;
   }
@@ -5168,6 +5172,7 @@ async function findPlot() {
 }
 let workHintTimer: typeof noticeTimer;
 function startPlacing(id: BlueprintId, moving = false) {
+  if (id==="boardwalk" && !sawBest.value && !moving) return;
   // A hint for the previous site can point to controls that are now hidden.
   if (workHintTimer !== undefined && noticeTimer === workHintTimer) {
     clearTimeout(workHintTimer);
@@ -5873,8 +5878,10 @@ const buildList = computed(() => {
       what: b.id==="hive" && beeLore.value
         ? "Un pot de mel cada tres minuts. A sis metres o menys del rusc, cada bancal dona tres maduixes en lloc de dues."
         : b.what,
-      lockTag: b.furniture && !atHome ? "Només a casa teva" : "",
-      locked: b.furniture && !atHome ? "Entra a una cabana o casa teva acabada per posar-hi mobles." : "",
+      lockTag: b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
+      locked: b.id==="boardwalk" && !sawBest.value
+        ? "Fes tres talls a la serradora del riu. Busca el banderí de color mel al costat de la roda."
+        : b.furniture && !atHome ? "Entra a una cabana o casa teva acabada per posar-hi mobles." : "",
     };
   });
 });
@@ -5894,6 +5901,8 @@ function changePane() {
   shareSites();
 }
 const buildLine = computed(() => {
+  if (canSaw.value && !placing.value)
+    return sawBest.value ? "Serradora · Rècord "+sawBest.value+" / 300" : "Tres talls per aprendre a fer un camí de taulons.";
   if (canFlight.value && !placing.value)
     return flightBest.value ? "Millor volta · "+flightTime(flightBest.value) : "Passa pels quatre eixams en 45 s per guanyar el vidre turquesa.";
   if (canTint.value) return doneNear.value?.aqua ? "Fanal · Vidre turquesa" : "Fanal · Vidre ambre";
@@ -5990,6 +5999,30 @@ function spawnFauna() {
 
 let chase:{target:Beast;x:number;z:number;start:number;next:number}|undefined;
 const chaseNear=ref(false),canRelay=ref(false);
+function atSaw() {
+  return Math.abs(player.x-sawBench.x)<2.5 && Math.abs(player.z-sawBench.z)<3.6 &&
+    bySawBench(player.x,player.y,player.z,surfaceHeight(sawBench.x,sawBench.z));
+}
+function startSaw() {
+  if (!canSaw.value || dialogOpen.value || !atSaw() || placing.value || siteNear.value || !player.grounded) return;
+  sawOpen.value=true;
+}
+function finishSaw(score:number) {
+  if (!sawOpen.value || !sawRecord(score)) return;
+  if (score>sawBest.value) {
+    sawBest.value=score;
+    saveGame();
+  }
+  void bellSound();
+}
+function seeBoardwalk() {
+  if (!sawBest.value) return;
+  sawOpen.value=false;
+  buildOpen.value=true;
+  pickTab("works");
+  buildPick.value="boardwalk";
+  void nextTick(()=>document.querySelector<HTMLElement>(".game__plan-card[aria-pressed=true]")?.scrollIntoView({block:"nearest"}));
+}
 type TorchRelay = {kind:"torch"; stations:ReturnType<typeof lightRoute>;model:ReturnType<typeof lights>;seen:Set<number>;start:number};
 type Flight = {kind:"flight"; target:number; start:number};
 let relay:TorchRelay|Flight|undefined;
@@ -6646,7 +6679,7 @@ function releaseKeys() {
   chargeHeld=false; placePointer=-1; releaseMouse(); climbHeld = false; jump.clear(); jumpRequested = false; focusOn(false); stopRoll(); keys.clear(); fingers.clear(); stickUp(); fishHold = false; lightOn = false; lampOn.value = false; chopping.value = false; stopWork(); }
 // Side panels and full-screen dialogs own input, including a key held
 // before opening them. The small location tab can stay open while walking.
-const dialogOpen = computed(() => chatOpen.value || mapOpen.value || friendsOpen.value || buildOpen.value ||
+const dialogOpen = computed(() => sawOpen.value || chatOpen.value || mapOpen.value || friendsOpen.value || buildOpen.value ||
   backpackOpen.value || collectionOpen.value || helpOpen.value || menuOpen.value);
 watch(dialogOpen, open => {
   if (open) { releaseKeys(); player.goal = null; }
@@ -6690,6 +6723,13 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   const k = e.key.toLowerCase();
+  if (sawOpen.value) {
+    if (k==="escape" || k==="e" || k==="arrowleft" || k==="arrowright") {
+      e.preventDefault();
+      if (e.type==="keydown" && !e.repeat) workshop.value?.control(k);
+    }
+    return;
+  }
   const editing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
   if (chatOpen.value) { if (k==="escape") chatOpen.value=false; return; }
   if (k==="enter" && e.type==="keydown" && !e.repeat && !editing && tag!=="BUTTON" && !dialogOpen.value && network.state.value==="inside") {
@@ -6756,7 +6796,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
-      else if (canFlight.value) startFlight();
+      else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
       else if (nearbyCrop.value==="ripe") harvestBed();
       else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
@@ -8334,6 +8374,20 @@ const PLAYER_SCALE = 0.68; // the character is about 1.75 m tall
 function loop(now: number, manual = false) {
   if (!manual) raf = requestAnimationFrame((t) => loop(t)); // a manual step (dev only) must not start another loop
   if (contextLost || loading.value || (storyOpen.value && !together.value)) { prev = now; return; }
+  if (sawOpen.value) {
+    workshop.value?.advance(now);
+    const input=gamepads?.read(now);
+    if(input) {
+      const pressed=(i:number)=>input.buttons[i]?.pressed && !padBefore[i];
+      if (pressed(1)) workshop.value?.control("escape");
+      else if (pressed(2)) workshop.value?.control("e");
+      else if (pressed(14)) workshop.value?.control("arrowleft");
+      else if (pressed(15)) workshop.value?.control("arrowright");
+      for(let i=0;i<input.buttons.length;i++) padBefore[i]=input.buttons[i]!.pressed;
+    }
+    // Local play can keep the last valley frame. A room must still tick.
+    if (network.state.value!=="inside") { prev=now; return; }
+  }
   advanceDoor(Math.max(0,Math.min(.066,(now-prev)/1000)));
   // only one place is drawn: the valley outside or the interior of the house (with its fire, which casts shadows)
   if (world && house && hearth) {
@@ -8388,7 +8442,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -9027,6 +9081,9 @@ function loop(now: number, manual = false) {
         (st.bp==="woodshed" && journal.issues.length>journal.restored)) && Math.abs(st.s!.group.position.y-player.y)<1.1 &&
         Math.hypot(st.x-player.x,st.z-player.z)<2.7).sort((a,b)=>Math.hypot(a.x-player.x,a.z-player.z)-Math.hypot(b.x-player.x,b.z-player.z))[0]??null:null;
     const freeTrial=free && !race && !chase && !relay && !hide && !competition.value;
+    canSaw.value=freeTrial && !placing.value && !siteNear.value && !atDoor.value && !cooking.value && !chopping.value &&
+      !feeding.value && !working.value && !choosingStation.value && player.grounded && !swimming && atSaw();
+    if (sawOpen.value && !canSaw.value) sawOpen.value=false;
     canRelay.value=freeTrial && !canFlight.value && !!torch && sky.night>=.3;
     chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
@@ -9600,6 +9657,11 @@ function onResize() {
   camera.aspect = w / h;
   if (choosingFurniture.value) { roomAspect.value = camera.aspect; roomHeight.value = window.innerHeight; }
   camera.updateProjectionMatrix();
+  // Resizing reallocates the canvas while the workbench has paused the valley.
+  if (sawOpen.value && network.state.value!=="inside" && !contextLost) {
+    if (postProcess) postProcess.render();
+    else renderer.render(scene,camera);
+  }
 }
 
 onMounted(() => {
@@ -9629,6 +9691,7 @@ onMounted(() => {
       Object.assign(granary,readGranary(d.granary));
       beeLore.value=d.beeLore===true;
       flightBest.value=readFlight(d.flightBest);
+      sawBest.value=sawRecord(d.sawBest);
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
