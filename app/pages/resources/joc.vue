@@ -9857,6 +9857,13 @@ onBeforeUnmount(() => {
 .game__tabs { flex-wrap:wrap; display: flex; gap: 0.3rem; padding: 0.25rem; border-radius: 0.8rem; background: rgb(0 0 0 / 0.25); }
 .game__tabs button { min-height: 2.4rem; padding: 0 0.95rem; border: 0; border-radius: 0.6rem; background: none; color: var(--muted); font: 700 0.92rem/1 var(--font-sans, system-ui, sans-serif); cursor: pointer; }
 .game__tabs button[aria-selected="true"] { background: rgb(255 255 255 / 0.1); color: var(--text); }
+@media (max-width: 470px) {
+  .game__tabs { display: grid; width: 100%; grid-template-columns: auto auto auto auto; gap: .1rem; }
+  .game__tabs button { min-height: 44px; padding: 0 .25rem; font-size: .88rem; }
+}
+@media (max-width: 350px) {
+  .game__tabs { grid-template-columns: 1fr 1fr; }
+}
 .game__carry { display: flex; align-items: center; gap: 0.8rem; margin: 0; font-size: 0.9rem; color: var(--muted); }
 .game__carry b { color: var(--text); font-weight: 800; }
 .game__mat { display: inline-flex; align-items: center; gap: 0.2rem; }

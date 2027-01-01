@@ -328,6 +328,10 @@ select:focus-visible {
   .rows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto;
+    gap: .5rem 1rem;
+  }
+  select {
+    padding-inline: .35rem;
   }
   label {
     grid-row: auto;
