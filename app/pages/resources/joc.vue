@@ -596,6 +596,7 @@
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
         <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed()">{{ doneNear?.field ? "Cull el camp" : "Cull les maduixes" }}{{ hint(" (E)") }}</button>
+        <button v-else-if="honeyReady && !atDoor" type="button" class="game__btn game__btn--primary" @click="collectHoney">Recull la mel{{ hint(" (E)") }}</button>
         <button v-else-if="waterAction" type="button" class="game__btn game__btn--primary" @click="useWater">
           {{ waterAction === "garden" ? "Rega l’hort" : waterAction === "well" ? "Treu aigua" : "Omple la galleda" }}{{ hint(" (E)") }}
         </button>
@@ -844,6 +845,9 @@ import { specialty, restoreCompanions, petName, findTrail, type Trail } from "~/
 import { fittingRoom } from "~/lib/game/fittingRoom";
 import { earnedHats, hats, type Hat } from "~/lib/game/hats";
 import FieldPlanner from "~/components/FieldPlanner.vue";
+import { apiary, approachComb, takeHoney } from "~/lib/game/apiary";
+import { foragers, wildComb, honeyJar } from "~/lib/game/hiveModel";
+import { siteReach, workExtent } from "~/lib/game/siteReach";
 import { fieldSurvey, readField, readGranary, produce, fieldHalf, fieldDistance, rowCost, type Field } from "~/lib/game/field";
 import { loaf, seatField, paintField } from "~/lib/game/fieldModel";
 import { linen, classic, textiles, fabric } from "~/lib/game/weaves";
@@ -996,6 +1000,7 @@ function wearHat(id: Hat, immediate = false) {
   if (immediate) saveLook();
 }
 const granary=reactive(readGranary());
+const beeLore=ref(false);
 const wardrobe = computed(()=>[
   ...(granary.linen ? [{zone:linen.id, ...linen}] : []),
   {zone:"", ...classic},
@@ -1290,7 +1295,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), granary, bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, beeLore:beeLore.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -2486,14 +2491,15 @@ const nearby = ref("");
 // No hunting: animals are fed, not eaten.
 type Food = "mushroom" | "strawberryTree" | "chestnut" | "blackberry" | "strawberry" | "hazelnut";
 type PickupType = "branch" | "stone" | "trunk" | Food;
-type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread"; // everything you can eat
+type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey"; // everything you can eat
 const FOODS: Food[] = ["mushroom", "strawberryTree", "chestnut", "blackberry", "strawberry", "hazelnut"];
 const canPick = ref<null | PickupType>(null);
-const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0 });
+const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0, honey: 0 });
 const FOOD_NAME: Record<Dish, [string, string]> = {
   mushroom: ["Bolet", "Bolets"], strawberryTree: ["Cirera d'arboç", "Cireres d'arboç"], chestnut: ["Castanya", "Castanyes"],
   blackberry: ["Mora", "Mores"], strawberry: ["Maduixa de bosc", "Maduixes de bosc"], hazelnut: ["Avellana", "Avellanes"],
   roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
+  honey: ["Pot de mel","Pots de mel"],
   bread: ["Pa de pagès", "Pans de pagès"],
   trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
 };
@@ -2508,12 +2514,13 @@ const SEASON: Record<string, [Food, number][]> = {
   autumn: [["chestnut", 0.14], ["mushroom", 0.14], ["strawberryTree", 0.08], ["hazelnut", 0.07], ["blackberry", 0.04]],
   winter: [["strawberryTree", 0.14], ["mushroom", 0.05], ["chestnut", 0.03]],
 };
-const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread"];
+const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread", "honey"];
 const SEASON_NOTE: Record<Dish, string> = {
   mushroom: "Surten sobretot a la tardor, sota els arbres.", strawberryTree: "Les cireres d'arboç maduren a la tardor i a l'hivern.",
   chestnut: "Cauen a la tardor, sota els arbres.", blackberry: "Les mores surten a l'estiu, a les bardisses.",
   strawberry: "A la primavera i a l'estiu, als prats.", hazelnut: "Al final de l'estiu i a la tardor, sota els arbres.",
   roastedChestnuts: "Torra les castanyes al foc de casa, d'un refugi o d'una foguera.",
+  honey: "Recull-la al rusc quan vegis el pot al costat de l’entrada.",
   bread: "Cou dues mesures de blat al foc per fer un pa.",
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
 };
@@ -3007,9 +3014,10 @@ function bagTarget() {
   return bagSpot.set(0, 1.5, -1.1).applyMatrix4(character.group.matrixWorld);
 }
 // the model of each thing you can pick up (also used for the backpack pictures)
-function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread"): THREE.Object3D {
+function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey"): THREE.Object3D {
   let m: THREE.Object3D;
   if (kind === "trunk" || kind === "branch") return looseWood.make(kind);
+  if (kind === "honey")return honeyJar();
   if (kind === "bread")return loaf();
   if (kind === "trout" || kind === "grilledTrout") {
     const f = riverFish("Truita");
@@ -4125,6 +4133,19 @@ function addShelter(x: number, z: number) {
 type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field };
 type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field">;
 const sites: Site[] = [];
+const bees = apiary<Site>();
+const workArea = siteReach(sites, st => {
+  const bp = blueprintById[st.bp];
+  return workExtent(bp.radius, !!st.field, bp.furniture && !siteDone(st));
+});
+let swarm: ReturnType<typeof foragers> | undefined;
+let comb: THREE.Mesh | undefined;
+const honeyReady=ref(false), linksBed=ref(false);
+const extraBerry=computed(()=>{
+  void siteTick.value;
+  const st=doneNear.value;
+  return !!(beeLore.value && st?.bp==="gardenBed" && bees.hiveFor(st));
+});
 // These queries run several times per step (including both paws).
 // Furnishings and decorations never enter either set.
 const homes = new Set<Site>();
@@ -4453,6 +4474,13 @@ function refreshSite(st: Site) {
   }
   if (st.bp === "shelf") stockShelf(st);
   if (st.bp === "gardenBed" || st.bp === "field") refreshCrop(st,Date.now());
+  if (st.bp==="gardenBed" && siteDone(st)) bees.beds.add(st);
+  if (st.bp==="hive" && siteDone(st)) {
+    const now=Date.now();
+    st.ripeAt=ripeningTime(st.ripeAt,now);
+    bees.hives.add(st);
+    showHoney(st,now);
+  }
   if (roofOf === st) resetRoof();
   showPieces(st.s, st.built, "site", shown);
   prepareRoof(st);
@@ -5349,6 +5377,9 @@ function updatePlacing(dt = 0.016) {
   seat(placeStruct.group, placing.value, placeAt.x, placeAt.z, placeAt.rot);
   blockers.length = 0;
   const why = placeProblem(bp, placeAt.x, placeAt.z);
+  if (bp.id==="hive" || bp.id==="gardenBed") {
+    linksBed.value=!!(beeLore.value && (bp.id==="hive" ? bees.bedFor(placeAt) : bees.hiveFor(placeAt)));
+  }
   if (siteOverview.value) markBlockers();
   if (bp.furniture && host) guidePlacement(placeStruct.group, footprint(bp.id), !!why, false);
   else if (siteOverview.value && bp.bridge) guideBridge(placeStruct.group, bp.bridge, !!why);
@@ -5404,6 +5435,7 @@ function confirmPlace() {
 }
 function dropSite(st: Site) {
   homes.delete(st);
+  bees.remove(st);
   pens.delete(st);
   if (winding && winding.root === st.s?.group) winding = null;
   gardens.delete(st);
@@ -5435,6 +5467,7 @@ function removeSite(st: Site) {
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
 function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field}: Site): SiteLite {
+  if(bp==="hive")return {id,bp,x,z,rot,built,ripeAt};
   if(bp==="field") return {id,bp,x,z,rot,built,ripeAt,watered,field:readField(field)};
   return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt,watered} : {id,bp,x,z,rot,built};
 }
@@ -5457,6 +5490,11 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
+    if(st?.bp==="hive" && l.bp==="hive" && l.ripeAt!==st.ripeAt && l.ripeAt!==undefined){
+      const now=Date.now();
+      st.ripeAt=ripeningTime(l.ripeAt,now);
+      showHoney(st,now);
+    }
     if(st?.bp==="field" && l.bp==="field"){
       const f=readField(l.field);
       if(f.width!==st.field?.width || f.rows.join()!==st.field.rows.join()){
@@ -5593,14 +5631,76 @@ function refreshCrop(st: Site, now: number) {
   displayCrop(st.s.group,phase);
   gardens.set(st,phase);
 }
+const wildEntrance=chestnut.point(.66,2.035), wildMeadow=chestnut.point(-1.3,5.25);
+let flightRevision=-1, nextFlights=0;
+const routes:{home:Site,bed?:Site}[]=[];
+function updateBees(daylight:boolean) {
+  if(!swarm || !grove || !comb)return;
+  swarm.begin();
+  const dx=player.x-chestnut.x,dz=player.z-chestnut.z;
+  const d2=dx*dx+dz*dz;
+  comb.visible=d2<60*60;
+  const flying=daylight && !reduced && !calm.value;
+  if (d2<30*30) {
+    const y=grove.group.position.y;
+    if(!beeLore.value && player.grounded && !inside.value && !editor.value && !loading.value && !ride &&
+      approachComb(dx*Math.cos(chestnut.dir)-dz*Math.sin(chestnut.dir),
+        dx*Math.sin(chestnut.dir)+dz*Math.cos(chestnut.dir),player.y-y)){
+      beeLore.value=true;
+      flightRevision=-1;
+      say("Has descobert la bresca. Ara els teus ruscos pol·linitzen les maduixeres.");
+      saveGame();
+    }
+    if(flying)swarm.flight(time,wildEntrance[0],y+3,wildEntrance[1],wildMeadow[0],y+1,wildMeadow[1],Math.min(1,(30-Math.sqrt(d2))*.2),10);
+  }
+  if(flying && bees.hives.size){
+    if(flightRevision!==siteTick.value || time>=nextFlights){
+      routes.length=0;
+      for(const home of bees.hives){
+        if((home.x-player.x)**2+(home.z-player.z)**2>30**2)continue;
+        routes.push({home,bed:beeLore.value ? bees.bedFor(home) : undefined});
+        if(routes.length===4)break;
+      }
+      flightRevision=siteTick.value;
+      nextFlights=time+.34;
+    }
+    for(const {home,bed} of routes){
+      if(!home.s)continue;
+      const c=Math.cos(home.rot),s=Math.sin(home.rot),y=home.s.group.position.y;
+      const scale=Math.min(1,(26-Math.hypot(home.x-player.x,home.z-player.z))*.21);
+      if(scale<=0)continue;
+      swarm.flight(time+home.z,home.x+.64*s,y+.54,home.z+.64*c,bed?.x??home.x+1.6*s-c,
+        bed?.s ? bed.s.group.position.y+.49 : y+1.66,bed?.z??home.z+1.6*c+s,scale,5);
+    }
+  }
+  swarm.end();
+}
+function showHoney(st:Site, now:number) {
+  const jar=st.s?.group.getObjectByName("Honey ready");
+  if(jar) jar.visible=siteDone(st) && !!st.ripeAt && st.ripeAt<=now;
+}
+function collectHoney() {
+  const st=doneNear.value, now=Date.now();
+  if(!st?.s || !bees.hives.has(st) || !canHandlePet() || !inReach(st) || mount || !takeHoney(st,now,RIPEN_MS))return;
+  pantry.honey++;
+  honeyReady.value=false;
+  showHoney(st,now);
+  crouchKey=.45;
+  say("Un pot de mel a la motxilla.");
+  saveGame();
+  shareSites();
+}
 function updateCrops() {
-  if (gardens.size && time >= nextCropCheck) {
+  if ((gardens.size || bees.hives.size) && time >= nextCropCheck) {
     const now=Date.now();
+    for(const hive of bees.hives) showHoney(hive,now);
     for (const [st,stage] of gardens) if (stage !== "ripe" && cropStage(st.ripeAt!, now) !== stage) refreshCrop(st,now);
     nextCropCheck = time+.5;
   }
   const st=doneNear.value;
-  nearbyCrop.value = st && !mount && canHandlePet() ? gardens.get(st) ?? null : null;
+  const reachable=st && !mount && canHandlePet();
+  honeyReady.value=!!(st && reachable && st.bp==="hive" && st.ripeAt && Date.now()>=st.ripeAt);
+  nearbyCrop.value = st && reachable ? gardens.get(st) ?? null : null;
 }
 function inReach(st:Site){
   return st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot)<1.6 :
@@ -5626,17 +5726,18 @@ function harvestBed(plan?:Field) {
   refreshCrop(st,now);
   nearbyCrop.value="flower";
   if(st.field){crouchKey=.45; saveGame(); shareSites();return;}
-  pantry.strawberry+=YIELD;
+  const pollinated=extraBerry.value;
+  pantry.strawberry+=YIELD+Number(pollinated);
   player.dir=Math.atan2(st.x-player.x,st.z-player.z);
   crouchKey=.45;
-  for (const side of [-1,1]) {
+  for (const side of pollinated ? [-1,0,1] : [-1,1]) {
     const m=looseStrawberry();
     const x=st.x+side*.49*Math.cos(st.rot), z=st.z-side*.49*Math.sin(st.rot);
     m.position.set(x,st.s.group.position.y+.43,z);
     scene.add(m);
     pickups.push({m,kind:"strawberry",x,z,y0:m.position.y,flies:.001});
   }
-  say("Dues maduixes a la motxilla.");
+  say(pollinated ? "Tres maduixes gràcies a les abelles." : "Dues maduixes a la motxilla.");
   saveGame();
   shareSites();
 }
@@ -5645,8 +5746,9 @@ function updateBuilding(dt: number) {
   // Never reach through a wall to work on furniture. Share the player's
   // room query across the unfinished and completed item searches.
   const currentRoom = homeAt(player.x, player.z, 0);
+  const candidates=workArea(player.x,player.z,siteTick.value);
   let best: Site | null = null, bd = 2.2;
-  for (const st of sites) {
+  for (const st of candidates) {
     if (!st.s || st.built >= st.s.pieces.length) continue;
     const room = blueprintById[st.bp].furniture && homeAt(st.x, st.z, 0);
     if (room && room !== currentRoom) continue;
@@ -5659,7 +5761,7 @@ function updateBuilding(dt: number) {
   if (siteNear.value !== best) { siteNear.value = best; workProgress.value = 0; }
   // nearest finished piece of yours, to move or undo
   let done: Site | null = null, dd = 1.6;
-  if (!best && !placing.value) for (const st of sites) {
+  if (!best && !placing.value) for (const st of candidates) {
     if (!st.s || st.owner || st.built < st.s.pieces.length) continue;
     const furniture = !!blueprintById[st.bp].furniture;
     const gap = st.field ? fieldDistance(st.field,player.x-st.x,player.z-st.z,st.rot) :
@@ -5754,6 +5856,9 @@ const buildList = computed(() => {
       ...b,
       mats,
       costText: parts.join(", "),
+      what: b.id==="hive" && beeLore.value
+        ? "Un pot de mel cada tres minuts. A sis metres o menys del rusc, cada bancal dona tres maduixes en lloc de dues."
+        : b.what,
       lockTag: b.furniture && !atHome ? "Només a casa teva" : "",
       locked: b.furniture && !atHome ? "Entra a una cabana o casa teva acabada per posar-hi mobles." : "",
     };
@@ -5761,10 +5866,16 @@ const buildList = computed(() => {
 });
 const buildLine = computed(() => {
   void siteTick.value;
+  if ((placing.value==="hive" || placing.value==="gardenBed") && beeLore.value) {
+    return placeWhy.value || (linksBed.value ? "A l’abast de les abelles · 3 maduixes per collita" : "Acosta el rusc i el bancal a 6 m per tenir una maduixa més.");
+  }
   if (placing.value && movingFrom) return placeWhy.value || "Arrossega la peça. Cancel·la per tornar-la al lloc inicial.";
   if(placing.value==="field")return placeWhy.value || (draftField.width+" × "+draftField.rows.length+" m · "+(movingFrom?"Mou el camp":matText("branch",rowCost(draftField.width)*draftField.rows.length)));
   if(doneNear.value?.field && nearbyCrop.value && !placing.value)return nearbyCrop.value==="ripe"?"Camp a punt de collir":doneNear.value.watered?"Camp regat":"Camp en creixement";
   if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
+  if (doneNear.value?.bp==="hive") return honeyReady.value ? "Mel a punt" :
+    beeLore.value && bees.bedFor(doneNear.value) ? "Les abelles pol·linitzen el bancal" : "Rusc · Les abelles preparen la mel";
+  if (nearbyCrop.value==="ripe" && extraBerry.value) return "Bancal pol·linitzat · 3 maduixes";
   if (nearbyCrop.value==="flower") return "Maduixeres en flor";
   if (nearbyCrop.value==="green") return "Maduixes verdes";
   const st = siteNear.value;
@@ -6545,7 +6656,7 @@ function onKey(e: KeyboardEvent) {
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
       else if (nearbyCrop.value==="ripe") harvestBed();
-      else if (waterAction.value) useWater();
+      else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
       else if (nearestPickup) cull();
       else if (canFind.value) takeFind();
@@ -7952,7 +8063,7 @@ function finishCooking(chestnuts: number, trout: number) {
   say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
   saveGame();
 }
-const cookShortcut = computed(() => !waterAction.value && nearbyCrop.value!=="ripe" && !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
+const cookShortcut = computed(() => !honeyReady.value && !waterAction.value && nearbyCrop.value!=="ripe" && !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
 const cookLabel = computed(() => pantry.chestnut > 0 && pantry.trout > 0
   ? "Cuina al foc" : pantry.trout > 0 ? "Fes les truites a la brasa" : "Torra les castanyes");
 function eat() {
@@ -8175,7 +8286,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -8863,6 +8974,7 @@ function loop(now: number, manual = false) {
   schools?.update(dt,player.x,player.z,reduced || calm.value,!!fishing || !!inside.value);
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
+  updateBees(!inside.value && sky.sun>.2 && (weather?.rain ?? 0)<.35 && !(forcedSnow ?? weather?.snow));
   irises?.update(player.x, player.z, plots);
   if(!granary.seed && player.grounded && !inside.value && !loading.value && irises?.seedAt(player.x,player.y,player.z)){
     granary.seed=true;
@@ -9413,6 +9525,7 @@ onMounted(() => {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
       Object.assign(granary,readGranary(d.granary));
+      beeLore.value=d.beeLore===true;
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
@@ -9499,6 +9612,10 @@ onMounted(() => {
   charcoalFire.group.position.set(camp.hearth[0]-camp.x,.16,camp.hearth[1]-camp.z);
   wonders.camp.root.add(charcoalFire.group);
   grove=makeChestnut(surfaceHeight,currentSeason());
+  comb=wildComb();
+  grove.group.add(comb);
+  swarm=foragers();
+  scene.add(swarm.mesh);
   wonders.group.add(grove.group);
   wonders.solids.push(...grove.solids);
   schools=feedingPools(waterSurfaceAt,nearestRiver);
@@ -9688,6 +9805,8 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
   gardenSpray?.dispose();
   irises?.dispose();
+  swarm?.dispose();
+  comb?.geometry.dispose();
   butterflies?.dispose();
   schools?.dispose();
   gamepads?.dispose();
