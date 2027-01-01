@@ -1483,11 +1483,21 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // The old mill clearance pushed west-bank trunks right onto the bench.
   // Leave a sightline behind the player and space the same trees around it.
   const westTrees=treePositions.filter(([x,z])=>Math.abs(x-sawBench.x)<26 && Math.abs(z-sawBench.z)<24);
+  function millApproach(x: number, z: number) {
+    // The camera follows several metres behind a walker on the diagonal
+    // river trail. Keep the low branches out of that last stretch too.
+    if (x<sawBench.x-17 || x>sawBench.x+3 || Math.abs(z-sawBench.z)>12) return false;
+    const west=sawBench.x-x, south=z-sawBench.z;
+    const along=Math.min(1,Math.max(0,(west*11+south*6)/157));
+    return (west-4)**2+(south-1)**2<6.45**2 ||
+      (west-along*11)**2+(south-along*6)**2<5.4**2;
+  }
   function frameBench(x:number,z:number):[number,number] {
-    for(let i=0;i<64;i++){
+    for(let i=0;i<80;i++){
       const angle=x*1.72+i*2.39996, r=6.7+i*.16;
       const xx=sawBench.x-4+r*Math.cos(angle), zz=sawBench.z+1+r*Math.sin(angle);
-      if(xx>sawBench.x-2 || zz<sawBench.z-3 || waterSurfaceAt(xx,zz)!==null || seededPath(xx,zz)<2) continue;
+      if(xx>sawBench.x-2 || zz<sawBench.z-3 || millApproach(xx,zz)) continue;
+      if(waterSurfaceAt(xx,zz)!==null || seededPath(xx,zz)<2) continue;
       if(westTrees.some(([tx,tz])=>(tx-xx)**2+(tz-zz)**2<2.8**2)) continue;
       westTrees.push([xx,zz]);
       return [xx,zz];
@@ -1542,15 +1552,15 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
         }
       }
     }
-    if (x<mill.x && (Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14 ||
-        (x-sawBench.x+4)**2+(z-sawBench.z-1)**2<6.45**2)) {
+    const millYard=Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14;
+    if ((millYard && x<mill.x) || millApproach(x,z)) {
       const [px,pz]=frameBench(x,z);
       shifted.set(x,[px,pz]);
       tree.setPosition(px,surfaceHeight(px,pz),pz);
       continue;
     }
-    if(Math.abs(x-mill.x)<9 && z>mill.z-6 && z<mill.z+14) {
-      const px=mill.x+(x<mill.x?-1:1)*(9.3+Math.abs(x-mill.x)*.86);
+    if (millYard) {
+      const px=mill.x+9.3+Math.abs(x-mill.x)*.86;
       const pz=Math.max(z,mill.z+1)+Math.sin(4*x);
       shifted.set(x,[px,pz]);
       tree.setPosition(px,surfaceHeight(px,pz),pz);
