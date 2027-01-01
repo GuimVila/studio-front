@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { catches } from "./challenges";
 import { riverFish } from "./fishModel";
 import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { drawWell } from "./drawWell";
 import { strawberryRows } from "./strawberries";
 import { mergeStatic } from "./performance";
 import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
@@ -55,11 +56,11 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "torch", name: "Torxa de peu", what: "Un pal clavat a terra amb una torxa encesa a dalt. Fa llum de nit.", radius: 0.5, shelters: false },
   { id: "lanternPost", name: "Fanal de fusta", what: "Un pal amb un braç i un fanal penjat.", radius: 0.6, shelters: false },
   { id: "trough", name: "Abeurador", what: "Un tronc buidat ple d'aigua, sobre dos peus.", radius: 1.1, shelters: false },
-  { id: "well", name: "Pou", what: "Un pou de pedra amb dos pals, politja, galleda i un teuladet.", radius: 1.3, shelters: false },
+  { id: "well", name: "Pou", what: "Treu aigua per regar els bancals sense haver d’anar al riu.", clears: [1.01,1.1], radius: 1.3, shelters: false },
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
-  { id: "gardenBed", name: "Bancal d'hort", what: "Maduixeres en tres rengles. Quan la fruita sigui vermella, cull dues maduixes. Tornen a madurar cada tres minuts.", radius: 1.5, clears: [1.38,.8], shelters: false },
+  { id: "gardenBed", name: "Bancal d'hort", what: "Maduixeres en tres rengles. Cull dues maduixes cada tres minuts. Regar amb aigua del pou o del riu redueix a la meitat el temps que queda.", radius: 1.5, clears: [1.38,.8], shelters: false },
   { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 a 16 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
   { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 a 18 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
   { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
@@ -830,38 +831,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     body.add(box(POND, L - 0.18, 0.02, 0.42, 0, 0.52, 0));
     add(body, "log", 2, [[-0.95, 0, 0.95, 0]]);
   }
-  if (id === "well") {
-    const R = 0.78, n = 12;
-    for (const course of [0, 1, 2]) {
-      const ring = new THREE.Group();
-      for (let k = 0; k < n; k++) {
-        const a = ((k + course * 0.5) / n) * Math.PI * 2, blk = box(m.masonry, 0.44, 0.3, 0.26, Math.cos(a) * R, 0.15 + course * 0.29, Math.sin(a) * R);
-        blk.rotation.y = -a + Math.PI / 2;
-        ring.add(blk);
-      }
-      if (course === 0) { const water = new THREE.Mesh(new THREE.CircleGeometry(R - 0.1, 18), POND); water.rotation.x = -Math.PI / 2; water.position.y = 0.35; ring.add(water); }
-      add(ring, "stone", 6, course === 0 ? Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * Math.PI * 2, b = ((k + 1) / 8) * Math.PI * 2; return [Math.cos(a) * R, Math.sin(a) * R, Math.cos(b) * R, Math.sin(b) * R] as Segment; }) : undefined);
-    }
-    const frame = new THREE.Group();
-    for (const sz of [-1, 1]) frame.add(box(m.planks, 0.13, 2.2, 0.13, 0, 1.1, sz * (R + 0.14)));
-    frame.add(log(m, R * 2 + 0.7, 0.07, 0, 1.75, 0, true)); // the windlass
-    frame.add(box(IRON, 0.02, 0.02, 0.3, 0, 1.75, R + 0.5), box(IRON, 0.02, 0.22, 0.02, 0, 1.64, R + 0.65)); // its crank
-    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.75, 5), m.wood);
-    rope.position.set(0, 1.36, 0);
-    frame.add(rope);
-    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.12, 0.24, 10), m.planks);
-    bucket.position.set(0, 0.94, 0);
-    frame.add(bucket);
-    add(frame, "log", 3);
-    const roof = new THREE.Group();
-    for (const sx of [-1, 1]) {
-      const slab = box(m.planks, 0.95, 0.05, R * 2 + 0.9, sx * 0.38, 2.42, 0);
-      slab.rotation.z = -sx * 0.6;
-      roof.add(slab);
-    }
-    roof.add(box(m.planks, 0.1, 0.1, R * 2 + 0.6, 0, 2.2, 0));
-    add(roof, "log", 2);
-  }
+  if (id === "well") drawWell(m, IRON, POND, add);
   if (id === "fountain") {
     const basin = new THREE.Group(), W = 1.2, D = 0.8;
     basin.add(box(m.masonry, W, 0.14, D, 0, 0.07, 0.35));
@@ -944,6 +914,13 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
       soil.add(row);
     }
     mergeStatic(soil,Infinity);
+    const wet = m.earth.clone() as THREE.MeshStandardMaterial;
+    wet.color.multiplyScalar(.47);
+    wet.roughness = .62;
+    owned.add(wet);
+    soil.name="bedSoil";
+    soil.userData.dry=m.earth;
+    soil.userData.wet=wet;
     add(soil,"branch");
     add(strawberryRows(),"branch",2);
   }
