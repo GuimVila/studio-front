@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { catches } from "./challenges";
 import { riverFish } from "./fishModel";
 import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { strawberryRows } from "./strawberries";
 import { mergeStatic } from "./performance";
 import { BRIDGE_WOOD, BRIDGE_STONE, bridgeRise } from "./bridge";
 import buildCosts from "./buildCosts.json";
@@ -58,7 +59,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
-  { id: "gardenBed", name: "Bancal d'hort", what: "Un rectangle de terra remoguda amb vora de troncs i tres rengles de plantes.", radius: 1.5, shelters: false },
+  { id: "gardenBed", name: "Bancal d'hort", what: "Maduixeres en tres rengles. Quan la fruita sigui vermella, cull dues maduixes. Tornen a madurar cada tres minuts.", radius: 1.5, clears: [1.38,.8], shelters: false },
   { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 a 16 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
   { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 a 18 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
   { id: "stepsLog", name: "Graons de troncs", what: "Sis graons de terra, cadascun aguantat per un tronc travesser. Per pujar un marge.", radius: 1.6, shelters: false, half: [STEPS.l / 2, PATH.w / 2], clears: [STEPS.l / 2, PATH.w / 2], drape: true, steps: true, flat: true },
@@ -117,7 +118,6 @@ const IRON = new THREE.MeshStandardMaterial({ color: "#2e2c2a", roughness: 0.6, 
 const GLOW = new THREE.MeshStandardMaterial({ color: "#ffd9a0", emissive: "#ffb347", emissiveIntensity: 1.6, roughness: 0.6 });
 // Build a small plant as one coloured mesh. Each strip has a central vein,
 // a cupped cross section and a changing pitch from petiole to tip.
-const TOMATO = new THREE.MeshStandardMaterial({color:"#a12d19",roughness:.52});
 const BOTANICAL = new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.84, side:THREE.DoubleSide });
 function plant(radius: number, x: number, y: number, z: number, seed: number, flowers: number) {
   const pos: number[] = [], rgb: number[] = [], idx: number[] = [];
@@ -916,25 +916,36 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     add(green, "branch", 2);
   }
   if (id === "gardenBed") {
-    const W = 2.6, D = 1.4, edge = new THREE.Group();
-    for (const z of [-D / 2, D / 2]) edge.add(log(m, W + 0.1, 0.075, 0, 0.07, z));
-    for (const x of [-W / 2, W / 2]) edge.add(log(m, D + 0.1, 0.075, x, 0.07, 0, true));
-    add(edge, "log", 2);
-    const soil = new THREE.Group();
-    soil.add(box(m.earth, W - 0.1, 0.1, D - 0.1, 0, 0.05, 0));
-    for (let r = 0; r < 3; r++) { const ridge = log(m, W - 0.3, 0.09, 0, 0.09, -0.42 + r * 0.42); (ridge as THREE.Mesh).material = m.earth; soil.add(ridge); }
-    add(soil, "branch", 1);
-    const rows = new THREE.Group();
-    for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) {
-      const x = -1.0 + k * 0.4, z = -0.42 + r * 0.42;
-      if (r !== 1) { rows.add(plant(.15 + ((k + r) % 3) * .015, x, .15, z, r * 6 + k, -1)); continue; }
-      // the middle row: plants tied to a stake, with red fruit
-      const stake = post(m, 0.75, 0.015, x, z);
-      stake.position.y = 0.15 + 0.375;
-      rows.add(stake, plant(.21, x, .15, z, k, 0), plant(.19, x, .36, z, k+4, 0), plant(.14,x,.54,z,k+1,0));
-      for (let f = 0; f < 3; f++) { const fr = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), TOMATO); fr.position.set(x + Math.cos(f * 2.1 + k) * 0.14, 0.36 + f * 0.07, z + Math.sin(f * 2.1 + k) * 0.14); rows.add(fr); }
+    // The sill telescopes down to the lowest corner on sloping plots.
+    // Only the three original building stages animate independently.
+    const edge = new THREE.Group(), soil = new THREE.Group();
+    for (const sign of [-1,1]) {
+      for (const y of [.065,.195]) {
+        edge.add(box(m.planks,2.63,.124,.068,0,y,sign*.67));
+        edge.add(box(m.planks,.068,.124,1.28,sign*1.262,y,0));
+      }
+      edge.add(box(m.wood,2.68,.041,.096,0,.27,sign*.67));
+      edge.add(box(m.wood,.095,.041,1.25,sign*1.267,.27,0));
+      for (const x of [-1.22,0,1.22]) {
+        edge.add(post(m,.35,.048,x,sign*.724));
+        for (const y of [.07,.19]) edge.add(box(IRON,.022,.022,.012,x,y,sign*.773));
+      }
     }
-    add(rows, "branch", 2);
+    mergeStatic(edge,Infinity);
+    const sill=box(m.wood,2.56,.075,1.32,0,-.035,0);
+    sill.name="bedSill";
+    edge.add(sill);
+    add(edge,"log",2, [[-1.11,.36,1.11,.36],[-1.11,-.36,1.11,-.36]]);
+    soil.add(box(m.earth,2.48,.204,1.31,0,.104,0));
+    for (const z of [-.4,0,.4]) {
+      const row = log(m,2.41,.148,0,.209,z);
+      row.material = m.earth;
+      row.scale.y = .38;
+      soil.add(row);
+    }
+    mergeStatic(soil,Infinity);
+    add(soil,"branch");
+    add(strawberryRows(),"branch",2);
   }
   if (id === "bridgeWood") {
     // two bowed beams from bank to bank, planks across them and a handrail each side; the ends rest on a sill log
