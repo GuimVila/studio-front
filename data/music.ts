@@ -1,6 +1,8 @@
 // The music page's data. The owner fills it in: the latest song, every release and the videos.
 // While a list is empty, the page shows the approved placeholders.
-export type Release = { year: number; title: string; kind: string; audio?: string };
+// `audio` is a file of ours. A recording we do not own is played from Spotify instead (`spotifyTrack`),
+// with who performs it (`by`) and what the owner did in it (`credit`, per locale).
+export type Release = { year: number; title: string; kind: string; audio?: string; by?: string; credit?: Record<string, string>; spotifyTrack?: string };
 export type Latest = { title: string; meta: Record<string, string>; cover?: string; audio: string; duration: string; spotify?: string; appleMusic?: string; youtube?: string };
 export type Video = { title: string; youtubeId: string };
 
@@ -15,5 +17,14 @@ export const latest: Latest | null = {
   audio: "/audio/sonen-innocents.m4a",
   duration: "1:37",
 };
-export const releases: Release[] = [];
+export const releases: Release[] = [
+  {
+    year: 2021,
+    title: "No me basta",
+    kind: "Cançó",
+    by: "Exceso · Niebla y Hollín (10 años y una pandemia)",
+    credit: { ca: "Música i lletra: Guillem Vila", en: "Music and lyrics: Guillem Vila", es: "Música y letra: Guillem Vila" },
+    spotifyTrack: "5J9ylYOrMEO3FAVsOtgbTk",
+  },
+];
 export const videos: Video[] = [];
