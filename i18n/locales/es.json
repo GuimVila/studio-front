@@ -220,7 +220,7 @@
       "title": "Sobre mí | Guillem Vila · Artista, productor musical e ingeniero de sonido",
       "description": "Me llamo Guillem Vila y soy artista, productor musical e ingeniero de sonido. Tengo experiencia en grabación, mezcla y producción para artistas y proyectos profesionales."
     },
-    "photoPlaceholder": "[Foto]"
+    "photoAlt": "Yo, en el estudio."
   },
   "subscribe": {
     "title": "Boletín",

@@ -4,10 +4,15 @@
 
     <!-- Maqueta aprovada (03-sobre-mi): el retrat fix a l'esquerra i la lectura a la dreta -->
     <div class="container about">
-      <!-- Pendent: foto del propietari. Fins aleshores, espai marcat. -->
-      <div class="about__portrait placeholder" aria-hidden="true">
-        <span>{{ t("about.photoPlaceholder") }}</span>
-      </div>
+      <img
+        class="about__portrait"
+        src="/images/about/portrait.webp"
+        :alt="t('about.photoAlt')"
+        width="1037"
+        height="1367"
+        decoding="async"
+        fetchpriority="high"
+      />
 
       <div class="about__story">
         <p v-for="(text, index) in paragraphs" :key="index">{{ text }}</p>
@@ -39,12 +44,12 @@ useSeoMeta({
 .about__portrait {
   position: sticky;
   top: calc(var(--header-height) + var(--space-400));
-  display: grid;
-  place-items: center;
-  aspect-ratio: 4 / 5;
+  display: block;
+  width: 100%;
+  /* the file is 1037 px wide: never show it larger than half of that, so it stays sharp on dense screens */
+  max-width: 32.4rem;
+  height: auto;
   border-radius: var(--radius-md);
-  background: var(--surface-highlight);
-  color: var(--content-secondary);
 }
 
 .about__story {
@@ -61,18 +66,33 @@ useSeoMeta({
   margin-top: var(--space-300);
 }
 
+/* between phone and desktop the two columns stay, with a narrower portrait */
 @media (max-width: 899px) {
+  .about {
+    grid-template-columns: minmax(12rem, 2fr) 3fr;
+    gap: clamp(1.5rem, 5vw, 2.5rem);
+  }
+
+  .about__story p {
+    font-size: 1.05rem;
+  }
+}
+
+/* phone: one column, the portrait takes the full width */
+@media (max-width: 639px) {
   .about {
     grid-template-columns: 1fr;
   }
 
   .about__portrait {
     position: static;
-    width: min(70%, 16rem);
   }
+}
 
-  .about__story p {
-    font-size: 1.05rem;
+/* a portrait taller than the window must scroll with the page, not stick half hidden */
+@media (max-height: 760px) {
+  .about__portrait {
+    position: static;
   }
 }
 </style>

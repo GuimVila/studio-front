@@ -218,7 +218,7 @@
       "title": "Sobre mi | Guillem Vila · Artista, productor musical i enginyer de so",
       "description": "Em dic Guillem Vila i sóc artista, productor musical i enginyer de so. Tinc experiència en gravació, mescla i producció per a artistes i projectes professionals."
     },
-    "photoPlaceholder": "[Foto]"
+    "photoAlt": "Jo, a l'estudi."
   },
   "subscribe": {
     "title": "Butlletí",
