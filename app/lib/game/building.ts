@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { catches } from "./challenges";
 import { riverFish } from "./fishModel";
 import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
+import { drawField } from "./fieldModel";
+import type { Field } from "./field";
 import { drawWell } from "./drawWell";
 import { strawberryRows } from "./strawberries";
 import { mergeStatic } from "./performance";
@@ -15,7 +17,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -60,6 +62,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
+  { id: "field", name: "Camp de cultiu", what: "Tria la mida i combina un conreu diferent a cada rengle.", radius: 2, shelters: false },
   { id: "gardenBed", name: "Bancal d'hort", what: "Maduixeres en tres rengles. Cull dues maduixes cada tres minuts. Regar amb aigua del pou o del riu redueix a la meitat el temps que queda.", radius: 1.5, clears: [1.38,.8], shelters: false },
   { id: "bridgeWood", name: "Pont de fusta", what: "Un pont de taulons de 13 a 16 metres amb baranes, sobre dos cavallets de troncs clavats al riu.", radius: 6.8, shelters: false, inWater: "must", bridge: BRIDGE_WOOD, half: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], clears: [BRIDGE_WOOD.l / 2, BRIDGE_WOOD.w / 2], flat: true },
   { id: "bridgeStone", name: "Pont de pedra", what: "Un pont de pedra de 15 a 18 metres amb un arc i ampits.", radius: 7.8, shelters: false, inWater: "must", bridge: BRIDGE_STONE, half: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], clears: [BRIDGE_STONE.l / 2, BRIDGE_STONE.w / 2], flat: true },
@@ -395,7 +398,7 @@ function postFootprints(): Segment[] {
   return [-FENCE_L / 2, 0, FENCE_L / 2].map(x => [x, 0, x, 0]);
 }
 
-export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
+export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field): Structure {
   const g = new THREE.Group();
   const pieces: Piece[] = [];
   const owned = new Set<{ dispose(): void }>();
@@ -830,6 +833,15 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     for (const x of [-L / 2 + 0.05, L / 2 - 0.05]) body.add(box(m.wood, 0.1, 0.34, 0.5, x, 0.42, 0));
     body.add(box(POND, L - 0.18, 0.02, 0.42, 0, 0.52, 0));
     add(body, "log", 2, [[-0.95, 0, 0.95, 0]]);
+  }
+  if (id === "field") {
+    const wet=m.earth.clone() as THREE.MeshStandardMaterial;
+    wet.color.multiplyScalar(.47);
+    wet.roughness=.62;
+    owned.add(wet);
+    g.userData.dry=m.earth;
+    g.userData.wet=wet;
+    drawField(g,field,m.earth,add);
   }
   if (id === "well") drawWell(m, IRON, POND, add);
   if (id === "fountain") {
@@ -1529,6 +1541,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials): Structure {
     if (!mesh.isMesh) return;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.real = mesh.material;
+    if (mesh instanceof THREE.InstancedMesh) owned.add(mesh);
     if (!mesh.userData.sharedGeometry) owned.add(mesh.geometry);
   });
   const structure: Structure = { group: g, pieces, dispose() {

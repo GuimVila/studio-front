@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cleared, type Clearing } from "./plantPatches";
+import { fieldLeaves, standOf } from "./fieldModel";
 import positions from "./irisBanks.json";
 
 function flowers() {
@@ -29,7 +30,11 @@ function flowers() {
         r = reach * u * u;
       rgb.setHex(start).lerp(new T.Color(end), u);
       for (const k of [-1, 1]) {
-        pos.push(x + r * dx + k * w * dz, y + length * u + arch * Math.sin(u * Math.PI), z + r * dz - k * w * dx);
+        pos.push(
+          x + r * dx + k * w * dz,
+          y + length * u + arch * Math.sin(u * Math.PI),
+          z + r * dz - k * w * dx,
+        );
         colors.push(rgb.r, rgb.g, rgb.b);
       }
       if (j) {
@@ -56,11 +61,23 @@ function flowers() {
         0x354321,
         0x94b44a,
       );
-    for (const dir of [0, Math.PI / 2]) blade(x, -0.08, z, dir, h + 0.09, 0, 0.013, 0, 0x436234, 0x72933b);
+    for (const dir of [0, Math.PI / 2])
+      blade(x, -0.08, z, dir, h + 0.09, 0, 0.013, 0, 0x436234, 0x72933b);
     for (let k = 0; k < 3; k++) {
       const angle = a + (k * Math.PI * 2) / 3;
       blade(x, h, z, angle, -0.049, 0.109, 0.045, 0.086, 0xc47510, 0xffdd38);
-      blade(x, h, z, angle + 1.04, 0.094, 0.036, 0.027, 0.014, 0xf39312, 0xffeb68);
+      blade(
+        x,
+        h,
+        z,
+        angle + 1.04,
+        0.094,
+        0.036,
+        0.027,
+        0.014,
+        0xf39312,
+        0xffeb68,
+      );
     }
   }
   const geo = new T.BufferGeometry();
@@ -79,6 +96,21 @@ export function riverIris() {
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
     sites.length,
   );
+  const flax = new T.InstancedMesh(
+    standOf("flax", "ripe"),
+    fieldLeaves,
+    sites.length,
+  );
+  flax.name = "Wild flax";
+  flax.count = 0;
+  flax.visible = false;
+  const nearby: typeof sites = [];
+  function seedAt(x: number, y: number, z: number) {
+    return nearby.some(
+      (p) =>
+        Math.abs(p.y - y) < 1 && (x - p.x) ** 2 + (z - p.z) ** 2 <= 2.1 ** 2,
+    );
+  }
   mesh.name = "River irises";
   mesh.count = 0;
   mesh.visible = false;
@@ -91,14 +123,29 @@ export function riverIris() {
     lastX = x;
     lastZ = z;
     lastPlots = plots;
-    mesh.count = 0;
-    for (const p of sites) {
-      if ((x - p.x) ** 2 + (z - p.z) ** 2 > 105 ** 2 || cleared(p.x, p.z, plots, 0.64)) continue;
+    mesh.count = flax.count = nearby.length = 0;
+    for (const [i, p] of sites.entries()) {
+      if (
+        (x - p.x) ** 2 + (z - p.z) ** 2 > 105 ** 2 ||
+        cleared(p.x, p.z, plots, 0.64)
+      )
+        continue;
       pose.position.set(p.x, p.y, p.z);
       pose.rotation.y = p.z;
       pose.scale.setScalar(1 + 0.15 * Math.sin(p.x * 3.1));
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count++, pose.matrix);
+      if (i % 3 === 0) {
+        nearby.push(p);
+        pose.scale.set(1.37, 1.18, 1.15);
+        pose.updateMatrix();
+        flax.setMatrixAt(flax.count++, pose.matrix);
+      }
+    }
+    flax.visible = flax.count > 0;
+    if (flax.visible) {
+      flax.instanceMatrix.needsUpdate = true;
+      flax.computeBoundingSphere();
     }
     mesh.visible = mesh.count > 0;
     if (mesh.visible) {
@@ -107,10 +154,12 @@ export function riverIris() {
     }
   }
   function dispose() {
+    flax.removeFromParent();
+    flax.dispose();
     mesh.removeFromParent();
     mesh.dispose();
     mesh.geometry.dispose();
     mesh.material.dispose();
   }
-  return { mesh, update, dispose };
+  return { mesh, flax, seedAt, update, dispose };
 }
