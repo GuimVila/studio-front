@@ -1357,8 +1357,6 @@
     "releasesTitle": "Releases",
     "videosTitle": "Videos",
     "play": "Play",
-    "playSpotify": "Play on Spotify",
-    "spotifyNote": "The player is Spotify’s and stores cookies when opened.",
     "pending": {
       "cover": "[Cover]",
       "title": "[Title of the latest song]",

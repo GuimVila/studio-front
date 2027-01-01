@@ -1355,8 +1355,6 @@
     "releasesTitle": "Publicacions",
     "videosTitle": "Vídeos",
     "play": "Reprodueix",
-    "playSpotify": "Reprodueix a Spotify",
-    "spotifyNote": "El reproductor és de Spotify i desa galetes en obrir-lo.",
     "pending": {
       "cover": "[Portada]",
       "title": "[Títol de l’última cançó]",

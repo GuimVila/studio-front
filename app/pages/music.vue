@@ -39,7 +39,7 @@
     <section class="row" aria-labelledby="releases-title">
       <h2 id="releases-title" class="row__title">{{ t("musicPage.releasesTitle") }}</h2>
       <ol class="releases" role="list">
-        <li v-for="(r, i) in shownReleases" :key="i" class="releases__item" :class="{ 'is-open': openSpotify === i }">
+        <li v-for="(r, i) in shownReleases" :key="i" class="releases__item">
           <span class="releases__year">{{ r ? r.year : t("musicPage.pending.year") }}</span>
           <span class="releases__main">
             <span class="releases__title">{{ r ? r.title : t("musicPage.pending.release") }}</span>
@@ -47,19 +47,8 @@
             <span v-if="r?.credit" class="releases__by">{{ r.credit[locale] ?? r.credit.ca }}</span>
           </span>
           <span class="releases__kind">{{ r ? r.kind : t("musicPage.pending.kind") }}</span>
-          <!-- a recording we do not own: Spotify's own player, loaded only when asked for -->
-          <button
-            v-if="r?.spotifyTrack"
-            type="button"
-            class="play play--small"
-            :aria-label="`${t('musicPage.playSpotify')}: ${r.title}`"
-            :aria-expanded="openSpotify === i"
-            :aria-controls="`spotify-${i}`"
-            @click="openSpotify = openSpotify === i ? null : i"
-          >
-            <svg v-if="openSpotify !== i" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
-            <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>
+          <!-- a recording we do not own plays from the label's YouTube upload, in the row itself -->
+          <span v-if="r?.youtubeId" />
           <button
             v-else
             type="button"
@@ -72,16 +61,16 @@
             <svg v-if="playing !== `r${i}`" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
             <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
           </button>
-          <div v-if="r?.spotifyTrack" :id="`spotify-${i}`" class="releases__spotify">
-            <p v-if="openSpotify !== i" class="releases__note">{{ t("musicPage.spotifyNote") }}</p>
+          <div v-if="r?.youtubeId" class="releases__player">
             <iframe
-              v-else
-              :src="`https://open.spotify.com/embed/track/${r.spotifyTrack}`"
-              :title="`Spotify: ${r.title}`"
-              width="100%"
-              height="152"
-              allow="encrypted-media; clipboard-write"
+              class="releases__video"
+              :src="`https://www.youtube-nocookie.com/embed/${r.youtubeId}`"
+              :title="`${r.title} · YouTube`"
+              loading="lazy"
+              allow="encrypted-media; picture-in-picture"
+              allowfullscreen
             />
+            <a v-if="r.spotify" class="button button--outline" :href="r.spotify" :aria-label="`${r.title} · Spotify`">Spotify</a>
           </div>
         </li>
       </ol>
@@ -126,8 +115,6 @@ useSeoMeta({
 const shownReleases = computed<(Release | null)[]>(() => (releases.length ? releases : [null, null, null]));
 
 const playing = ref<string | null>(null);
-// which Spotify player is loaded (none until the visitor asks for one)
-const openSpotify = ref<number | null>(null);
 const progress = ref(0);
 const current = ref(0);
 let audio: HTMLAudioElement | null = null;
@@ -345,21 +332,22 @@ onBeforeUnmount(() => audio?.pause());
   font-size: 0.95rem;
 }
 
-/* the Spotify player, or the line that says what pressing play loads */
-.releases__spotify {
+/* the label's YouTube upload, small, with the way to Spotify beside it */
+.releases__player {
   grid-column: 2 / -1;
-  padding-bottom: 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  padding-bottom: 1rem;
 }
 
-.releases__spotify iframe {
-  display: block;
+.releases__video {
+  width: min(100%, 26rem);
+  aspect-ratio: 16 / 9;
   border: 0;
-  border-radius: 12px;
-}
-
-.releases__note {
-  color: var(--content-tertiary);
-  font-size: 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--surface-highlight);
 }
 
 .videos {
@@ -398,9 +386,13 @@ onBeforeUnmount(() => audio?.pause());
     display: none;
   }
 
-  /* on a narrow screen the Spotify player takes the whole row: it needs 280px */
-  .releases__spotify {
+  /* on a narrow screen the player takes the whole row */
+  .releases__player {
     grid-column: 1 / -1;
+  }
+
+  .releases__video {
+    width: min(100%, 26rem);
   }
 
   .videos {
