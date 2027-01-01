@@ -546,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || canLift || canMix || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || signalPrompt || canLift || canMix || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -595,7 +595,8 @@
       <div v-else class="game__row">
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
-        <button v-if="canLift" type="button" class="game__btn game__btn--primary game__chop" :disabled="!!lifting" @click="useWinch">
+        <button v-if="signalLabels[signalPrompt]" type="button" class="game__btn game__btn--primary" @click="useSignal">{{ signalLabels[signalPrompt] }}{{ hint(" (E)") }}</button>
+        <button v-else-if="canLift" type="button" class="game__btn game__btn--primary game__chop" :disabled="!!lifting" @click="useWinch">
           <span v-if="lifting" class="game__chop-progress" :style="{width: lifting*100+'%'}" />
           <span class="game__chop-text">{{ lifting ? 'Traient neu…' : (icePlan ? 'Veure el plànol de la gelera' : 'Acciona el torn') + hint(" (E)") }}</span>
         </button>
@@ -615,7 +616,7 @@
         <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
-          v-if="canChop && !canLift && !canMix && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
+          v-if="canChop && !signalPrompt && !canLift && !canMix && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
           class="game__btn game__btn--primary game__chop"
           @pointerdown="chopping = true"
@@ -646,7 +647,7 @@
         <button v-if="canFlight" type="button" class="game__btn game__btn--primary" @click="startFlight">Segueix les cuques de llum{{ hint(" (E)") }}</button>
         <button v-if="canTint" type="button" class="game__btn" @click="changePane">{{ doneNear?.aqua ? "Posa-hi vidre ambre" : "Posa-hi vidre turquesa" }}</button>
         <button v-if="canRelay" type="button" class="game__btn" @click="startRelay">Encén els tres fanals</button>
-        <button v-if="canTorch" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
+        <button v-if="canTorch && !signalPrompt" type="button" class="game__btn" @click="lightTorch()">Encén una torxa{{ hint(" (X)") }}</button>
         <button v-if="canFish && !fishView && !competition" type="button" class="game__btn" @click="cupInvite ? joinCup() : startCup()">{{ cupInvite ? 'Uneix-te al concurs' : 'Concurs · 3 min' }}</button>
         <button v-if="canFish && !fishView" type="button" class="game__btn" @click="castLine">{{ fishLabel }}</button>
         <button v-if="canSkip" type="button" class="game__btn game__skip-button"
@@ -873,7 +874,8 @@ import { linen, classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
 import { canChurn, churn, sorbetCup } from "~/lib/game/icebox";
 import { liftSeconds, snowWell } from "~/lib/game/snowWell";
-import { camp } from "~/lib/game/charcoalCamp";
+import { camp, signalPosts } from "~/lib/game/charcoalCamp";
+import { watchFire, bySignal, signalPlume, readSignals } from "~/lib/game/signalFire";
 import { restWood, woodpile } from "~/lib/game/looseWood";
 import { shelterLens } from "~/lib/game/rockShelter";
 import { coast } from "~/lib/game/hydrography";
@@ -1022,6 +1024,7 @@ function wearHat(id: Hat, immediate = false) {
 const granary=reactive(readGranary());
 const beeLore=ref(false);
 const flightBest=ref(0);
+const signals=ref(0), signalPrompt=ref<ReturnType<typeof signalAction>>("");
 const icePlan=ref(false), canLift=ref(false), lifting=ref(0);
 const canMix=ref(false), mixing=ref(0);
 let churning: Site | null = null;
@@ -1322,7 +1325,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, sawBest:sawBest.value, icePlan:icePlan.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
+    builds: ownSites(), granary, beeLore:beeLore.value, flightBest:flightBest.value, sawBest:sawBest.value, icePlan:icePlan.value, signals:signals.value, bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -4162,8 +4165,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field; aqua?: boolean; lamp?: { source: THREE.PointLight; pane: THREE.MeshStandardMaterial } };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field" | "aqua">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field; aqua?: boolean; extinguished?: boolean; lamp?: { source: THREE.PointLight; pane: THREE.MeshStandardMaterial } };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field" | "aqua" | "extinguished">;
 const sites: Site[] = [];
 const bees = apiary<Site>();
 const workArea = siteReach(sites, st => {
@@ -4510,6 +4513,7 @@ function refreshSite(st: Site) {
       bridges.set(st, bridgeDeck({ ...span, l: g.userData.banks.l }, g.position, st.rot, g.userData.banks.slope, Math.min(rails,2)));
     }
   }
+  if (st.bp==="watchFire") refreshSignal(st);
   if (st.bp === "shelf") stockShelf(st);
   if (st.bp === "gardenBed" || st.bp === "field") refreshCrop(st,Date.now());
   if (st.bp==="gardenBed" && siteDone(st)) bees.beds.add(st);
@@ -5193,6 +5197,7 @@ async function findPlot() {
 }
 let workHintTimer: typeof noticeTimer;
 function startPlacing(id: BlueprintId, moving = false) {
+  if (id==="watchFire" && signals.value!==3 && !moving) return;
   if (id==="icebox" && !icePlan.value && !moving) return;
   if (id==="boardwalk" && !sawBest.value && !moving) return;
   // A hint for the previous site can point to controls that are now hidden.
@@ -5483,6 +5488,7 @@ function dropSite(st: Site) {
   cutaways.get(st)?.dispose();
   cutaways.delete(st);
   bridges.delete(st);
+  removeSignal(st);
   if (st.lamp) siteLights.remove(st.lamp.source);
   if (st.fire) siteLights.remove(st.fire.light);
   if (st.s) { scene.remove(st.s.group); st.s.dispose(); }
@@ -5502,7 +5508,8 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field,aqua}: Site): SiteLite {
+function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field,aqua,extinguished}: Site): SiteLite {
+  if (bp==="watchFire" && extinguished===true) return {id,bp,x,z,rot,built,extinguished};
   if (bp==="lanternPost" && aqua===true) return {id,bp,x,z,rot,built,aqua};
   if(bp==="hive")return {id,bp,x,z,rot,built,ripeAt};
   if(bp==="field") return {id,bp,x,z,rot,built,ripeAt,watered,field:readField(field)};
@@ -5527,6 +5534,10 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
+    if (st?.bp==="watchFire" && l.bp===st.bp && !!st.extinguished !== (l.extinguished===true)) {
+      st.extinguished=l.extinguished===true;
+      refreshSignal(st);
+    }
     if (st?.lamp && l.bp==="lanternPost" && !!st.aqua !== (l.aqua===true)) {
       st.aqua = l.aqua===true;
       lightPost(st.lamp.source, st.lamp.pane, sky.sun, st.aqua);
@@ -5900,8 +5911,10 @@ const buildList = computed(() => {
       what: b.id==="hive" && beeLore.value
         ? "Un pot de mel cada tres minuts. A sis metres o menys del rusc, cada bancal dona tres maduixes en lloc de dues."
         : b.what,
-      lockTag: b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
-      locked: b.id==="icebox" && !icePlan.value
+      lockTag: b.id==="watchFire" && signals.value!==3 ? "Carbonera" : b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
+      locked: b.id==="watchFire" && signals.value!==3
+        ? "Agafa una torxa al costat de la barraca de la carbonera i encén els dos focs de guaita del camí."
+        : b.id==="icebox" && !icePlan.value
         ? "Acciona el torn del pou de neu. Segueix el camí de la fageda fins al trineu carregat de gel."
         : b.id==="boardwalk" && !sawBest.value
         ? "Fes tres talls a la serradora del riu. Busca el banderí de color mel al costat de la roda."
@@ -5925,6 +5938,10 @@ function changePane() {
   shareSites();
 }
 const buildLine = computed(() => {
+  if (signalPrompt.value==="need")return signals.value ? "Pots recuperar la flama al foc encès." : "Agafa una torxa al foc de la barraca.";
+  if (signalPrompt.value==="rain")return "La pluja apaga les torxes.";
+  if (signalPrompt.value==="light" || signalPrompt.value==="take" || signalPrompt.value==="relight")
+    return "Focs de guaita · "+(signals.value ? 1 : 0)+"/2";
   if (canLift.value && !placing.value)
     return icePlan.value ? "Pou de neu · Gelera desbloquejada" : "Treu neu per aprendre a construir una gelera.";
   if (canMix.value && !placing.value)
@@ -6043,6 +6060,106 @@ function finishSaw(score:number) {
   }
   void bellSound();
 }
+// The two trail baskets can be lit in either order. The player remembers
+// each one, even if the torch goes out or they leave and return later.
+type Plume = ReturnType<typeof signalPlume>;
+const villageSignals = new Map<Site, Plume>();
+const campSignals: {x:number;y:number;z:number;flame:Plume}[] = [];
+function setUpSignals(land:Wonders) {
+  const materials=buildMaterials();
+  for(const [x,z] of signalPosts) {
+    const y=surfaceHeight(x,z);
+    const stand=new THREE.Group(), {base,basket}=watchFire(materials);
+    const flame=signalPlume(land.puff);
+    siteLights.add(flame.light);
+    stand.name="Foc de guaita";
+    stand.position.set(x,y,z);
+    stand.rotation.y=Math.atan2(.8,.6);
+    stand.add(base,basket,flame.mesh);
+    flame.mesh.visible=false;
+    land.group.add(stand);
+    campSignals.push({x,y,z,flame});
+  }
+}
+function removeSignal(st:Site) {
+  const fire=villageSignals.get(st);
+  if (!fire) return;
+  siteLights.remove(fire.light);
+  fire.dispose();
+  villageSignals.delete(st);
+}
+function refreshSignal(st:Site) {
+  const lit=villageSignals.get(st);
+  if(st.bp!=="watchFire" || !st.s || !siteDone(st) || !wonders) {
+    removeSignal(st);
+    return;
+  }
+  const fire=lit ?? signalPlume(wonders.puff);
+  fire.mesh.visible=st.extinguished!==true;
+  if (!lit) {
+    siteLights.add(fire.light);
+    st.s.group.add(fire.mesh);
+    villageSignals.set(st,fire);
+  }
+}
+function tickSignals(t:number,night:number) {
+  for(let i=0;i<campSignals.length;i++) {
+    const {flame}=campSignals[i]!;
+    flame.mesh.visible=!!(signals.value & (1<<i));
+    if(flame.mesh.visible)flame.update(t,night);
+  }
+  for(const fire of villageSignals.values())if(fire.mesh.visible)fire.update(t,night);
+}
+const coalFire={x:camp.hearth[0],y:camp.y,z:camp.hearth[1]};
+function signalAction() {
+  const st=doneNear.value;
+  if(st?.bp==="watchFire" && !st.owner && villageSignals.has(st) && st.s && inReach(st) &&
+     Math.abs(st.s.group.position.y-player.y)<1.17 && !homeAt(player.x,player.z,0))
+    return st.extinguished ? "on" : "off";
+  if(Math.abs(player.x-camp.x)>31 || Math.abs(player.z-camp.z)>25)return "";
+  const wet=weather && (weather.rain>.5 || weather.storm);
+  if (signals.value!==3 && !torch && bySignal(player,coalFire))return wet ? "rain" : "take";
+  for(let i=0;i<campSignals.length;i++) {
+    if(!bySignal(player,campSignals[i]!))continue;
+    if(signals.value===3)return "plan";
+    if(wet)return "rain";
+    if(signals.value & (1<<i))return torch ? "" : "relight";
+    return torch ? "light" : "need";
+  }
+  return "";
+}
+const signalLabels={
+  take:"Agafa una torxa",relight:"Torna a encendre la torxa",light:"Encén el foc de guaita",
+  plan:"Veure el plànol del foc de guaita",on:"Encén el foc de guaita",off:"Apaga el foc de guaita",
+  need:"",rain:"","":""
+};
+function useSignal() {
+  const action=signalAction();
+  if(!action || action!==signalPrompt.value || !canHandlePet() || mount || dialogOpen.value || !player.grounded)return;
+  if(action==="plan")return showPlan("watchFire");
+  if(action==="on" || action==="off") {
+    const st=doneNear.value!;
+    st.extinguished=action==="off";
+    refreshSignal(st);
+    shareSites();
+    triggerRef(doneNear);
+  } else if(action==="take" || action==="relight") {
+    lightTorch("camp");
+  } else if(action==="light") {
+    const index=campSignals.findIndex(post=>bySignal(player,post));
+    if(index<0 || !torch)return;
+    signals.value|=1<<index;
+    tickSignals(time,sky.night);
+    if(signals.value===3) {
+      if(torch.borrowed)dropTorch("");
+      say("Ja pots construir un foc de guaita al poblat.");
+      void bellSound();
+    } else say("Un foc encès de dos.");
+  } else return;
+  signalPrompt.value=signalAction();
+  saveGame();
+}
+
 function atIcebox(st:Site|null) {
   return !!st && st.bp==="icebox" && !st.owner && siteDone(st) && inReach(st) &&
     Math.abs(player.y-st.s!.group.position.y)<1.12 && !homeAt(player.x,player.z,0);
@@ -6094,7 +6211,7 @@ function seeBoardwalk() {
   sawOpen.value=false;
   showPlan("boardwalk");
 }
-function showPlan(id:"boardwalk"|"icebox") {
+function showPlan(id:"boardwalk"|"icebox"|"watchFire") {
   buildOpen.value=true;
   pickTab("works");
   buildPick.value=id;
@@ -6873,7 +6990,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
-      else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
+      else if (signalLabels[signalPrompt.value]) useSignal(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
       else if (nearbyCrop.value==="ripe") harvestBed();
       else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
@@ -7876,11 +7993,13 @@ const canCook = shallowRef(false);
 // torch: a branch lit at any fire, carried beside you; it lights the night for a few minutes
 const TORCH_TIME = 300;
 const canTorch = shallowRef(false);
-let torch: { group: THREE.Group; fire: Fire; glow: THREE.PointLight; left: number } | null = null;
-function lightTorch(anywhere = false) { // anywhere: only for tests in development
-  if (torch || fishing || inside.value || (!anywhere && !fireNearby())) return;
-  if (branches.value < 1) { say("Per fer una torxa et cal una branca."); return; }
-  branches.value--;
+let torch: { group: THREE.Group; fire: Fire; glow: THREE.PointLight; head: THREE.Material; borrowed: boolean; left: number } | null = null;
+function lightTorch(source: false | true | "camp" = false) {
+  if (torch || fishing || inside.value || (!source && !fireNearby())) return;
+  if (source!=="camp") {
+    if (branches.value < 1) { say("Per fer una torxa et cal una branca."); return; }
+    branches.value--;
+  }
   const group = new THREE.Group();
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 8), buildMaterials().wood);
   stick.position.y = 0.47;
@@ -7897,9 +8016,9 @@ function lightTorch(anywhere = false) { // anywhere: only for tests in developme
   siteLights.add(glow);
   siteLights.add(fire.light);
   scene.add(group, fire.group);
-  torch = { group, fire, glow, left: TORCH_TIME };
+  torch = { group, fire, glow, head:head.material, borrowed:source==="camp", left: TORCH_TIME };
   canTorch.value = false;
-  say("Torxa encesa. Crema uns cinc minuts.");
+  if (source!=="camp") say("Torxa encesa. Crema uns cinc minuts.");
 }
 /* ---------- fishing ---------- */
 const hasRod = ref(false);
@@ -8114,6 +8233,15 @@ function dropTorch(message: string) {
   siteLights.remove(torch.fire.light);
   scene.remove(torch.group, torch.fire.group);
   torch.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  // The head and particle materials are unique to this torch. The stick
+  // uses the shared wood material, which must survive a relight.
+  torch.head.dispose();
+  torch.fire.group.traverse(o => {
+    if(o instanceof THREE.Mesh || o instanceof THREE.Points) {
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+  });
   torch = null;
   if (message) say(message);
 }
@@ -8519,7 +8647,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (signalLabels[signalPrompt.value]) useSignal(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -9159,10 +9287,11 @@ function loop(now: number, manual = false) {
     const workshopFree=freeTrial && !placing.value && !siteNear.value && !atDoor.value && !cooking.value && !chopping.value &&
       !feeding.value && !working.value && !choosingStation.value && player.grounded && !swimming;
     canSaw.value=workshopFree && atSaw();
+    signalPrompt.value=workshopFree ? signalAction() : "";
     canLift.value=workshopFree && snowWell.atWinch(player.x,player.y,player.z);
     canMix.value=workshopFree && atIcebox(doneNear.value);
     if (sawOpen.value && !canSaw.value) sawOpen.value=false;
-    canRelay.value=freeTrial && !canFlight.value && !!torch && sky.night>=.3;
+    canRelay.value=freeTrial && !signalPrompt.value && !canFlight.value && !!torch && !torch.borrowed && sky.night>=.3;
     chaseNear.value=freeTrial && !torch && fauna.some(f=>f.a.species==="squirrel" && !f.pet && !f.feeding && Math.hypot(f.x-player.x,f.z-player.z)<11);
     canRace.value = race || inside.value ? null : courses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 9) || ownCourses().find((c) => Math.hypot(player.x - c.gates[0]!.x, player.z - c.gates[0]!.z) < 7) || null;
     const pen = free && player.grounded && !placing.value && !feedAnim ? nearbyPen(player.x,player.z,PEN_R+3) : null;
@@ -9203,6 +9332,7 @@ function loop(now: number, manual = false) {
   if(mast)mast.root.rotation.y=.18*Math.sin(time*1.6);
   if(homePennants)homePennants.root.rotation.y=.12*Math.sin(time*1.7);
   if (lifting.value || churning) updateIce(dt);
+  tickSignals(time,sky.night);
   wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
   rack?.update(camera.position.x,camera.position.z,sky.night);
   if (rack?.root.visible && pennant) {
@@ -9772,6 +9902,7 @@ onMounted(() => {
       flightBest.value=readFlight(d.flightBest);
       sawBest.value=sawRecord(d.sawBest);
       icePlan.value=d.icePlan===true;
+      signals.value=readSignals(d.signals);
       bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
@@ -9864,6 +9995,7 @@ onMounted(() => {
   swarm=foragers();
   scene.add(swarm.mesh);
   wonders.group.add(grove.group);
+  for(const [x,z] of signalPosts) wonders.solids.push([x,z,.64,2.28]);
   wonders.solids.push(...grove.solids);
   schools=feedingPools(waterSurfaceAt,nearestRiver);
   wonders.group.add(schools.group);
@@ -9910,6 +10042,7 @@ onMounted(() => {
   // Build once the PBR materials exist, including on a cold first visit.
   styleQueued = prepareWorld(textures).then(() => {
     if (!renderer) return;
+    if(wonders)setUpSignals(wonders);
     restoreSites();
     if (restoreBridge) for (const [site, deck] of bridges) {
       if (site.owner || site.id !== restoreBridge) continue;

@@ -1,3 +1,4 @@
+import { watchFire } from "./signalFire";
 import { icebox } from "./icebox";
 import { boardwalkHalf } from "./boardwalk";
 import { lanternParts } from "./lantern";
@@ -21,7 +22,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "icebox" | "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "watchFire" | "icebox" | "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -60,6 +61,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "gateWood", name: "Portal de fusta", what: "Dos pals alts amb una biga i una porta de taulons. Va entre dos trams de tanca o de mur.", radius: 1.6, shelters: false, half: [GATE_WOOD / 2, 0.2] },
   { id: "gateStone", name: "Portal de pedra", what: "Dos pilars amb un arc de pedra i una porta de dues fulles. Va entre dos trams de tanca o de mur.", radius: 2, shelters: false, half: [GATE_STONE / 2, 0.35] },
   { id: "torch", name: "Torxa de peu", what: "Un pal clavat a terra amb una torxa encesa a dalt. Fa llum de nit.", radius: 0.5, shelters: false },
+  { id: "watchFire", name: "Foc de guaita", what: "Retroba el poblat pel fum que s’alça entre els arbres de dia i per les espurnes de nit. El pots encendre i apagar.", radius: .79, plinth: true, clears: [.87,.87], shelters: false },
   { id: "lanternPost", name: "Fanal de fusta", what: "S’encén al capvespre i s’apaga amb la claror del dia.", radius: 0.6, shelters: false },
   { id: "trough", name: "Abeurador", what: "Un tronc buidat ple d'aigua, sobre dos peus.", radius: 1.1, shelters: false },
   { id: "well", name: "Pou", what: "Treu aigua per regar els bancals sense haver d’anar al riu.", clears: [1.01,1.1], radius: 1.3, shelters: false },
@@ -410,6 +412,11 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
   const owned = new Set<{ dispose(): void }>();
   const add = (obj: THREE.Object3D, needs: Material, qty = 1, solid?: Piece["solid"]) => { g.add(obj); pieces.push({ obj, needs, qty, solid }); };
 
+  if(id==="watchFire") {
+    const {base,basket}=watchFire(m);
+    add(base,"stone",4,[[-.38,0,.38,0],[0,-.38,0,.38]]);
+    add(basket,"log",2);
+  }
   if(id==="icebox"){
     const {base,chest}=icebox(m);
     add(base,"stone",3,[-.67,0,.67,0]);

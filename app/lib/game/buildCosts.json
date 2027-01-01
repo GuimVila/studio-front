@@ -54,6 +54,11 @@
     "stone": 0,
     "log": 0
   },
+  "watchFire": {
+    "branch": 0,
+    "stone": 4,
+    "log": 2
+  },
   "lanternPost": {
     "branch": 0,
     "stone": 2,
