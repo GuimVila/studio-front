@@ -336,6 +336,7 @@
           <button v-if="canPen" type="button" :aria-pressed="animalPage && penPage" @click="animalPage = penPage = true">Tancat</button>
         </div>
         <template v-if="!animalPage">
+        <p v-if="bucketFull" class="game__line">Galleda plena · Per regar els bancals</p>
         <h3>Materials</h3>
         <ul class="game__slots">
           <li v-for="o in materials" :key="o.k">
@@ -537,8 +538,9 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sleeping && !cooking && !choosingFurniture && !fishView && (waterAction || benefit || chaseNear || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
+      <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
       <p v-else-if="canFeed" class="game__line">{{ animalLabel(canFeed.f) }} · Ofereix-li menjar</p>
       <p v-else-if="canMount" class="game__line">{{ animalLabel(canMount) }} · Troba {{ specialty(canMount.a.species)?.label }}</p>
@@ -586,8 +588,11 @@
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
         <button v-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed">Cull les maduixes{{ hint(" (E)") }}</button>
+        <button v-else-if="waterAction" type="button" class="game__btn game__btn--primary" @click="useWater">
+          {{ waterAction === "garden" ? "Rega l’hort" : waterAction === "well" ? "Treu aigua" : "Omple la galleda" }}{{ hint(" (E)") }}
+        </button>
         <button v-else-if="canFeed" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="feedAnimal()">Ofereix {{ FOOD_NAME[canFeed.pantry][0].toLowerCase() }}{{ atDoor ? "" : hint(" (E)") }}</button>
-        <button v-else-if="canPick" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="cull">Recull{{ atDoor ? "" : hint(" (E)") }}</button>
+        <button v-else-if="canPick" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="cull">{{ pickupLabel }}{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canFind" type="button" class="game__btn" :class="{ 'game__btn--primary': !atDoor }" @click="takeFind">Agafa-ho{{ atDoor ? "" : hint(" (E)") }}</button>
         <button v-else-if="canStation && !atDoor" type="button" class="game__btn game__btn--primary" @click="waitForTrain">{{ hinted(trainStopped ? "Puja al tren i tria on vas (E)" : waitingForTrain ? "Esperant el tren…" : `Estació: ${canStation.name}. Espera el tren (E)`) }}</button>
         <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
@@ -875,6 +880,9 @@ import { feedingRun, riverPennant } from "~/lib/game/riverSigns";
 import { makeFishingRack, rackPlot, besideRack, bankView, poolView } from "~/lib/game/fishingRack";
 import { startFishing, stepFishing, strike, floatPosition, buildRod, haulSeconds, haulTrout, type FishingState, type Phase } from "~/lib/game/fishing";
 import { berryWings } from "~/lib/game/berryWings";
+import { turnWell, seatWell } from "~/lib/game/drawWell";
+import { riverIris } from "~/lib/game/riverIris";
+import { irrigate, shadeSoil, wateringArc } from "~/lib/game/irrigation";
 import { cropStage, displayCrop, ripeningTime, seatGarden, RIPEN_MS, YIELD, type CropStage } from "~/lib/game/strawberries";
 import { prepareFruitBushes, fruitBush, harvestBush, fruitDetail, looseStrawberry } from "~/lib/game/fruitBushes";
 import { locate, fetchWeather, describe, buildPrecipitation, type Weather, type Place as HomePlace } from "~/lib/game/weather";
@@ -896,7 +904,7 @@ import { chestnut,makeChestnut } from "~/lib/game/chestnut";
 import { cacheLocation, canOpenCache, makeCoffer } from "~/lib/game/coffer";
 import { rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
-import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipBudget, sweetSpot, reachableBank } from "~/lib/game/shore";
+import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipBudget, sweetSpot, reachableBank, lowBank, bucketReach } from "~/lib/game/shore";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, lineAt, vaultFloor, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
@@ -1265,7 +1273,7 @@ function saveGame() {
   try { localStorage.setItem(KEY, JSON.stringify({
     journal, noticesOn:noticesOn.value, showGhost:showGhost.value, valley, keepOpened, gatheredWeek, chart: chart.save(), excursions: [...visited.value],
     branches: branches.value, stones: stones.value, logs: logs.value, bodyEnergy: Math.round(bodyEnergy.value * 100) / 100, health: health.value, pantry: storedFood, chopped: [...chopped], shelters: shelters.value,
-    builds: ownSites(), bridge: savedBridgeId(),
+    builds: ownSites(), bucketFull: bucketFull.value, bridge: savedBridgeId(),
     lastReview: lastReview.value, lastHouse: lastHouse?.id || null, pets: pets.value.map((m) => m.a.species), petNames: pets.value.map(m => m.nickname || ""), petPens: pets.value.map(m => m.pen || ""), following: companion.value ? pets.value.indexOf(companion.value) : -1, penned: fauna.filter((m) => m.pen && (m.pet || m.flock !== undefined)).map((m) => [m.a.species, m.pen]), pos: inside.value ? doorOf(inside.value) : [player.x, player.z], // inside, the door position is saved
     calm: calm.value, raceBest: raceBest.value, raceRuns: raceRuns.value, skipBest: skipBest.value, diveBest: diveBest.value, rod: hasRod.value, found: [...found.value],
   })); } catch { say("No s’ha pogut desar la partida en aquest dispositiu."); }
@@ -4094,8 +4102,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered">;
 const sites: Site[] = [];
 // These queries run several times per step (including both paws).
 // Furnishings and decorations never enter either set.
@@ -4466,6 +4474,7 @@ function refreshSite(st: Site) {
 function seat(g: THREE.Group, bp: BlueprintId, x: number, z: number, rot: number) {
   g.rotation.order = "YXZ";
   if (bp === "pen") return seatPen(g,x,z,rot,heightAt);
+  if (bp === "well") return seatWell(g,x,z,rot,heightAt);
   if (bp === "gardenBed") return seatGarden(g,x,z,rot,heightAt);
   if (bp === "chute") {
     const s = Math.sin(rot), c = Math.cos(rot), half = CHUTE.l / 2;
@@ -5339,6 +5348,7 @@ function confirmPlace() {
 function dropSite(st: Site) {
   homes.delete(st);
   pens.delete(st);
+  if (winding && winding.root === st.s?.group) winding = null;
   gardens.delete(st);
   decks.delete(st);
   if (roofOf === st) resetRoof();
@@ -5367,8 +5377,8 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-function siteRecord({id,bp,x,z,rot,built,ripeAt}: Site): SiteLite {
-  return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt} : {id,bp,x,z,rot,built};
+function siteRecord({id,bp,x,z,rot,built,ripeAt,watered}: Site): SiteLite {
+  return bp==="gardenBed" ? {id,bp,x,z,rot,built,ripeAt,watered} : {id,bp,x,z,rot,built};
 }
 function ownSites(): SiteLite[] {
   const saved = sites.filter((st) => !st.owner).map(siteRecord);
@@ -5389,7 +5399,8 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
-    if (st?.bp==="gardenBed" && l.ripeAt !== undefined && st.ripeAt!==l.ripeAt) {
+    if (st?.bp==="gardenBed" && l.ripeAt !== undefined && (st.ripeAt!==l.ripeAt || !!st.watered!==!!l.watered)) {
+      st.watered = l.watered === true;
       st.ripeAt=l.ripeAt;
       refreshCrop(st,Date.now());
     }
@@ -5441,13 +5452,69 @@ function updateGates(dt: number) {
     }
   }
 }
+const bucketFull = ref(false);
+const waterAction = ref<"well" | "river" | "garden" | null>(null);
+let irises: ReturnType<typeof riverIris> | undefined;
+let gardenSpray: ReturnType<typeof wateringArc> | undefined;
+let winding: { root: THREE.Group; progress: number } | null = null;
+let riverAccess = false;
+let hasGarden = false;
+
+function irrigationAction() {
+  if ((!riverAccess && !doneNear.value) || mount || !canHandlePet() || cooking.value || siteNear.value || atDoor.value ||
+      race || chase || relay || hide || torch || competition.value) return null;
+  const st = doneNear.value;
+  if (bucketFull.value) {
+    return st?.bp === "gardenBed" && gardens.has(st) && !st.watered && gardens.get(st) !== "ripe"
+      ? "garden" : null;
+  }
+  if (st?.bp === "well" && st.s && siteDone(st) && Math.abs(st.s.group.position.y - player.y) < 1.15)
+    return "well";
+  if (riverAccess && hasGarden && !st && !canPick.value && !canFeed.value && !canFind.value && !canStation.value)
+    return "river";
+  return null;
+}
+
+function useWater() {
+  const action = irrigationAction(), st = doneNear.value;
+  if (!action || action !== waterAction.value) return;
+  if (st && Math.hypot(st.x-player.x,st.z-player.z) >= blueprintById[st.bp].radius+1.6) return;
+  if (action === "garden") {
+    if (!st?.s) return;
+    const now = Date.now();
+    const beds = irrigate(st, gardens.keys(), now);
+    if (!beds.length) return;
+    for (const bed of beds) refreshCrop(bed, now);
+    if (!reduced && !calm.value) gardenSpray?.pour(player, st.s.group);
+    bucketFull.value = false;
+    say((beds.length === 1 ? "Bancal regat." : beds.length+" bancals regats.") + " La collita trigarà la meitat.");
+    shareSites();
+  } else {
+    if (action === "river" && !bucketReach(player, nearestRiver(player.x,player.z,9), waterSurfaceAt, surfaceHeight)) return;
+    if (action === "well" && st?.s && !reduced && !calm.value) {
+      if (winding) turnWell(winding.root, 1);
+      winding = {root:st.s.group,progress:0};
+    }
+    bucketFull.value = true;
+    say("Galleda plena. Ja pots regar l’hort.");
+  }
+  if (st) player.dir = Math.atan2(st.x-player.x,st.z-player.z);
+  crouchKey = .42;
+  waterAction.value = null;
+  saveGame();
+}
+
 const gardens = new Map<Site, CropStage>();
 const nearbyCrop = ref<CropStage | null>(null);
+const pickupLabel = computed(() => nearbyCrop.value && canPick.value
+  ? "Recull " + PICKUP_NAME[canPick.value].slice(0, -1).toLowerCase()
+  : "Recull");
 let nextCropCheck = 0;
 function refreshCrop(st: Site, now: number) {
   if (!st.s || !siteDone(st)) { gardens.delete(st); return; }
   st.ripeAt = ripeningTime(st.ripeAt,now);
   const phase = cropStage(st.ripeAt,now);
+  shadeSoil(st.s.group, !!st.watered && phase!=="ripe");
   if (gardens.get(st) === phase) return;
   displayCrop(st.s.group,phase);
   gardens.set(st,phase);
@@ -5455,7 +5522,7 @@ function refreshCrop(st: Site, now: number) {
 function updateCrops() {
   if (gardens.size && time >= nextCropCheck) {
     const now=Date.now();
-    for (const [st,stage] of gardens) if (stage !== "ripe") refreshCrop(st,now);
+    for (const [st,stage] of gardens) if (stage !== "ripe" && cropStage(st.ripeAt!, now) !== stage) refreshCrop(st,now);
     nextCropCheck = time+.5;
   }
   const st=doneNear.value;
@@ -5466,6 +5533,7 @@ function harvestBed() {
   if (!st?.s || st.bp!=="gardenBed" || st.owner || !siteDone(st) || !canHandlePet() || mount ||
       Math.hypot(st.x-player.x,st.z-player.z) >= blueprintById.gardenBed.radius+1.6 ||
       !st.ripeAt || st.ripeAt>now || gardens.get(st)!=="ripe") return;
+  st.watered = false;
   st.ripeAt=now+RIPEN_MS;
   refreshCrop(st,now);
   nearbyCrop.value="flower";
@@ -5516,6 +5584,13 @@ function updateBuilding(dt: number) {
   }
   if (doneNear.value !== done) { doneNear.value = done; undoAsk.value = ""; }
   updateCrops();
+  waterAction.value = irrigationAction();
+  gardenSpray?.update(dt);
+  if (winding) {
+    const t = winding.progress = Math.min(1, winding.progress + dt / 1.68);
+    turnWell(winding.root, t);
+    if (t === 1) winding = null;
+  }
   for (let i = fittingPieces.length - 1; i >= 0; i--) {
     const q = fittingPieces[i]!;
     q.phase = Math.min(1, q.phase + dt / .61);
@@ -6344,6 +6419,7 @@ function onKey(e: KeyboardEvent) {
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
       else if (nearbyCrop.value==="ripe") harvestBed();
+      else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
       else if (nearestPickup) cull();
       else if (canFind.value) takeFind();
@@ -7750,7 +7826,7 @@ function finishCooking(chestnuts: number, trout: number) {
   say(txt.charAt(0).toUpperCase() + txt.slice(1) + ".");
   saveGame();
 }
-const cookShortcut = computed(() => nearbyCrop.value!=="ripe" && !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
+const cookShortcut = computed(() => !waterAction.value && nearbyCrop.value!=="ripe" && !atDoor.value && !canFeed.value && !canPick.value && !canFind.value && !canStation.value && !canRace.value);
 const cookLabel = computed(() => pantry.chestnut > 0 && pantry.trout > 0
   ? "Cuina al foc" : pantry.trout > 0 ? "Fes les truites a la brasa" : "Torra les castanyes");
 function eat() {
@@ -7973,7 +8049,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -8594,6 +8670,9 @@ function loop(now: number, manual = false) {
     const free = !fishing && !surf && !roll && !mount && !ride && !inside.value && !fainting && !sleeping.value && !editor.value;
     const bank = free && riverDistance(player.x,player.z) < 10 ? nearestRiver(player.x,player.z,9) : null;
     const nearWater = !!bank && reachableBank(player,bank,waterSurfaceAt,surfaceHeight);
+    riverAccess = !bucketFull.value && gardens.size > 0 && nearWater && lowBank(player, bank);
+    hasGarden = false;
+    if (riverAccess) for (const st of gardens.keys()) if (!st.owner) { hasGarden = true; break; }
     canSurf.value = nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
     canFish.value = nearWater && !race && !chase && !relay && !hide && !torch && !blockedCast(bank);
     spareRod.value = canFish.value && !hasRod.value && atRack();
@@ -8655,6 +8734,7 @@ function loop(now: number, manual = false) {
   schools?.update(dt,player.x,player.z,reduced || calm.value,!!fishing || !!inside.value);
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
+  irises?.update(player.x, player.z, plots);
   butterflies?.update(time, player, pickups,
     !inside.value && sky.sun > .38 && (weather?.rain ?? 0) < .35 &&
     !(forcedSnow ?? weather?.snow) && groundLook.snowCover.value < .25, reduced || calm.value);
@@ -9198,6 +9278,7 @@ onMounted(() => {
   try {
     const d = JSON.parse(localStorage.getItem(KEY) || "null");
     if (d) {
+      bucketFull.value = d.bucketFull === true;
       if (typeof d.bridge === "string") restoreBridge = d.bridge;
       Object.assign(valley, readValley(d.valley));
       branches.value = d.branches || 0; stones.value = d.stones || 0; logs.value = d.logs || 0; bodyEnergy.value = restoreMeter(d.bodyEnergy); health.value = restoreMeter(d.health); if (d.pantry) for (const k of Object.keys(pantry) as (keyof typeof pantry)[]) pantry[k] = Number(d.pantry[k]) || 0; shelters.value = d.shelters || [];
@@ -9316,6 +9397,9 @@ onMounted(() => {
   chart.clouds();
   prepareLight();
   prepareFruitBushes();
+  irises = riverIris();
+  gardenSpray = wateringArc();
+  scene.add(irises.mesh, gardenSpray.mesh);
   butterflies = berryWings();
   scene.add(butterflies.mesh);
   refillPickups(true);
@@ -9467,6 +9551,8 @@ onBeforeUnmount(() => {
   }
   courseScenery.clear();
   cancelAnimationFrame(raf);
+  gardenSpray?.dispose();
+  irises?.dispose();
   butterflies?.dispose();
   schools?.dispose();
   gamepads?.dispose();

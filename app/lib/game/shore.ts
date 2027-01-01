@@ -121,3 +121,13 @@ export function reachableBank(from: Point, to: Point, water: Water, ground: Grou
   }
   return true;
 }
+
+// A rod reaches much farther than a bucket. The floral marker generator and
+// the actual pickup both check for ground obstructions and a low waterline.
+export function lowBank(from: Point, bank: Point) {
+  return Math.abs(bank.y - from.y) < .85 && (bank.x - from.x) ** 2 + (bank.z - from.z) ** 2 <= 2.25 ** 2;
+}
+
+export function bucketReach(from: Point, bank: Point | null, water: Water, ground: Ground) {
+  return !!bank && lowBank(from, bank) && reachableBank(from, bank, water, ground);
+}
