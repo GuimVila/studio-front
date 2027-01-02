@@ -78,12 +78,12 @@ test("spin adds height without adding horizontal motion or charging for the asce
 test("walk, sprint and release have bounded acceleration across input sources", async () => {
   const { pace,wantsRun,RUN_SPEED,WALK_SPEED } = await import("../app/lib/game/movement.ts");
   assert.ok(RUN_SPEED>2*WALK_SPEED);
-  for (const key of [0,1,2,3]) {
-    const request = [0,1,2,3].map(i=>i===key);
+  for (const key of [0,1,2]) {
+    const request = [0,1,2].map(i=>i===key);
     assert.ok(wantsRun(...request,100));
     assert.ok(!wantsRun(...request,10));
   }
-  assert.ok(!wantsRun(false,false,false,false,100));
+  assert.ok(!wantsRun(false,false,false,100));
   for (const hz of [15,30,60,120]) {
     let v=WALK_SPEED;
     for (const target of [RUN_SPEED,WALK_SPEED]) {
@@ -142,4 +142,42 @@ test("the downhill hint stays off at a cliff or after a short dip",()=>{
   assert.equal(rollingSlope(0,0,0,(_,z)=>-.6*z),true);
   assert.equal(rollingSlope(0,0,0,(_,z)=>z>7 ? -30 : -.6*z),false);
   assert.equal(rollingSlope(0,0,0,(_,z)=>-Math.min(3,z)*.6),false);
+});
+
+test("ten seconds on level ground stay within one paw of the same distance at 5–120 Hz", async () => {
+  const { strideTime, steerStep, walkStep, WALK_SPEED, RUN_SPEED } = await import("../app/lib/game/movement.ts");
+  for (const speed of [WALK_SPEED, RUN_SPEED]) {
+    const distances = [5, 10, 15, 30, 60, 120].map(hz => {
+      const v = { x: 0, z: 0 };
+      let x = 0;
+      for (let frame = 0; frame < 10 * hz; frame++) {
+        const dt = strideTime(1 / hz, v.x > 0);
+        steerStep(v, 1, 0, dt);
+        const length = dt * v.x * speed;
+        const steps = Math.ceil(dt * speed / .32);
+        for (let i=0; i<steps; i++) [x] = walkStep(x, 0, x + length / steps, 0, 0, () => 0);
+      }
+      return x;
+    });
+    console.log("10s", speed, distances.map(v=>v.toFixed(2)));
+    assert.ok(Math.max(...distances) - Math.min(...distances) < .8);
+    assert.ok(Math.min(...distances) > speed * 9.79);
+  }
+  assert.equal(strideTime(4, true), .066);
+  assert.equal(strideTime(.18, false), .066);
+});
+
+test("a fast oblique roll skips once, a dive or a slow entry sinks into a swim", async () => {
+  const { skimWater } = await import("../app/lib/game/movement.ts");
+  assert.equal(skimWater(0,0,0), null);
+  assert.equal(skimWater(5,3,-1), null);
+  assert.equal(skimWater(8,0,-8), null);
+  assert.equal(skimWater(21,0,-14), null);
+  for (const speed of [7,10,14,24,90]) {
+    const { vx,vy,vz } = skimWater(speed*.6,-speed*.8,-2);
+    assert.ok(Math.abs(vx/vz+.75)<1e-6);
+    assert.ok(Math.hypot(vx,vz)<=5.81);
+    assert.ok(vy*vy/64 <= .48 && vy>3);
+    assert.equal(skimWater(vx,vz,-vy), null);
+  }
 });

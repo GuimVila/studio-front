@@ -47,8 +47,13 @@ test("the field remains bounded across a save, grows once per row and cannot bor
   });
   const copy = readField(f);
   copy.rows[1] = "wheat";
-  assert.deepEqual(produce(f), { carrot: 8, flax: 4, wheat: 4 });
-  assert.deepEqual(produce(copy), { carrot: 8, flax: 0, wheat: 8 });
+  assert.deepEqual(produce(f), { carrot: 8, flax: 4, wheat: 4, sunflower: 0 });
+  assert.deepEqual(produce(copy), {
+    carrot: 8,
+    flax: 0,
+    wheat: 8,
+    sunflower: 0,
+  });
   for (const bad of [
     null,
     { width: 0, rows: [] },
@@ -145,7 +150,7 @@ test("loaves work with the meal selector and a woven scarf survives reloading", 
   assert.equal(fabric(linen.id), linen);
   assert.deepEqual(
     readGranary({ flax: -1, wheat: 4, carrot: "abc", linen: true, seed: 1 }),
-    { flax: 0, wheat: 4, carrot: 0, linen: true, seed: false },
+    { flax: 0, wheat: 4, carrot: 0, linen: true, seed: false, sunSeed: false },
   );
 });
 
@@ -164,4 +169,136 @@ test("the rotated plot survey visits each point once and reuses a stationary pre
   assert.match(survey(plan, 4, 0, 0), /aigua/);
   assert.equal(survey({ ...plan, width: 1 }, 4, 0, 0), "");
   assert.match(survey(plan, 0, 19, Math.PI / 2), /pendent/);
+});
+
+test("sunflowers have distinct stages, seed packets are permanent and a harvest gives edible handfuls", () => {
+  const stages = ["flower", "green", "ripe"].map((k) =>
+    standOf("sunflower", k),
+  );
+  assert.equal(standOf("sunflower", "ripe"), stages[2]);
+  let h = 0;
+  for (const geo of stages) {
+    geo.computeBoundingBox();
+    assert.ok(geo.boundingBox.max.y > h);
+    h = geo.boundingBox.max.y;
+    assert.ok(geo.attributes.normal.array.every(Number.isFinite));
+    assert.ok(geo.index.array.every((i) => i < geo.attributes.position.count));
+  }
+  assert.equal(readGranary({ sunSeed: "true" }).sunSeed, false);
+  assert.equal(readGranary({ sunSeed: true }).sunSeed, true);
+  assert.deepEqual(
+    produce(readField({ width: 4, rows: ["sunflower", "flax", "sunflower"] })),
+    { wheat: 0, carrot: 0, flax: 4, sunflower: 8 },
+  );
+  assert.equal(chooseMeal({ pips: 3 }, 80, 99), "pips");
+  assert.deepEqual(serving("pips", 97, 98), { energy: 3, health: 2 });
+});
+
+test("only visible sunflowers near ground grant seeds, and the same clumps return when a house moves", async () => {
+  const { sunflowerPatch } = await load.import(
+    "../app/lib/game/sunflowerPatch.ts",
+  );
+  const patch = sunflowerPatch([2, 4], () => 3);
+  const empty = [];
+  patch.update(empty);
+  assert.ok(patch.seedAt(12, 3, 9));
+  assert.ok(!patch.seedAt(12, 5, 9));
+  assert.ok(!patch.seedAt(12, 3, 12));
+  const before = patch.mesh.instanceMatrix.array.slice();
+  const version = patch.mesh.instanceMatrix.version;
+  patch.update(empty);
+  assert.equal(patch.mesh.instanceMatrix.version, version);
+  patch.update([[12, 9, 0.24, 7, 5]]);
+  assert.ok(!patch.seedAt(12, 3, 9));
+  assert.equal(patch.mesh.visible, false);
+  patch.update(empty);
+  assert.deepEqual(patch.mesh.instanceMatrix.array, before);
+  patch.dispose();
+});
+
+test("bees fly to the actual flowering row within six metres, after rotation and independent of field centre", async () => {
+  const { sunflowerAt, nearestSunflower } = await load.import(
+    "../app/lib/game/apiary.ts",
+  );
+  const plot = {
+    x: 2,
+    z: 5,
+    rot: 0,
+    field: { width: 5, rows: ["sunflower", "flax", "wheat"] },
+  };
+  const hive = { x: 4, z: -2 };
+  assert.deepEqual(sunflowerAt(hive, plot), { x: 4, z: 4, distance2: 36 });
+  assert.equal(sunflowerAt({ ...hive, z: -2.01 }, plot), undefined);
+  assert.equal(sunflowerAt({ x: 2, z: 11 }, plot), undefined);
+  assert.equal(sunflowerAt(hive, { ...plot, owner: 3 }), undefined);
+  assert.deepEqual(sunflowerAt(hive, { ...plot, rot: Math.PI / 2 }), {x:1,z:3,distance2:34});
+  assert.equal(sunflowerAt(hive, { ...plot, rot: Math.PI }), undefined);
+  const near = { ...plot, x: 4, z: 2 };
+  const target = nearestSunflower(hive, [plot, near, plot]);
+  assert.deepEqual(target, { x: 4, z: 1, distance2: 9 });
+  assert.equal(nearestSunflower(hive, []), undefined);
+});
+
+test("a finished field submits one soil and one draw per crop without moving or dropping a clump", async () => {
+  const { batchField } = await load.import("../app/lib/game/fieldBatch.ts");
+  const { Matrix4 } = await import("three");
+  const f = { width: 5, rows: ["wheat", "carrot", "wheat", "carrot"] };
+  const s = buildStructure("field", defaultBuildMaterials(), f);
+  seatField(s.group, 4, 10, 0.53, (x, z) => 0.16 * x - 0.13 * z);
+  showPieces(s, 4, "site");
+  function inspect() {
+    let draws = 0,
+      triangles = 0;
+    const plants = [];
+    s.group.updateMatrixWorld(true);
+    s.group.traverseVisible((o) => {
+      if (!o.isMesh) return;
+      draws++;
+      triangles += (o.geometry.index.count / 3) * (o.count ?? 1);
+      if (!o.isInstancedMesh) return;
+      for (let i = 0; i < o.count; i++) {
+        const m = new Matrix4();
+        o.getMatrixAt(i, m);
+        plants.push(
+          o.geometry.id +
+            " " +
+            m
+              .premultiply(o.matrixWorld)
+              .elements.map((n) => n.toFixed(5))
+              .join(","),
+        );
+      }
+    });
+    return { draws, triangles, plants: plants.sort() };
+  }
+  const separate = inspect();
+  assert.equal(separate.draws, 8);
+  batchField(s.group);
+  assert.deepEqual(inspect(), { ...separate, draws: 3 });
+  const soil = s.group.getObjectByName("Finished field").children[0];
+  paintField(s.group, f, "green", true);
+  batchField(s.group);
+  assert.equal(soil.material, s.group.userData.wet);
+  assert.equal(inspect().plants.length, 20);
+  let disposed = 0;
+  soil.geometry.addEventListener("dispose", () => disposed++);
+  const mono = { ...f, rows: Array(4).fill("sunflower") };
+  paintField(s.group, mono, "ripe", false);
+  batchField(s.group);
+  assert.equal(disposed, 1);
+  assert.equal(inspect().draws, 2);
+  assert.equal(inspect().plants.length, 20);
+  seatField(s.group, 6, 8, 2, () => 1);
+  const moved = inspect();
+  assert.equal(moved.draws, 8);
+  batchField(s.group);
+  assert.deepEqual(inspect(), { ...moved, draws: 2 });
+  const group = s.group.getObjectByName("Finished field");
+  for (const o of group.children)
+    (o.isInstancedMesh ? o : o.geometry).addEventListener(
+      "dispose",
+      () => disposed++,
+    );
+  s.dispose();
+  assert.equal(disposed, 3);
 });

@@ -10,6 +10,7 @@ import { catches } from "./challenges";
 import { riverFish } from "./fishModel";
 import { makeBed, CABIN_HOME, STONE_HOME, type HomePlan, CABIN_FLOOR, cabinBase, entranceSteps, doorFrame, windowFrame, roofPanel, countryFurniture } from "./homestead";
 import { drawHive } from "./hiveModel";
+import { releaseField } from "./fieldBatch";
 import { drawField } from "./fieldModel";
 import type { Field } from "./field";
 import { drawWell } from "./drawWell";
@@ -1552,6 +1553,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
     if (!mesh.userData.sharedGeometry) owned.add(mesh.geometry);
   });
   const structure: Structure = { group: g, pieces, dispose() {
+    if(id==="field")releaseField(g);
     structure.plan?.dispose();
     delete structure.plan;
     for (const resource of owned) resource.dispose();

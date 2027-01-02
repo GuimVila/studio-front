@@ -75,6 +75,32 @@ La barraca i la pila s’inspiren en el [carboneig del Montseny](https://parcs.d
 
 Amb Nuxt al port 4374 i Playwright, executa `node scripts/game-watch-fire.mjs 4374`. La prova camina des de la barraca, recarrega la partida al primer braser i continua fins al segon. Reposiciona el personatge per comprovar el poblat. Per comparar el mateix tram de dia i de nit, fes servir `node scripts/game-lantern-cost.mjs 4374 /tmp/carbonera --camp`. L’opció `--fires` col·loca sis torxes a la mateixa parcel·la i compta els canvis de versió dels atributs de partícules durant el mostreig. Aquest recompte mesura les actualitzacions sol·licitades a Three.js, no el temps que tarda la GPU a dibuixar-les.
 
+## Del mas al rusc
+
+Al costat de la segona masia de Fonaments hi ha una clapa de gira-sols. Passar-hi a peu permet sembrar-ne tants rengles com vulguis. El camp admet blat, pastanagues, lli i gira-sols combinats. Apropa el rengle a menys de sis metres del rusc i espera que floreixi. Quan la mel estigui a punt pots agafar dos pots. Si culls les pipes per menjar-te-les, el rusc torna a produir un pot fins que hi hagi flors noves.
+
+La tria entre collir i mantenir les flors combina la [collita de gira-sols de Stardew Valley](https://stardewvalleywiki.com/Sunflower) i la [relació entre les abelles, les flors i els ruscs de Minecraft](https://www.minecraft.net/en-us/article/minecraft-snapshot-19w34a). La distància i el rendiment són regles de la vall.
+
+Amb Nuxt al port 4376, executa `node scripts/game-field.mjs 4376 --sun` per comprovar la descoberta, el camp, la mel i la recàrrega. Per mesurar sis camps a la mateixa partida, executa `node scripts/game-lantern-cost.mjs 4376 /tmp/camps --fields --paired`. El terreny i les plantes acabades es dibuixen per conreu. Cada rengle continua tenint la seva animació durant la construcció.
+
+## El molí i la baixada fins al riu
+
+El molí d’Edició és una interpretació lliure dels [molins fariners de Formentera](https://www.illesbalears.travel/index.php/ca/formentera/ruta-dels-molins). Les sis veles giren amb els pals, el cordam i l’eix. L’herba del prat conserva la mateixa amplada i alçada quan es passa del model de prop a la imatge de lluny.
+
+Per rodolar, prem C en moviment. Si entres de pla a l’aigua fonda a partir de 7 m/s, fas un sol rebot curt abans de nedar. Si hi entres a poc a poc o en picat, passes a nedar directament. Per agafar la taula, prem V o toca «Surfeja» a la riba. La idea de fer servir l’embranzida a la superfície ve d’[Hydrocity](https://www.soniczone0.com/games/sonic3/hydrocity/). La prova `node scripts/game-mill.mjs 4376` comprova les tres entrades i l’activació manual.
+
+La marxa sostinguda a peu admet fotogrames de fins a 210 ms i limita cada desplaçament llarg a passos de 32 cm per consultar les col·lisions. Les pauses més llargues es descarten. Vegeu [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) i la prova de deu segons a `test/movement.test.mjs`.
+
+## Controls tàctils
+
+La palanca pren com a punt neutre el lloc on poses el dit. Els primers 5 píxels absorbeixen petits moviments involuntaris. A partir d’aquí, com més allunyes el dit, més llarg és el pas. Al límit encara camines. Toca «Córrer» per esprintar i «Caminar» per tornar al pas.
+
+A l’exterior, la càmera gira progressivament darrere teu. Manté la direcció de la marxa mentre aguantes la palanca. Per canviar el punt de referència, torna al centre o aixeca el dit i torna a tocar. Amb un altre dit pots mirar al voltant. Quan el deixes anar, la càmera espera 1,2 segons abans de tornar a seguir-te si et mous. El seguiment respecta la inclinació i el zoom que has triat. Es desactiva en col·locar construccions.
+
+El seguiment s’inspira en [el mode Follow de Roblox](https://en.help.roblox.com/hc/en-us/articles/203314230-In-experience-Settings-and-Help) i la pausa en [el recentratge de Cinemachine](https://docs.unity3d.com/ja/Packages/com.unity.cinemachine%402.6/api/Cinemachine.AxisState.Recentering.html). Els valors estan ajustats a la vall.
+
+Amb Nuxt al port 4382 i Playwright, `node scripts/game-touch.mjs 4382` prova la palanca i el botó de córrer, els girs, la mirada manual i la cancel·lació del gest. Utilitza una partida independent amb entrades tàctils simulades a Chrome en horitzontal i vertical.
+
 ## Què acredita la prova
 
 Les proves de Node cobreixen les regles, les quatre curses, els costos, les miniatures, els pendents i el calendari. La prova local de dues sessions de Chromium a `scripts/game-network-live.mjs` utilitza dos usuaris temporals independents de Sanctum, Laravel i Reverb. Comprova l’accés, el xat, sortir i tornar, el descans, el concurs, l’absència i la cursa. S’automatitza el pas per les portes per provar la sincronització. Els temps obtinguts no serveixen per equilibrar el circuit.

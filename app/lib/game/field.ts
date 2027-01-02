@@ -1,7 +1,12 @@
-export const crops = ["wheat", "carrot", "flax"] as const;
+export const crops = ["wheat", "carrot", "flax", "sunflower"] as const;
 export type Crop = (typeof crops)[number];
 export type Field = { width: number; rows: Crop[] };
-export const cropNames = { wheat: "Blat", carrot: "Pastanaga", flax: "Lli" };
+export const cropNames = {
+  wheat: "Blat",
+  carrot: "Pastanaga",
+  flax: "Lli",
+  sunflower: "Gira-sol",
+};
 export const defaultField: Field = {
   width: 3,
   rows: ["wheat", "carrot", "wheat"],
@@ -41,19 +46,27 @@ export function fieldHalf(f: Field): [number, number] {
 }
 export const rowCost = (width: number) => Math.ceil(width / 2);
 export function produce(f: Field) {
-  const stock = { wheat: 0, carrot: 0, flax: 0 };
+  const stock = { wheat: 0, carrot: 0, flax: 0, sunflower: 0 };
   for (const k of f.rows) stock[k] += f.width;
   return stock;
 }
 export function newGranary() {
-  return { wheat: 0, carrot: 0, flax: 0, seed: false, linen: false };
+  return {
+    wheat: 0,
+    carrot: 0,
+    flax: 0,
+    sunSeed: false,
+    seed: false,
+    linen: false,
+  };
 }
 export function readGranary(input?: Partial<ReturnType<typeof newGranary>>) {
   const stock = newGranary();
-  for (const k of crops) {
+  for (const k of ["wheat", "carrot", "flax"] as const) {
     const n = input?.[k];
     if (typeof n === "number" && Number.isSafeInteger(n) && n > 0) stock[k] = n;
   }
+  stock.sunSeed = input?.sunSeed === true;
   stock.seed = input?.seed === true;
   stock.linen = input?.linen === true;
   return stock;

@@ -12,10 +12,13 @@ import {
 const props = defineProps<{
   initial: Field;
   seed: boolean;
+  sunSeed: boolean;
   branches: number;
   replant: boolean;
 }>();
 const emit = defineEmits<{ confirm: [field: Field] }>();
+const locked = (k: Crop) =>
+  (k === "flax" && !props.seed) || (k === "sunflower" && !props.sunSeed);
 const a = ref(0),
   b = ref((props.initial.rows.length - 1) * 5 + props.initial.width - 1);
 const bounds = computed(() => dimensions(a.value, b.value));
@@ -90,6 +93,11 @@ defineExpose({ confirm });
           ? "Arrossega o toca dues cantonades per delimitar el camp."
           : "Toca l’altra cantonada. Torna a tocar la mateixa per fer un sol quadre."
       }}
+      {{
+        sunSeed
+          ? "Els gira-sols florits a 6 m del rusc doblen la mel. Collits, donen pipes."
+          : "Als masos de Fonaments hi trobaràs gira-sols."
+      }}
     </p>
     <div class="layout">
       <div
@@ -141,6 +149,32 @@ defineExpose({ confirm });
                 stroke-linecap="round"
               />
             </g>
+            <g v-else-if="choices[Math.floor((i - 1) / 5)] === 'sunflower'">
+              <path
+                d="M16 17V30M16 26Q8 25 8 20Q15 20 16 26M16 28Q24 27 24 22Q18 22 16 28"
+                stroke="#90bd55"
+                fill="#90bd55"
+                stroke-width="1.7"
+              />
+              <ellipse
+                v-for="k in 13"
+                :key="k"
+                cx="16"
+                cy="5.6"
+                rx="1.87"
+                ry="4.3"
+                fill="#ffc632"
+                :transform="'rotate(' + (360 * k) / 13 + ' 16 12)'"
+              />
+              <circle
+                cx="16"
+                cy="12"
+                r="5.6"
+                fill="#613013"
+                stroke="#e99615"
+                stroke-width="1.6"
+              />
+            </g>
             <g v-else>
               <ellipse
                 v-for="k in 5"
@@ -158,7 +192,10 @@ defineExpose({ confirm });
         </button>
       </div>
       <div class="rows">
-        <label v-for="(_, i) in rows" :key="i" :style="{ '--row': bounds.top + i + 1 }"
+        <label
+          v-for="(_, i) in rows"
+          :key="i"
+          :style="{ '--row': bounds.top + i + 1 }"
           ><span>{{ i + 1 }}</span>
           <select
             v-model="choices[bounds.top + i]"
@@ -168,10 +205,9 @@ defineExpose({ confirm });
               v-for="key in crops"
               :key="key"
               :value="key"
-              :disabled="key === 'flax' && !seed"
+              :disabled="locked(key)"
             >
-              {{ cropNames[key]
-              }}{{ key === "flax" && !seed ? " · Per descobrir" : "" }}
+              {{ cropNames[key] }}{{ locked(key) ? " · Per descobrir" : "" }}
             </option>
           </select>
         </label>
@@ -183,6 +219,11 @@ defineExpose({ confirm });
         seed
           ? "Lli per teixir una bufanda al teler."
           : "Trobaràs el lli entre els lliris del riu. Busca’n les flors blaves."
+      }}
+      {{
+        sunSeed
+          ? "Els gira-sols florits a 6 m del rusc doblen la mel. Collits, donen pipes."
+          : "Als masos de Fonaments hi trobaràs gira-sols."
       }}
     </p>
     <div class="foot">
@@ -328,10 +369,10 @@ select:focus-visible {
   .rows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto;
-    gap: .5rem 1rem;
+    gap: 0.5rem 1rem;
   }
   select {
-    padding-inline: .35rem;
+    padding-inline: 0.35rem;
   }
   label {
     grid-row: auto;

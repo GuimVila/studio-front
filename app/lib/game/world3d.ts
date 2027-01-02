@@ -1,3 +1,4 @@
+import { windmill } from "./windmill";
 import { arbucies, coast, coastalHeight, congost, geo, lowerTordera, mogent, santaColoma, seaLevel, sils, silsDrain, tenes, upperTenes } from "./hydrography";
 export { geo } from "./hydrography";
 import { trailHat } from "./hats";
@@ -1965,30 +1966,9 @@ function buildPlace(zone: string, color: string, R: () => number, id = "") {
         add(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 20), accent, 0, 3.0, 4.32).rotation.x = Math.PI / 2; // the mark painted on the lintel
         break;
       }
-      case "edicio": { // windmill: a tower 6 m across and 8.5 m high, a conical cap and four sails 11 m across
-        const H = 8.5;
-        cyl(stone, 3.25, 3.3, 0.8, 0.4);
-        cyl(render, 2.5, 3.1, H, H / 2);
-        cyl(ashlar, 2.62, 2.62, 0.3, H);
-        add(new THREE.ConeGeometry(3, 2.8, 24), tile, 0, H + 1.5, 0);
+      case "edicio": {
+        windmill(g, { stone, ashlar, render, wood, tile, iron, dark });
         doorway(3.15);
-        windowAt(0, 4.6, 2.78, 0.7, 1.0);
-        const blades = new THREE.Group();
-        blades.name = "blades";
-        blades.position.set(3.15, 7, 0);
-        const part = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => { const me = new THREE.Mesh(geo, mat); me.position.set(x, y, z); me.castShadow = true; if (mat.userData.realKind) me.userData.kind = mat.userData.realKind; return me; };
-        blades.add(part(new THREE.CylinderGeometry(0.28, 0.28, 1.6, 12).rotateZ(Math.PI / 2), wood, -0.4, 0, 0));
-        for (let k = 0; k < 4; k++) {
-          const sail = new THREE.Group();
-          sail.rotation.x = (k / 4) * Math.PI * 2;
-          sail.add(part(new THREE.BoxGeometry(0.16, 5.6, 0.16), wood, 0.25, 2.8, 0));
-          sail.add(part(new THREE.BoxGeometry(0.04, 4.2, 1.25), accent, 0.25, 3.4, 0.7));
-          for (let y = 1.4; y <= 5.5; y += 0.82) sail.add(part(new THREE.BoxGeometry(0.07, 0.07, 1.3), wood, 0.25, y, 0.7));
-          sail.add(part(new THREE.BoxGeometry(0.07, 4.2, 0.07), wood, 0.25, 3.4, 1.33));
-          blades.add(sail);
-        }
-        g.add(blades);
-        g.userData.blades = blades;
         break;
       }
       case "mescla": { // lighthouse: 5.4 m across at the foot, 19 m to the tip, a gallery and a lantern

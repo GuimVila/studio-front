@@ -124,7 +124,7 @@
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="16" cy="4" r="2"/><path d="m5 10 4-3 5 1 3 4h4m-7-4-4 7 6 2-1 5m-5-7-3 4-5 1"/>
           </svg>
-          Córrer <kbd v-if="!touch">Shift</kbd>
+          {{ touch && runToggle ? "Caminar" : "Córrer" }} <kbd v-if="!touch">Shift</kbd>
         </button>
         <p v-if="companion && !mounted" class="game__line">{{ petsText }}</p>
       </section>
@@ -193,16 +193,16 @@
     <template v-if="touch && !editor && !loading && !arrangingFurniture && !choosingFurniture && !siteOverview">
       <div
         class="game__stick"
-        :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
+        :class="{ 'is-held': stick.id !== null, 'is-running': runActive }"
         role="application"
-        aria-label="Palanca per caminar; fins al límit, córrer"
+        aria-label="Palanca per caminar. Activa Córrer per esprintar."
         @pointerdown.prevent="stickDown"
         @pointermove.prevent="stickMove"
         @pointerup.prevent="stickUp"
         @pointercancel="stickUp"
         @lostpointercapture="stickUp"
       >
-        <span class="game__stick-knob" :style="{ transform: `translate(${stick.x * 2.4}rem, ${stick.y * 2.4}rem)` }" />
+        <span class="game__stick-knob" :style="{ transform: `translate(${stick.x * stick.travel}px, ${stick.y * stick.travel}px)` }" />
       </div>
       <div class="game__pads" aria-label="Moviments">
         <button v-if="fishView" type="button" class="game__pad game__pad--main" @pointerdown.prevent="fishKey(true)" @pointerup="fishKey(false)" @pointercancel="fishKey(false)" @pointerleave="fishKey(false)">Estira</button>
@@ -295,7 +295,7 @@
           </p>
         </div>
         <button v-if="buildTab === 'furniture' && roomFurniture.length" type="button" class="game__btn game__move-room" @click="chooseFurniture">Mou els mobles</button>
-        <FieldPlanner v-if="buildTab==='field'" ref="planner" :initial="replant?.field ?? draftField" :seed="granary.seed" :branches="branches" :replant="!!replant" @confirm="submitField"/>
+        <FieldPlanner v-if="buildTab==='field'" ref="planner" :initial="replant?.field ?? draftField" :seed="granary.seed" :sun-seed="granary.sunSeed" :branches="branches" :replant="!!replant" @confirm="submitField"/>
         <ul v-else class="game__plans-grid" role="list">
           <li v-for="b in buildShown" :key="b.id">
             <button type="button" class="game__plan-card" :class="{ 'game__plan-card--locked': !!b.locked }" :aria-pressed="buildChosen?.id === b.id" @click="buildPick = b.id" @dblclick="!b.locked && startPlacing(b.id)">
@@ -605,7 +605,7 @@
           <span class="game__chop-text">{{ mixing ? 'Fent el sorbet…' : 'Fes un sorbet' + (canChurn(pantry) ? hint(" (E)") : '') }}</span>
         </button>
         <button v-else-if="nearbyCrop === 'ripe' && !atDoor" type="button" class="game__btn game__btn--primary" @click="harvestBed()">{{ doneNear?.field ? "Cull el camp" : "Cull les maduixes" }}{{ hint(" (E)") }}</button>
-        <button v-else-if="honeyReady && !atDoor" type="button" class="game__btn game__btn--primary" @click="collectHoney">Recull la mel{{ hint(" (E)") }}</button>
+        <button v-else-if="honeyReady && !atDoor" type="button" class="game__btn game__btn--primary" @click="collectHoney">{{ doublesHoney ? "Recull dos pots de mel" : "Recull la mel" }}{{ hint(" (E)") }}</button>
         <button v-else-if="waterAction" type="button" class="game__btn game__btn--primary" @click="useWater">
           {{ waterAction === "garden" ? "Rega l’hort" : waterAction === "well" ? "Treu aigua" : "Omple la galleda" }}{{ hint(" (E)") }}
         </button>
@@ -690,8 +690,8 @@
         <p class="game__note">Caminar no gasta energia. Córrer, saltar, nedar i talar gasten energia. Si s’acaba, encara pots caminar. Atura’t per recuperar-ne fins a {{ REST_LIMIT }}.</p>
         <p class="game__note">Els cops forts rodolant i les caigudes de la taula et treuen salut. Menjar recupera salut i energia, sobretot si cuines. Un llit o un refugi et restaura tots dos indicadors. A la nit també et permet avançar fins a l’alba.</p>
         <dl v-if="touch" class="game__controls">
-          <dt>Palanca</dt><dd>Camina amb la palanca. Per córrer, empeny-la fins al límit o activa «Córrer».</dd>
-          <dt>Arrossegar el paisatge</dt><dd>Girar la càmera</dd>
+          <dt>Palanca</dt><dd>Arrossega el dit a poc a poc per fer passes curtes. Prem «Córrer» per esprintar i «Caminar» per tornar al pas.</dd>
+          <dt>Càmera</dt><dd>Et segueix quan camines. Arrossega el paisatge amb un altre dit per mirar al voltant.</dd>
           <dt>Pessigar</dt><dd>Apropar o allunyar la càmera</dd>
           <dt>Salta</dt><dd>Saltar. Un altre cop a l'aire, doble salt</dd>
           <dt>Bola</dt><dd>Fer la bola i rodolar; la palanca la dirigeix. Un altre cop, aixecar-se</dd>
@@ -863,7 +863,10 @@ import { sawRecord } from "~/lib/game/sawCuts";
 import { sawBench, bySawBench } from "~/lib/game/riverMill";
 import { drapePath } from "~/lib/game/pathSurface";
 import FieldPlanner from "~/components/FieldPlanner.vue";
-import { apiary, approachComb, takeHoney } from "~/lib/game/apiary";
+import { batchField } from "~/lib/game/fieldBatch";
+import { sunflowerPatch } from "~/lib/game/sunflowerPatch";
+import { sunflowerSeeds } from "~/lib/game/sunflower";
+import { apiary, approachComb, takeHoney, sunflowerAt, nearestSunflower } from "~/lib/game/apiary";
 import { foragers, wildComb, honeyJar } from "~/lib/game/hiveModel";
 import { FLIGHT_SECONDS, glowCircuit, inSwarm, nextSwarm, readFlight, flightTime, glowTrail } from "~/lib/game/fireflyFlight";
 import { lightPost } from "~/lib/game/lantern";
@@ -883,7 +886,8 @@ import { nearPlaneLift } from "~/lib/game/nearPlane";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
-import { steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, walkStep, traversable, spinSpeed, WALK_SPEED, RUN_SPEED, pace, wantsRun, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
+import { thumbAxes, touchHeading } from "~/lib/game/touchControls";
+import { strideTime, skimWater, steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, walkStep, traversable, spinSpeed, WALK_SPEED, RUN_SPEED, pace, wantsRun, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import { dressStand, riverFish } from "~/lib/game/fishModel";
 import { feedingPools, feedingSpecies } from "~/lib/game/feedingPools";
 import { catches, catchAt, specimen, recordCatch, chapter, crossing, journalFrom, lineBonus, newJournal, roundMs, roundScore, trailScore, type Catch } from "~/lib/game/challenges";
@@ -1234,24 +1238,31 @@ const hinted = (s: string) => (touch.value ? s.replace(/ \((mantén )?[A-Z]\)/g,
 const runToggle = ref(false);
 const runActive = ref(false);
 const runAvailable = computed(() => calm.value || bodyEnergy.value >= RUN_MINIMUM);
-const stick = reactive({ id: null as number | null, x: 0, y: 0, run: false });
+const stick = reactive({ id: null as number | null, x: 0, y: 0, travel: 0 });
+const touchView = touchHeading();
+let thumbX = 0, thumbY = 0, thumbRadius = 0;
 function stickDown(e: PointerEvent) {
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  stick.id = e.pointerId; player.goal = null;
-  stickMove(e);
+  if (stick.id !== null) return;
+  const pad = e.currentTarget as HTMLElement;
+  pad.setPointerCapture(e.pointerId);
+  // Measure once per gesture. Moving the knob only changes its transform.
+  thumbX = e.clientX;
+  thumbY = e.clientY;
+  thumbRadius = Math.max(40, pad.clientWidth * .44);
+  stick.travel = (pad.clientWidth - pad.firstElementChild!.clientWidth) * .5;
+  stick.id = e.pointerId;
+  player.goal = null;
 }
 function stickMove(e: PointerEvent) {
   if (e.pointerId !== stick.id) return;
-  const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), R = b.width / 2;
-  let x = (e.clientX - b.left - R) / (R * 0.8), y = (e.clientY - b.top - R) / (R * 0.8);
-  const d = Math.hypot(x, y);
-  stick.run = d > (stick.run ? .83 : .97);
-  if (d > 1) { x /= d; y /= d; }
-  stick.x = x; stick.y = y;
+  thumbAxes(stick, e.clientX - thumbX, e.clientY - thumbY, thumbRadius);
+  if (!stick.x && !stick.y) touchView.reset();
 }
 function stickUp(e?: PointerEvent) {
   if (e && e.pointerId !== stick.id) return;
-  stick.id = null; stick.x = 0; stick.y = 0; stick.run = false;
+  stick.id = null;
+  stick.x = stick.y = 0;
+  touchView.reset();
 }
 function touchRoll() { if (roll) stopRoll(); else if (Math.hypot(stick.x, stick.y) > 0.2) startRoll(); else { chargeHeld = true; startCharge(); } }
 function touchRollEnd() { chargeHeld = false; }
@@ -2522,15 +2533,16 @@ const nearby = ref("");
 // No hunting: animals are fed, not eaten.
 type Food = "mushroom" | "strawberryTree" | "chestnut" | "blackberry" | "strawberry" | "hazelnut";
 type PickupType = "branch" | "stone" | "trunk" | Food;
-type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet"; // everything you can eat
+type Dish = Food | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet" | "pips"; // everything you can eat
 const FOODS: Food[] = ["mushroom", "strawberryTree", "chestnut", "blackberry", "strawberry", "hazelnut"];
 const canPick = ref<null | PickupType>(null);
-const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0, honey: 0, sorbet: 0 });
+const pantry = reactive<Record<Dish, number>>({ mushroom: 0, strawberryTree: 0, chestnut: 0, blackberry: 0, strawberry: 0, hazelnut: 0, roastedChestnuts: 0, trout: 0, grilledTrout: 0, bread: 0, honey: 0, sorbet: 0, pips: 0 });
 const FOOD_NAME: Record<Dish, [string, string]> = {
   mushroom: ["Bolet", "Bolets"], strawberryTree: ["Cirera d'arboç", "Cireres d'arboç"], chestnut: ["Castanya", "Castanyes"],
   blackberry: ["Mora", "Mores"], strawberry: ["Maduixa de bosc", "Maduixes de bosc"], hazelnut: ["Avellana", "Avellanes"],
   roastedChestnuts: ["Castanya torrada", "Castanyes torrades"],
   sorbet: ["Sorbet de maduixa","Sorbets de maduixa"],
+  pips: ["Grapat de pipes", "Grapats de pipes"],
   honey: ["Pot de mel","Pots de mel"],
   bread: ["Pa de pagès", "Pans de pagès"],
   trout: ["Truita", "Truites"], grilledTrout: ["Truita a la brasa", "Truites a la brasa"],
@@ -2546,13 +2558,14 @@ const SEASON: Record<string, [Food, number][]> = {
   autumn: [["chestnut", 0.14], ["mushroom", 0.14], ["strawberryTree", 0.08], ["hazelnut", 0.07], ["blackberry", 0.04]],
   winter: [["strawberryTree", 0.14], ["mushroom", 0.05], ["chestnut", 0.03]],
 };
-const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread", "honey", "sorbet"];
+const ALL_FOODS: Dish[] = [...FOODS, "roastedChestnuts", "trout", "grilledTrout", "bread", "honey", "sorbet", "pips"];
 const SEASON_NOTE: Record<Dish, string> = {
   mushroom: "Surten sobretot a la tardor, sota els arbres.", strawberryTree: "Les cireres d'arboç maduren a la tardor i a l'hivern.",
   chestnut: "Cauen a la tardor, sota els arbres.", blackberry: "Les mores surten a l'estiu, a les bardisses.",
   strawberry: "A la primavera i a l'estiu, als prats.", hazelnut: "Al final de l'estiu i a la tardor, sota els arbres.",
   roastedChestnuts: "Torra les castanyes al foc de casa, d'un refugi o d'una foguera.",
   sorbet: "Barreja dues maduixes i un pot de mel a la gelera del poblat.",
+  pips: "Cull els gira-sols quan estiguin florits. Si veus dos pots al rusc, recull primer la mel.",
   honey: "Recull-la al rusc quan vegis el pot al costat de l’entrada.",
   bread: "Cou dues mesures de blat al foc per fer un pa.",
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
@@ -3047,10 +3060,11 @@ function bagTarget() {
   return bagSpot.set(0, 1.5, -1.1).applyMatrix4(character.group.matrixWorld);
 }
 // the model of each thing you can pick up (also used for the backpack pictures)
-function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet"): THREE.Object3D {
+function pickupMesh(kind: PickupType | "trunk" | "roastedChestnuts" | "trout" | "grilledTrout" | "bread" | "honey" | "sorbet" | "pips"): THREE.Object3D {
   let m: THREE.Object3D;
   if (kind === "trunk" || kind === "branch") return looseWood.make(kind);
   if (kind === "sorbet")return sorbetCup();
+  if (kind === "pips")return sunflowerSeeds();
   if (kind === "honey")return honeyJar();
   if (kind === "bread")return loaf();
   if (kind === "trout" || kind === "grilledTrout") {
@@ -3215,7 +3229,7 @@ const boardHint = "A l'aigua! El corrent t'emporta riu avall. A i D per apartar-
 const swimHint = "El corrent t’arrossega riu avall. Salta a prop de la riba per sortir de l’aigua.";
 let trickAir=0, trickTurns=0;
 function startSurf() {
-  if (surf || mount || inside.value || sleeping.value) return;
+  if (surf || roll || !player.grounded || mount || inside.value || sleeping.value) return;
   const r = nearestRiver(player.x, player.z, 5);
   if (!r || !reachableBank(player,r,waterSurfaceAt,surfaceHeight)) return;
   if (!board) { board = buildBoard(); fish = buildFish(); scene.add(board.group, board.wake.mesh, fish); }
@@ -3607,8 +3621,12 @@ function updateSurf(dt: number, forward: number, right: number) {
     }
   }
 }
+function rollingInWater() {
+  const top = waterSurfaceAt(player.x, player.z);
+  return top !== null && top - surfaceHeight(player.x, player.z) > .9 && player.y < top + .3;
+}
 function startRoll() {
-  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded) return;
+  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded || rollingInWater()) return;
   // it keeps the speed you had: from a run it shoots off, from standing it just tips forward
   const speed = Math.hypot(stepVelocity.x, stepVelocity.z) > 0.2 ? (player.running ? 12 : 6.5) : 2.5;
   roll = { vx: Math.sin(player.dir) * speed, vz: Math.cos(player.dir) * speed, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0, air: 0, fall: 0, puff: 0 };
@@ -3624,7 +3642,7 @@ let rollExplained = false;
 // standing still: curl up and spin on the spot while the key is held; letting go shoots the ball off
 let chargeHeld = false;
 function startCharge() {
-  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded) return;
+  if (roll || surf || mount || inside.value || sleeping.value || fainting || !player.grounded || rollingInWater()) return;
   roll = { vx: 0, vz: 0, angle: 0, slow: 0, groundVy: 0, pulse: 0, charge: 0.001, air: 0, fall: 0, puff: 0 };
   rolling.value = true;
   airJump.vx = 0; airJump.vz = 0;
@@ -3651,17 +3669,6 @@ const ROLL_R = 0.62;
 function updateRoll(dt: number, forward: number, right: number) {
   if (!roll) return;
   if (sleeping.value || fainting || mount || inside.value) { stopRoll(); return; }
-  // into deep water: it uncurls and swims (a ball doesn't roll along a river bed)
-  const wTop = waterSurfaceAt(player.x, player.z);
-  // (only once it touches the water: a ball jumping over a river carries on flying)
-  if (wTop !== null && wTop - heightAt(player.x, player.z) > 0.9 && player.y < wTop + 0.4) {
-    // rolling into a river: the ball opens up on the board and the fun goes on, surfing at the speed you brought
-    const speed = Math.hypot(roll.vx, roll.vz);
-    roll = null; rolling.value = false;
-    startSurf();
-    if (surf) { surf.v = Math.max(surf.v, Math.min(18, speed)); say("De bola a la taula! Ara surfeges."); }
-    return;
-  }
   const r = roll;
   // gathering speed on the spot: the fur spins faster and faster, and grass flies out behind
   if (r.charge > 0) {
@@ -4208,6 +4215,7 @@ function planHarvest(st:Site) {
 }
 function submitField(plan:Field){
   if(plan.rows.includes("flax")&&!granary.seed)return;
+  if(plan.rows.includes("sunflower")&&!granary.sunSeed)return;
   if(replant.value){
     const target=replant.value;
     if(target===doneNear.value) harvestBed(plan);
@@ -5424,6 +5432,11 @@ function updatePlacing(dt = 0.016) {
   if (bp.id==="hive" || bp.id==="gardenBed") {
     linksBed.value=!!(beeLore.value && (bp.id==="hive" ? bees.bedFor(placeAt) : bees.hiveFor(placeAt)));
   }
+  if(bp.id==="field" && draftField.rows.includes("sunflower")){
+    linksSun.value=false;
+    const plot={...placeAt,field:draftField};
+    for(const hive of bees.hives) if(sunflowerAt(hive,plot)){linksSun.value=true;break;}
+  } else if(bp.id==="hive")linksSun.value=!!nearestSunflower(placeAt,blooming);
   if (siteOverview.value) markBlockers();
   if (bp.furniture && host) guidePlacement(placeStruct.group, footprint(bp.id), !!why, false);
   else if (siteOverview.value && bp.bridge) guideBridge(placeStruct.group, bp.bridge, !!why);
@@ -5483,6 +5496,7 @@ function dropSite(st: Site) {
   pens.delete(st);
   if (winding && winding.root === st.s?.group) winding = null;
   gardens.delete(st);
+  blooming.delete(st);
   decks.delete(st);
   if (roofOf === st) resetRoof();
   cutaways.get(st)?.dispose();
@@ -5612,6 +5626,7 @@ function updateGates(dt: number) {
 }
 const bucketFull = ref(false);
 const waterAction = ref<"well" | "river" | "garden" | null>(null);
+let sunPatch: ReturnType<typeof sunflowerPatch> | undefined;
 let irises: ReturnType<typeof riverIris> | undefined;
 let gardenSpray: ReturnType<typeof wateringArc> | undefined;
 let winding: { root: THREE.Group; progress: number } | null = null;
@@ -5664,17 +5679,28 @@ function useWater() {
 }
 
 const gardens = new Map<Site, CropStage>();
+const blooming = new Set<Site>();
+const linksSun=ref(false), doublesHoney=ref(false);
+let sunHive: Site|null=null, sunRevision=-1;
+function inBloom(st:Site, on:boolean) {
+  if(blooming.has(st)===on)return;
+  if(on)blooming.add(st);
+  else blooming.delete(st);
+  sunRevision=flightRevision=-1;
+}
 const nearbyCrop = ref<CropStage | null>(null);
 const pickupLabel = computed(() => nearbyCrop.value && canPick.value
   ? "Recull " + PICKUP_NAME[canPick.value].slice(0, -1).toLowerCase()
   : "Recull");
 let nextCropCheck = 0;
 function refreshCrop(st: Site, now: number) {
-  if (!st.s || !siteDone(st)) { gardens.delete(st); return; }
+  if (!st.s || !siteDone(st)) { gardens.delete(st); inBloom(st,false); return; }
   st.ripeAt = ripeningTime(st.ripeAt,now);
   const phase = cropStage(st.ripeAt,now);
   if(st.field){
     paintField(st.s.group,st.field,phase,!!st.watered && phase!=="ripe");
+    batchField(st.s.group);
+    inBloom(st,phase==="ripe" && st.field.rows.includes("sunflower"));
     gardens.set(st,phase);
     return;
   }
@@ -5685,7 +5711,7 @@ function refreshCrop(st: Site, now: number) {
 }
 const wildEntrance=chestnut.point(.66,2.035), wildMeadow=chestnut.point(-1.3,5.25);
 let flightRevision=-1, nextFlights=0;
-const routes:{home:Site,bed?:Site}[]=[];
+const routes:{home:Site,bed?:Site,bloom?:{x:number,y:number,z:number}}[]=[];
 function updateBees(daylight:boolean) {
   if(!swarm || !grove || !comb)return;
   swarm.begin();
@@ -5710,47 +5736,61 @@ function updateBees(daylight:boolean) {
       routes.length=0;
       for(const home of bees.hives){
         if((home.x-player.x)**2+(home.z-player.z)**2>30**2)continue;
-        routes.push({home,bed:beeLore.value ? bees.bedFor(home) : undefined});
+        const target=nearestSunflower(home,blooming);
+        routes.push({home,bed:beeLore.value ? bees.bedFor(home) : undefined,
+          bloom:target ? {...target,y:heightAt(target.x,target.z)+1.55} : undefined});
         if(routes.length===4)break;
       }
       flightRevision=siteTick.value;
       nextFlights=time+.34;
     }
-    for(const {home,bed} of routes){
+    for(const {home,bed,bloom} of routes){
       if(!home.s)continue;
       const c=Math.cos(home.rot),s=Math.sin(home.rot),y=home.s.group.position.y;
       const scale=Math.min(1,(26-Math.hypot(home.x-player.x,home.z-player.z))*.21);
       if(scale<=0)continue;
-      swarm.flight(time+home.z,home.x+.64*s,y+.54,home.z+.64*c,bed?.x??home.x+1.6*s-c,
-        bed?.s ? bed.s.group.position.y+.49 : y+1.66,bed?.z??home.z+1.6*c+s,scale,5);
+      if(bloom)swarm.flight(time+home.z+.8,home.x+.64*s,y+.54,home.z+.64*c,
+        bloom.x,bloom.y,bloom.z,scale,bed ? 3 : 5);
+      if(!bloom || bed)swarm.flight(time+home.z,home.x+.64*s,y+.54,home.z+.64*c,bed?.x??home.x+1.6*s-c,
+        bed?.s ? bed.s.group.position.y+.49 : y+1.66,bed?.z??home.z+1.6*c+s,scale,bloom ? 2 : 5);
     }
   }
   swarm.end();
 }
 function showHoney(st:Site, now:number) {
   const jar=st.s?.group.getObjectByName("Honey ready");
-  if(jar) jar.visible=siteDone(st) && !!st.ripeAt && st.ripeAt<=now;
+  if(!jar)return;
+  jar.visible=siteDone(st) && !!st.ripeAt && st.ripeAt<=now;
+  const bonus=jar.parent?.getObjectByName("Sunflower honey");
+  if(bonus)bonus.visible=jar.visible && !!nearestSunflower(st,blooming);
 }
 function collectHoney() {
   const st=doneNear.value, now=Date.now();
   if(!st?.s || !bees.hives.has(st) || !canHandlePet() || !inReach(st) || mount || !takeHoney(st,now,RIPEN_MS))return;
-  pantry.honey++;
+  const extra=!!nearestSunflower(st,blooming);
+  pantry.honey+=extra ? 2 : 1;
   honeyReady.value=false;
   showHoney(st,now);
   crouchKey=.45;
-  say("Un pot de mel a la motxilla.");
+  say(extra ? "Dos pots de mel gràcies als gira-sols." : "Un pot de mel a la motxilla.");
   saveGame();
   shareSites();
 }
 function updateCrops() {
   if ((gardens.size || bees.hives.size) && time >= nextCropCheck) {
     const now=Date.now();
-    for(const hive of bees.hives) showHoney(hive,now);
     for (const [st,stage] of gardens) if (stage !== "ripe" && cropStage(st.ripeAt!, now) !== stage) refreshCrop(st,now);
+    for(const hive of bees.hives) showHoney(hive,now);
     nextCropCheck = time+.5;
   }
   const st=doneNear.value;
   const reachable=st && !mount && canHandlePet();
+  const hive=st?.bp==="hive" ? st : null;
+  if(sunHive!==hive || sunRevision!==siteTick.value) {
+    sunHive=hive;
+    sunRevision=siteTick.value;
+    doublesHoney.value=!!hive && !!nearestSunflower(hive,blooming);
+  }
   honeyReady.value=!!(st && reachable && st.bp==="hive" && st.ripeAt && Date.now()>=st.ripeAt);
   nearbyCrop.value = st && reachable ? gardens.get(st) ?? null : null;
 }
@@ -5768,8 +5808,9 @@ function harvestBed(plan?:Field) {
     granary.wheat+=gain.wheat;
     granary.carrot+=gain.carrot;
     granary.flax+=gain.flax;
+    pantry.pips+=gain.sunflower;
     if(plan && plan.width===st.field.width && plan.rows.length===st.field.rows.length)st.field=readField(plan);
-    const take=[gain.wheat && "Blat ×"+gain.wheat,gain.carrot && "Pastanagues ×"+gain.carrot,gain.flax && "Lli ×"+gain.flax];
+    const take=[gain.wheat && "Blat ×"+gain.wheat,gain.carrot && "Pastanagues ×"+gain.carrot,gain.flax && "Lli ×"+gain.flax,gain.sunflower && "Pipes ×"+gain.sunflower];
     say(take.filter(Boolean).join(" · ")+" · Camp sembrat.");
     siteTick.value++;
   }
@@ -5909,7 +5950,7 @@ const buildList = computed(() => {
       mats,
       costText: parts.join(", "),
       what: b.id==="hive" && beeLore.value
-        ? "Un pot de mel cada tres minuts. A sis metres o menys del rusc, cada bancal dona tres maduixes en lloc de dues."
+        ? "Un pot cada tres minuts, dos si hi ha gira-sols florits a 6 m. Les maduixeres pol·linitzades donen una maduixa més."
         : b.what,
       lockTag: b.id==="watchFire" && signals.value!==3 ? "Carbonera" : b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
       locked: b.id==="watchFire" && signals.value!==3
@@ -5952,13 +5993,20 @@ const buildLine = computed(() => {
     return flightBest.value ? "Millor volta · "+flightTime(flightBest.value) : "Passa pels quatre eixams en 45 s per guanyar el vidre turquesa.";
   if (canTint.value) return doneNear.value?.aqua ? "Fanal · Vidre turquesa" : "Fanal · Vidre ambre";
   void siteTick.value;
+  if(placing.value==="field" && draftField.rows.includes("sunflower"))
+    return placeWhy.value || (linksSun.value ? "A l’abast del rusc · 2 pots de mel quan floreixin" : "Acosta el rengle de gira-sols a 6 m del rusc per doblar la mel.");
+  if(placing.value==="hive" && linksSun.value)return placeWhy.value || "Gira-sols a l’abast · 2 pots de mel";
   if ((placing.value==="hive" || placing.value==="gardenBed") && beeLore.value) {
     return placeWhy.value || (linksBed.value ? "A l’abast de les abelles · 3 maduixes per collita" : "Acosta el rusc i el bancal a 6 m per tenir una maduixa més.");
   }
   if (placing.value && movingFrom) return placeWhy.value || "Arrossega la peça. Cancel·la per tornar-la al lloc inicial.";
   if(placing.value==="field")return placeWhy.value || (draftField.width+" × "+draftField.rows.length+" m · "+(movingFrom?"Mou el camp":matText("branch",rowCost(draftField.width)*draftField.rows.length)));
+  if(doneNear.value && blooming.has(doneNear.value) && nearbyCrop.value==="ripe" && !placing.value){
+    for(const h of bees.hives)if(sunflowerAt(h,doneNear.value))return "Mentre els gira-sols siguin al camp, el rusc donarà el doble de mel.";
+  }
   if(doneNear.value?.field && nearbyCrop.value && !placing.value)return nearbyCrop.value==="ripe"?"Camp a punt de collir":doneNear.value.watered?"Camp regat":"Camp en creixement";
   if (placing.value) return placeWhy.value || (touch.value ? "Toca el terra o arrossega la peça." : "Fes clic a terra o arrossega la peça.");
+  if (doneNear.value?.bp==="hive" && doublesHoney.value) return honeyReady.value ? "Mel de gira-sol a punt" : "Gira-sols en flor · Les abelles preparen dos pots";
   if (doneNear.value?.bp==="hive") return honeyReady.value ? "Mel a punt" :
     beeLore.value && bees.bedFor(doneNear.value) ? "Les abelles pol·linitzen el bancal" : "Rusc · Les abelles preparen la mel";
   if (nearbyCrop.value==="ripe" && extraBerry.value) return "Bancal pol·linitzat · 3 maduixes";
@@ -6771,7 +6819,11 @@ function onPointerDown(e: PointerEvent) {
     aimAtFloor(e);
     return;
   }
-  if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
+  if (e.pointerType === "touch") {
+    canvasEl.value?.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    return;
+  }
   if (e.button === 2) { lightOn = true; return; }
   if (e.button !== 0 || !e.isPrimary) return;
   canvasEl.value?.setPointerCapture(e.pointerId);
@@ -7043,6 +7095,7 @@ const woods = new ForestCamera();
 let canopyDistance = camDistance;
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
 function takeCamera(allowClearance = true) {
+  if (touch.value) touchView.manual(performance.now());
   // A temporary collision correction is never a new zoom preference.
   woods.steer(player, allowClearance);
 }
@@ -8609,7 +8662,8 @@ function loop(now: number, manual = false) {
   // Finishing a load can reset prev after the browser has already sampled
   // this frame's timestamp. The next frame is queued. Never simulate backwards.
   if (now <= prev) return;
-  const dt = Math.min(0.066, (now - prev) / 1000);
+  const elapsed = (now - prev) / 1000;
+  const dt = Math.min(0.066, elapsed);
   if (!manual && !loading.value && graphics.value === "auto") governor?.frame(now, now - prev);
   // eases that were "so much per frame" at 60 frames per second, whatever the real frame rate
   const perFrame = (k: number) => 1 - Math.pow(1 - k, dt * 60);
@@ -8622,7 +8676,7 @@ function loop(now: number, manual = false) {
   if (player.grounded) takeoffY = player.y;
 
   // gamepad (Gamepad API)
-  let gx = stick.x, gz = stick.y, padRun = false;
+  let gx = stick.x, gz = stick.y, padRun = false, padMoving = false;
   const pad = gamepads?.read(now);
   if (pad && (dialogOpen.value || editor.value || storyOpen.value)) {
     // Consume edges in the panel. Holding A while closing it must not jump.
@@ -8630,7 +8684,8 @@ function loop(now: number, manual = false) {
     for (let i = 0; i < pad.buttons.length; i++) padBefore[i] = pad.buttons[i]!.pressed;
   } else if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
-    gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
+    const ax = zone(pad.axes[0] ?? 0), ay = zone(pad.axes[1] ?? 0);
+    if (ax || ay) { gx = ax; gz = ay; padMoving = true; }
     if (zone(pad.axes[2] ?? 0) || zone(pad.axes[3] ?? 0)) takeCamera();
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
@@ -8679,7 +8734,7 @@ function loop(now: number, manual = false) {
   if (!pad) player.crouching = keys.has("c");
   if (!runAvailable.value || surf || roll || ride || sleeping.value || fainting) runToggle.value = false;
   player.running = !surf && !roll && !ride && !sleeping.value && !fainting && !player.crouching && !dazed.value &&
-    wantsRun(keys.has("shift"), padRun, stick.run, runToggle.value, calm.value ? 100 : bodyEnergy.value);
+    wantsRun(keys.has("shift"), padRun, runToggle.value, calm.value ? 100 : bodyEnergy.value);
   runActive.value = player.running;
   // in the water on foot: where you can't touch the bottom you swim; at the edge you wade
   let wSurf = !surf && !roll && !mount && !inside.value ? waterSurfaceAt(player.x, player.z) : null;
@@ -8691,17 +8746,18 @@ function loop(now: number, manual = false) {
     : mount ? (mount.a.species === "roeDeer" ? (player.running ? 13.8 : 8.6) : (player.running ? 11.6 : 7.6))
     : dazed.value ? 1.6 : player.crouching ? 1.45 : player.running ? RUN_SPEED : WALK_SPEED;
   const targetSpeed = Math.min(inside.value ? 4.5 : Infinity, base) * (placing.value ? .55 : 1) * (wading ? .55 : 1);
-  travelSpeed = !targetSpeed || (!stepVelocity.x && !stepVelocity.z)
-    ? targetSpeed : pace(travelSpeed, targetSpeed, dt);
-  const vel = travelSpeed * dt;
   let mx = 0, mz = 0;
-  if (!editor.value && vel) {
+  const followingThumb = stick.id !== null && !!(stick.x || stick.y) && !padMoving &&
+    !!targetSpeed && !editor.value && !placing.value && !focusing() && !fishing && !doorTransition &&
+    !choosingStation.value && !dialogOpen.value && !inside.value;
+  if (!followingThumb) touchView.reset();
+  if (!editor.value && targetSpeed) {
     const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
     const s = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
     if (f || s) {
-      // relative to the camera
-      mx = -Math.sin(azimuth) * f + Math.cos(azimuth) * s;
-      mz = -Math.cos(azimuth) * f - Math.sin(azimuth) * s;
+      const heading = followingThumb ? touchView.reference(azimuth) : azimuth;
+      mx = -Math.sin(heading) * f + Math.cos(heading) * s;
+      mz = -Math.cos(heading) * f - Math.sin(heading) * s;
       player.goal = null;
     } else if (player.goal) {
       const dx = player.goal[0] - player.x, dz = player.goal[1] - player.z;
@@ -8712,9 +8768,15 @@ function loop(now: number, manual = false) {
       else { mx = dx / d; mz = dz / d; }
     } else goalCheck.best = Infinity;
   }
+  const strideDt = strideTime(elapsed, !!targetSpeed && player.grounded && !mount && !swimming && !wading &&
+    !inside.value && !placing.value && !climbHeld && !keys.has("y") && !jumpRequested && !player.goal &&
+    stepVelocity.x * mx + stepVelocity.z * mz > 0);
+  travelSpeed = !targetSpeed || (!stepVelocity.x && !stepVelocity.z)
+    ? targetSpeed : pace(travelSpeed, targetSpeed, strideDt);
+  const vel = travelSpeed * strideDt;
   const headingBeforeStep = player.dir;
   // Do not bank walking input while the board, train or roll owns movement.
-  steerStep(stepVelocity,vel ? mx : 0,vel ? mz : 0,dt,!vel || (!!placing.value && !mx && !mz));
+  steerStep(stepVelocity,vel ? mx : 0,vel ? mz : 0,strideDt,!vel || (!!placing.value && !mx && !mz));
   if (focusing()) {
     // focused: the body keeps facing ahead and steps in any direction without turning
     if (focusSwing > 0) focusSwing -= dt;
@@ -8774,6 +8836,16 @@ function loop(now: number, manual = false) {
             if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value-step.cost);
           }
         }
+      } else if (strideDt > dt) {
+        // Keep every collision query inside the ordinary sprint budget.
+        // Stop at the lip of a drop, even if a long frame has time left.
+        const steps = Math.ceil(vel / .32);
+        for (let i = 0; i < steps; i++) {
+          const {x, z} = player;
+          [player.x, player.z] = moveOutside(x + (nx - walkX) / steps, z + (nz - walkZ) / steps, true);
+          if ((player.x === x && player.z === z) ||
+              losesSupport(player.y - rollGround(player.x, player.z), player.x - walkX, player.z - walkZ)) break;
+        }
       } else [player.x, player.z] = moveOutside(nx, nz, true);
     }
   }
@@ -8781,7 +8853,7 @@ function loop(now: number, manual = false) {
     [player.x,player.z,player.dir] = steerMount(walkX,walkZ,player.x,player.z,headingBeforeStep,player.dir,player.y,surfaceHeight,mount.a.species==="boar");
   }
   if (!calm.value && !sleeping.value && !fainting && !editor.value && !ride && !mount && !surf && !roll) {
-    bodyEnergy.value = stamina(bodyEnergy.value, dt, walking || !player.grounded, walking && player.running,
+    bodyEnergy.value = stamina(bodyEnergy.value, strideDt, walking || !player.grounded, walking && player.running,
       chopping.value && !!nearestTree, swimming);
   }
   if(restingSeat.value){
@@ -8799,6 +8871,26 @@ function loop(now: number, manual = false) {
     const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
     const r = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
     updateRoll(dt, Math.max(-1, Math.min(1, f)), Math.max(-1, Math.min(1, r)));
+    // Resolve entry after moving, before sampling buoyancy or awarding a
+    // dive. Releasing C or holding a gamepad trigger cannot add a second hop.
+    if (roll && rollingInWater()) {
+      wSurf = waterSurfaceAt(player.x, player.z)!;
+      const skip = skimWater(roll.vx, roll.vz, player.vy);
+      if (roll.vx || roll.vz) player.dir = Math.atan2(roll.vx, roll.vz);
+      roll = null;
+      rolling.value = chargeHeld = jumpRequested = false;
+      jump.clear();
+      airJump.used = true;
+      airJump.vx = skip?.vx ?? 0;
+      airJump.vz = skip?.vz ?? 0;
+      player.y = takeoffY = airPeak = wSurf - .18;
+      player.grounded = false;
+      player.vy = skip?.vy ?? -1.5;
+      splash(player.x, wSurf, player.z, skip ? 48 : 25, skip ? 1.65 : 1);
+      ring(player.x, wSurf, player.z);
+      nextRing = time + .42;
+      waterWas = "swim";
+    }
   }
   // lying on the floor of a shelter: the body stretches out sideways from where you
   // stood, so it turns to the side where it fits instead of lying through a table or a wall
@@ -8841,7 +8933,7 @@ function loop(now: number, manual = false) {
     player.vy = spinSpeed(player.vy);
     if (!calm.value) bodyEnergy.value = Math.max(0, bodyEnergy.value - .5);
   }
-  // Carry only the dismount velocity until the first contact with shore.
+  // Carry dismount or water-skip momentum until the first contact with shore.
   if (airJump.vx || airJump.vz) {
     const nx = Math.max(-WORLD.W / 2 + 10, Math.min(WORLD.W / 2 - 10, player.x + airJump.vx * dt));
     const nz = Math.max(-WORLD.D / 2 + 10, Math.min(WORLD.D / 2 - 10, player.z + airJump.vz * dt));
@@ -9006,8 +9098,9 @@ function loop(now: number, manual = false) {
       character.group.rotation.z = crash.side * (.4*pitch - .18*recovery);
       character.group.scale.y *= 1-.11*crash.squash;
     } else if (surf) character.group.rotation.z=0;
-    character.run.on = !mount && !surf && !swimming && !roll && !ride &&
-      Math.hypot(player.x-walkX, player.z-walkZ) > dt * 3.75;
+    // Slow frames can advance the stride further than the animation clock.
+    character.run.on = player.running && !mount && !surf && !swimming && !roll && !ride &&
+      Math.hypot(player.x-walkX, player.z-walkZ) > strideDt * 3.75;
     // getting on the train: the ride moves and turns the character itself
     const seat=restingSeat.value;
     if(seat?.s){
@@ -9274,7 +9367,7 @@ function loop(now: number, manual = false) {
     riverAccess = !bucketFull.value && gardens.size > 0 && nearWater && lowBank(player, bank);
     hasGarden = false;
     if (riverAccess) for (const st of gardens.keys()) if (!st.owner) { hasGarden = true; break; }
-    canSurf.value = nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
+    canSurf.value = !roll && player.grounded && nearWater && Math.hypot(bank.x+bank.fz*bank.u-player.x, bank.z-bank.fx*bank.u-player.z) < 5;
     canFish.value = nearWater && !race && !chase && !relay && !hide && !torch && !blockedCast(bank);
     spareRod.value = canFish.value && !hasRod.value && atRack();
     canSkip.value = free && !placing.value && !race && !feeding.value && player.grounded && !swimming &&
@@ -9343,6 +9436,13 @@ function loop(now: number, manual = false) {
   troutPool?.update(dt,player.x,player.z,reduced || calm.value || !!fishing || !!inside.value);
   grove?.update(time,player.x,player.z,sky.night,reduced);
   updateBees(!inside.value && sky.sun>.2 && (weather?.rain ?? 0)<.35 && !(forcedSnow ?? weather?.snow));
+  sunPatch?.update(plots);
+  if(!granary.sunSeed && player.grounded && !inside.value && !loading.value && !editor.value &&
+     sunPatch?.seedAt(player.x,player.y,player.z)){
+    granary.sunSeed=true;
+    say("Has trobat llavors de gira-sol. Ja en pots sembrar als camps.");
+    saveGame();
+  }
   irises?.update(player.x, player.z, plots);
   if(!granary.seed && player.grounded && !inside.value && !loading.value && irises?.seedAt(player.x,player.y,player.z)){
     granary.seed=true;
@@ -9366,7 +9466,13 @@ function loop(now: number, manual = false) {
     postProcess?.sunlight(world.sun, inside.value ? 0 : density);
   }
 
-  // camera: it is yours; only rolling, surfing and the focus swing turn it
+  // A second finger owns the view during an orbit or pinch. Resume from
+  // that angle after a pause, without touching the chosen pitch or zoom.
+  if (fingers.size) touchView.manual(now);
+  else if (followingThumb && walking && !surf && !roll && !ride && !down &&
+           Math.hypot(player.x - walkX, player.z - walkZ) > .001) {
+    azimuth = touchView.follow(azimuth, player.dir, now, Math.min(strideDt, .1), reduced);
+  }
   if (roll && Math.hypot(roll.vx, roll.vz) > 4) {
     let diff = Math.atan2(-roll.vx, -roll.vz) - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -10028,6 +10134,9 @@ onMounted(() => {
   chart.clouds();
   prepareLight();
   prepareFruitBushes();
+  sunPatch = sunflowerPatch(placeById["fonaments/1"]!.pos,heightAt);
+  sunPatch.update(plots);
+  scene.add(sunPatch.mesh);
   irises = riverIris();
   gardenSpray = wateringArc();
   scene.add(irises.mesh,irises.flax,gardenSpray.mesh);
@@ -10184,6 +10293,7 @@ onBeforeUnmount(() => {
   courseScenery.clear();
   cancelAnimationFrame(raf);
   gardenSpray?.dispose();
+  sunPatch?.dispose();
   irises?.dispose();
   flightArt?.dispose();
   swarm?.dispose();
