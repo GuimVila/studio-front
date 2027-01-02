@@ -1,3 +1,5 @@
+import { sheaves } from "./oven";
+import { millWheat } from "./ovenModel";
 import { windmill } from "./windmill";
 import { arbucies, coast, coastalHeight, congost, geo, lowerTordera, mogent, santaColoma, seaLevel, sils, silsDrain, tenes, upperTenes } from "./hydrography";
 export { geo } from "./hydrography";
@@ -627,7 +629,7 @@ export const PLACE_SIZE: Record<string, { front: number; top: number; solids: [n
   harmonia: { front: 1.6, top: 4.4, solids: [[0, 0, 1.3], ...Array.from({ length: 9 }, (_, k) => { const a = Math.PI / 2 + ((k + 0.5) / 9) * Math.PI * 2; return [Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0.75] as [number, number, number]; })] }, // standing stones
   produccio: { front: 3.25, top: 7, solids: [[-2.8, 0, 3.3], [0, 0, 3.3], [2.8, 0, 3.3]] }, // workshop
   gravacio: { front: 4.1, top: 7, solids: [[0, -1.2, 4.3], [-4.5, 0.5, 2.5], [4.3, 0.2, 2.3], [-1.9, 2.9, 1], [1.9, 2.9, 1]] }, // cave
-  edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3]] }, // mill
+  edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3], [sheaves.x, sheaves.z, sheaves.radius]] }, // mill
   mescla: { front: 3.3, top: 19.5, solids: [[0, 0, 3.4]] }, // lighthouse
   "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // hillside lookout
 };
@@ -1052,6 +1054,7 @@ export function seatRimTrees(nearby:THREE.Matrix4[]) {
 
 export type World = {
   group: THREE.Group;
+  mills: THREE.Group[];
   places: Record<string, THREE.Group>;
   targets: THREE.Object3D[]; // invisible meshes for clicking places
   paths: Record<string, THREE.Vector3[]>; // key "a|b" → path points
@@ -1607,6 +1610,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   trees(firs, new THREE.ConeGeometry(0.95, 3, 6).translate(0, 2.4, 0), station === "winter" ? "#3f5a45" : "#3d6a4a", 1.0, "fir");
 
   // places
+  const mills: THREE.Group[] = [];
   const places: Record<string, THREE.Group> = {};
   const targets: THREE.Object3D[] = [];
   const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
@@ -1620,6 +1624,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     target.userData.placeId = l.id;
     g.add(target);
     targets.push(target);
+    if (l.zone === "edicio") mills.push(g);
     places[l.id] = g;
     group.add(g);
   }
@@ -1627,12 +1632,18 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // landmarks of each region, big so they're visible from afar
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
+    if (f.zone === "edicio") mills.push(fg);
     fg.scale.setScalar(MARKER_SCALE);
     fg.position.set(f.x, surfaceHeight(f.x, f.z) - .05, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     group.add(fg);
   }
+
+  // The sheaves share a single geometry and material across all mills.
+  // Their positions and collision radii follow the scale of each mill.
+  const bundles = millWheat();
+  for (const mill of mills) mill.add(bundles.clone());
 
   // light
   const sun = new THREE.DirectionalLight(P.sun, 2.6);
@@ -1738,7 +1749,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cover.update(camera, tile?.fine?.geometry, farm);
     return cover;
   }
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, mills, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */

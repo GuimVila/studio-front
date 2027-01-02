@@ -55,6 +55,7 @@ export function newGranary() {
     wheat: 0,
     carrot: 0,
     flax: 0,
+    oven: false,
     sunSeed: false,
     seed: false,
     linen: false,
@@ -66,6 +67,7 @@ export function readGranary(input?: Partial<ReturnType<typeof newGranary>>) {
     const n = input?.[k];
     if (typeof n === "number" && Number.isSafeInteger(n) && n > 0) stock[k] = n;
   }
+  stock.oven = input?.oven === true;
   stock.sunSeed = input?.sunSeed === true;
   stock.seed = input?.seed === true;
   stock.linen = input?.linen === true;

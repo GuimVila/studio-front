@@ -150,7 +150,7 @@ test("loaves work with the meal selector and a woven scarf survives reloading", 
   assert.equal(fabric(linen.id), linen);
   assert.deepEqual(
     readGranary({ flax: -1, wheat: 4, carrot: "abc", linen: true, seed: 1 }),
-    { flax: 0, wheat: 4, carrot: 0, linen: true, seed: false, sunSeed: false },
+    { flax: 0, wheat: 4, carrot: 0, linen: true, seed: false, sunSeed: false, oven: false },
   );
 });
 

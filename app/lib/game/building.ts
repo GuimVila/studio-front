@@ -1,4 +1,5 @@
 import { watchFire } from "./signalFire";
+import { breadOven } from "./ovenModel";
 import { icebox } from "./icebox";
 import { boardwalkHalf } from "./boardwalk";
 import { lanternParts } from "./lantern";
@@ -23,7 +24,7 @@ import { lumpyGeometry } from "~/lib/game/world3d";
 export type Material = "branch" | "stone" | "log";
 export const SHELTER_R = 3.4;
 export const SHELTER_FIRE = SHELTER_R + 1.6;
-export type BlueprintId = "watchFire" | "icebox" | "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
+export type BlueprintId = "oven" | "watchFire" | "icebox" | "hive" | "field" | "tileCabin" | "woodshed" | "barrel" | "stool" | "fishStand" | "loom" | "standard" | "campfire" | "shelter" | "wall" | "porch" | "cabin" | "house" | "pen" | "ramp" | "jetty" | "startGate" | "finishGate" | "midGate" | "chute" | "waterRamp" | "bed" | "table" | "bench" | "shelf" | "hearth" | "fenceBranch" | "fencePlank" | "fenceTurned" | "wallMortar" | "wallCapped" | "porchAttached" | "boardwalk" | "pathDirt" | "pathGravel" | "pathCobble" | "gateWood" | "gateStone" | "stepsLog" | "stepsStone" | "bridgeWood" | "bridgeStone" | "torch" | "lanternPost" | "trough" | "well" | "fountain" | "pot" | "planter" | "gardenBed";
 export type Blueprint = {
   id: BlueprintId;
   name: string; // visible to the player
@@ -69,6 +70,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
+  { id:"oven", name:"Forn de pa", what:"Amb dues mesures de blat, cou dos pans. Treu-los quan siguin daurats per guanyar-ne un tercer.",plinth:true,clears:[1,.99],radius:1.28,shelters:false },
   { id:"icebox",name:"Gelera",what:"Amb dues maduixes i un pot de mel, fes un sorbet per endur-te a la motxilla.",plinth:true,clears:[1,.57], radius:1.04,shelters:false },
   { id:"hive",name:"Rusc",what:"Les abelles fan un pot de mel cada tres minuts. Busca la bresca del castanyer buit per aprendre a pol·linitzar les maduixeres.",plinth:true,radius:.9,half:[.72,.75],clears:[.81,.85],shelters:false },
   { id: "field", name: "Camp de cultiu", what: "Tria la mida i combina un conreu diferent a cada rengle.", radius: 2, shelters: false },
@@ -417,6 +419,12 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
     const {base,basket}=watchFire(m);
     add(base,"stone",4,[[-.38,0,.38,0],[0,-.38,0,.38]]);
     add(basket,"log",2);
+  }
+  if(id==="oven"){
+    const {base,chamber,wood}=breadOven(m);
+    add(base,"stone",3,[[-.62,-.54,.62,-.54],[-.62,.52,.62,.52],[-.62,-.54,-.62,.52],[.62,-.54,.62,.52]]);
+    add(chamber,"stone",3);
+    add(wood,"log",2);
   }
   if(id==="icebox"){
     const {base,chest}=icebox(m);
