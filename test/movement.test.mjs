@@ -78,12 +78,12 @@ test("spin adds height without adding horizontal motion or charging for the asce
 test("walk, sprint and release have bounded acceleration across input sources", async () => {
   const { pace,wantsRun,RUN_SPEED,WALK_SPEED } = await import("../app/lib/game/movement.ts");
   assert.ok(RUN_SPEED>2*WALK_SPEED);
-  for (const key of [0,1,2,3]) {
-    const request = [0,1,2,3].map(i=>i===key);
+  for (const key of [0,1,2]) {
+    const request = [0,1,2].map(i=>i===key);
     assert.ok(wantsRun(...request,100));
     assert.ok(!wantsRun(...request,10));
   }
-  assert.ok(!wantsRun(false,false,false,false,100));
+  assert.ok(!wantsRun(false,false,false,100));
   for (const hz of [15,30,60,120]) {
     let v=WALK_SPEED;
     for (const target of [RUN_SPEED,WALK_SPEED]) {

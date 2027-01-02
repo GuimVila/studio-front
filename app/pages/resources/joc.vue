@@ -124,7 +124,7 @@
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="16" cy="4" r="2"/><path d="m5 10 4-3 5 1 3 4h4m-7-4-4 7 6 2-1 5m-5-7-3 4-5 1"/>
           </svg>
-          Córrer <kbd v-if="!touch">Shift</kbd>
+          {{ touch && runToggle ? "Caminar" : "Córrer" }} <kbd v-if="!touch">Shift</kbd>
         </button>
         <p v-if="companion && !mounted" class="game__line">{{ petsText }}</p>
       </section>
@@ -193,16 +193,16 @@
     <template v-if="touch && !editor && !loading && !arrangingFurniture && !choosingFurniture && !siteOverview">
       <div
         class="game__stick"
-        :class="{ 'is-held': stick.id !== null, 'is-running': stick.run }"
+        :class="{ 'is-held': stick.id !== null, 'is-running': runActive }"
         role="application"
-        aria-label="Palanca per caminar; fins al límit, córrer"
+        aria-label="Palanca per caminar. Activa Córrer per esprintar."
         @pointerdown.prevent="stickDown"
         @pointermove.prevent="stickMove"
         @pointerup.prevent="stickUp"
         @pointercancel="stickUp"
         @lostpointercapture="stickUp"
       >
-        <span class="game__stick-knob" :style="{ transform: `translate(${stick.x * 2.4}rem, ${stick.y * 2.4}rem)` }" />
+        <span class="game__stick-knob" :style="{ transform: `translate(${stick.x * stick.travel}px, ${stick.y * stick.travel}px)` }" />
       </div>
       <div class="game__pads" aria-label="Moviments">
         <button v-if="fishView" type="button" class="game__pad game__pad--main" @pointerdown.prevent="fishKey(true)" @pointerup="fishKey(false)" @pointercancel="fishKey(false)" @pointerleave="fishKey(false)">Estira</button>
@@ -690,8 +690,8 @@
         <p class="game__note">Caminar no gasta energia. Córrer, saltar, nedar i talar gasten energia. Si s’acaba, encara pots caminar. Atura’t per recuperar-ne fins a {{ REST_LIMIT }}.</p>
         <p class="game__note">Els cops forts rodolant i les caigudes de la taula et treuen salut. Menjar recupera salut i energia, sobretot si cuines. Un llit o un refugi et restaura tots dos indicadors. A la nit també et permet avançar fins a l’alba.</p>
         <dl v-if="touch" class="game__controls">
-          <dt>Palanca</dt><dd>Camina amb la palanca. Per córrer, empeny-la fins al límit o activa «Córrer».</dd>
-          <dt>Arrossegar el paisatge</dt><dd>Girar la càmera</dd>
+          <dt>Palanca</dt><dd>Arrossega el dit a poc a poc per fer passes curtes. Prem «Córrer» per esprintar i «Caminar» per tornar al pas.</dd>
+          <dt>Càmera</dt><dd>Et segueix quan camines. Arrossega el paisatge amb un altre dit per mirar al voltant.</dd>
           <dt>Pessigar</dt><dd>Apropar o allunyar la càmera</dd>
           <dt>Salta</dt><dd>Saltar. Un altre cop a l'aire, doble salt</dd>
           <dt>Bola</dt><dd>Fer la bola i rodolar; la palanca la dirigeix. Un altre cop, aixecar-se</dd>
@@ -886,6 +886,7 @@ import { nearPlaneLift } from "~/lib/game/nearPlane";
 import { clearTerrain, clearWalls, cliffLens } from "~/lib/game/surfaceGrid";
 import { snowTracks } from "~/lib/game/snowTracks";
 import { footRest, soleHeight, pawContact } from "~/lib/game/sole";
+import { thumbAxes, touchHeading } from "~/lib/game/touchControls";
 import { strideTime, skimWater, steerStep, turnTowards, crestSpeed, landingDamage, losesSupport, rollingSlope, climbStep, MOUNT_REACH, mountedStep, mountedTurn, steerMount, terrainStep, walkStep, traversable, spinSpeed, WALK_SPEED, RUN_SPEED, pace, wantsRun, chooseMeal, makeJump, meals, metersFull, restoreMeter, REST_LIMIT, RUN_MINIMUM, serving, stamina, takeOff } from "~/lib/game/movement";
 import { dressStand, riverFish } from "~/lib/game/fishModel";
 import { feedingPools, feedingSpecies } from "~/lib/game/feedingPools";
@@ -1237,24 +1238,31 @@ const hinted = (s: string) => (touch.value ? s.replace(/ \((mantén )?[A-Z]\)/g,
 const runToggle = ref(false);
 const runActive = ref(false);
 const runAvailable = computed(() => calm.value || bodyEnergy.value >= RUN_MINIMUM);
-const stick = reactive({ id: null as number | null, x: 0, y: 0, run: false });
+const stick = reactive({ id: null as number | null, x: 0, y: 0, travel: 0 });
+const touchView = touchHeading();
+let thumbX = 0, thumbY = 0, thumbRadius = 0;
 function stickDown(e: PointerEvent) {
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  stick.id = e.pointerId; player.goal = null;
-  stickMove(e);
+  if (stick.id !== null) return;
+  const pad = e.currentTarget as HTMLElement;
+  pad.setPointerCapture(e.pointerId);
+  // Measure once per gesture. Moving the knob only changes its transform.
+  thumbX = e.clientX;
+  thumbY = e.clientY;
+  thumbRadius = Math.max(40, pad.clientWidth * .44);
+  stick.travel = (pad.clientWidth - pad.firstElementChild!.clientWidth) * .5;
+  stick.id = e.pointerId;
+  player.goal = null;
 }
 function stickMove(e: PointerEvent) {
   if (e.pointerId !== stick.id) return;
-  const b = (e.currentTarget as HTMLElement).getBoundingClientRect(), R = b.width / 2;
-  let x = (e.clientX - b.left - R) / (R * 0.8), y = (e.clientY - b.top - R) / (R * 0.8);
-  const d = Math.hypot(x, y);
-  stick.run = d > (stick.run ? .83 : .97);
-  if (d > 1) { x /= d; y /= d; }
-  stick.x = x; stick.y = y;
+  thumbAxes(stick, e.clientX - thumbX, e.clientY - thumbY, thumbRadius);
+  if (!stick.x && !stick.y) touchView.reset();
 }
 function stickUp(e?: PointerEvent) {
   if (e && e.pointerId !== stick.id) return;
-  stick.id = null; stick.x = 0; stick.y = 0; stick.run = false;
+  stick.id = null;
+  stick.x = stick.y = 0;
+  touchView.reset();
 }
 function touchRoll() { if (roll) stopRoll(); else if (Math.hypot(stick.x, stick.y) > 0.2) startRoll(); else { chargeHeld = true; startCharge(); } }
 function touchRollEnd() { chargeHeld = false; }
@@ -6811,7 +6819,11 @@ function onPointerDown(e: PointerEvent) {
     aimAtFloor(e);
     return;
   }
-  if (e.pointerType === "touch") { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
+  if (e.pointerType === "touch") {
+    canvasEl.value?.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    return;
+  }
   if (e.button === 2) { lightOn = true; return; }
   if (e.button !== 0 || !e.isPrimary) return;
   canvasEl.value?.setPointerCapture(e.pointerId);
@@ -7083,6 +7095,7 @@ const woods = new ForestCamera();
 let canopyDistance = camDistance;
 const forestFace = new THREE.Vector3(), highEye = new THREE.Vector3(), lowEye = new THREE.Vector3();
 function takeCamera(allowClearance = true) {
+  if (touch.value) touchView.manual(performance.now());
   // A temporary collision correction is never a new zoom preference.
   woods.steer(player, allowClearance);
 }
@@ -8663,7 +8676,7 @@ function loop(now: number, manual = false) {
   if (player.grounded) takeoffY = player.y;
 
   // gamepad (Gamepad API)
-  let gx = stick.x, gz = stick.y, padRun = false;
+  let gx = stick.x, gz = stick.y, padRun = false, padMoving = false;
   const pad = gamepads?.read(now);
   if (pad && (dialogOpen.value || editor.value || storyOpen.value)) {
     // Consume edges in the panel. Holding A while closing it must not jump.
@@ -8671,7 +8684,8 @@ function loop(now: number, manual = false) {
     for (let i = 0; i < pad.buttons.length; i++) padBefore[i] = pad.buttons[i]!.pressed;
   } else if (pad && !sleeping.value && !fainting) {
     const zone = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
-    gx = zone(pad.axes[0] ?? 0) || stick.x; gz = zone(pad.axes[1] ?? 0) || stick.y;
+    const ax = zone(pad.axes[0] ?? 0), ay = zone(pad.axes[1] ?? 0);
+    if (ax || ay) { gx = ax; gz = ay; padMoving = true; }
     if (zone(pad.axes[2] ?? 0) || zone(pad.axes[3] ?? 0)) takeCamera();
     azimuth -= zone(pad.axes[2] ?? 0) * dt * 2.6;
     tilt = Math.min(1.2, Math.max(-0.9, tilt + zone(pad.axes[3] ?? 0) * dt * 1.4));
@@ -8720,7 +8734,7 @@ function loop(now: number, manual = false) {
   if (!pad) player.crouching = keys.has("c");
   if (!runAvailable.value || surf || roll || ride || sleeping.value || fainting) runToggle.value = false;
   player.running = !surf && !roll && !ride && !sleeping.value && !fainting && !player.crouching && !dazed.value &&
-    wantsRun(keys.has("shift"), padRun, stick.run, runToggle.value, calm.value ? 100 : bodyEnergy.value);
+    wantsRun(keys.has("shift"), padRun, runToggle.value, calm.value ? 100 : bodyEnergy.value);
   runActive.value = player.running;
   // in the water on foot: where you can't touch the bottom you swim; at the edge you wade
   let wSurf = !surf && !roll && !mount && !inside.value ? waterSurfaceAt(player.x, player.z) : null;
@@ -8733,13 +8747,17 @@ function loop(now: number, manual = false) {
     : dazed.value ? 1.6 : player.crouching ? 1.45 : player.running ? RUN_SPEED : WALK_SPEED;
   const targetSpeed = Math.min(inside.value ? 4.5 : Infinity, base) * (placing.value ? .55 : 1) * (wading ? .55 : 1);
   let mx = 0, mz = 0;
+  const followingThumb = stick.id !== null && !!(stick.x || stick.y) && !padMoving &&
+    !!targetSpeed && !editor.value && !placing.value && !focusing() && !fishing && !doorTransition &&
+    !choosingStation.value && !dialogOpen.value && !inside.value;
+  if (!followingThumb) touchView.reset();
   if (!editor.value && targetSpeed) {
     const f = (keys.has("arrowup") || keys.has("w") ? 1 : 0) - (keys.has("arrowdown") || keys.has("s") ? 1 : 0) - gz;
     const s = (keys.has("arrowright") || keys.has("d") ? 1 : 0) - (keys.has("arrowleft") || keys.has("a") ? 1 : 0) + gx;
     if (f || s) {
-      // relative to the camera
-      mx = -Math.sin(azimuth) * f + Math.cos(azimuth) * s;
-      mz = -Math.cos(azimuth) * f - Math.sin(azimuth) * s;
+      const heading = followingThumb ? touchView.reference(azimuth) : azimuth;
+      mx = -Math.sin(heading) * f + Math.cos(heading) * s;
+      mz = -Math.cos(heading) * f - Math.sin(heading) * s;
       player.goal = null;
     } else if (player.goal) {
       const dx = player.goal[0] - player.x, dz = player.goal[1] - player.z;
@@ -9080,8 +9098,9 @@ function loop(now: number, manual = false) {
       character.group.rotation.z = crash.side * (.4*pitch - .18*recovery);
       character.group.scale.y *= 1-.11*crash.squash;
     } else if (surf) character.group.rotation.z=0;
-    character.run.on = !mount && !surf && !swimming && !roll && !ride &&
-      Math.hypot(player.x-walkX, player.z-walkZ) > dt * 3.75;
+    // Slow frames can advance the stride further than the animation clock.
+    character.run.on = player.running && !mount && !surf && !swimming && !roll && !ride &&
+      Math.hypot(player.x-walkX, player.z-walkZ) > strideDt * 3.75;
     // getting on the train: the ride moves and turns the character itself
     const seat=restingSeat.value;
     if(seat?.s){
@@ -9447,7 +9466,13 @@ function loop(now: number, manual = false) {
     postProcess?.sunlight(world.sun, inside.value ? 0 : density);
   }
 
-  // camera: it is yours; only rolling, surfing and the focus swing turn it
+  // A second finger owns the view during an orbit or pinch. Resume from
+  // that angle after a pause, without touching the chosen pitch or zoom.
+  if (fingers.size) touchView.manual(now);
+  else if (followingThumb && walking && !surf && !roll && !ride && !down &&
+           Math.hypot(player.x - walkX, player.z - walkZ) > .001) {
+    azimuth = touchView.follow(azimuth, player.dir, now, Math.min(strideDt, .1), reduced);
+  }
   if (roll && Math.hypot(roll.vx, roll.vz) > 4) {
     let diff = Math.atan2(-roll.vx, -roll.vz) - azimuth;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));

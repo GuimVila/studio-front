@@ -91,6 +91,16 @@ Per rodolar, prem C en moviment. Si entres de pla a l’aigua fonda a partir de 
 
 La marxa sostinguda a peu admet fotogrames de fins a 210 ms i limita cada desplaçament llarg a passos de 32 cm per consultar les col·lisions. Les pauses més llargues es descarten. Vegeu [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) i la prova de deu segons a `test/movement.test.mjs`.
 
+## Controls tàctils
+
+La palanca pren com a punt neutre el lloc on poses el dit. Els primers 5 píxels absorbeixen petits moviments involuntaris. A partir d’aquí, com més allunyes el dit, més llarg és el pas. Al límit encara camines. Toca «Córrer» per esprintar i «Caminar» per tornar al pas.
+
+A l’exterior, la càmera gira progressivament darrere teu. Manté la direcció de la marxa mentre aguantes la palanca. Per canviar el punt de referència, torna al centre o aixeca el dit i torna a tocar. Amb un altre dit pots mirar al voltant. Quan el deixes anar, la càmera espera 1,2 segons abans de tornar a seguir-te si et mous. El seguiment respecta la inclinació i el zoom que has triat. Es desactiva en col·locar construccions.
+
+El seguiment s’inspira en [el mode Follow de Roblox](https://en.help.roblox.com/hc/en-us/articles/203314230-In-experience-Settings-and-Help) i la pausa en [el recentratge de Cinemachine](https://docs.unity3d.com/ja/Packages/com.unity.cinemachine%402.6/api/Cinemachine.AxisState.Recentering.html). Els valors estan ajustats a la vall.
+
+Amb Nuxt al port 4382 i Playwright, `node scripts/game-touch.mjs 4382` prova la palanca i el botó de córrer, els girs, la mirada manual i la cancel·lació del gest. Utilitza una partida independent amb entrades tàctils simulades a Chrome en horitzontal i vertical.
+
 ## Què acredita la prova
 
 Les proves de Node cobreixen les regles, les quatre curses, els costos, les miniatures, els pendents i el calendari. La prova local de dues sessions de Chromium a `scripts/game-network-live.mjs` utilitza dos usuaris temporals independents de Sanctum, Laravel i Reverb. Comprova l’accés, el xat, sortir i tornar, el descans, el concurs, l’absència i la cursa. S’automatitza el pas per les portes per provar la sincronització. Els temps obtinguts no serveixen per equilibrar el circuit.

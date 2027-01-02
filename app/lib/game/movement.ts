@@ -148,8 +148,8 @@ export function pace(current: number, target: number, dt: number) {
   return current + Math.max(-limit, Math.min(limit, target - current));
 }
 
-export function wantsRun(shift: boolean, pad: boolean, stick: boolean, toggle: boolean, energy: number) {
-  return energy >= RUN_MINIMUM && (shift || pad || stick || toggle);
+export function wantsRun(shift: boolean, pad: boolean, toggle: boolean, energy: number) {
+  return energy >= RUN_MINIMUM && (shift || pad || toggle);
 }
 
 // Add the energy of a 1.56 m jump, irrespective of how soon the
