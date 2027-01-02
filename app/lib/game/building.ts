@@ -1,4 +1,3 @@
-import { clothMap, flagCloth, paintCloth } from "./festivalCloth";
 import { watchFire } from "./signalFire";
 import { breadOven } from "./ovenModel";
 import { icebox } from "./icebox";
@@ -89,7 +88,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "cabin", plinth: true, wallHalf: [3.545, 4.22], clears: [3.4, 4.1], name: "Cabana de troncs", what: "Cabana amb sòcol de pedra, terra de fusta i porticons.", radius: 5.5, shelters: true, home: CABIN_HOME },
   { id:"tileCabin",plinth:true,wallHalf:[3.545,4.22],clears:[3.4,4.1],name:"Cabana de teula",what:"Sòcol de pedra, fusta i teula corba. Fes servir pedra per a les peces de coberta.",radius:5.5,shelters:true,home:CABIN_HOME },
   { id:"woodshed",plinth:true,clears:[1.36,.71],name:"Llenyer",what:"Apila llenya a cobert. Hi pots recollir branques després d’una nova descoberta.",radius:1.55,shelters:false },
-  { id:"standard",name:"Pal de festa",what:"Tria el teixit de les excursions. Al mirador del salt aprendràs a fer-hi volar un estel.",radius:.56,shelters:false },
+  { id:"standard",name:"Pal de festa",what:"Una senyera de roba teixida que marca el lloc de trobada.",radius:.56,shelters:false },
   { id:"barrel",name:"Bóta de roure",what:"Bóta amb dogues i cèrcols de ferro per al rebost.",radius:.54,shelters:false,furniture:true },
   { id:"stool",name:"Tamboret",what:"Seient de tres potes per descansar a casa.",radius:.55,shelters:false,furniture:true },
   { id:"fishStand",name:"Mostrari de peixos",what:"Les talles de fusta agafen color quan pesques cada espècie.",radius:1,shelters:false,furniture:true },
@@ -513,16 +512,10 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
     }
     for(const h of [.21,1.52])frame.add(log(m,1.52,.077,0,h,0));
     for(let i=0;i<31;i++)wool.add(box(m.planks,.008,1.3,.012,(i-15)*.038,.866,.02));
-    // The warp never moves relative to its frame. Batch it separately
-    // because it appears only when the second stage is paid for.
-    mergeStatic(wool,Infinity);
-    const map=clothMap();
-    paintCloth(map,[],true);
-    const cloth=new THREE.MeshStandardMaterial({map,roughness:.98});
-    owned.add(cloth);owned.add(map);
-    const panel=box(cloth,1.18,.88,.043,0,.694,.039);
-    panel.name="Excursion weave";
-    wool.add(panel);
+    for(let j=0;j<9;j++){
+      const strip=box(j%3===0?m.roof:m.planks,1.18,.096,.043,0,.302+j*.098,.039);
+      strip.name="weft-"+j;wool.add(strip);
+    }
     mergeStatic(frame,Infinity);add(frame,"log",2);add(wool,"branch",4);
   }
   if(id==="standard"){
@@ -534,8 +527,7 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
       a.setXYZ(i,x,y+2.6+Math.max(0,-y-.51)*(1-Math.abs(x)*1.8),.12+.05*Math.sin(16*x+y));
     }
     banner.computeVertexNormals();
-    const linen=flagCloth();
-    owned.add(linen.map!);
+    const linen=new THREE.MeshStandardMaterial({color:0xab4830,roughness:.96,side:THREE.DoubleSide});
     owned.add(linen);mergeStatic(frame,Infinity);
     add(frame,"log",1,[[0,0,.04,0]]);add(new THREE.Mesh(banner,linen),"branch",3);
   }
