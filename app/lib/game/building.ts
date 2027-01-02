@@ -1,3 +1,4 @@
+import { stoneFountain } from "./stoneFountain";
 import { clothMap, flagCloth, paintCloth } from "./festivalCloth";
 import { watchFire } from "./signalFire";
 import { breadOven } from "./ovenModel";
@@ -68,7 +69,7 @@ export const BLUEPRINTS: Blueprint[] = [
   { id: "lanternPost", name: "Fanal de fusta", what: "S’encén al capvespre i s’apaga amb la claror del dia.", radius: 0.6, shelters: false },
   { id: "trough", name: "Abeurador", what: "Un tronc buidat ple d'aigua, sobre dos peus.", radius: 1.1, shelters: false },
   { id: "well", name: "Pou", what: "Treu aigua per regar els bancals sense haver d’anar al riu.", clears: [1.01,1.1], radius: 1.3, shelters: false },
-  { id: "fountain", name: "Font de pedra", what: "Un pilar de pedra amb un broc i una pica plena d'aigua.", radius: 0.9, shelters: false },
+  { id: "fountain", name: "Font de pedra", what: "Omple la galleda per regar. Cada rebot del teu rècord de saltirons afegeix un còdol a la font.", clears: [0.85, 0.97], radius: 0.9, shelters: false },
   { id: "pot", name: "Test", what: "Un test de terrissa amb una planta amb flors.", radius: 0.35, shelters: false },
   { id: "planter", name: "Jardinera", what: "Un caixó de taulons ple de terra, amb plantes i flors.", radius: 0.9, shelters: false },
   { id:"oven", name:"Forn de pa", what:"Amb dues mesures de blat, cou dos pans. Treu-los quan siguin daurats per guanyar-ne un tercer.",plinth:true,clears:[1,.99],radius:1.28,shelters:false },
@@ -869,24 +870,9 @@ export function buildStructure(id: BlueprintId, m: BuildMaterials, field?: Field
   }
   if (id === "well") drawWell(m, IRON, POND, add);
   if (id === "fountain") {
-    const basin = new THREE.Group(), W = 1.2, D = 0.8;
-    basin.add(box(m.masonry, W, 0.14, D, 0, 0.07, 0.35));
-    for (const z of [0.35 - D / 2 + 0.07, 0.35 + D / 2 - 0.07]) basin.add(box(m.masonry, W, 0.44, 0.14, 0, 0.3, z));
-    for (const x of [-W / 2 + 0.07, W / 2 - 0.07]) basin.add(box(m.masonry, 0.14, 0.44, D, x, 0.3, 0.35));
-    basin.add(box(POND, W - 0.26, 0.02, D - 0.26, 0, 0.42, 0.35));
+    const {basin,back}=stoneFountain(m,POND);
     add(basin, "stone", 6, [[-0.6, 0.35, 0.6, 0.35]]);
-    const pillar = new THREE.Group();
-    pillar.add(box(m.masonry, 0.62, 1.45, 0.4, 0, 0.72, -0.2), box(m.rock, 0.76, 0.1, 0.52, 0, 1.5, -0.2));
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), m.rock);
-    top.position.set(0, 1.66, -0.2);
-    pillar.add(top);
-    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), IRON);
-    spout.rotation.x = Math.PI / 2; spout.position.set(0, 0.95, 0.12);
-    pillar.add(spout);
-    const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.02, 0.52, 6), POND); // the thread of water
-    jet.position.set(0, 0.69, 0.27);
-    pillar.add(jet);
-    add(pillar, "stone", 6, [[-0.3, -0.2, 0.3, -0.2]]);
+    add(back, "stone", 6, [[-0.3, -0.2, 0.3, -0.2]]);
   }
   if (id === "pot") {
     const jar = new THREE.Group();
