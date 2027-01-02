@@ -101,18 +101,6 @@ El [molí de Stardew Valley](https://www.stardewvalleywiki.com/Mill) connecta la
 
 Amb Nuxt en local i Playwright, executa `node scripts/game-oven.mjs 4383` per provar la descoberta, l’obra, les fornades i la recàrrega. Pots afegir com a tercer argument un directori existent per desar captures. Per obtenir la referència anterior, executa el mateix script contra la versió anterior del joc amb el directori i `--before`. El recompte mesura els bytes dels índexs de les malles estàtiques directes del grup del món. Exclou la resta d’atributs, textures i altres grups de l’escena.
 
-## L’estel del mirador
-
-Mira amunt des del peu del salt. L’estel s’enlaira sobre la barana, al costat de la roda de vent. S’hi pot arribar pel camí habitual o trepitjant la terrassa des de llevant. Tots dos accessos compten com una sola excursió. Passar per sota del mirador per la banda de llevant deixa la descoberta intacta.
-
-Al poblat, construeix un **Pal de festa** amb un tronc i tres branques. Acosta-t’hi i toca **Tria la bandera**. Pots combinar els teixits de les excursions amb les ratlles de sempre i el lli si ja l’has teixit. Cada pal conserva el seu dibuix. Si ja coneixes el mirador, també hi pots fer volar un estel dels mateixos colors, canviar-los en ple vol i recollir-lo. El teler mostra una franja per cada excursió feta.
-
-La pista visual pren com a referència el [vent que orienta el jugador a Ghost of Tsushima](https://blog.playstation.com/2020/05/29/ghost-of-tsushima-your-questions-answered/). Els [patrons reutilitzables del teler de Minecraft](https://www.minecraft.net/en-us/article/minecraft-snapshot-18w43a) inspiren la possibilitat d’aplicar una mateixa descoberta a diversos pals sense tornar a gastar materials.
-
-Amb Nuxt al port 4384 i Playwright, `node scripts/game-kite.mjs 4384` prova la construcció, el desbloqueig per llevant, el canvi de teixit en vol, la recàrrega i la recollida. Un directori com a darrer argument permet desar captures. La prova situa el personatge als punts d’interès per comprovar les interaccions.
-
-En una passada WebGL amb el model complet aïllat, el teler passa de 42 a 4 crides de dibuix i de 608 a 512 triangles respecte a la versió de la PR #72. El pal manté 3 crides i l’estel n’afegeix una. Aquesta mesura exclou la resta del món i les passades d’ombres.
-
 ## Controls tàctils
 
 La palanca pren com a punt neutre el lloc on poses el dit. Els primers 5 píxels absorbeixen petits moviments involuntaris. A partir d’aquí, com més allunyes el dit, més llarg és el pas. Al límit encara camines. Toca «Córrer» per esprintar i «Caminar» per tornar al pas.

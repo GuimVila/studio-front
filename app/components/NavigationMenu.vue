@@ -153,6 +153,7 @@ const links = computed(() => [
   { to: "/studio", label: t("nav.studio") },
   { to: "/services", label: t("nav.services") },
   { to: "/resources", label: t("nav.resources") },
+  { to: "/hall", label: t("nav.hall") },
   { to: "/about", label: t("nav.about") },
 ]);
 
@@ -393,7 +394,7 @@ async function changeLocale(code) {
   color: var(--surface-page);
 }
 
-@media (max-width: 1139px) {
+@media (max-width: 1199px) {
   .site-nav,
   .site-tools__desktop {
     display: none;
@@ -408,7 +409,7 @@ async function changeLocale(code) {
   }
 }
 
-@media (min-width: 1140px) {
+@media (min-width: 1200px) {
   .mobile-menu {
     display: none;
   }
