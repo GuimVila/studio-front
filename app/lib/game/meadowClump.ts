@@ -41,31 +41,24 @@ export function meadowClump(kind: "grass" | "oats" | "thicket", dry: boolean) {
     const first = pos.length / 3,
       u = Math.cos(a),
       v = Math.sin(a);
-    // A curved blade catches light along its keel. Long outer blades
-    // arch away from the crown and curl slightly across the wind.
+    // Two pairs of edges preserve the four-triangle budget, with a
+    // longer curved outline than a single diamond with a central crease.
     const bow = Math.min(reach, rise) * (bush ? .07 : .24);
-    const mx = x + u * reach * .35 - v * bow,
-      my = y + rise * .57 + bow,
-      mz = z + v * reach * .35 + u * bow;
-    point(x, y, z, color, light * 0.52);
-    point(mx - width * v, my, mz + width * u, color, light * 0.8);
-    point(mx, my + bend, mz, color, light);
-    point(mx + width * v, my, mz - width * u, color, light * 0.73);
+    const section = (t: number, w: number, twist: number) => {
+      const curve = 4 * t * (1 - t);
+      const d = reach * t * (.45 + .55 * t);
+      const mx = x + d * u - bow * curve * v;
+      const my = y + rise * t + bow * curve;
+      const mz = z + d * v + bow * curve * u;
+      point(mx - width * w * v, my + bend * twist, mz + width * w * u, color, light * (.65 + t * .6));
+      point(mx + width * w * v, my - bend * twist, mz - width * w * u, color, light * (.54 + t * .47));
+    };
+    point(x, y, z, color, light * .52);
+    section(.31, .98, -.13);
+    section(.76, bush || color === gold ? .84 : .61, .19);
     point(x + u * reach, y + rise, z + v * reach, color, light * 1.18);
-    indices.push(
-      first,
-      first + 1,
-      first + 2,
-      first,
-      first + 2,
-      first + 3,
-      first + 2,
-      first + 1,
-      first + 4,
-      first + 3,
-      first + 2,
-      first + 4,
-    );
+    indices.push(first, first+1, first+2, first+1, first+3, first+2,
+      first+2, first+3, first+4, first+3, first+5, first+4);
   }
   const shoots = bush ? 16 : 54;
   for (let i = 0; i < shoots; i++) {

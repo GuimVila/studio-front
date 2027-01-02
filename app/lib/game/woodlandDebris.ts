@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { surfaceHeight, pathDistance, woodedAt, yardDistance, riverDistance, type Station } from "./world3d";
 import { cleared, type Clearing } from "./plantPatches";
 import { cellWindow } from "./plantScatter";
@@ -11,6 +12,26 @@ function random(i: number, j: number, k: number) {
   n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
   n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+// One shared fleck map, mipmapped so mineral specks disappear smoothly
+// once a pebble is only a few pixels wide. No external texture request.
+function grit() {
+  const size = 128;
+  const pixels = new Uint8ClampedArray(4 * size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = 4 * (y * size + x);
+    const quartz = random(x, y, 15);
+    const vein = Math.sin((x + 2 * y) * .098 + Math.sin(x * .147)) ** 8;
+    const value = 151 + 62 * quartz + 43 * vein + (quartz > .95 ? 50 : quartz < .08 ? -54 : 0);
+    pixels.set([value, value, value + vein * 12, 255], i);
+  }
+  const map = new THREE.DataTexture(new Uint8Array(pixels.buffer), size, size);
+  map.generateMipmaps = true;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+  return map;
 }
 
 function curledLeaves() {
@@ -62,18 +83,33 @@ export function woodlandDebris(group: THREE.Group, station: Station) {
     }),
     1000,
   );
-  const granite = new THREE.IcosahedronGeometry(1, 0);
+  // Weld before shaping. The UV seam of the stock icosphere would
+  // otherwise leave a line of split normals across the worn edges.
+  const source = new THREE.IcosahedronGeometry(1, 1);
+  source.deleteAttribute("uv");
+  source.deleteAttribute("normal");
+  const granite = mergeVertices(source);
   const vertex = granite.getAttribute("position");
+  const grain: number[] = [], uv: number[] = [];
   for (let i = 0; i < vertex.count; i++) {
     const x = vertex.getX(i),
       y = vertex.getY(i),
       z = vertex.getZ(i);
-    vertex.setXYZ(i, x + 0.23 * y, y * 0.48 + 0.11 * x * z, z + 0.22 * x);
+    const wear = 1 + .071 * Math.sin(4 * x + 3 * z) * Math.cos(5 * y - z);
+    vertex.setXYZ(i, (x + .19 * y) * wear, .53 * y - .11 * y ** 3 + .095 * x * z, (.84 * z + .18 * x) * wear);
+    const value = .81 + .16 * y + .17 * random(i, 2, 7);
+    grain.push(value, value * .98, value * .94);
+    // Use a polar projection on the exposed hemisphere. The equator
+    // needs just as much grain as the top when viewed at ground level.
+    const r = .23 * Math.acos(Math.max(-.55, y)) / Math.max(1e-5, Math.hypot(x, z));
+    uv.push(.5 + r * x, .5 + r * z);
   }
+  granite.setAttribute("color", new THREE.Float32BufferAttribute(grain, 3));
+  granite.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   granite.computeVertexNormals();
   const stones = new THREE.InstancedMesh(
     granite,
-    new THREE.MeshStandardMaterial({ roughness: 0.93, flatShading: true }),
+    new THREE.MeshStandardMaterial({ roughness: .91, vertexColors: true, map: grit() }),
     1600,
   );
   for (const im of [loose, stones]) {

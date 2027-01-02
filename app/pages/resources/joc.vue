@@ -964,7 +964,8 @@ import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipB
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, lineAt, vaultFloor, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { snowElevation, winterSnow, atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { woollyMesh } from "~/lib/game/wool";
+import { snowElevation, winterSnow, atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -1526,7 +1527,7 @@ const FOG_GREY = new THREE.Color("#9aa1a8");
 function buildSpinBall(color: string) {
   const group = new THREE.Group();
   const r = 0.62;
-  const ball = furryMesh(new THREE.SphereGeometry(r, 48, 32), color, 0.12, [110, 55]);
+  const ball = woollyMesh(new THREE.SphereGeometry(r, 48, 32), color, 0.12);
   // speed streaks: bright smeared arcs painted around the spin axis, so the spin reads as a blur
   const cv = document.createElement("canvas");
   cv.width = 256; cv.height = 128;

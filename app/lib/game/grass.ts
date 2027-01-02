@@ -178,8 +178,9 @@ export function createGrass(station: Station): Grass {
   const P: number[] = [], UV: number[] = [], I: number[] = [];
   const segs = 3;
   for (let k = 0; k <= segs; k++) {
-    const t = k / segs, w = 0.014 * (1 - t * 0.98); // thin blades: wide ones looked like strips of paper
-    P.push(-w, t * 0.42, t * t * 0.12, w, t * 0.42, t * t * 0.12);
+    const t = k / segs, w = .0115 * (1 - .97 * t * t);
+    const tip = t * t * .12, twist = t * w * .69;
+    P.push(-w, t * .42, tip - twist, w, t * .42, tip + twist);
     UV.push(0, t, 1, t);
     if (k < segs) { const a = k * 2; I.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
   }
@@ -213,10 +214,21 @@ diffuseColor.rgb *= mix(green, straw, vDry) * mix(0.24, 1.0, vHeight) * (0.85 + 
 
   // seed heads: a thin stem with a spikelet at the top, standing above the tufts
   const head = new THREE.BufferGeometry();
-  head.setAttribute("position", new THREE.Float32BufferAttribute([-0.004, 0, 0, 0.004, 0, 0, -0.004, 0.62, 0, 0.004, 0.62, 0, -0.016, 0.66, 0, 0.016, 0.66, 0, -0.012, 0.8, 0, 0.012, 0.8, 0, 0, 0.84, 0], 3));
-  head.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  head.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 0.74, 1, 0.74, 0, 0.78, 1, 0.78, 0, 0.95, 1, 0.95, 0.5, 1], 2));
-  head.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7, 6, 7, 8]);
+  // A continuous strip keeps the ear attached as it bends in the wind.
+  const ear: number[] = [], euv: number[] = [], ei: number[] = [];
+  for (const [y, w, offset] of [
+    [0, .0034, 0], [.61, .003, 0], [.663, .011, -.002],
+    [.724, .014, .002], [.79, .009, .004], [.84, .001, .011],
+  ] as const) {
+    const i = ear.length / 3;
+    ear.push(offset - w, y, 0, offset + w, y, 0);
+    euv.push(0, y / .84, 1, y / .84);
+    if (i) ei.push(i-2, i-1, i, i, i-1, i+1);
+  }
+  head.setAttribute("position", new THREE.Float32BufferAttribute(ear, 3));
+  head.setAttribute("normal", new THREE.Float32BufferAttribute(ear.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  head.setAttribute("uv", new THREE.Float32BufferAttribute(euv, 2));
+  head.setIndex(ei);
   const heads = new THREE.Mesh(instanced(head, HEADS), meadowMaterial("#b9a465", u, `
 ${PLACE("0.9")}
 vVar = aOff.z; vDry = 1.0;
@@ -231,7 +243,9 @@ transformed += vec3(wxz.x, m.r, wxz.y);
   foliageDelta.xz += (oldPress-press) * (.3 * uv.y * uv.y * size);
 #endif
 vHeight = uv.y;`, `
-diffuseColor.rgb *= mix(0.6, 1.1, vHeight) * (0.85 + vVar * 0.3);`, "meadow-heads"));
+float earTint = smoothstep(.72, .82, vHeight);
+diffuseColor.rgb *= mix(vec3(.58,.68,.39), vec3(1.,.96,.79), earTint)
+  * (.78 + vVar * .28 + .11 * earTint * sin(104. * vHeight));`, "meadow-heads"));
 
   // small flowers: a little cross of petals on a short stem, few and far between, in three colours
   const flower = new THREE.BufferGeometry();
