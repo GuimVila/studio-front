@@ -1,3 +1,4 @@
+import { rim } from "./windTerrace";
 import { sils, tenes } from "./hydrography";
 // Optional field trips, one per topic. Locations are independent of article
 // release dates and of the settlement anchors used by saved games.
@@ -18,6 +19,12 @@ export function supplies({kit}: Excursion) {
 export function explored(value: unknown) {
   return new Set(excursions.filter(t=>Array.isArray(value) && value.includes(t.zone)).map(t=>t.zone));
 }
-export function arrive(seen: ReturnType<typeof explored>, x:number, z:number) {
-  return excursions.find(t=>!seen.has(t.zone) && (t.x-x)**2 + (t.z-z)**2 <= 15**2);
+export function arrive(seen: ReturnType<typeof explored>, x:number, z:number, y?:number) {
+  // The actual rail is beyond the original approach circle. A player
+  // reaching it from the east earns the same reward, just once.
+  return excursions.find(t=>!seen.has(t.zone) && (
+    (t.x-x)**2 + (t.z-z)**2 <= 15**2 ||
+    (t.zone==="disseny-de-so" && y!==undefined && Math.abs(y-rim.y)<1.8 &&
+      Math.abs(x-rim.x)<4 && Math.abs(z-rim.z)<2.5)
+  ));
 }
