@@ -96,6 +96,13 @@
           <button type="button" class="game__new-scarf" :aria-label="'Posa’t la bufanda · '+textiles[tripReward.zone].label" :aria-pressed="look.complement==='scarf' && look.weave===tripReward.zone" @click.stop="wearScarf(tripReward.zone,true)">
             <img :src="textiles[tripReward.zone].sample" alt="" width="44" height="22">
           </button>
+          <svg v-if="tripReward.zone===windPattern" width="32" height="42" viewBox="0 0 32 42" role="img" aria-label="Estel desbloquejat al pal de festa">
+            <title>Estel desbloquejat al pal de festa</title>
+            <path d="M12 30Q12 36 22 36L29 41" fill="none" stroke="#f7bd66" stroke-width="1.5"/>
+            <path d="M16 34L22 40L23 34L16 39Z" fill="#ec835c"/>
+            <path d="M19 2L30 15L12 30L2 10Z" fill="#397f79" stroke="#ffe0a6" stroke-width="2"/>
+            <path d="M19 2L30 15L16 12.5L12 30L2 10L16 12.5Z" fill="#ffca77"/>
+          </svg>
           <button v-if="hatReward" type="button" class="game__new-scarf" :aria-label="'Posa’t el barret · ' + hatReward.label"
                   :aria-pressed="look.complement === 'hat' && look.hat === hatReward.id" @click="wearHat(hatReward.id, true)">
             <svg width="35" height="22" viewBox="0 0 42 26" :fill="hatReward.color" stroke="#fff1cd" stroke-width="1.3" aria-hidden="true">
@@ -592,7 +599,25 @@
         <button v-if="!siteNear.owner" type="button" class="game__btn" @click="moveSite(siteNear)">Mou l’obra</button>
         <button v-if="siteNear.built === 0 && !siteNear.owner" type="button" class="game__btn" @click="removeSite(siteNear)">Treu l'obra</button>
       </div>
+      <div v-else-if="flagSite && choosingFlag" class="game__flags" @keydown.esc.stop.prevent="choosingFlag=false">
+        <div class="game__flag-swatches" role="group" aria-label="Teixit de la bandera">
+          <button v-for="pattern in wardrobe" :key="pattern.id" class="game__new-scarf" type="button"
+            :aria-label="pattern.zone ? pattern.label : 'Ratlles'" :title="pattern.zone ? pattern.label : 'Ratlles'" :aria-pressed="flagSite.pattern===pattern.zone"
+            @click="decorateFlag(pattern.zone,!!flagSite.kite)">
+            <img :src="pattern.sample" alt="" width="40" height="22">
+          </button>
+        </div>
+        <div class="game__row">
+          <button v-if="visited.has(windPattern)" type="button" class="game__btn" @click="decorateFlag(flagSite.pattern||'',!flagSite.kite)">
+            {{ flagSite.kite ? "Recull l’estel" : "Fes volar l’estel" }}
+          </button>
+          <button class="game__btn game__btn--primary" type="button" @click="choosingFlag=false">Fet</button>
+        </div>
+      </div>
       <div v-else class="game__row">
+        <button v-if="flagSite" class="game__btn game__btn--primary" type="button" @click="choosingFlag=true">
+          Tria la bandera
+        </button>
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
         <button v-if="signalLabels[signalPrompt]" type="button" class="game__btn game__btn--primary" @click="useSignal">{{ signalLabels[signalPrompt] }}{{ hint(" (E)") }}</button>
@@ -958,7 +983,9 @@ import { daylight, buildStars, buildDome, paintDome, nightBounds, solarHourNow, 
 import { keep } from "~/lib/game/lookouts";
 import { chestnut,makeChestnut } from "~/lib/game/chestnut";
 import { cacheLocation, canOpenCache, makeCoffer } from "~/lib/game/coffer";
-import { rimWind } from "~/lib/game/windTerrace";
+import { clothTime, flagPattern, paintCloth, windPattern } from "~/lib/game/festivalCloth";
+import { makeKite } from "~/lib/game/kite";
+import { rim, rimWind } from "~/lib/game/windTerrace";
 import { buildWonders, mistAt, type Wonders } from "~/lib/game/wonders";
 import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipBudget, sweetSpot, reachableBank, lowBank, bucketReach } from "~/lib/game/shore";
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
@@ -4186,8 +4213,8 @@ function addShelter(x: number, z: number) {
 
 /* ---------- building: pick a blueprint, place its ghost, fill it piece by piece ---------- */
 // owner: the friend whose building this is (none for your own, which is the only kind you save)
-type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field; aqua?: boolean; extinguished?: boolean; lamp?: { source: THREE.PointLight; pane: THREE.MeshStandardMaterial } };
-type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field" | "aqua" | "extinguished">;
+type Site = { id: string; bp: BlueprintId; x: number; z: number; rot: number; built: number; s: Structure | null; solids: Solid[]; fire: Fire | null; owner?: number; ripeAt?: number; watered?: boolean; field?: Field; aqua?: boolean; extinguished?: boolean; pattern?: string; kite?: boolean; lamp?: { source: THREE.PointLight; pane: THREE.MeshStandardMaterial } };
+type SiteLite = Pick<Site, "id" | "bp" | "x" | "z" | "rot" | "built" | "ripeAt" | "watered" | "field" | "aqua" | "extinguished" | "pattern" | "kite">;
 const sites: Site[] = [];
 const bees = apiary<Site>();
 const workArea = siteReach(sites, st => {
@@ -4547,6 +4574,7 @@ function refreshSite(st: Site) {
   }
   if (roofOf === st) resetRoof();
   showPieces(st.s, st.built, "site", shown);
+  if(st.bp==="standard")dressStandard(st);
   prepareRoof(st);
   if (!blueprintById[st.bp].furniture) shadeOutdoorPlan(st.s);
   // the walls that stand block your way
@@ -4738,20 +4766,55 @@ function dressBlanket(structure: Structure) {
   if(cloth.material===cloth.userData.real)cloth.material=mat;
   cloth.userData.real=mat;
 }
-const loomThreads=new Map<number,THREE.MeshStandardMaterial>();
-function dressLoom(st:Site){
-  const n=visited.value.size;
-  st.s?.group.traverse(o=>{
-    if(!(o instanceof THREE.Mesh)||!o.name.startsWith("weft-"))return;
-    const i=Number(o.name.slice(5));
-    const tint=i<n?[0x397d75,0xb54934,0xcc8e3f,0x405972,0xbf7042,0x52855b,0x89314f,0x4b7f96][i]!:0xe2c895;
-    let thread=loomThreads.get(tint);
-    if(!thread){thread=new THREE.MeshStandardMaterial({color:tint,roughness:.99});loomThreads.set(tint,thread);}
-    if(o.material===o.userData.real)o.material=thread;
-    o.userData.real=thread;
-  });
+function dressLoom(st:Site) {
+  const panel=st.s?.group.getObjectByName("Excursion weave");
+  if(!panel || st.owner!==undefined)return;
+  const map=panel.userData.real.map as THREE.DataTexture;
+  paintCloth(map,excursions.filter(t=>visited.value.has(t.zone)).map(t=>textiles[t.zone]),true);
 }
 watch(()=>visited.value.size,()=>{for(const st of sites)if(st.bp==="loom")dressLoom(st);});
+
+type Kite=ReturnType<typeof makeKite>;
+let lookoutKite: Kite | undefined;
+const flying=new Map<Site,{art:Kite;pattern:string;start:number}>();
+function removeKite(st:Site){
+  flying.get(st)?.art.dispose();
+  flying.delete(st);
+}
+function dressStandard(st:Site,launch=false){
+  if(!st.s || st.bp!=="standard")return;
+  let key=flagPattern(st.pattern);
+  if(st.owner===undefined) {
+    if(!wardrobe.value.some(o=>o.zone===key))key="";
+    if(!visited.value.has(windPattern))st.kite=false;
+  }
+  st.pattern=key;
+  const flag=st.s.pieces[1]!.obj;
+  paintCloth(flag.userData.real.map,[fabric(key)]);
+  const old=flying.get(st);
+  if(!siteDone(st) || st.kite!==true) { removeKite(st); return; }
+  if(old?.pattern===key)return;
+  removeKite(st);
+  const art=makeKite(fabric(key));
+  art.mesh.position.y=3.79;
+  st.s.group.add(art.mesh);
+  flying.set(st,{art,pattern:key,start:launch?time:time-2});
+}
+function flutter(t:number) {
+  clothTime.value=t;
+  if(lookoutKite){
+    const sail=lookoutKite.mesh;
+    sail.visible=!inside.value && (player.x-rim.x)**2+(player.z-rim.z)**2 < 250**2;
+    if(sail.visible)lookoutKite.update(t);
+  }
+  for(const [st,{art,start}] of flying){
+    art.mesh.visible=!inside.value && (player.x-st.x)**2+(player.z-st.z)**2 < 185**2;
+    if(!art.mesh.visible)continue;
+    const rise=THREE.MathUtils.smoothstep(t-start,0,1.35);
+    art.mesh.scale.setScalar(.24+.54*rise);
+    art.update(t+st.x,.31+.69*rise);
+  }
+}
 function dressFishStand(st: Site) {
   if (st.bp!=="fishStand" || !st.s) return;
   const reliefs=st.s.pieces[1]!.obj;
@@ -5051,6 +5114,7 @@ function moveSite(st: Site) {
   if(from.field)draftField=readField(from.field);
   startPlacing(from.bp, true);
   movingFrom = from;
+  if(from.bp==="standard" && placeStruct) paintCloth(placeStruct.pieces[1]!.obj.userData.real.map,[fabric(from.pattern)]);
   // Moving an existing site starts at its saved pose, including outdoors.
   aim.set(from.x, from.z);
   fineAim = true;
@@ -5506,6 +5570,7 @@ function confirmPlace() {
   shareSites();
 }
 function dropSite(st: Site) {
+  removeKite(st);
   homes.delete(st);
   bees.remove(st);
   pens.delete(st);
@@ -5537,7 +5602,8 @@ function removeSite(st: Site) {
 }
 
 /* ---------- building with friends: everyone sees everyone's buildings and can work on them ---------- */
-function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field,aqua,extinguished}: Site): SiteLite {
+function siteRecord({id,bp,x,z,rot,built,ripeAt,watered,field,aqua,extinguished,pattern,kite}: Site): SiteLite {
+  if (bp==="standard") return {id,bp,x,z,rot,built,pattern:flagPattern(pattern),kite:kite===true};
   if (bp==="watchFire" && extinguished===true) return {id,bp,x,z,rot,built,extinguished};
   if (bp==="lanternPost" && aqua===true) return {id,bp,x,z,rot,built,aqua};
   if(bp==="hive")return {id,bp,x,z,rot,built,ripeAt};
@@ -5563,6 +5629,11 @@ network.on("sites", (d) => {
   for (const l of list) {
     if (!blueprintById[l.bp]) continue;
     const st = theirs.find((o) => o.id === l.id);
+    if (st?.bp==="standard" && l.bp===st.bp){
+      st.pattern=flagPattern(l.pattern);
+      st.kite=l.kite===true;
+      dressStandard(st);
+    }
     if (st?.bp==="watchFire" && l.bp===st.bp && !!st.extinguished !== (l.extinguished===true)) {
       st.extinguished=l.extinguished===true;
       refreshSignal(st);
@@ -5980,6 +6051,25 @@ const buildList = computed(() => {
     };
   });
 });
+const choosingFlag=ref(false);
+const flagSite=computed(()=>{
+  void siteTick.value;
+  const st=doneNear.value;
+  return st?.bp==="standard" && st.owner===undefined && !placing.value && siteDone(st) ? {st,pattern:st.pattern||"",kite:!!st.kite} : null;
+});
+watch(()=>flagSite.value?.st,()=>{choosingFlag.value=false;});
+function decorateFlag(pattern:string, kite:boolean){
+  const st=flagSite.value?.st;
+  if(!st || !sites.includes(st) || !inReach(st) || !wardrobe.value.some(o=>o.zone===pattern))return;
+  if(kite && !visited.value.has(windPattern))return;
+  const launch=kite && !st.kite;
+  st.pattern=pattern;
+  st.kite=kite;
+  dressStandard(st,launch);
+  triggerRef(doneNear);
+  saveGame();
+  shareSites();
+}
 const canTint = computed(() => {
   void siteTick.value;
   const st = doneNear.value;
@@ -5996,6 +6086,8 @@ function changePane() {
   shareSites();
 }
 const buildLine = computed(() => {
+  if (flagSite.value && choosingFlag.value) return flagSite.value.pattern ? fabric(flagSite.value.pattern).label : "Ratlles";
+
   if (signalPrompt.value==="need")return signals.value ? "Pots recuperar la flama al foc encès." : "Agafa una torxa al foc de la barraca.";
   if (signalPrompt.value==="rain")return "La pluja apaga les torxes.";
   if (signalPrompt.value==="light" || signalPrompt.value==="take" || signalPrompt.value==="relight")
@@ -9465,7 +9557,7 @@ function loop(now: number, manual = false) {
       if (guide.value.waypoint && guideDistance.value < 9 && !ride) guide.value=null;
     }
     if (!inside.value && !editor.value && !loading.value && !ride && player.grounded && !fainting) {
-      const trip=arrive(visited.value,player.x,player.z);
+      const trip=arrive(visited.value,player.x,player.z,player.y);
       if (trip) {
         visited.value.add(trip.zone);
         for(const site of sites) dressBed(site);
@@ -9486,6 +9578,7 @@ function loop(now: number, manual = false) {
     }
   }
   world.update(time);
+  flutter(time);
   visitKeep();
   if(mast)mast.root.rotation.y=.18*Math.sin(time*1.6);
   if(homePennants)homePennants.root.rotation.y=.12*Math.sin(time*1.7);
@@ -10156,6 +10249,12 @@ onMounted(() => {
   scene.add(hearth.group);
   world.solids.push(...house.solids);
   wonders = buildWonders(player);
+  lookoutKite=makeKite(textiles[windPattern]);
+  // Tie the line to the north-west post, leaving the view across the falls free.
+  lookoutKite.mesh.position.set(rim.x-2.65,rim.y+1.11,rim.z-1.84);
+  lookoutKite.mesh.rotation.y=Math.PI*.81;
+  lookoutKite.mesh.scale.setScalar(1.67);
+  wonders.group.add(lookoutKite.mesh);
   wonders.well.lift(0,icePlan.value);
   charcoalFire = createFire(.67);
   charcoalFire.group.remove(charcoalFire.light);
@@ -10322,7 +10421,10 @@ onBeforeUnmount(() => {
   clearInterval(indexTimer);
   document.removeEventListener("visibilitychange", checkCalendar);
   fitting?.dispose();
-  mast?.dispose();homePennants?.dispose();for(const m of loomThreads.values())m.dispose();
+  mast?.dispose();homePennants?.dispose();
+  lookoutKite?.dispose();
+  for(const {art} of flying.values())art.dispose();
+  flying.clear();
   finds?.dispose();
   placeStruct?.dispose();
   for (const site of sites) site.s?.dispose();
@@ -10643,6 +10745,9 @@ onBeforeUnmount(() => {
 }
 .game__hud--actions .game__line { margin: 0 0 0.45rem; color: var(--muted); }
 .game__hud--actions .game__row { justify-content: center; margin: 0; }
+.game__flag-swatches { display:flex; flex-wrap:wrap; justify-content:center; gap:0 .45rem; max-width:18rem; margin:0 auto .35rem; }
+.game__flag-swatches button { min-width:44px; }
+.game__flags .game__row { gap:.45rem; }
 .game__oven { position: relative; min-width: 10rem; }
 .game__oven.game__btn:disabled:has(.game__oven-track) { opacity: 1; }
 .game__oven.game__oven--ready { background: #ffe198; box-shadow: 0 0 0 3px #fff3cc; }
