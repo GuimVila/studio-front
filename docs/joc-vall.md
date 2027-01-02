@@ -91,6 +91,16 @@ Per rodolar, prem C en moviment. Si entres de pla a l’aigua fonda a partir de 
 
 La marxa sostinguda a peu admet fotogrames de fins a 210 ms i limita cada desplaçament llarg a passos de 32 cm per consultar les col·lisions. Les pauses més llargues es descarten. Vegeu [Fix Your Timestep!](https://gafferongames.com/post/fix_your_timestep/) i la prova de deu segons a `test/movement.test.mjs`.
 
+## Del molí al forn de pa
+
+Als molins de vent d’Edició, acosta’t a les garbes lligades amb cintes vermelles, a l’esquerra de la porta. La primera visita desbloqueja el forn i dona dues mesures de blat. Pots obrir el plànol allà mateix o recuperar-lo a **Construeix → Obres**. El sòcol i la volta costen tres pedres cadascun. Per omplir el llenyer calen dos troncs.
+
+Per coure el pa, toca **Enforna el pa** o prem **E**. La massa puja i s’acosta a la boca del forn. Quan la marca entri a la franja daurada, torna a tocar el botó o prem **E** per treure tres pans. Si esperes fins al final en surten dos. Si marxes a mitja cocció, conserves el blat. Les fornades següents es poden fer amb el blat del camp propi. La foguera continua donant un pa per dues mesures.
+
+El [molí de Stardew Valley](https://www.stardewvalleywiki.com/Mill) connecta la collita amb la cuina. A la vall, una visita permet aprendre l’ofici sense repetir el trajecte per cada collita. La [foguera de Minecraft](https://feedback.minecraft.net/hc/en-us/articles/360021795911-Minecraft-Java-Edition-Snapshot-19W02A) permet coure diverses racions alhora. La finestra de bonificació és una regla pròpia. La boca i l’ampit prenen com a referència el [forn de Cal Magines](https://patrimonicultural.diba.cat/print/pdf/node/73851#page=2) i la volta s’inspira en [un forn de maó del catàleg de la Diputació](https://patrimonicultural.diba.cat/print/pdf/node/42771#page=2).
+
+Amb Nuxt en local i Playwright, executa `node scripts/game-oven.mjs 4383` per provar la descoberta, l’obra, les fornades i la recàrrega. Pots afegir com a tercer argument un directori existent per desar captures. Per obtenir la referència anterior, executa el mateix script contra la versió anterior del joc amb el directori i `--before`. El recompte mesura els bytes dels índexs de les malles estàtiques directes del grup del món. Exclou la resta d’atributs, textures i altres grups de l’escena.
+
 ## Controls tàctils
 
 La palanca pren com a punt neutre el lloc on poses el dit. Els primers 5 píxels absorbeixen petits moviments involuntaris. A partir d’aquí, com més allunyes el dit, més llarg és el pas. Al límit encara camines. Toca «Córrer» per esprintar i «Caminar» per tornar al pas.

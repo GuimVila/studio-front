@@ -254,6 +254,11 @@
     "stone": 4,
     "log": 0
   },
+  "oven": {
+    "branch": 0,
+    "stone": 6,
+    "log": 2
+  },
   "icebox": {
     "branch": 0,
     "stone": 3,

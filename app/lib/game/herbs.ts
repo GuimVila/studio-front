@@ -18,6 +18,8 @@ export function herbs(tall: boolean, dry: boolean) {
     colors.push(c.r * brightness, c.g * brightness, c.b * brightness);
     return pos.length / 3 - 1;
   }
+  // Three sections and two caps. Leaves arch, twist and narrow at the
+  // tip. Blossoms open into a rounded, upturned lip with a pale edge.
   function blade(
     p: THREE.Vector3,
     a: number,
@@ -26,16 +28,47 @@ export function herbs(tall: boolean, dry: boolean) {
     lift: number,
     hue: THREE.Color,
     k: number,
+    bloom = false,
   ) {
     const u = Math.cos(a),
       v = Math.sin(a);
-    const middle = p.clone().add(new V(length * u * 0.52, lift * 0.72, length * v * 0.52));
-    const b = vertex(p, hue, k * 0.4);
-    vertex(middle.clone().add(new V(-v * width, -width * 0.41, u * width)), hue, k * 0.76);
-    vertex(middle, hue, k * 1.14);
-    vertex(middle.clone().add(new V(v * width, -width * 0.51, -u * width)), hue, k * 0.89);
-    vertex(p.clone().add(new V(length * u, lift, length * v)), hue, k * 1.26);
-    indices.push(b, b + 1, b + 2, b + 2, b + 1, b + 4, b, b + 2, b + 3, b + 3, b + 2, b + 4);
+    const b = vertex(p, hue, k * (bloom ? 0.56 : 0.43));
+    const point = (t: number, w: number, y: number) =>
+      new V(p.x + u * length * t - v * width * w, p.y + lift * y, p.z + v * length * t + u * width * w);
+    const section = (t: number, w: number, y: number, twist: number, light: number) => {
+      vertex(point(t, w, y + twist), hue, k * light);
+      vertex(point(t, -w, y - twist), hue, k * light * 0.86);
+    };
+    if (bloom) {
+      section(0.27, 0.61, 0.32, 0.03, 0.84);
+      section(0.71, 1, 0.77, -0.03, 1.18);
+      section(0.94, 0.64, 0.94, -0.02, 1.49);
+    } else {
+      section(0.23, 0.79, 0.45, -0.065, 0.74);
+      section(0.55, 1, 0.88, 0.024, 1.03);
+      section(0.84, 0.55, 1.03, 0.053, 1.16);
+    }
+    vertex(point(1, 0.08, 1), hue, k * (bloom ? 1.57 : 1.22));
+    indices.push(
+      b,
+      b + 1,
+      b + 2,
+      b + 1,
+      b + 3,
+      b + 2,
+      b + 2,
+      b + 3,
+      b + 4,
+      b + 3,
+      b + 5,
+      b + 4,
+      b + 4,
+      b + 5,
+      b + 6,
+      b + 5,
+      b + 7,
+      b + 6,
+    );
   }
   for (let i = 0; i < 18; i++) {
     const a = i * 2.39996,
@@ -50,7 +83,11 @@ export function herbs(tall: boolean, dry: boolean) {
       for (let k = 0; k < 3; k++) {
         const dir = (k * Math.PI * 2) / 3,
           r = 0.006 - 0.00069 * n;
-        const j = vertex(p.clone().add(new V(r * Math.cos(dir), 0, r * Math.sin(dir))), stalk, 0.44 + n * 0.17);
+        const j = vertex(
+          p.clone().add(new V(r * Math.cos(dir), 0, r * Math.sin(dir))),
+          stalk,
+          0.44 + n * 0.17,
+        );
         if (n) {
           const next = k === 2 ? j - 2 : j + 1;
           indices.push(j - 3, j, next, next, next - 3, j - 3);
@@ -68,9 +105,18 @@ export function herbs(tall: boolean, dry: boolean) {
     const rows = tall ? 6 : 3;
     for (let j = 0; j < rows; j++) {
       const p = point(1 - j * (tall ? 0.047 : 0.059));
-      for (let b = 0; b < 4; b++) {
+      for (let b = 0; b < 3; b++) {
         const length = (tall ? 0.016 : 0.024) * (0.63 + rand() * 0.37 + j * 0.124);
-        blade(p, a + j + b * 1.57, 0.013, length, 0.021 + rand() * 0.012, flower, 0.67 + rand() * 0.6);
+        blade(
+          p,
+          a + j * 1.17 + b * 2.0944,
+          0.012,
+          length,
+          0.019 + rand() * 0.012,
+          flower,
+          0.68 + rand() * 0.42,
+          true,
+        );
       }
     }
   }

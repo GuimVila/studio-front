@@ -1,3 +1,6 @@
+import { woollyMesh, lanternMaterial } from "./wool";
+import { sheaves } from "./oven";
+import { millWheat } from "./ovenModel";
 import { windmill } from "./windmill";
 import { arbucies, coast, coastalHeight, congost, geo, lowerTordera, mogent, santaColoma, seaLevel, sils, silsDrain, tenes, upperTenes } from "./hydrography";
 export { geo } from "./hydrography";
@@ -627,7 +630,7 @@ export const PLACE_SIZE: Record<string, { front: number; top: number; solids: [n
   harmonia: { front: 1.6, top: 4.4, solids: [[0, 0, 1.3], ...Array.from({ length: 9 }, (_, k) => { const a = Math.PI / 2 + ((k + 0.5) / 9) * Math.PI * 2; return [Math.cos(a) * 5.6, Math.sin(a) * 5.6, 0.75] as [number, number, number]; })] }, // standing stones
   produccio: { front: 3.25, top: 7, solids: [[-2.8, 0, 3.3], [0, 0, 3.3], [2.8, 0, 3.3]] }, // workshop
   gravacio: { front: 4.1, top: 7, solids: [[0, -1.2, 4.3], [-4.5, 0.5, 2.5], [4.3, 0.2, 2.3], [-1.9, 2.9, 1], [1.9, 2.9, 1]] }, // cave
-  edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3]] }, // mill
+  edicio: { front: 3.15, top: 11.5, solids: [[0, 0, 3.3], [sheaves.x, sheaves.z, sheaves.radius]] }, // mill
   mescla: { front: 3.3, top: 19.5, solids: [[0, 0, 3.4]] }, // lighthouse
   "disseny-de-so": { front: 4.6, top: 8.6, solids: [[0, 0, 4.8]] }, // hillside lookout
 };
@@ -1052,6 +1055,7 @@ export function seatRimTrees(nearby:THREE.Matrix4[]) {
 
 export type World = {
   group: THREE.Group;
+  mills: THREE.Group[];
   places: Record<string, THREE.Group>;
   targets: THREE.Object3D[]; // invisible meshes for clicking places
   paths: Record<string, THREE.Vector3[]>; // key "a|b" → path points
@@ -1607,6 +1611,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   trees(firs, new THREE.ConeGeometry(0.95, 3, 6).translate(0, 2.4, 0), station === "winter" ? "#3f5a45" : "#3d6a4a", 1.0, "fir");
 
   // places
+  const mills: THREE.Group[] = [];
   const places: Record<string, THREE.Group> = {};
   const targets: THREE.Object3D[] = [];
   const zoneColor: Record<string, string> = Object.fromEntries(ZONES.map((z) => [z.slug, z.color]));
@@ -1620,6 +1625,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     target.userData.placeId = l.id;
     g.add(target);
     targets.push(target);
+    if (l.zone === "edicio") mills.push(g);
     places[l.id] = g;
     group.add(g);
   }
@@ -1627,12 +1633,18 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
   // landmarks of each region, big so they're visible from afar
   for (const f of MARKERS) {
     const fg = buildPlace(f.zone, zoneColor[f.zone]!, R);
+    if (f.zone === "edicio") mills.push(fg);
     fg.scale.setScalar(MARKER_SCALE);
     fg.position.set(f.x, surfaceHeight(f.x, f.z) - .05, f.z);
     for (const name of ["orb", "note"]) { const o = fg.getObjectByName(name); if (o) fg.remove(o); }
     fg.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     group.add(fg);
   }
+
+  // The sheaves share a single geometry and material across all mills.
+  // Their positions and collision radii follow the scale of each mill.
+  const bundles = millWheat();
+  for (const mill of mills) mill.add(bundles.clone());
 
   // light
   const sun = new THREE.DirectionalLight(P.sun, 2.6);
@@ -1738,7 +1750,7 @@ export function buildWorld(station: Station, zoneName: (slug: string) => string 
     cover.update(camera, tile?.fine?.geometry, farm);
     return cover;
   }
-  return { group, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
+  return { group, mills, places, targets, paths, update, setStates, sun, ground: { update: updateGround, coarse: () => coarseMeshes, frame: frameGround }, trees: treePositions, rocks, solids, trunks, forests: { beech: beeches, holmOak: holmOaks, fir: firs } };
 }
 
 /* ---------- one place per zone, made of simple shapes ---------- */
@@ -2272,14 +2284,13 @@ export function buildCharacter(a: Look): Character3D {
   const furs: THREE.Group[] = [];
   const white = new THREE.MeshStandardMaterial({ color: "#f4ece0", roughness: .34 });
   const black = new THREE.MeshStandardMaterial({ color: "#1d1d20", roughness: 0.3 });
-  const light = new THREE.MeshStandardMaterial({ color: "#ffd38a", emissive: "#ffb347", emissiveIntensity: 1.5 });
 
   const scale = 1; // the body can't be changed: always the same
   const bodyStretch = a.shape === "tall" ? 1.5 : 1;
   const radius = a.shape === "tall" ? 0.62 : 0.9;
-  const body = furryMesh(
+  const body = woollyMesh(
     a.shape === "tall" ? new THREE.CapsuleGeometry(0.62, 0.9, 12, 40) : new THREE.SphereGeometry(0.9, 64, 40),
-    a.color, 0.17, a.shape === "tall" ? [120, 70] : [140, 70],
+    a.color, 0.17,
   );
   body.position.y = 1.05 * bodyStretch;
   rig.add(body);
@@ -2342,19 +2353,30 @@ export function buildCharacter(a: Look): Character3D {
     const base = new THREE.Group();
     const length = headwear ? .42 : .7;
     base.position.set(x, headY + (headwear ? headwear.rise - .025 : -.05), 0);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, length, 8), black);
-    stem.position.set(0, length / 2, 0);
+    const stemHeight = a.sex === "female" ? length - .106 : length;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(.024, .036, stemHeight, 20), black);
+    stem.position.set(0, stemHeight / 2, 0);
     stem.rotation.z = inc;
     // the light has one shape per gender, none of them a cliché: the meaning is learnt on the choice screen
-    let bulbGeo: THREE.BufferGeometry = new THREE.SphereGeometry(0.13, 24, 16);
-    if (a.sex === "male") bulbGeo = new THREE.BoxGeometry(0.23, 0.23, 0.23);
-    if (a.sex === "female") bulbGeo = new THREE.TorusGeometry(0.125, 0.05, 10, 24);
-    if (a.sex === "nonbinary") {
+    let bulbGeo: THREE.BufferGeometry;
+    if (a.sex === "male") bulbGeo = new RoundedBoxGeometry(.23, .23, .23, 3, .035);
+    else if (a.sex === "female") bulbGeo = new THREE.TorusGeometry(0.125, 0.05, 20, 52);
+    else if (a.sex === "nonbinary") {
       const star = new THREE.Shape();
       for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.085 : 0.19, an = (k / 10) * Math.PI * 2 + Math.PI / 2; if (k) star.lineTo(Math.cos(an) * r, Math.sin(an) * r); else star.moveTo(Math.cos(an) * r, Math.sin(an) * r); }
-      bulbGeo = new THREE.ExtrudeGeometry(star, { depth: 0.09, bevelEnabled: false }).translate(0, 0, -0.045);
+      bulbGeo = new THREE.ExtrudeGeometry(star, { depth: 0.09, bevelEnabled: true, bevelSize: .009, bevelThickness: .009, bevelSegments: 3 }).translate(0, 0, -0.045);
+    } else bulbGeo = new THREE.SphereGeometry(.13, 56, 36);
+    const b = new THREE.Mesh(bulbGeo, lanternMaterial());
+    // A flared brass socket meets the curved underside of the light.
+    if (bulbGeo instanceof THREE.SphereGeometry) {
+      const profile = [[.025, -.178], [.032, -.177], [.033, -.17], [.03, -.164], [.032, -.15],
+        [.049, -.128], [.055, -.124], [.055, -.118], [.048, -.112]];
+      const socket = new THREE.Mesh(
+        new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 32),
+        new THREE.MeshStandardMaterial({ color: "#c58240", roughness: .34, metalness: .48 }),
+      );
+      b.add(socket);
     }
-    const b = new THREE.Mesh(bulbGeo, light.clone());
     b.position.set(-Math.sin(inc) * 0.38, length + .01, 0);
     base.add(stem, b);
     rig.add(base);
@@ -2509,7 +2531,7 @@ export function buildCharacter(a: Look): Character3D {
 
   // feet
   const feet = [-0.36, 0.36].map((x) => {
-    const p = furryMesh(new THREE.SphereGeometry(footRadius, 24, 16).scale(1, footHeight, footLength), a.color, 0.07, [36, 18]);
+    const p = woollyMesh(new THREE.SphereGeometry(footRadius, 24, 16).scale(1, footHeight, footLength), a.color, 0.07, 10);
     p.position.set(x, footRest, .22);
     group.add(p);
     furs.push(p);
@@ -2517,7 +2539,7 @@ export function buildCharacter(a: Look): Character3D {
   });
 
   const legs = feet.map((_, i) => {
-    const leg = furryMesh(ankleShape(), a.color, .058, [22, 21], ANIMAL_FUR_LAYERS);
+    const leg = woollyMesh(ankleShape(), a.color, .058, 10);
     leg.name = "Ankle " + i;
     group.add(leg);
     furs.push(leg);
@@ -2548,10 +2570,10 @@ export function buildCharacter(a: Look): Character3D {
   const arms = [-1, 1].map((sideSign) => {
     const shoulder = new THREE.Group();
     shoulder.position.set(sideSign * (radius - 0.05), body.position.y - 0.05, 0.05);
-    const arm = furryMesh(new THREE.CapsuleGeometry(0.11, 0.32, 6, 16).translate(0, -0.2, 0), a.color, 0.06, [26, 20]);
+    const arm = woollyMesh(new THREE.CapsuleGeometry(0.11, 0.32, 6, 16).translate(0, -0.2, 0), a.color, 0.06, 10);
     shoulder.add(arm);
     furs.push(arm);
-    const hand = furryMesh(new THREE.SphereGeometry(0.15, 20, 14).scale(1, 0.85, 1.05), a.color, 0.05, [24, 14]);
+    const hand = woollyMesh(new THREE.SphereGeometry(0.15, 20, 14).scale(1, 0.85, 1.05), a.color, 0.05, 10);
     hand.position.y = -0.5;
     shoulder.add(hand);
     if (sideSign === -1) { grip.position.set(0, -0.52, 0.1); shoulder.add(grip); } // the right hand (the character faces +z)

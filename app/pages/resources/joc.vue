@@ -341,7 +341,7 @@
         <p v-if="bucketFull" class="game__line">Galleda plena · Per regar els bancals</p>
         <template v-if="granary.wheat || granary.carrot || granary.flax || granary.seed">
           <h3>Collita</h3>
-          <p v-if="granary.wheat" class="game__note">Blat × {{ granary.wheat }} · Amb 2 mesures pots fer pa al foc.</p>
+          <p v-if="granary.wheat" class="game__note">Blat × {{ granary.wheat }} · {{ granary.oven ? "Amb 2 mesures fas fins a 3 pans al forn o 1 al foc." : "Amb 2 mesures pots fer pa al foc." }}</p>
           <p v-if="granary.carrot" class="game__note">Pastanagues × {{ granary.carrot }} · Acosta’t a un ramat per guiar-lo.</p>
           <p v-if="granary.seed || granary.flax" class="game__note">Lli × {{ granary.flax }} · {{ granary.linen ? "Bufanda de lli al vestidor." : "Amb 3 feixos pots teixir una bufanda al teler." }}</p>
         </template>
@@ -546,7 +546,7 @@
       <strong v-else>{{ skipCount }} {{ skipCount === 1 ? "rebot" : "rebots" }}</strong>
     </section>
     <!-- quick actions: they only show up when there is something to do -->
-    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || signalPrompt || canLift || canMix || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
+    <section v-if="!sawOpen && !sleeping && !cooking && !choosingFurniture && !fishView && (canBake || canLure || signalPrompt || millNear || canOven || canLift || canMix || waterAction || benefit || chaseNear || canSaw || canFlight || canRelay || canClimb || feeding || animalHint || canSkip || canPen || canFind || placing || siteNear || doneNear || racing || canRace || surfing || canSurf || canPick || canChop || canEnter || canSleep || canCook || canExit || canFeed || canMount || mounted || canStation || canTorch || canFish)" class="game__hud game__hud--actions" :class="{ 'game__hud--furnish': arrangingFurniture || siteOverview }" aria-label="Accions">
       <p v-if="buildLine" class="game__line" :aria-live="placing ? 'polite' : undefined">{{ hinted(buildLine) }}</p>
       <p v-else-if="waterAction" class="game__line">Aigua per a l’hort</p>
       <p v-else-if="feeding" class="game__line" role="status">{{ animalLabel(feeding) }} · Està menjant…</p>
@@ -596,6 +596,15 @@
         <button v-if="canEnter && !mounted" type="button" class="game__btn game__btn--primary" @click="useDoor">Entra{{ hint(" (E)") }}</button>
         <button v-else-if="canExit" type="button" class="game__btn game__btn--primary" @click="useDoor">Surt{{ hint(" (E)") }}</button>
         <button v-if="signalLabels[signalPrompt]" type="button" class="game__btn game__btn--primary" @click="useSignal">{{ signalLabels[signalPrompt] }}{{ hint(" (E)") }}</button>
+        <button v-else-if="millNear" type="button" class="game__btn game__btn--primary" @click="viewOven">Veure el plànol del forn{{ hint(" (E)") }}</button>
+        <button v-else-if="canOven" type="button" class="game__btn game__btn--primary game__oven"
+          :class="{ 'game__oven--ready': golden(baking) }" :disabled="granary.wheat < 2 || (baking > 0 && baking < goldenFrom)" @click="useOven">
+          {{ !baking ? "Enforna el pa" : baking < goldenFrom ? "Coent el pa…" : golden(baking) ? "Treu 3 pans!" : "Treu 2 pans" }}{{ hint(" (E)") }}
+          <span v-if="baking" class="game__oven-track" aria-hidden="true">
+            <span :style="{left: goldenFrom * 100 + '%', width: (goldenUntil - goldenFrom) * 100 + '%'}" />
+            <i :style="{left: baking * 100 + '%'}" />
+          </span>
+        </button>
         <button v-else-if="canLift" type="button" class="game__btn game__btn--primary game__chop" :disabled="!!lifting" @click="useWinch">
           <span v-if="lifting" class="game__chop-progress" :style="{width: lifting*100+'%'}" />
           <span class="game__chop-text">{{ lifting ? 'Traient neu…' : (icePlan ? 'Veure el plànol de la gelera' : 'Acciona el torn') + hint(" (E)") }}</span>
@@ -616,7 +625,7 @@
         <button v-if="canCook" type="button" class="game__btn" :class="{ 'game__btn--primary': cookShortcut }" @click="cook">{{ cookLabel }}{{ cookShortcut ? hint(" (E)") : "" }}</button>
         <button v-if="canSleep" type="button" class="game__btn game__btn--primary" @click="sleep">{{ sleepToDawn ? "Dorm fins a l’alba" : "Dorm una estona" }}{{ hint(" (Z)") }}</button>
         <button
-          v-if="canChop && !signalPrompt && !canLift && !canMix && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
+          v-if="canChop && !signalPrompt && !canLift && !millNear && !canOven && !canMix && !canSaw && !canPick && !canEnter && !canSleep && !canCook && !canFeed && !mounted"
           type="button"
           class="game__btn game__btn--primary game__chop"
           @pointerdown="chopping = true"
@@ -630,7 +639,7 @@
         </button>
         <button v-if="canRace && !canPick && !canStation" type="button" class="game__btn game__btn--primary" @click="armRace(canRace)">{{ canRace.name }}: prepara't{{ hint(" (E)") }}</button>
         <button v-if="canRace && !canPick && !canStation && playingFriends.length" type="button" class="game__btn" @click="callGroupRace(canRace)">Cursa amb amics, tots alhora</button>
-        <button v-if="canBake" type="button" class="game__btn" @click="bake">Fes pa · 2 de blat</button>
+        <button v-if="canBake && !canOven" type="button" class="game__btn" @click="bake">Fes pa · 2 de blat</button>
         <button v-if="canLure" type="button" class="game__btn" @click="lureHerd">Guia el ramat · 1 pastanaga</button>
         <button v-if="doneNear?.bp==='loom' && granary.flax>=3 && !granary.linen" type="button" class="game__btn" @click="weaveLinen">Teixeix una bufanda · 3 de lli</button>
         <button v-if="doneNear?.field && nearbyCrop==='ripe'" type="button" class="game__btn" @click="planHarvest(doneNear)">Canvia la sembra</button>
@@ -875,6 +884,8 @@ import { fieldSurvey, readField, readGranary, produce, fieldHalf, fieldDistance,
 import { loaf, seatField, paintField } from "~/lib/game/fieldModel";
 import { linen, classic, textiles, fabric } from "~/lib/game/weaves";
 import { excursions, supplies, arrive, explored, type Excursion } from "~/lib/game/excursions";
+import { bakingSeconds, besideSheaves, collectBread, golden, goldenFrom, goldenUntil, learnOven } from "~/lib/game/oven";
+import { ovenAnimation } from "~/lib/game/ovenModel";
 import { canChurn, churn, sorbetCup } from "~/lib/game/icebox";
 import { liftSeconds, snowWell } from "~/lib/game/snowWell";
 import { camp, signalPosts } from "~/lib/game/charcoalCamp";
@@ -953,7 +964,8 @@ import { flyStone, release, skipTarget, skipLane, previewSkips, skipPower, skipB
 import { nearestRiver, rideRiver, dismountVelocity, buildBoard, buildFish, obstacleSite, startSkid, skidAlong, type SurfHazard, buildObstacle, type Surf, type ObstacleKind } from "~/lib/game/surf";
 import { lines, lineAt, vaultFloor, platformFloor, type Line } from "~/lib/game/railway";
 import { stationModel, trainPosition } from "~/lib/game/stationModel";
-import { snowElevation, winterSnow, atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, furryMesh, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
+import { woollyMesh } from "~/lib/game/wool";
+import { snowElevation, winterSnow, atShelter, summits, lakeRadius, summitTrail, WONDERS, wonderAt, PLACE_SIZE, MARKERS, MASIA, MASIA_SOLIDS, HEARTH_FIRE, newtHome, waterSurfaceAt, POOLS, INTERIOR, INTERIOR_BED, WORLD, heightAt, surfaceHeight, footSurface, steepFace, woodedAt, riverSurfaceNear, buildInterior, worldPaths, caves, pathDistance, fruitBushSite, ridgeVerge, riverDistance, rivers, zoneOf, buildAnimal,  buildWorld, buildCharacter, buildShelter, lumpyGeometry, palette, CHOP_BITE, type Animal, type Species, type World, type Solid, type Character3D } from "~/lib/game/world3d";
 
 definePageMeta({ layout: false });
 useHead({ title: "Recursos: el joc", meta: [{ name: "robots", content: "noindex" }] });
@@ -1030,6 +1042,8 @@ const beeLore=ref(false);
 const flightBest=ref(0);
 const signals=ref(0), signalPrompt=ref<ReturnType<typeof signalAction>>("");
 const icePlan=ref(false), canLift=ref(false), lifting=ref(0);
+const millNear=ref(false), canOven=ref(false), baking=ref(0);
+let batch: {site: Site; animate: ReturnType<typeof ovenAnimation>} | null = null;
 const canMix=ref(false), mixing=ref(0);
 let churning: Site | null = null;
 const sawBest=ref(0);
@@ -1513,7 +1527,7 @@ const FOG_GREY = new THREE.Color("#9aa1a8");
 function buildSpinBall(color: string) {
   const group = new THREE.Group();
   const r = 0.62;
-  const ball = furryMesh(new THREE.SphereGeometry(r, 48, 32), color, 0.12, [110, 55]);
+  const ball = woollyMesh(new THREE.SphereGeometry(r, 48, 32), color, 0.12);
   // speed streaks: bright smeared arcs painted around the spin axis, so the spin reads as a blur
   const cv = document.createElement("canvas");
   cv.width = 256; cv.height = 128;
@@ -2567,7 +2581,7 @@ const SEASON_NOTE: Record<Dish, string> = {
   sorbet: "Barreja dues maduixes i un pot de mel a la gelera del poblat.",
   pips: "Cull els gira-sols quan estiguin florits. Si veus dos pots al rusc, recull primer la mel.",
   honey: "Recull-la al rusc quan vegis el pot al costat de l’entrada.",
-  bread: "Cou dues mesures de blat al foc per fer un pa.",
+  bread: "Cou dues mesures de blat al foc o fes una fornada al forn de pa.",
   trout: "Es pesquen als rius amb una canya (P).", grilledTrout: "Cou les truites al foc de casa, d'un refugi o d'una foguera.",
 };
 const foodList = computed(() => (Object.keys(pantry) as Dish[]).filter((k) => pantry[k] > 0).map((k) => `${FOOD_NAME[k][pantry[k] === 1 ? 0 : 1]} ${pantry[k]}`).join(" · "));
@@ -5206,6 +5220,7 @@ async function findPlot() {
 let workHintTimer: typeof noticeTimer;
 function startPlacing(id: BlueprintId, moving = false) {
   if (id==="watchFire" && signals.value!==3 && !moving) return;
+  if (id==="oven" && !granary.oven && !moving) return;
   if (id==="icebox" && !icePlan.value && !moving) return;
   if (id==="boardwalk" && !sawBest.value && !moving) return;
   // A hint for the previous site can point to controls that are now hidden.
@@ -5952,8 +5967,10 @@ const buildList = computed(() => {
       what: b.id==="hive" && beeLore.value
         ? "Un pot cada tres minuts, dos si hi ha gira-sols florits a 6 m. Les maduixeres pol·linitzades donen una maduixa més."
         : b.what,
-      lockTag: b.id==="watchFire" && signals.value!==3 ? "Carbonera" : b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
-      locked: b.id==="watchFire" && signals.value!==3
+      lockTag: b.id==="oven" && !granary.oven ? "Molí de vent" : b.id==="watchFire" && signals.value!==3 ? "Carbonera" : b.id==="icebox" && !icePlan.value ? "Pou de neu" : b.id==="boardwalk" && !sawBest.value ? "Serradora" : b.furniture && !atHome ? "Només a casa teva" : "",
+      locked: b.id==="oven" && !granary.oven
+        ? "Busca les garbes de blat amb cintes vermelles al costat de la porta d’un molí de vent d’Edició."
+        : b.id==="watchFire" && signals.value!==3
         ? "Agafa una torxa al costat de la barraca de la carbonera i encén els dos focs de guaita del camí."
         : b.id==="icebox" && !icePlan.value
         ? "Acciona el torn del pou de neu. Segueix el camí de la fageda fins al trineu carregat de gel."
@@ -5983,6 +6000,11 @@ const buildLine = computed(() => {
   if (signalPrompt.value==="rain")return "La pluja apaga les torxes.";
   if (signalPrompt.value==="light" || signalPrompt.value==="take" || signalPrompt.value==="relight")
     return "Focs de guaita · "+(signals.value ? 1 : 0)+"/2";
+  if (millNear.value && !placing.value) return "Molí de vent · Forn de pa desbloquejat";
+  if (canOven.value && !placing.value) {
+    if (baking.value) return "Treu el pa a la franja daurada per guanyar-ne un més.";
+    return "Forn de pa · Blat "+Math.min(granary.wheat,2)+"/2";
+  }
   if (canLift.value && !placing.value)
     return icePlan.value ? "Pou de neu · Gelera desbloquejada" : "Treu neu per aprendre a construir una gelera.";
   if (canMix.value && !placing.value)
@@ -6208,6 +6230,42 @@ function useSignal() {
   saveGame();
 }
 
+function viewOven() {
+  if (millNear.value && granary.oven) showPlan("oven");
+}
+function atOven(st:Site|null): st is Site {
+  return !!st && st.bp==="oven" && !st.owner && siteDone(st) && inReach(st) &&
+    Math.abs(player.y-st.s!.group.position.y)<1.12 && !homeAt(player.x,player.z,0);
+}
+function useOven() {
+  const st=doneNear.value;
+  if (!canOven.value || dialogOpen.value || !canHandlePet() || mount || !atOven(st) || granary.wheat<2) return;
+  if (batch) {
+    if (batch.site===st && baking.value>=goldenFrom) finishBread(baking.value);
+    return;
+  }
+  player.goal=null;
+  batch={site:st, animate:ovenAnimation(st.s!.group)};
+  baking.value=.001;
+  batch.animate(baking.value);
+}
+function finishBread(t:number) {
+  batch?.animate(0);
+  batch=null;
+  baking.value=0;
+  const count=collectBread(granary,pantry,t);
+  if (!count) return;
+  say(count===3 ? "Al punt! Tres pans de pagès a la motxilla." : "Dos pans de pagès a la motxilla.");
+  saveGame();
+}
+function updateOven(dt:number) {
+  if (!batch || dialogOpen.value) return;
+  if (!canOven.value || batch.site!==doneNear.value || !canHandlePet() || mount ||
+      !atOven(batch.site) || granary.wheat<2) { finishBread(0); return; }
+  baking.value=Math.min(1,baking.value+dt/bakingSeconds);
+  if (baking.value===1) finishBread(1);
+  else batch.animate(baking.value);
+}
 function atIcebox(st:Site|null) {
   return !!st && st.bp==="icebox" && !st.owner && siteDone(st) && inReach(st) &&
     Math.abs(player.y-st.s!.group.position.y)<1.12 && !homeAt(player.x,player.z,0);
@@ -6259,7 +6317,7 @@ function seeBoardwalk() {
   sawOpen.value=false;
   showPlan("boardwalk");
 }
-function showPlan(id:"boardwalk"|"icebox"|"watchFire") {
+function showPlan(id:"oven"|"boardwalk"|"icebox"|"watchFire") {
   buildOpen.value=true;
   pickTab("works");
   buildPick.value=id;
@@ -7042,7 +7100,7 @@ function onKey(e: KeyboardEvent) {
       }
       else if (siteNear.value) beginWork();
       else if (atDoor.value) useDoor();
-      else if (signalLabels[signalPrompt.value]) useSignal(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
+      else if (signalLabels[signalPrompt.value]) useSignal(); else if (millNear.value) viewOven(); else if (canOven.value) useOven(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight();
       else if (nearbyCrop.value==="ripe") harvestBed();
       else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater();
       else if (canFeed.value) feedAnimal();
@@ -8702,7 +8760,7 @@ function loop(now: number, manual = false) {
     } else {
       if (b(0) && !padBefore[0]) jumpRequested = true; // A: jump
       padRun = b(1); // B: run
-      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (signalLabels[signalPrompt.value]) useSignal(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
+      if (b(2) && !padBefore[2]) { if (atDoor.value && !placing.value && !siteNear.value) useDoor(); else if (signalLabels[signalPrompt.value]) useSignal(); else if (millNear.value) viewOven(); else if (canOven.value) useOven(); else if (canLift.value) useWinch(); else if (canMix.value) mixSorbet(); else if (canSaw.value) startSaw(); else if (canFlight.value) startFlight(); else if (nearbyCrop.value==="ripe") harvestBed(); else if (honeyReady.value) collectHoney(); else if (waterAction.value) useWater(); else if (canFeed.value) feedAnimal(); else if (mount || canMount.value) mountOrDismount(); else cull(); } // X: pick up
       if (b(6) !== !!padBefore[6]) focusOn(b(6)); // ZL held: focus (face ahead, step back and sideways)
       if (b(10) && !padBefore[10]) player.crouching = !player.crouching; // L3: crouch
       lightOn = b(7) || keys.has("__g") ? true : (padBefore[7] && !b(7) ? false : lightOn);
@@ -9382,6 +9440,13 @@ function loop(now: number, manual = false) {
     canSaw.value=workshopFree && atSaw();
     signalPrompt.value=workshopFree ? signalAction() : "";
     canLift.value=workshopFree && snowWell.atWinch(player.x,player.y,player.z);
+    canOven.value=workshopFree && atOven(doneNear.value);
+    millNear.value=workshopFree && !loading.value && !dialogOpen.value &&
+      world.mills.some(m=>besideSheaves(player,m.position,m.scale.x));
+    if (millNear.value && learnOven(granary)) {
+      say("Has après a fer un forn de pa. Tens dues mesures de blat per a la primera fornada.");
+      saveGame();
+    }
     canMix.value=workshopFree && atIcebox(doneNear.value);
     if (sawOpen.value && !canSaw.value) sawOpen.value=false;
     canRelay.value=freeTrial && !signalPrompt.value && !canFlight.value && !!torch && !torch.borrowed && sky.night>=.3;
@@ -9424,6 +9489,7 @@ function loop(now: number, manual = false) {
   visitKeep();
   if(mast)mast.root.rotation.y=.18*Math.sin(time*1.6);
   if(homePennants)homePennants.root.rotation.y=.12*Math.sin(time*1.7);
+  if (batch) updateOven(Math.min(elapsed,.15));
   if (lifting.value || churning) updateIce(dt);
   tickSignals(time,sky.night);
   wonders?.update(time, dt, camera.position, sky.night, sky.sun*(1-cloudCover),sky.dir);
@@ -10577,6 +10643,12 @@ onBeforeUnmount(() => {
 }
 .game__hud--actions .game__line { margin: 0 0 0.45rem; color: var(--muted); }
 .game__hud--actions .game__row { justify-content: center; margin: 0; }
+.game__oven { position: relative; min-width: 10rem; }
+.game__oven.game__btn:disabled:has(.game__oven-track) { opacity: 1; }
+.game__oven.game__oven--ready { background: #ffe198; box-shadow: 0 0 0 3px #fff3cc; }
+.game__oven-track { position: absolute; inset: auto .65rem .28rem; height: .33rem; border-radius: 1rem; background: #534631; }
+.game__oven-track span { position: absolute; inset-block: 0; background: #ffba22; outline: 1px solid #644009; }
+.game__oven-track i { position: absolute; top: -.17rem; width: .22rem; height: .67rem; border-radius: 1rem; background: white; box-shadow: 0 0 0 1px #442c11; }
 .game__chop { position: relative; overflow: hidden; }
 .game__chop-progress { position: absolute; inset: 0 auto 0 0; background: rgb(255 255 255 / 0.3); pointer-events: none; }
 .game__chop-text { position: relative; }

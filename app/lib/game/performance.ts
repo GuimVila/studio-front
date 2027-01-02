@@ -14,7 +14,10 @@ function signature(m: THREE.Material): string {
 export function mergeGeometries(parts: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]): THREE.BufferGeometry {
   let nv = 0, ni = 0;
   for (const { geo } of parts) { const c = geo.attributes.position!.count; nv += c; ni += geo.index ? geo.index.count : c; }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  // WebGL2 reserves index 0xffff for primitive restart. Use the same
+  // triangles with half-width indices wherever every vertex fits.
+  const idx = nv <= 65535 ? new Uint16Array(ni) : new Uint32Array(ni);
   const nm = new THREE.Matrix3();
   let o = 0, k = 0;
   for (const { geo, matrix } of parts) {
