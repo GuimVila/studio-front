@@ -36,24 +36,47 @@ export function skipTarget(from: Point, azimuth: number, water: Water, ground: G
   return null;
 }
 
-// Release beside the scarf, so the first ripple is visible past the
-// character. Prefer the side with room for a run of bounces. This extra
-// check only runs when a throw starts, not on every HUD update.
-export function skipLane(from:Point, azimuth:number, water:Water, ground:Ground, clear?:(point:Point)=>boolean) {
-  let best: ReturnType<typeof skipTarget> = null;
+// Water and terrain do not change between HUD polls. Keep an exact
+// pose key so a step, a jump or a turn always invalidates a hit or miss.
+export function shoreProbe(water:Water, ground:Ground) {
+  let x=NaN,y=NaN,z=NaN,yaw=NaN,available=false;
+  return (from:Point,azimuth:number)=>{
+    if (from.x!==x || from.y!==y || from.z!==z || azimuth!==yaw) {
+      ({x,y,z}=from);
+      yaw=azimuth;
+      available=skipTarget(from,azimuth,water,ground)!==null;
+    }
+    return available;
+  };
+}
+
+export const maxSkips=7;
+export const skipStep=1/120;
+
+// Keep the winning run. Replaying a second prediction for the rings
+// used to cost a full extra set of terrain and water samples.
+export function stonePlan(from:Point, azimuth:number, water:Water, ground:Ground, clear?:(point:Point)=>boolean) {
+  let best: {target:NonNullable<ReturnType<typeof skipTarget>>; contacts:Point[]} | null = null;
   let score=-1;
-  const goal=skipBudget(sweetSpot);
   for (const side of [-1,1,0]) {
     const hand={ x:from.x+side*1.08*Math.cos(azimuth), y:from.y, z:from.z-side*1.08*Math.sin(azimuth) };
     const t=skipTarget(hand,azimuth-side*.105,water,ground);
     if (!t) continue;
-    const run=previewSkips(t,from.y,water,ground);
+    const contacts:Point[]=[];
+    const run=previewSkips(t,from.y,water,ground,p=>contacts.push({...p}),maxSkips);
+    if(!run)continue;
     const visible=side!==0 && (!clear || clear(t));
-    if (run===goal && visible) return t;
-    const rank=run*2+Number(visible);
-    if (rank>score) { best=t; score=rank; }
+    if (run===maxSkips && visible) return {target:t,contacts};
+    // Once a visible lane can earn the prize, two more contacts
+    // hidden behind a trunk or the player do not justify switching sides.
+    const rank=run*2+Number(visible)+(visible && run>=skipBudget(sweetSpot) ? maxSkips : 0);
+    if (rank>score) { best={target:t,contacts}; score=rank; }
   }
   return best;
+}
+
+export function skipLane(...args:Parameters<typeof stonePlan>) {
+  return stonePlan(...args)?.target ?? null;
 }
 
 export function skippable(from: Point, azimuth: number, water: Water, ground: Ground) {
@@ -61,7 +84,7 @@ export function skippable(from: Point, azimuth: number, water: Water, ground: Gr
 }
 
 export function skipBudget(power:number) {
-  return Math.min(7,Math.floor(power*5/sweetSpot)+(power>.96 ? 1 : 0));
+  return Math.min(maxSkips,Math.floor(power*5/sweetSpot)+(power>.96 ? 1 : 0));
 }
 
 // Bounded substeps keep a low bounce from crossing an entire bank on
@@ -93,17 +116,16 @@ export function flyStone(p:Point, v:Point, dt:number, remaining:number,
   return bounced ? "bounce" : "air";
 }
 
-// Preview the five-bounce goal through the same flight and bank tests
-// as the throw. This is evaluated once per press, never in the render loop.
+// A fixed simulation step keeps the markings and the contacts in sync
+// at any refresh rate, particularly on the shallow far side of the river.
 export function previewSkips(target:NonNullable<ReturnType<typeof skipTarget>>, fromY:number,
-  water:Water, ground:Ground, mark?:(p:Point,index:number)=>void) {
+  water:Water, ground:Ground, mark?:(p:Point,index:number)=>void, goal=skipBudget(sweetSpot)) {
   const p={ x:target.startX,y:fromY+release.up,z:target.startZ };
   const v={ x:target.dx*target.speed,y:target.lift,z:target.dz*target.speed };
-  const goal=skipBudget(sweetSpot);
   let count=0;
   const bounce=(point:Point)=>{ mark?.(point,count); count++; };
-  for(let i=0;i<180 && count<goal;i++) {
-    const hit=flyStone(p,v,1/60,goal-count,water,ground,bounce,count);
+  for(let i=0;i<3/skipStep && count<goal;i++) {
+    const hit=flyStone(p,v,skipStep,goal-count,water,ground,bounce,count);
     if(hit==="sunk" || hit==="ground") break;
   }
   return count;

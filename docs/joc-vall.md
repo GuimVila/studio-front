@@ -49,6 +49,20 @@ Les [bombolles i els rècords de pesca de Stardew Valley](https://stardewvalleyw
 
 Amb el servidor local de Nuxt i Playwright, `node scripts/game-fishing-rack.mjs 3101` prova la primera captura amb teclat i pantalla tàctil simulada. `node scripts/game-river-schools.mjs 3101` comprova els tres trams de prova, les captures i el mostrari després de recarregar. Substitueix 3101 pel port local.
 
+## Saltirons i font de pedra
+
+Cinc fites de còdols assenyalen ribes amb prou espai per fer set rebots. Al costat de la fita pots practicar sense gastar pedres, fins i tot amb la motxilla buida. A les altres ribes cada tir costa una pedra. Si fas cinc rebots o més, en guanyes tantes com rebots hagis fet.
+
+Mantén **T** o el botó de saltirons i gira la càmera per buscar una trajectòria llarga. Els anells de l’aigua indiquen fins on pots arribar. Els daurats són els que pots assolir amb la força actual. Deixa anar quan la barra entri a la franja daurada. Durant el vol, cada contacte tenyeix un anell de turquesa. Si apuntes a terra o cancel·les el gest, conserves la pedra.
+
+La [barra de tir de Mario Golf](https://mariogolf.nintendo.com/how-to-play/) inspira la relació entre força i abast. Les [ombres de pesca d’Animal Crossing](https://play.nintendo.com/news-tips/tips-tricks/fishing-new-horizons-tips-and-tricks/) són una referència per reconèixer llocs on jugar mirant el paisatge.
+
+La **Font de pedra** conserva les dues fases de sis pedres. Un cop acabada, pots omplir la galleda per regar bancals i camps. Al capdamunt de cada font pròpia hi ha un còdol per cada rebot del teu millor tir. El rècord de les partides anteriors també compta.
+
+Amb Nuxt al port 4386 i Playwright, `node scripts/game-saltirons.mjs 4386` acaba una font, rega un bancal i prova la punteria, la cancel·lació tàctil, el premi i la recàrrega. Reposiciona el personatge entre escenes. Admet un directori de captures com a últim argument.
+
+En una passada WebGL amb el model aïllat, la font de la #74 feia 11 crides de dibuix amb 292 triangles. La nova en fa 7 amb 3.588 triangles i arriba a 8 amb 4.764 triangles quan té set còdols. La predicció i el vol fan servir el mateix pas de simulació. Si el jugador i la càmera estan quiets, cent comprovacions consecutives en un tram sec passen de 2.900 consultes d’aigua a 29. Els FPS de la partida sencera s’han de mesurar a part.
+
 ## El camí de taulons
 
 A la serradora, prem E o toca «Serra el tauló». Pots tallar al pas de la fulla o seleccionar «Ajust manual» i afinar amb les fletxes. Si tens el moviment reduït, comences en mode manual. El primer tauló complet et dona el plànol i el joc desa la millor puntuació sobre 300. Des de «Veure el plànol» pots preparar un tram de 4,8 m per 1,8 m amb dos troncs. Es construeix sobre terra ferma i segueix el pendent. Per creuar l’aigua et cal un pont.
