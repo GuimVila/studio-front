@@ -16,7 +16,8 @@
     "logout": "Log out",
     "music": "Music",
     "studio": "Studio",
-    "poetry": "Poetry"
+    "poetry": "Poetry",
+    "hall": "Hall"
   },
   "hero": {
     "imageAlt": "Music production studio",
@@ -1408,5 +1409,12 @@
     "title": "Poetry",
     "poem": "Poem",
     "othersTitle": "Other poems"
+  },
+  "hallPage": {
+    "title": "Hall",
+    "pending": {
+      "photo": "[Photo of the process]",
+      "link": "[Link to Hall’s website]"
+    }
   }
 }
