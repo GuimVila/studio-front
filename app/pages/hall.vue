@@ -4,23 +4,23 @@
 
     <div class="hall__body">
       <!-- the title is a sentence of the owner's, not the product's name -->
-      <p class="hall__headline">{{ story.headline }}</p>
+      <h2 class="hall__headline" lang="la">{{ story.headline }}</h2>
 
       <!-- one reading column; chapter titles are quiet and space does the hierarchy -->
-      <div class="hall__story">
+      <div class="hall__story" lang="la">
         <template v-for="(chapter, index) in story.chapters" :key="index">
           <section class="chapter" :aria-labelledby="`hall-chapter-${index}`">
-            <h2 :id="`hall-chapter-${index}`" class="chapter__title">{{ chapter.title }}</h2>
+            <h3 :id="`hall-chapter-${index}`" class="chapter__title">{{ chapter.title }}</h3>
             <p v-for="(text, i) in chapter.paragraphs" :key="i">{{ text }}</p>
           </section>
 
           <!-- a photo of the process, wider than the text -->
-          <div v-if="index === 0" class="hall__photo" role="img" :aria-label="t('hallPage.pending.photo')">
+          <div v-if="index === 0" class="hall__photo" role="img" lang="ca" :aria-label="t('hallPage.pending.photo')">
             <span aria-hidden="true">{{ t("hallPage.pending.photo") }}</span>
           </div>
         </template>
 
-        <p class="hall__out"><span class="placeholder">{{ t("hallPage.pending.link") }}</span></p>
+        <p class="hall__out" lang="ca"><span class="placeholder">{{ t("hallPage.pending.link") }}</span></p>
       </div>
     </div>
   </div>
@@ -29,6 +29,7 @@
 <script setup lang="ts">
 const { t } = useI18n();
 // Filler text with the length the page is designed for, until the owner writes the story.
+// It is marked as Latin (lang="la") so screen readers do not read it as Catalan; remove that with the real text.
 const story = {
   headline: "Lorem ipsum dolor sit amet, consectetur adipiscing",
   chapters: [
@@ -72,13 +73,14 @@ useSeoMeta({
   padding-bottom: clamp(4rem, 8vw, 7rem);
 }
 
-/* the first screen belongs to the title alone: very large, regular weight */
+/* the first screen belongs to the title alone: very large, regular weight.
+   The height is capped so tall windows do not leave the title under an empty screen. */
 .hall__headline {
   display: flex;
   align-items: flex-end;
   max-width: 15ch;
-  min-height: calc(100svh - 13rem);
-  padding-bottom: clamp(2rem, 5vw, 4rem);
+  min-height: min(calc(100svh - 13rem), 34rem);
+  padding-block: clamp(2rem, 5vw, 4rem);
   font-size: clamp(2.75rem, 7.4vw, 6.25rem);
   font-weight: 400;
   line-height: 1;
@@ -92,7 +94,7 @@ useSeoMeta({
 }
 
 .chapter p {
-  max-width: 38rem;
+  max-width: 34rem;
   font-size: 1.125rem;
   line-height: 1.7;
 }
@@ -135,7 +137,7 @@ useSeoMeta({
 
 @media (max-width: 899px) {
   .hall__headline {
-    min-height: calc(100svh - 11rem);
+    min-height: min(calc(100svh - 11rem), 24rem);
   }
 
   .hall__story {
