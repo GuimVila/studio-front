@@ -16,8 +16,7 @@
     "logout": "Salir",
     "music": "Música",
     "studio": "Estudio",
-    "poetry": "Poesía",
-    "hall": "Hall"
+    "poetry": "Poesía"
   },
   "hero": {
     "imageAlt": "Estudio de producción musical",
@@ -1409,12 +1408,5 @@
     "title": "Poesía",
     "poem": "Poema",
     "othersTitle": "Otros poemas"
-  },
-  "hallPage": {
-    "title": "Hall",
-    "pending": {
-      "photo": "[Foto del proceso]",
-      "link": "[Enlace a la web de Hall]"
-    }
   }
 }

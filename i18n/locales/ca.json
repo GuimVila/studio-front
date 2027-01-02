@@ -16,8 +16,7 @@
     "logout": "Sortir",
     "music": "Música",
     "studio": "Estudi",
-    "poetry": "Poesia",
-    "hall": "Hall"
+    "poetry": "Poesia"
   },
   "hero": {
     "imageAlt": "Estudi de producció musical",
@@ -1407,12 +1406,5 @@
     "title": "Poesia",
     "poem": "Poema",
     "othersTitle": "Altres poemes"
-  },
-  "hallPage": {
-    "title": "Hall",
-    "pending": {
-      "photo": "[Foto del procés]",
-      "link": "[Enllaç a la web de Hall]"
-    }
   }
 }
