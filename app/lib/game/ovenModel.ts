@@ -85,15 +85,26 @@ export function millWheat() {
         );
       }
       const gold = [0xbf802f, 0xebbb52, 0xffd878, 0xd5973d][k % 4]!;
-      stalk(root, knot, 0.05, 0.024, gold);
-      stalk(knot, head, 0.024, 0.027, gold);
-      stalk(
-        head,
-        head.clone().add(new T.Vector3(dx * 0.42, 0.23, dz * 0.42)),
-        0.055,
-        0.006,
-        k % 2 ? 0xf9cd65 : 0xc98626,
-      );
+      stalk(root, knot, 0.036, 0.022, gold);
+      stalk(knot, head, 0.022, 0.013, gold);
+      // A slender rachis with overlapping kernels on alternate sides.
+      // Keep every ear in the same static mesh as the straw and ties.
+      const tip = new T.Vector3(dx * 0.39, 0.24 + 0.03 * Math.cos(a), dz * 0.39);
+      stalk(head, head.clone().add(tip), 0.013, 0.002, gold);
+      for (let j = 0; j < 6; j++) {
+        const angle = a + j * 2.92;
+        const outward = new T.Vector3(Math.cos(angle), 0, Math.sin(angle));
+        const kernel = head
+          .clone()
+          .addScaledVector(tip, 0.07 + j * 0.146)
+          .addScaledVector(outward, 0.014);
+        const dir = tip.clone().addScaledVector(outward, 0.129).normalize();
+        const radius = 0.026 - 0.0015 * j;
+        const hull = new T.SphereGeometry(1, 5, 3)
+          .scale(radius, 0.051, radius)
+          .applyQuaternion(new T.Quaternion().setFromUnitVectors(axis, dir));
+        b.add(hull, (j + k) % 3 ? 0xf2bd55 : 0xe59a33, kernel.x, kernel.y, kernel.z);
+      }
     }
     for (const dy of [-0.045, 0, 0.045])
       b.add(
